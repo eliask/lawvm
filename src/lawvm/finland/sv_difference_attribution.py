@@ -484,12 +484,31 @@ def _cause_from_source_pathology(
     reconciled_pair_shape = any(
         "EXPRESSION_PAIR_STRUCTURE_RECONCILED" in code for code in upper_codes
     )
-    if any(
+    proved_operation_structure_projection = any(
+        code.startswith(
+            "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION:PROVED"
+        )
+        for code in upper_codes
+    )
+    pair_shape_divergence = any(
         "EXPRESSION_PAIR_STRUCTURE_DIVERGENCE" in code
         or "EXPRESSION_BASE_STRUCTURE_DIVERGENCE" in code
         for code in upper_codes
-    ) and not reconciled_pair_shape:
-        return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
+    )
+    if pair_shape_divergence and not reconciled_pair_shape:
+        if proved_operation_structure_projection and (
+            event_kind.startswith("unit_missing")
+            or event_kind in {"facet_added", "facet_removed"}
+        ):
+            # The typed elaboration projection proves that FI operation
+            # structure and the paired body were reconciled at the source
+            # seam.  A remaining structural comparison event is therefore a
+            # source-shape residual, not evidence that the Swedish body
+            # contradicted the FI operation.  Wording events deliberately do
+            # not receive this classification.
+            return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+        if not proved_operation_structure_projection:
+            return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
     has_shape = any(
         code.startswith("BASE_")
         or "DUPLICATE_" in code

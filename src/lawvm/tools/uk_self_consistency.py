@@ -36,6 +36,7 @@ both jurisdictions identically.
 from __future__ import annotations
 
 from pathlib import Path
+from dataclasses import dataclass
 from typing import Any, Dict, List, Tuple
 
 from lawvm.uk_legislation.source_adjudication import (
@@ -50,6 +51,30 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]  # LawVM/ (git-tracked resource
 _TARGET_ABSENT_BUG_KINDS = frozenset({"uk_replay_target_not_found"})
 _INVARIANT_BUG_KINDS = frozenset({"uk_replay_tree_invariant_violation"})
 _UNSUPPORTED_BUG_KINDS = frozenset({"uk_replay_unsupported_action"})
+
+
+@dataclass(frozen=True, slots=True)
+class UKSelfConsistencyFailure:
+    """Bounded witness for one UK self-consistency boundary failure."""
+
+    statute_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_uk_self_consistency_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "statute_id": self.statute_id,
+            "rule_id": self.rule_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -359,7 +384,7 @@ def project_uk_self_consistency(
             source_parse_rejections.extend(
                 dict(r) for r in uk_source_parse_observations_from_ir(base_ir)
             )
-        except Exception as exc:
+        except Exception as exc:  # lawvm-failloud: emits typed source parse rejection
             source_parse_rejections.append(dict(uk_source_xml_parse_rejection(
                 statute_id=statute_id,
                 side="enacted",
@@ -409,11 +434,16 @@ def project_uk_self_consistency(
             allow_oracle_alignment=False,
             adjudications_out=adjudications,
         )
-    except Exception as exc:  # a crashing replay is itself a finding
-        return [], [{
-            "statute_id": statute_id,
-            "error": f"{type(exc).__name__}: {exc}",
-        }]
+    # lawvm-failloud: a crashing replay is retained as a typed error row, not
+    # collapsed into a bare status string.
+    except Exception as exc:
+        failure = UKSelfConsistencyFailure(
+            statute_id=statute_id,
+            stage="project_uk_self_consistency",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_uk_self_consistency_replay_failed",
+        )
+        return [], [{**failure.to_dict(), "error": failure.detail}]
 
     rows = _project_adjudications(statute_id, adjudications)
     rows.extend(_project_compile_rejections(

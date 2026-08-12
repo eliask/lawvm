@@ -23,6 +23,7 @@ import pytest
 from lawvm.tools.us_self_consistency import (
     _AMENDATORY_FINDING_SIGNAL,
     US_SIGNAL_TYPES,
+    USSelfConsistencyFailure,
     project_us_self_consistency,
     resolve_us_locators,
 )
@@ -218,6 +219,57 @@ def test_unparseable_plaw_is_an_invariant_violation_row_plus_error_row() -> None
     assert set(rows[0]) == _ROW_KEYS
     assert len(errs) == 1
     assert errs[0]["statute_id"] == loc
+    assert errs[0]["rule_id"] == "lawvm_us_self_consistency_lowering_failed"
+
+
+def test_holdout_scan_failure_is_a_typed_error_without_losing_primary_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The secondary non-positive holdout scan is allowed to fail independently,
+    # but its boundary failure must remain visible while the primary lowering
+    # findings are preserved.
+    import lawvm.tools.us_self_consistency as us_self_consistency
+
+    body = (
+        "<section><num>3.</num><content>"
+        "<ref href='/us/usc/t28/s1409/b'>Section 1409(b) of title 28, "
+        "United States Code</ref>, is amended by "
+        "striking <quotedText>old</quotedText> and inserting "
+        "<quotedText>new</quotedText>"
+        "<amendingAction type='delete'/><amendingAction type='insert'/>."
+        "</content></section>"
+    )
+    loc = "us://plaw/116/publ903.xml"
+    store = _OracleForbiddenStore(loc, _synthetic_plaw(body))
+
+    def _raise_holdout_scan(_data: bytes) -> list[tuple[str, str, str]]:
+        raise ValueError("holdout fixture malformed")
+
+    monkeypatch.setattr(us_self_consistency, "_nonpositive_holdouts", _raise_holdout_scan)
+
+    rows, errs = project_us_self_consistency(loc, store)
+
+    assert rows, "the primary lowering surface must still be projected"
+    assert any(r["signal_type"] == "target_absent" for r in rows)
+    assert len(errs) == 1
+    assert errs[0]["rule_id"] == "lawvm_us_self_consistency_holdout_scan_failed"
+    assert errs[0]["stage"] == "nonpositive_holdouts"
+    assert errs[0]["statute_id"] == loc
+    assert errs[0]["error"] == "ValueError: holdout fixture malformed"
+    assert store.usc_reads == []
+
+
+def test_us_self_consistency_failure_witness_is_bounded_and_typed() -> None:
+    failure = USSelfConsistencyFailure(
+        statute_id="s" * 500,
+        stage="stage" * 100,
+        detail="detail" * 200,
+    )
+    payload = failure.to_dict()
+    assert set(payload) == {"statute_id", "rule_id", "stage", "detail"}
+    assert len(payload["statute_id"]) == 200
+    assert len(payload["stage"]) == 120
+    assert len(payload["detail"]) == 400
 
 
 # ---------------------------------------------------------------------------

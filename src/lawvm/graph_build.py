@@ -10,10 +10,30 @@ import asyncio
 import subprocess
 import sys
 from datetime import datetime, timezone
+from dataclasses import dataclass
 from typing import List, Optional
 
 from lawvm.contracts import ProcessingStatus
 from lawvm.core.graph import BuildMeta, CorpusGraph, StatuteGraph
+
+
+@dataclass(frozen=True, slots=True)
+class GraphBuildFailure:
+    """Bounded witness for one per-statute graph-build failure."""
+
+    statute_id: str
+    detail: str
+    rule_id: str = "lawvm_graph_build_statute_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        # Keep the established CorpusGraph wire shape while retaining a typed
+        # owner at the async boundary.
+        return {"statute_id": self.statute_id, "error": self.detail}
 
 
 async def build_corpus_graph(
@@ -36,7 +56,9 @@ async def build_corpus_graph(
 
     semaphore = asyncio.Semaphore(concurrency)
 
-    async def _build_one(sid: str) -> tuple[str, Optional[StatuteGraph], Optional[str]]:
+    async def _build_one(
+        sid: str,
+    ) -> tuple[str, Optional[StatuteGraph], Optional[GraphBuildFailure]]:
         async with semaphore:
             try:
                 if with_timelines:
@@ -45,8 +67,15 @@ async def build_corpus_graph(
             except (NameError, TypeError, AttributeError, SyntaxError):
                 raise
             except Exception as exc:
-                print(f"[graph] {sid}: skipped — {exc}", file=sys.stderr)
-                return sid, None, str(exc)
+                failure = GraphBuildFailure(
+                    statute_id=sid,
+                    detail=str(exc),
+                )
+                print(
+                    f"[graph] {sid}: skipped — {type(exc).__name__}: {failure.detail}",
+                    file=sys.stderr,
+                )
+                return sid, None, failure
 
     results = await asyncio.gather(*[_build_one(sid) for sid in statute_ids])
 
@@ -63,14 +92,11 @@ async def build_corpus_graph(
         failed_statutes=sum(1 for _sid, sg, _err in results if sg is None),
     )
 
-    failure_rows: list[dict[str, object]] = sorted(
-        [
-            {"statute_id": sid, "error": error or ""}
-            for sid, sg, error in results
-            if sg is None
-        ],
-        key=lambda row: (row["statute_id"], row["error"]),
-    )
+    failure_rows: list[dict[str, object]] = []
+    for _sid, sg, failure in results:
+        if sg is None and failure is not None:
+            failure_rows.append(dict(failure.to_dict()))
+    failure_rows.sort(key=lambda row: (str(row["statute_id"]), str(row["error"])))
     status = ProcessingStatus(
         kind="partial" if failure_rows else "complete",
         blockers=tuple(

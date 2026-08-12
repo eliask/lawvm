@@ -21,6 +21,7 @@ Design:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
@@ -56,6 +57,9 @@ MANUAL_CLAIM_MAPPING_SHAPE_RULE_ID = "manual_claims.mapping_shape"
 MANUAL_CLAIM_ENUM_SHAPE_RULE_ID = "manual_claims.enum_shape"
 MANUAL_CLAIM_PAIR_SHAPE_RULE_ID = "manual_claims.pair_shape"
 MANUAL_CLAIM_IMMUTABLE_WRITE_RULE_ID = "manual_claims.immutable_write"
+MANUAL_CLAIM_CODEC_SCHEMA = "lawvm.manual_claims.codec.v1"
+MANUAL_CLAIM_CODEC_SHAPE_RULE_ID = "manual_claims.codec.shape"
+MANUAL_CLAIM_CODEC_INTEGRITY_RULE_ID = "manual_claims.codec.integrity"
 _EnumT = TypeVar("_EnumT", bound=Enum)
 
 
@@ -631,6 +635,225 @@ def _write_immutable_claim(path: Path, claim: ManualCompilationClaim) -> None:
     )
 
 
+class ManualClaimStorageCodec:
+    """Canonical envelope codec for the manual-claims persisted consumer.
+
+    The legacy store writes raw typed JSON objects.  This codec adds a
+    schema/kind envelope, canonical payload bytes, and explicit byte
+    hash/length commitments while still decoding those legacy objects.  The
+    envelope is storage framing only: it does not interpret claim lifecycle,
+    review, or authority fields.
+    """
+
+    _ENVELOPE_KEYS = frozenset(
+        {"schema", "kind", "payload", "payload_hash", "payload_length"}
+    )
+
+    @staticmethod
+    def _canonical_payload_bytes(payload: Mapping[str, object]) -> bytes:
+        return json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+
+    @staticmethod
+    def _codec_value(value: object) -> object:
+        """Encode frozen tuple shape without changing legacy JSON readers."""
+
+        if isinstance(value, (str, int, float, bool, type(None))):
+            return value
+        if isinstance(value, (date, datetime)):
+            return value.isoformat()
+        if isinstance(value, Enum):
+            return value.value
+        if isinstance(value, tuple):
+            return {
+                "__lawvm_tuple__": [
+                    ManualClaimStorageCodec._codec_value(item) for item in value
+                ]
+            }
+        if isinstance(value, list):
+            return [ManualClaimStorageCodec._codec_value(item) for item in value]
+        if isinstance(value, Mapping):
+            return {
+                str(key): ManualClaimStorageCodec._codec_value(item)
+                for key, item in value.items()
+            }
+        if is_dataclass(value) and not isinstance(value, type):
+            return {
+                field.name: ManualClaimStorageCodec._codec_value(
+                    getattr(value, field.name)
+                )
+                for field in fields(value)
+            }
+        raise TypeError(
+            f"manual-claims codec cannot encode {type(value).__name__!r}; "
+            f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
+        )
+
+    @staticmethod
+    def _restore_codec_value(value: object) -> object:
+        if isinstance(value, list):
+            return [ManualClaimStorageCodec._restore_codec_value(item) for item in value]
+        if isinstance(value, Mapping):
+            if set(value) == {"__lawvm_tuple__"}:
+                tuple_mapping = cast(Mapping[str, object], value)
+                items = tuple_mapping["__lawvm_tuple__"]
+                if not isinstance(items, list):
+                    raise TypeError(
+                        "manual-claims codec tuple marker must contain a list; "
+                        f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
+                    )
+                return tuple(
+                    ManualClaimStorageCodec._restore_codec_value(item)
+                    for item in items
+                )
+            return {
+                str(key): ManualClaimStorageCodec._restore_codec_value(item)
+                for key, item in value.items()
+            }
+        return value
+
+    @classmethod
+    def _record_payload(cls, record: object) -> dict[str, object]:
+        if not is_dataclass(record) or isinstance(record, type):
+            raise TypeError(
+                "manual-claims codec records must be dataclasses; "
+                f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
+            )
+        payload = cls._codec_value(record)
+        if not isinstance(payload, dict):
+            raise TypeError(
+                "manual-claims codec record payload must be an object; "
+                f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
+            )
+        return cast(dict[str, object], payload)
+
+    @classmethod
+    def _envelope(cls, kind: str, payload: Mapping[str, object]) -> bytes:
+        payload_bytes = cls._canonical_payload_bytes(payload)
+        envelope = {
+            "kind": kind,
+            "payload": dict(payload),
+            "payload_hash": "sha256:" + hashlib.sha256(payload_bytes).hexdigest(),
+            "payload_length": len(payload_bytes),
+            "schema": MANUAL_CLAIM_CODEC_SCHEMA,
+        }
+        return cls._canonical_payload_bytes(envelope)
+
+    @classmethod
+    def _decode_envelope(
+        cls,
+        data: bytes,
+        *,
+        expected_kind: str,
+    ) -> Mapping[str, object]:
+        if type(data) is not bytes:
+            raise TypeError(
+                "manual-claims codec input must be bytes; "
+                f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
+            )
+        try:
+            decoded = json.loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                "manual-claims codec payload is not valid UTF-8 JSON; "
+                f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
+            ) from exc
+        if not isinstance(decoded, Mapping):
+            raise TypeError(
+                "manual-claims codec envelope must be a JSON object; "
+                f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
+            )
+        # Raw legacy records have no envelope schema key.  They remain
+        # readable by the new consumer and are parsed by the existing typed
+        # legacy decoders below.
+        if "schema" not in decoded:
+            return decoded
+        if set(decoded) != set(cls._ENVELOPE_KEYS):
+            raise ValueError(
+                "manual-claims codec envelope has missing or extra fields; "
+                f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
+            )
+        if decoded["schema"] != MANUAL_CLAIM_CODEC_SCHEMA:
+            raise ValueError(
+                "manual-claims codec schema is unsupported; "
+                f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
+            )
+        if decoded["kind"] != expected_kind:
+            raise ValueError(
+                "manual-claims codec record kind does not match the decoder; "
+                f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
+            )
+        payload = decoded["payload"]
+        if not isinstance(payload, Mapping):
+            raise TypeError(
+                "manual-claims codec payload must be a JSON object; "
+                f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
+            )
+        payload_bytes = cls._canonical_payload_bytes(payload)
+        expected_hash = "sha256:" + hashlib.sha256(payload_bytes).hexdigest()
+        if decoded["payload_hash"] != expected_hash:
+            raise ValueError(
+                "manual-claims codec payload hash mismatch; "
+                f"rule_id={MANUAL_CLAIM_CODEC_INTEGRITY_RULE_ID}"
+            )
+        if type(decoded["payload_length"]) is not int:
+            raise TypeError(
+                "manual-claims codec payload length must be an integer; "
+                f"rule_id={MANUAL_CLAIM_CODEC_SHAPE_RULE_ID}"
+            )
+        if decoded["payload_length"] != len(payload_bytes):
+            raise ValueError(
+                "manual-claims codec payload length mismatch; "
+                f"rule_id={MANUAL_CLAIM_CODEC_INTEGRITY_RULE_ID}"
+            )
+        return payload
+
+    def encode_claim(self, claim: ManualCompilationClaim) -> bytes:
+        _validate_claim_storage_identity(claim)
+        return self._envelope("claim", self._record_payload(claim))
+
+    def decode_claim(self, data: bytes) -> ManualCompilationClaim:
+        payload = self._restore_codec_value(
+            self._decode_envelope(data, expected_kind="claim")
+        )
+        if not isinstance(payload, Mapping):
+            raise TypeError("manual-claims codec claim payload must be an object")
+        payload = dict(payload)
+        for field_name in ("supersedes", "disputes", "requested_profiles"):
+            value = payload.get(field_name)
+            if isinstance(value, tuple):
+                payload[field_name] = list(value)
+        claim = _dict_to_claim(payload)
+        _validate_claim_storage_identity(claim)
+        return claim
+
+    def encode_state(self, state: ClaimState) -> bytes:
+        return self._envelope("state", self._record_payload(state))
+
+    def decode_state(self, data: bytes) -> ClaimState:
+        payload = self._restore_codec_value(
+            self._decode_envelope(data, expected_kind="state")
+        )
+        if not isinstance(payload, Mapping):
+            raise TypeError("manual-claims codec state payload must be an object")
+        return _dict_to_state(payload)
+
+    def encode_event(self, event: ClaimStateEvent) -> bytes:
+        return self._envelope("event", self._record_payload(event))
+
+    def decode_event(self, data: bytes) -> ClaimStateEvent:
+        payload = self._restore_codec_value(
+            self._decode_envelope(data, expected_kind="event")
+        )
+        if not isinstance(payload, Mapping):
+            raise TypeError("manual-claims codec event payload must be an object")
+        return _dict_to_event(payload)
+
+
 # ---------------------------------------------------------------------------
 # Storage class
 # ---------------------------------------------------------------------------
@@ -643,8 +866,16 @@ class ClaimStore:
     regenerable:    states/current/*.json  + by-kind/*/*
     """
 
-    def __init__(self, base_dir: Path) -> None:
+    def __init__(
+        self,
+        base_dir: Path,
+        *,
+        codec: ManualClaimStorageCodec | None = None,
+    ) -> None:
+        if codec is not None and type(codec) is not ManualClaimStorageCodec:
+            raise TypeError("ClaimStore.codec must be ManualClaimStorageCodec or None")
         self._base = base_dir
+        self._codec = codec
         self._objects_dir = base_dir / "objects" / "sha256"
         self._events_path = base_dir / "events.jsonl"
         self._states_dir = base_dir / "states" / "current"
@@ -668,7 +899,19 @@ class ClaimStore:
         """
         self.ensure_dirs()
         path = self._objects_dir / f"{claim.claim_id}.json"
-        _write_immutable_claim(path, claim)
+        if self._codec is None:
+            _write_immutable_claim(path, claim)
+        else:
+            _validate_claim_storage_identity(claim)
+            if path.exists():
+                existing = self._codec.decode_claim(path.read_bytes())
+                if _claim_to_dict(existing) != _claim_to_dict(claim):
+                    raise ValueError(
+                        f"Existing immutable claim at {path} does not match the requested "
+                        f"payload; rule_id={MANUAL_CLAIM_IMMUTABLE_WRITE_RULE_ID}"
+                    )
+            else:
+                path.write_bytes(self._codec.encode_claim(claim))
         return path
 
     def read_claim(self, claim_id: str) -> ManualCompilationClaim:
@@ -680,7 +923,9 @@ class ClaimStore:
         path = self._objects_dir / f"{claim_id}.json"
         if not path.exists():
             raise FileNotFoundError(f"Claim not found: {claim_id}")
-        return _read_verified_claim(path)
+        if self._codec is None:
+            return _read_verified_claim(path)
+        return self._codec.decode_claim(path.read_bytes())
 
     def claim_exists(self, claim_id: str) -> bool:
         return (self._objects_dir / f"{claim_id}.json").exists()
@@ -693,7 +938,11 @@ class ClaimStore:
         Existing lines are NEVER modified (append-only invariant).
         """
         self.ensure_dirs()
-        line = json.dumps(_event_to_dict(event), sort_keys=True) + "\n"
+        line = (
+            self._codec.encode_event(event).decode("utf-8")
+            if self._codec is not None
+            else json.dumps(_event_to_dict(event), sort_keys=True)
+        ) + "\n"
         with open(self._events_path, "a", encoding="utf-8") as f:
             f.write(line)
 
@@ -706,7 +955,11 @@ class ClaimStore:
                 line = line.strip()
                 if not line:
                     continue
-                event = _dict_to_event(json.loads(line))
+                event = (
+                    self._codec.decode_event(line.encode("utf-8"))
+                    if self._codec is not None
+                    else _dict_to_event(json.loads(line))
+                )
                 if claim_id is None or event.claim_id == claim_id:
                     yield event
 
@@ -719,9 +972,13 @@ class ClaimStore:
         """Write current state to states/current/<CLAIM_ID>.json."""
         self.ensure_dirs()
         path = self._states_dir / f"{state.claim_id}.json"
-        path.write_text(
-            json.dumps(_state_to_dict(state), indent=2, sort_keys=True), encoding="utf-8"
-        )
+        if self._codec is None:
+            path.write_text(
+                json.dumps(_state_to_dict(state), indent=2, sort_keys=True),
+                encoding="utf-8",
+            )
+        else:
+            path.write_bytes(self._codec.encode_state(state))
         return path
 
     def read_state(self, claim_id: str) -> Optional[ClaimState]:
@@ -729,7 +986,9 @@ class ClaimStore:
         path = self._states_dir / f"{claim_id}.json"
         if not path.exists():
             return None
-        return _dict_to_state(json.loads(path.read_text(encoding="utf-8")))
+        if self._codec is None:
+            return _dict_to_state(json.loads(path.read_text(encoding="utf-8")))
+        return self._codec.decode_state(path.read_bytes())
 
     def list_state_ids(self) -> Tuple[str, ...]:
         """Return claim_ids for all materialized state files."""
@@ -747,7 +1006,19 @@ class ClaimStore:
         kind_dir = self._by_kind_dir / claim.claim_kind
         kind_dir.mkdir(parents=True, exist_ok=True)
         path = kind_dir / f"{claim.claim_id}.json"
-        _write_immutable_claim(path, claim)
+        if self._codec is None:
+            _write_immutable_claim(path, claim)
+        else:
+            _validate_claim_storage_identity(claim)
+            if path.exists():
+                existing = self._codec.decode_claim(path.read_bytes())
+                if _claim_to_dict(existing) != _claim_to_dict(claim):
+                    raise ValueError(
+                        f"Existing immutable claim at {path} does not match the requested "
+                        f"payload; rule_id={MANUAL_CLAIM_IMMUTABLE_WRITE_RULE_ID}"
+                    )
+            else:
+                path.write_bytes(self._codec.encode_claim(claim))
         return path
 
     def list_claims_by_kind(self, claim_kind: str) -> Tuple[str, ...]:

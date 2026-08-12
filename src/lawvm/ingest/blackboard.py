@@ -641,6 +641,28 @@ class KnowledgeSource:
 CropFn = Callable[[object, int, BBox, int], bytes]
 
 
+@dataclass(frozen=True, slots=True)
+class ViewFailure:
+    """Typed witness for a detection-only VIEW affordance failure."""
+
+    page_num: int
+    region: Tuple[SpanRef, ...]
+    detail: str
+    rule_id: str = "lawvm_blackboard_view_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "rule_id": self.rule_id,
+            "page_num": self.page_num,
+            "region": tuple((ref.page_num, ref.node_path) for ref in self.region),
+            "detail": self.detail,
+        }
+
+
 @dataclass
 class DispatchContext:
     """Everything an affordance handler needs to act on a control line."""
@@ -655,6 +677,7 @@ class DispatchContext:
     view_dpi: int = 200
     # Read results accumulated for the NEXT scheduling of this region.
     view_bytes: List[bytes] = field(default_factory=list)
+    view_failures: List[ViewFailure] = field(default_factory=list)
     expanded_pages: List[int] = field(default_factory=list)
 
 
@@ -685,7 +708,14 @@ def _handle_view(ctx: DispatchContext, req: AffordanceRequest) -> None:
             )
         else:
             return  # no crop capability / no manifestation — VIEW is a typed no-op
-    except Exception:
+    except Exception as exc:
+        ctx.view_failures.append(
+            ViewFailure(
+                page_num=page_num,
+                region=ctx.region,
+                detail=f"{type(exc).__name__}: {exc}",
+            )
+        )
         return
     ctx.used.views_used += 1
     ctx.view_bytes.append(data)
@@ -1002,6 +1032,7 @@ class BlackboardResult:
     context_exhausted_regions: Tuple[Tuple[Tuple[int, Tuple[int, ...]], ...], ...]
     rereads: Tuple[RereadRequest, ...] = ()
     escalations: Tuple[Escalation, ...] = ()
+    view_failures: Tuple[ViewFailure, ...] = ()
 
 
 class BlackboardController:
@@ -1035,6 +1066,7 @@ class BlackboardController:
         self, simulacra: Sequence[PageSimulacrum], workspace: Workspace
     ) -> BlackboardResult:
         used = BudgetLedger()
+        view_failures: list[ViewFailure] = []
         termination = "fixpoint"
         for _ in range(self._budget.max_rounds):
             workspace.round += 1
@@ -1064,6 +1096,7 @@ class BlackboardController:
                 expansion_before = workspace.expansion_for(target.region)
                 for req in out.affordances:
                     dispatch_affordance(ctx, req)
+                view_failures.extend(ctx.view_failures)
                 # An EXPAND that widened this region's window IS progress — the
                 # region will re-schedule next round with the fuller 3+-page window.
                 if workspace.expansion_for(target.region) != expansion_before:
@@ -1088,6 +1121,7 @@ class BlackboardController:
             context_exhausted_regions=tuple(exhausted),
             rereads=rereads,
             escalations=escalations,
+            view_failures=tuple(view_failures),
         )
 
     def _promote(

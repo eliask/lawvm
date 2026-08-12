@@ -1819,6 +1819,7 @@ def _source_pathology_finding_projection(
             "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
             "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
             "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
+            "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION",
         }
     ):
         return "", (), "", ()
@@ -1833,7 +1834,13 @@ def _source_pathology_finding_projection(
 
     target_path: tuple[tuple[str, str], ...] = ()
     for mapping in mappings:
-        for key in ("target_path", "target_address", "section_address", "path"):
+        for key in (
+            "target_path",
+            "target_address",
+            "section_address",
+            "operation_source_address",
+            "path",
+        ):
             candidate = _comparison_path_from_raw(mapping.get(key))
             if candidate:
                 target_path = candidate
@@ -1883,6 +1890,19 @@ def _source_pathology_finding_projection(
         if reason and kind.startswith("APPLY.UNCOVERED_BODY"):
             code = f"{code}:{reason}"
             break
+    if kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION":
+        status = ""
+        for mapping in mappings:
+            candidate_status = str(mapping.get("status") or "").strip().lower()
+            if candidate_status:
+                status = candidate_status
+                break
+        if status:
+            # Preserve the typed projection status in the evidence code.  A
+            # proved projection is admissible for structural attribution;
+            # unresolved/not-applicable projections remain visible residuals
+            # and never acquire comparison authority by mere presence.
+            code = f"{code}:{status}"
     op_ids: set[str] = set()
     for mapping in mappings:
         raw_op_id = str(mapping.get("op_id") or "").strip()
@@ -2130,6 +2150,7 @@ def _semantic_section_score(
                     "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
                     "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
                     "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
+                    "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION",
                 }
             )
         )

@@ -110,6 +110,29 @@ def current_unit() -> UnitTags:
 
 
 @dataclass(frozen=True, slots=True)
+class TokenMeterFailure:
+    """Typed witness for a defensive token-meter boundary failure."""
+
+    stage: str
+    detail: str
+    unit_tags: UnitTags
+    rule_id: str = "lawvm_token_meter_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "rule_id": self.rule_id,
+            "stage": self.stage,
+            "detail": self.detail,
+            "unit_tags": {k: v for k, v in self.unit_tags},
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class TokenRow:
     """One recorded model call.
 
@@ -333,16 +356,23 @@ class TokenMeter:
     point.
     """
 
-    __slots__ = ("_lock", "_rows")
+    __slots__ = ("_lock", "_rows", "_failures")
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._rows: List[TokenRow] = []
+        self._failures: List[TokenMeterFailure] = []
 
     def record(self, row: TokenRow) -> TokenRow:
         with self._lock:
             self._rows.append(row)
         return row
+
+    def record_failure(self, failure: TokenMeterFailure) -> TokenMeterFailure:
+        """Retain an observability failure without changing the measured row."""
+        with self._lock:
+            self._failures.append(failure)
+        return failure
 
     def observe(
         self,
@@ -359,13 +389,25 @@ class TokenMeter:
         tags = unit_tags if unit_tags is not None else current_unit()
         try:
             row = row_from_response(response, wall_ms, tags)
-        except Exception:  # observability must never raise into the parse path.
+        except Exception as exc:  # observability must never raise into the parse path.
+            self.record_failure(
+                TokenMeterFailure(
+                    stage="row_from_response",
+                    detail=f"{type(exc).__name__}: {exc}",
+                    unit_tags=tags,
+                )
+            )
             row = TokenRow(None, None, float(wall_ms), None, None, tags, partial=True)
         return self.record(row)
 
     def rows(self) -> Tuple[TokenRow, ...]:
         with self._lock:
             return tuple(self._rows)
+
+    def failures(self) -> Tuple[TokenMeterFailure, ...]:
+        """Return typed failures recorded by defensive observability paths."""
+        with self._lock:
+            return tuple(self._failures)
 
     def summary(self) -> TokenSummary:
         return summarize(self.rows())
@@ -393,6 +435,7 @@ class TokenMeter:
         with self._lock:
             rows = tuple(self._rows)
             self._rows = []
+            self._failures = []
         return MeterSnapshot(rows=rows, summary=summarize(rows))
 
 
