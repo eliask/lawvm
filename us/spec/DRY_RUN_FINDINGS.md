@@ -1665,6 +1665,26 @@ different-release-coordinate witness proves the projection is live; the
 existing changed-text negative remains divergent.  No oracle text or source
 metadata can authorize a replay mutation.
 
+## F94 — inherited ClauseAST scope reaches typed intermediate nodes — RESOLVED (shadow evidence)
+
+The source-owned ClauseAST shadow previously attached a target only when an
+intermediate USLM node carried its own citation or the incumbent leaf-unit
+iterator yielded that node.  A nested source container could therefore remain
+`target_unresolved` even when its exact source parent already carried a proved
+USC address.  The shadow parser now projects that parent carrier through the
+existing typed sub-unit scope parser, using only the node's shallow source
+content and exact parent identity.  Redesignation nodes stay on their
+family-local paired-target lane and do not receive generic anchor widening.
+
+The projection emits the existing
+`us_clause_ast_source_tree_parent_scope` resolution witness; it never consults
+the live tree, text-similarity matches, or sibling/list order, and the source
+tree remains structurally replay-blocked.  A synthetic production-path USLM
+container proves `title:10/section:123/paragraph:1` inheritance, while the
+archive nested-scope fixture retains its unresolved multi-target wrappers.
+The checked-in 26-fixture shadow census moves from 57/102 to 65/102 resolved
+source nodes; this is evidence only, not the 95% held-out promotion gate.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

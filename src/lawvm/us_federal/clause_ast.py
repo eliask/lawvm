@@ -34,6 +34,8 @@ from lawvm.us_federal.amendatory import (
     _iter_instruction_units,
     _localname,
     _quoted_content_node,
+    _refine_with_subunit_scope_anchor,
+    _shallow_text,
     _text_of,
     _UniqueByteRunBody,
     _unique_byte_run_body_records,
@@ -1214,10 +1216,12 @@ def build_clause_ast_source_tree(
                 section_by_element.setdefault(element, section)
 
     parent_ids: dict[ET.Element, str] = {}
+    source_parent_elements: dict[ET.Element, ET.Element | None] = {}
     for element in source_elements:
         parent = parent_of.get(element)
         while parent is not None and parent not in source_ids:
             parent = parent_of.get(parent)
+        source_parent_elements[element] = parent
         parent_ids[element] = (
             f"{root_id}:node:{source_ids[parent]}" if parent is not None else root_id
         )
@@ -1233,6 +1237,7 @@ def build_clause_ast_source_tree(
 
     nodes: list[ClauseASTSourceNode] = []
     residuals: list[str] = [CLAUSE_AST_SOURCE_TREE_RULE_ID]
+    resolved_targets: dict[ET.Element, LegalAddress] = {}
     for sequence, element in enumerate(source_elements):
         source_id = source_ids[element]
         span = spans[element]
@@ -1256,7 +1261,41 @@ def build_clause_ast_source_tree(
                 inherited_from=parent_id,
             )
         else:
-            target = ClauseASTTarget(address=None)
+            # Parent source nodes can carry a proved section/sub-unit scope even
+            # when this nested node has no citation of its own.  Reuse the owning
+            # amendatory scope parser for the child anchor; never select a live
+            # target, broaden a sibling, or infer from list order.  Redesignation
+            # families keep their existing parent scope and remain on their
+            # family-local paired-target lane rather than receiving a generic
+            # anchor refinement.
+            source_parent = source_parent_elements.get(element)
+            parent_target = (
+                resolved_targets.get(source_parent)
+                if source_parent is not None
+                else None
+            )
+            if parent_target is None:
+                target = ClauseASTTarget(address=None)
+            else:
+                actions_for_scope = tuple(_amending_actions(element))
+                refined_parent = parent_target
+                if "redesignate" not in {
+                    action.casefold() for action in actions_for_scope
+                }:
+                    refined_parent = _refine_with_subunit_scope_anchor(
+                        parent_target,
+                        _shallow_text(
+                            element,
+                            exclude=_amendatory_unit_children(element),
+                        ),
+                    )
+                target = _source_tree_target(
+                    refined_parent,
+                    origin=ClauseASTScopeOrigin.INHERITED,
+                    inherited_from=parent_ids[element],
+                )
+        if target.address is not None:
+            resolved_targets[element] = target.address
         actions = tuple(_amending_actions(element))
         payload = _quoted_content_node(element)
         payload_digest = _payload_digest(payload)
