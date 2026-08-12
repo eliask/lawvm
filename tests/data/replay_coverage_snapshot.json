@@ -6,7 +6,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 461,
+    "module_count": 462,
     "post_snapshot_cold_additions": {
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
@@ -46,6 +46,12 @@
         "reason": "Added after the pinned full replay artifact; measured through the production replay-history emission seam with its sparse-omission accept and reject witnesses.",
         "coverage_command": "UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-sparse-coverage --source=src/lawvm/finland -m pytest -n 0 tests/test_fi_timeline_export_plan.py -k 'sparse_omission_merge or sparse_projection' -q",
         "added_on": "2026-07-28"
+      },
+      "lawvm.finland.ordinary_operation_account": {
+        "reason": "Added after the pinned full replay artifact; measured through the A6 sink-only real 2023/127 account, omission/duplicate terminals, and existing FI account qualification witnesses.",
+        "coverage_command": "UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-a6-coverage --source=src/lawvm/finland -m pytest -n 0 tests/test_fi_ordinary_operation_account.py tests/test_fi_operation_account_qualification.py -q",
+        "coverage_artifact_sha256": "74a24ff730e63e13e2b50798a127779173f59761942fd63ee8cdeeda6159d729",
+        "added_on": "2026-08-12"
       }
     },
     "refresh_command": "Run eight disjoint single-process coverage shards: UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-coverage-final-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-final-combined; emit /tmp/lawvm-replay-coverage-final.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
@@ -1345,6 +1351,11 @@
       "stmts": 240,
       "exec": 0,
       "pct": 0.0
+    },
+    "lawvm.finland.ordinary_operation_account": {
+      "stmts": 324,
+      "exec": 257,
+      "pct": 79.3
     },
     "lawvm.finland.parser_facade": {
       "stmts": 77,

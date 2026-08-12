@@ -38,6 +38,7 @@ __all__ = [
     "FiOperationOutcomeResidual",
     "FiOperationOutcomeResidualCode",
     "FiOperationOutcomeSubtype",
+    "qualify_fi_operation_outcome_occurrence",
     "qualify_fi_operation_outcomes",
 ]
 
@@ -606,6 +607,24 @@ def _row(occurrence: FiPromotionApplyOccurrence) -> FiOperationOutcomeQualificat
         failed_witness_present=failed_witness_present,
         exception_witness_present=exception_witness_present,
     )
+
+
+def qualify_fi_operation_outcome_occurrence(
+    occurrence: FiPromotionApplyOccurrence,
+) -> FiOperationOutcomeQualificationRow:
+    """Qualify one apply-owned terminal without inventing a batch owner.
+
+    The ordinary A6 lane deliberately accounts two singleton subjects rather
+    than manufacturing a core ``ATOMIC_GROUP`` descriptor.  This adapter is
+    the same occurrence-to-row mapping used by
+    :func:`qualify_fi_operation_outcomes`; it only exposes that mapping at the
+    singleton boundary so the FI-owned sequential account can compose the
+    rows without reinterpreting terminal status or source text.
+    """
+
+    if type(occurrence) is not FiPromotionApplyOccurrence:
+        raise TypeError("occurrence must be exactly FiPromotionApplyOccurrence")
+    return _row(occurrence)
 
 
 def qualify_fi_operation_outcomes(

@@ -1,0 +1,179 @@
+"""Falsifiers for the evidence-only FI A6 sequential account."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+import pytest
+
+from tests.corpus_pin_helpers import replay_xml_for_test
+
+from lawvm.finland.ordinary_candidate_population import FiOrdinaryCandidateDossier
+from lawvm.finland.operation_account_qualification import (
+    FI_OPERATION_ACCOUNT_OBSERVATION_FRAME_RULE_ID,
+)
+from lawvm.finland.ordinary_operation_account import (
+    FiOrdinaryOperationBatchClosed,
+    FiOrdinaryOperationBatchIncomplete,
+    FiOrdinaryOperationBatchIncompleteReason,
+    FiOrdinaryOperationBatchRejected,
+    FiOrdinaryOperationBatchRejectionCode,
+    build_fi_ordinary_operation_batch_account,
+)
+from lawvm.finland.promotion_apply_occurrence import FiPromotionApplyOccurrence
+from lawvm.finland.statute import ReplayResult
+
+
+@dataclass(frozen=True, slots=True)
+class _RealA6Packet:
+    plain: ReplayResult
+    observed: ReplayResult
+    dossier: FiOrdinaryCandidateDossier
+    occurrences: tuple[FiPromotionApplyOccurrence, ...]
+    account: FiOrdinaryOperationBatchClosed
+
+
+@pytest.fixture(scope="module")
+def real_a6_packet() -> _RealA6Packet:
+    plain = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+    account_results: list[object] = []
+    observed = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_operation_account_results_out=account_results,
+    )
+
+    assert len(account_results) == 1
+    assert type(account_results[0]) is FiOrdinaryOperationBatchClosed
+    account = account_results[0]
+    assert type(account) is FiOrdinaryOperationBatchClosed
+    assert len(account.accounts) == 2
+    dossier = account.accounts[0].crosswalk.dossier
+    assert type(dossier) is FiOrdinaryCandidateDossier
+    occurrences = tuple(singleton.occurrence for singleton in account.accounts)
+    assert all(
+        singleton.crosswalk.dossier.dossier_id == dossier.dossier_id
+        for singleton in account.accounts
+    )
+    return _RealA6Packet(
+        plain=plain,
+        observed=observed,
+        dossier=dossier,
+        occurrences=tuple(occurrences),
+        account=account,
+    )
+
+
+def test_real_two_member_witness_closes_sequential_nonatomic_account(
+    real_a6_packet: _RealA6Packet,
+) -> None:
+    account = real_a6_packet.account
+
+    assert account.disposition == "closed"
+    assert account.execution_mode == "sequential_nonatomic"
+    assert account.atomicity_status == "source_group_atomicity_unproved"
+    assert account.proves_atomic_commit is False
+    assert account.authorizes_mutation is False
+    assert account.replay_authorized is False
+    assert account.coverage.is_partition()
+    assert account.coverage.total == 2
+    assert account.coverage.owned == 2
+    assert tuple(row.source_group_order for row in account.accounts) == (0, 1)
+    assert len(account.continuity) == 1
+    assert account.continuity[0].relation == "after_state_equals_next_before_state"
+    assert (
+        account.continuity[0].predecessor_after_state_root
+        == account.continuity[0].successor_before_state_root
+    )
+    assert all(member.qualified for member in account.accounts)
+    assert all(
+        row.outcome_row.subtype.value == "landed"
+        and row.operation_account_row.status.value == "qualified"
+        and row.operation_account_row.observation_frame_rule_id
+        == FI_OPERATION_ACCOUNT_OBSERVATION_FRAME_RULE_ID
+        for row in account.accounts
+    )
+
+
+def test_account_sink_is_noninterfering_with_ordinary_replay(
+    real_a6_packet: _RealA6Packet,
+) -> None:
+    plain = real_a6_packet.plain
+    observed = real_a6_packet.observed
+
+    assert plain.ctx.base_ir == observed.ctx.base_ir
+    assert plain.ctx.base_xml_bytes == observed.ctx.base_xml_bytes
+    assert plain.state == observed.state
+    assert plain.products.replay_fold_state == observed.products.replay_fold_state
+    assert plain.products.timelines == observed.products.timelines
+    assert plain.products.migration_events == observed.products.migration_events
+    assert plain.findings == observed.findings
+    assert plain.write_receipts == observed.write_receipts
+
+
+def test_missing_member_is_retained_as_incomplete_terminal(
+    real_a6_packet: _RealA6Packet,
+) -> None:
+    result = build_fi_ordinary_operation_batch_account(
+        dossier=real_a6_packet.dossier,
+        occurrences=real_a6_packet.occurrences[:1],
+    )
+
+    assert type(result) is FiOrdinaryOperationBatchIncomplete
+    assert result.reasons == (
+        FiOrdinaryOperationBatchIncompleteReason.MEMBER_TERMINAL_MISSING,
+    )
+    assert result.accounts == ()
+    assert result.authorizes_mutation is False
+    assert result.replay_authorized is False
+
+
+def test_duplicate_member_is_rejected_instead_of_deduplicated(
+    real_a6_packet: _RealA6Packet,
+) -> None:
+    first, second = real_a6_packet.occurrences
+    result = build_fi_ordinary_operation_batch_account(
+        dossier=real_a6_packet.dossier,
+        occurrences=(first, first, second),
+    )
+
+    assert type(result) is FiOrdinaryOperationBatchRejected
+    assert result.code is FiOrdinaryOperationBatchRejectionCode.DUPLICATE_MEMBER
+    crosswalk = first.ordinary_subject_crosswalk
+    assert crosswalk is not None
+    assert result.member_ids == (crosswalk.ordinary_member.member_id,)
+    assert result.authorizes_mutation is False
+    assert result.replay_authorized is False
+
+
+def test_closed_batch_rejects_a_tampered_ordered_handoff(
+    real_a6_packet: _RealA6Packet,
+) -> None:
+    account = real_a6_packet.account
+    continuity = account.continuity[0]
+    tampered = replace(
+        continuity,
+        successor_before_state_root=(
+            account.accounts[0].occurrence.before_state.snapshot_root
+        ),
+    )
+
+    with pytest.raises(ValueError, match="continuity row does not bind"):
+        replace(account, continuity=(tampered,))
+
+
+def test_nearby_statute_without_the_declared_dossier_is_rejected() -> None:
+    results: list[object] = []
+    replay_xml_for_test(
+        "2021/978",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_operation_account_results_out=results,
+    )
+
+    assert len(results) == 1
+    assert type(results[0]) is FiOrdinaryOperationBatchRejected
+    assert results[0].code is FiOrdinaryOperationBatchRejectionCode.DOSSIER_INVALID
+    assert results[0].authorizes_mutation is False
+    assert results[0].replay_authorized is False

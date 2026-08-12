@@ -144,6 +144,9 @@ def replay_xml(
     promotion_apply_occurrences_out = (
         replay_call.promotion_apply_occurrences_out
     )
+    ordinary_operation_account_results_out = (
+        replay_call.ordinary_operation_account_results_out
+    )
     pilot_inclusions_out = replay_call.pilot_timeline_pit_inclusions_out
     pilot_inputs = replay_call.pilot_evidence_inputs
     if pilot_inputs is not None and pilot_inclusions_out is None:
@@ -154,6 +157,7 @@ def replay_xml(
 
     verbose_token = _set_replay_verbose(not quiet)
     ordinary_candidate_dossiers_exported = False
+    ordinary_operation_accounts_exported = False
     signals = ReplaySignalBuffers.empty()
     try:
         from lawvm.finland.corrigendum import extract_inline_corrections as _extract_inline_corr
@@ -274,6 +278,7 @@ def replay_xml(
             ),
             capture_ordinary_candidate_dossiers=(
                 ordinary_candidate_dossiers_out is not None
+                or ordinary_operation_account_results_out is not None
             ),
         )
         if temporal_events_out is not None:
@@ -477,6 +482,60 @@ def replay_xml(
                 signals.ordinary_candidate_dossiers
             )
             ordinary_candidate_dossiers_exported = True
+        if ordinary_operation_account_results_out is not None:
+            from lawvm.finland.ordinary_candidate_population import (
+                FiOrdinaryCandidateDossier,
+                FiOrdinaryCandidateDossierRejection,
+            )
+            from lawvm.finland.ordinary_operation_account import (
+                FI_ORDINARY_OPERATION_ACCOUNT_RULE_ID,
+                FiOrdinaryOperationBatchRejected,
+                FiOrdinaryOperationBatchRejectionCode,
+                build_fi_ordinary_operation_batch_account,
+            )
+
+            valid_dossiers = tuple(
+                dossier
+                for dossier in signals.ordinary_candidate_dossiers
+                if type(dossier) is FiOrdinaryCandidateDossier
+            )
+            if valid_dossiers:
+                for dossier in valid_dossiers:
+                    ordinary_operation_account_results_out.append(
+                        build_fi_ordinary_operation_batch_account(
+                            dossier=dossier,
+                            occurrences=tuple(signals.promotion_apply_occurrences),
+                        )
+                    )
+            elif signals.ordinary_candidate_dossiers:
+                rejection = signals.ordinary_candidate_dossiers[0]
+                if type(rejection) is FiOrdinaryCandidateDossierRejection:
+                    ordinary_operation_account_results_out.append(
+                        FiOrdinaryOperationBatchRejected(
+                            dossier_id=rejection.amendment_id,
+                            code=FiOrdinaryOperationBatchRejectionCode.DOSSIER_INVALID,
+                            detail=(
+                                f"{FI_ORDINARY_OPERATION_ACCOUNT_RULE_ID}: "
+                                f"A3 dossier terminal {rejection.code}"
+                            ),
+                        )
+                    )
+                else:
+                    raise TypeError(
+                        "ordinary candidate dossier sink contains an unknown terminal"
+                    )
+            else:
+                ordinary_operation_account_results_out.append(
+                    FiOrdinaryOperationBatchRejected(
+                        dossier_id=requested_parent_id,
+                        code=FiOrdinaryOperationBatchRejectionCode.DOSSIER_INVALID,
+                        detail=(
+                            f"{FI_ORDINARY_OPERATION_ACCOUNT_RULE_ID}: "
+                            "no A3 dossier terminal was emitted"
+                        ),
+                    )
+                )
+            ordinary_operation_accounts_exported = True
         return result
     finally:
         # A requested evidence sink must also observe a typed pre-builder
@@ -491,6 +550,26 @@ def replay_xml(
             ordinary_candidate_dossiers_out.extend(
                 signals.ordinary_candidate_dossiers
             )
+        if (
+            ordinary_operation_account_results_out is not None
+            and not ordinary_operation_accounts_exported
+            and signals.ordinary_candidate_dossiers
+        ):
+            from lawvm.finland.ordinary_candidate_population import (
+                FiOrdinaryCandidateDossier,
+            )
+            from lawvm.finland.ordinary_operation_account import (
+                build_fi_ordinary_operation_batch_account,
+            )
+
+            for dossier in signals.ordinary_candidate_dossiers:
+                if type(dossier) is FiOrdinaryCandidateDossier:
+                    ordinary_operation_account_results_out.append(
+                        build_fi_ordinary_operation_batch_account(
+                            dossier=dossier,
+                            occurrences=tuple(signals.promotion_apply_occurrences),
+                        )
+                    )
         # Scope indexes and metadata helpers are replay-local optimizations.
         # Their values can retain an entire immutable IR/source root, so the
         # one-statute replay boundary must release them before a long-running

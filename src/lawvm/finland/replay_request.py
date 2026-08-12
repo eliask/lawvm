@@ -38,6 +38,9 @@ if TYPE_CHECKING:
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
     )
+    from lawvm.finland.ordinary_operation_account import (
+        FiOrdinaryOperationBatchResult,
+    )
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -122,6 +125,11 @@ class ReplayXmlSinks:
     promotion_apply_occurrences_out: Optional[
         list["FiPromotionApplyOccurrence"]
     ] = None
+    # Evidence-only A6 sequential account derived from the real A3/A5 dossier
+    # and apply-owned terminal occurrences. It is never replay input.
+    ordinary_operation_account_results_out: Optional[
+        list["FiOrdinaryOperationBatchResult"]
+    ] = None
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
     ] = None
@@ -176,6 +184,9 @@ class ResolvedReplayXmlCall:
     ]
     promotion_apply_occurrences_out: Optional[
         list["FiPromotionApplyOccurrence"]
+    ]
+    ordinary_operation_account_results_out: Optional[
+        list["FiOrdinaryOperationBatchResult"]
     ]
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
@@ -244,6 +255,7 @@ def _call_replay_xml_unsuppressed(
         or sinks.ordinary_candidate_dossiers_out is not None
         or sinks.source_witness_projections_out is not None
         or sinks.promotion_apply_occurrences_out is not None
+        or sinks.ordinary_operation_account_results_out is not None
     ):
         raise TypeError(
             "canonical replay evidence requires the typed replay_xml boundary; "
@@ -344,6 +356,9 @@ def resolve_replay_xml_request(
         ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
         source_witness_projections_out=sinks.source_witness_projections_out,
         promotion_apply_occurrences_out=sinks.promotion_apply_occurrences_out,
+        ordinary_operation_account_results_out=(
+            sinks.ordinary_operation_account_results_out
+        ),
         pilot_timeline_pit_inclusions_out=(
             sinks.pilot_timeline_pit_inclusions_out
         ),

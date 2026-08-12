@@ -663,6 +663,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # CO7 actual-operation account reconstruction is evidence-only; the
         # production FI fixture preserves its source-identity blocker.
         "test_fi_operation_account_qualification.py",
+        # A6 ordinary two-member operation account closes the real 2023/127
+        # singleton population while retaining sequential/non-atomic evidence.
+        "test_fi_ordinary_operation_account.py",
         # Terminal outcome conservation is a replay-owner evidence seam; it
         # does not grant apply authority or create a second operation kernel.
         "test_fi_operation_outcome_qualification.py",
