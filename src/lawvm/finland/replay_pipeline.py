@@ -85,6 +85,7 @@ from lawvm.finland.vts import VtsSkippedTarget, VtsSourceDiagnostic
 from lawvm.finland.statute import ReplayState, StatuteContext, _serialize_text_node as _serialize_text
 from lawvm.finland.expression_lane import (
     ExpressionLaneSourceMissing,
+    ExpressionStructureProjection,
     FinlandExpressionLane,
     FinlandExpressionSourcePair,
     require_expression_source_reader,
@@ -115,6 +116,7 @@ class ReplayPlan:
     amendment_selection_residuals: tuple[AmendmentSourcePathology, ...] = ()
     expression_lane: FinlandExpressionLane | None = None
     base_expression_source_pair: FinlandExpressionSourcePair | None = None
+    base_expression_structure_projection: ExpressionStructureProjection | None = None
 
 
 def _sv_label_postprocessor_for_expression_lane(
@@ -612,6 +614,7 @@ def prepare_replay_plan(
         base_source_correction_op_ids = []
 
     base_expression_source_pair: FinlandExpressionSourcePair | None = None
+    base_expression_structure_projection: ExpressionStructureProjection | None = None
     if expression_lane is not None:
         # Keep the FI operation/metadata source and the exact payload body as
         # separate source artifacts.  A merged FI-document/SV-body XML value
@@ -624,6 +627,12 @@ def prepare_replay_plan(
         )
         payload_tree = expression_lane.normalized_payload_tree(
             base_expression_source_pair.payload_bytes
+        )
+        payload_tree, base_expression_structure_projection = (
+            expression_lane.project_operation_structure_onto_payload(
+                operation_bytes=orig_bytes,
+                payload_tree=payload_tree,
+            )
         )
         payload_body_bytes = etree.tostring(payload_tree, encoding="utf-8")
         label_postprocessor = _sv_label_postprocessor_for_expression_lane(
@@ -750,6 +759,7 @@ def prepare_replay_plan(
         amendment_selection_residuals=tuple(amendment_selection_residuals),
         expression_lane=expression_lane,
         base_expression_source_pair=base_expression_source_pair,
+        base_expression_structure_projection=base_expression_structure_projection,
     )
 
 
@@ -1111,6 +1121,11 @@ def execute_replay_plan(
                 detail={
                     **plan.base_expression_source_pair.as_detail(),
                     "source_role": "base_statute_body_xml",
+                    "structure_projection": (
+                        plan.base_expression_structure_projection.as_detail()
+                        if plan.base_expression_structure_projection is not None
+                        else None
+                    ),
                 },
             )
         )

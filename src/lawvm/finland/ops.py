@@ -185,6 +185,8 @@ _SCOPE_PROVENANCE_TAGS = frozenset(
         "chapter_scope_from_unique_live_section",
         "chapter_scope_from_base_unique_section",
         "chapter_scope_from_base_unique_descendant",
+        "chapter_scope_from_letter_suffix_stem_host",
+        "operation_source_part_scope_without_chapter",
     }
 )
 
@@ -478,6 +480,20 @@ def scope_confidence_from_tags(
             confidence=ScopeResolutionConfidence.INFERRED,
             resolved_chapter=resolved_chapter,
             fallback_reason=SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK,
+        )
+    if "chapter_scope_from_letter_suffix_stem_host" in normalized:
+        return ScopeConfidence(
+            tag="chapter_scope_from_letter_suffix_stem_host",
+            source=ScopeResolutionSource.LIVE_STEM_HOST,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter=resolved_chapter,
+        )
+    if "operation_source_part_scope_without_chapter" in normalized:
+        return ScopeConfidence(
+            tag="operation_source_part_scope_without_chapter",
+            source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+            confidence=ScopeResolutionConfidence.REWRITTEN,
+            resolved_chapter=resolved_chapter,
         )
     if (
         "chapter_scope_from_base_unique_section" in normalized
