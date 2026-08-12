@@ -81,7 +81,6 @@ _CURRENT_DEBT_BASELINE_OVERLAY: dict[str, int] = {
     "src/lawvm/estonia/grafter_parse.py": 1,
     # Legacy raw parses surfaced by the expanded scanner scope.
     "src/lawvm/eu/fmx4_amendment_grammar.py": 1,
-    "src/lawvm/us_federal/amendatory.py": 2,
 }
 
 
@@ -330,16 +329,6 @@ def _load_baseline() -> dict[str, Any]:
 
 
 class TestCorpusXmlParserRatchet:
-    @pytest.mark.xfail(
-        reason=(
-            "Known FI/US corpus-XML frontier: current unwaived sites exceed the reviewed "
-            "baseline in finland/expression_lane.py, frontend_compile.py, source_model.py, "
-            "statute.py, and us_federal/amendatory.py. The UK/title-metadata owners are "
-            "closed; do NOT rebaseline these unrelated increases until their parser owners "
-            "route through parse_corpus_xml."
-        ),
-        strict=False,
-    )
     def test_no_new_unwaived_fromstring_sites(self) -> None:
         baseline = _load_baseline()
         state = scan_corpus_xml_ratchet(_REPO_ROOT)
@@ -414,13 +403,6 @@ class TestCorpusXmlParserRatchet:
                 "ever fall)."
             )
 
-    @pytest.mark.xfail(
-        reason=(
-            "Same reviewed FI/US corpus-XML frontier as test_no_new_unwaived_fromstring_sites; "
-            "the UK owner is closed and its decreases are locked in the baseline."
-        ),
-        strict=False,
-    )
     def test_total_unwaived_matches_baseline_invariant(self) -> None:
         baseline = _load_baseline()
         assert baseline["total_unwaived"] == sum(
