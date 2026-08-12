@@ -46,6 +46,7 @@ from lawvm.core.compile_result import (
     strict_fail_reasons_from_finding_ledger,
 )
 from lawvm.core.elaboration_context import PayloadElaborationContext, ReplayLookups
+from lawvm.core.expression_account import LanguageTag
 from lawvm.core.fire_drill_registry import (
     GuardLivenessDebtEntry,
     RECORDED_DEAD,
@@ -71,7 +72,9 @@ from lawvm.finland.compile_group_scope_recovery import (
 )
 from lawvm.finland.compile_group_surface import BuildGroupSurfaceRequest, build_group_surface
 from lawvm.finland.corpus import get_corpus_store
+from lawvm.finland.expression_lane import FinlandExpressionLane
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
+from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.metadata import get_johtolause
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.apply_loop_state import admit_final_timeline_candidates
@@ -1115,6 +1118,73 @@ def drill_typed_descendant_payload_projection() -> None:
         and finding.detail.get("disposition") == "projected_exact_typed_item_slots"
         for finding in result.findings()
     )
+
+
+def drill_paired_expression_operation_structure_projection() -> None:
+    """ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION reaches the live surface seam."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    operation_xml = b"""
+        <akomaNtoso><act>
+          <preamble><formula><p>muutetaan 17 &#xA7; seuraavasti:</p></formula></preamble>
+          <body><section><num>17 &#xA7;</num><subsection>
+            <intro><p>FI intro</p></intro>
+            <paragraph><num>3)</num><content><p>FI three; 4) FI four;</p></content></paragraph>
+            <paragraph><num>5)</num><content><p>FI five.</p></content></paragraph>
+          </subsection></section></body>
+        </act></akomaNtoso>
+    """
+    payload_xml = b"""
+        <akomaNtoso><act>
+          <preamble><formula name="enactingClause"><p>17 &#xA7; follows</p></formula></preamble>
+          <body><section><num>17 &#xA7;</num><subsection>
+            <intro><p>SV intro</p></intro>
+            <paragraph><num>3)</num><content><p>sv three,</p></content></paragraph>
+            <paragraph><num>4)</num><content><p>sv four,</p></content></paragraph>
+            <paragraph><num>5)</num><content><p>sv five.</p></content></paragraph>
+          </subsection></section></body>
+        </act></akomaNtoso>
+    """
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(operation_xml),
+        source_ref="2011/266",
+        source_bytes=operation_xml,
+        payload_tree=lane.normalized_payload_tree(payload_xml),
+        payload_source_bytes=payload_xml,
+        payload_language=LanguageTag(value="sv"),
+    )
+    operation = AmendmentOp(
+        op_id="guard-liveness/paired-expression-structure-projection",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="17",
+        source_statute="2011/266",
+    )
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[operation],
+            amendment_group_ops=(operation,),
+            target_unit_kind="section",
+            target_norm="17",
+            target_chapter=None,
+            target_part=None,
+            source_model=source_model,
+        )
+    )
+    hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
+    ]
+    assert hits, "paired-expression structure projection did not reach the finding ledger"
+    assert hits[0].detail.get("status") == "proved"
+    assert "fi.expression_payload.embedded_numeric_item.v1" in hits[0].detail.get(
+        "proof_refs", ()
+    )
+    assert result.output.body_ir is not None
+    assert "sv four" in irnode_to_text(result.output.body_ir)
 
 
 def drill_sparse_omission_tail_pruned_from_carrier_compile_surface() -> None:
@@ -5108,6 +5178,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.SPARSE_OMISSION_TAIL_CLAIM": drill_sparse_omission_tail_claim_group_surface,
     "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION": (
         drill_typed_descendant_payload_projection
+    ),
+    "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION": (
+        drill_paired_expression_operation_structure_projection
     ),
     "ELAB.SPARSE_OMISSION_TAIL_PRUNED_FROM_CARRIER": drill_sparse_omission_tail_pruned_from_carrier_compile_surface,
     "ELAB.SPARSE_PLAIN_SUBSECTION_SHELL_CONTINUATION_MERGE": (
