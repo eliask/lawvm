@@ -14,7 +14,9 @@ from lawvm.tools.surface_lints import (
     _LintResult,
     _aggregate,
     _ordered_severity_items,
+    _scan_one,
     _worst_statutes,
+    SurfaceLintFailure,
 )
 
 
@@ -126,3 +128,55 @@ def test_empty_corpus_aggregates_to_zeroes() -> None:
     assert dict(agg.lint_kind_ct) == {}
     assert agg.errored == []
     assert _worst_statutes([], top=5) == []
+
+
+def test_surface_lint_failure_is_bounded_and_serializable() -> None:
+    failure = SurfaceLintFailure("s" * 500, "t" * 200, "d" * 600, "r" * 200)
+
+    assert len(failure.sid) == 200
+    assert len(failure.stage) == 120
+    assert len(failure.detail) == 400
+    assert len(failure.rule_id) == 120
+    assert failure.to_dict()["detail"] == "d" * 400
+
+
+def test_scan_one_retains_body_read_failure(monkeypatch) -> None:
+    import lawvm.tools.surface_lints as mod
+
+    monkeypatch.setattr(mod, "_get_store", lambda: object())
+
+    def _raise(*_args, **_kwargs):
+        raise OSError("body unavailable")
+
+    monkeypatch.setattr(mod, "_read_body", _raise)
+
+    result = _scan_one("2099/1")
+
+    assert result.failure is not None
+    assert result.failure.rule_id == "lawvm_surface_lints_body_read_failed"
+    assert result.failure.stage == "read_body"
+    assert "body unavailable" in result.failure.detail
+
+
+def test_aggregate_retains_typed_failure_witness() -> None:
+    failure = SurfaceLintFailure(
+        sid="4/2004",
+        stage="build_and_lint_graph",
+        detail="ValueError: boom",
+        rule_id="lawvm_surface_lints_graph_failed",
+    )
+    result = _LintResult(
+        sid="4/2004",
+        lint_kind_counts=(),
+        severity_counts=(),
+        node_kind_counts=(),
+        n_lints=0,
+        n_nodes=0,
+        examples=(),
+        error="ValueError: boom",
+        failure=failure,
+    )
+
+    aggregate = _aggregate([result])
+
+    assert aggregate.failure_witnesses == (failure,)

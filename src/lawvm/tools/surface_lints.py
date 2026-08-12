@@ -128,6 +128,30 @@ def _read_body(store, sid: str) -> bytes | None:
 
 
 @dataclass(frozen=True)
+class SurfaceLintFailure:
+    """Bounded witness for one parse-only surface-lint boundary failure."""
+
+    sid: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_surface_lints_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "sid", self.sid[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "sid": self.sid,
+            "rule_id": self.rule_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True)
 class _LintResult:
     sid: str
     # lint_kind -> count over this statute
@@ -142,6 +166,7 @@ class _LintResult:
     examples: tuple[tuple[str, str, str], ...]
     # populated only when the build/lint raised (fail-loud bucket)
     error: str | None = None
+    failure: SurfaceLintFailure | None = None
 
 
 def _scan_one(sid: str) -> _LintResult:
@@ -158,7 +183,15 @@ def _scan_one(sid: str) -> _LintResult:
     store = _get_store()
     try:
         xb = _read_body(store, sid)
-    except Exception:
+    # lawvm-failloud: keep the body-read boundary failure typed alongside the
+    # legacy traceback display; no statute silently leaves the sweep.
+    except Exception as exc:
+        failure = SurfaceLintFailure(
+            sid=sid,
+            stage="read_body",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_surface_lints_body_read_failed",
+        )
         return _LintResult(
             sid=sid,
             lint_kind_counts=(),
@@ -168,6 +201,7 @@ def _scan_one(sid: str) -> _LintResult:
             n_nodes=0,
             examples=(),
             error="read_body: " + traceback.format_exc(limit=2).strip(),
+            failure=failure,
         )
     if not xb:
         # No body available — not an error, just nothing to analyze.
@@ -192,7 +226,15 @@ def _scan_one(sid: str) -> _LintResult:
             eu_registry=eu_registry,
         )
         report = lint_surface_graph(graph)
-    except Exception:
+    # lawvm-failloud: graph/lint failures remain a typed residual in the
+    # report rather than an opaque best-effort skip.
+    except Exception as exc:
+        failure = SurfaceLintFailure(
+            sid=sid,
+            stage="build_and_lint_graph",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_surface_lints_graph_failed",
+        )
         return _LintResult(
             sid=sid,
             lint_kind_counts=(),
@@ -202,6 +244,7 @@ def _scan_one(sid: str) -> _LintResult:
             n_nodes=0,
             examples=(),
             error=traceback.format_exc(limit=4).strip(),
+            failure=failure,
         )
 
     node_kind_ct: collections.Counter[str] = collections.Counter()
@@ -259,6 +302,7 @@ class _Aggregate:
     node_kind_ct: collections.Counter[str]
     errored: list[tuple[str, str]]  # (sid, error)
     results: list[_LintResult]
+    failure_witnesses: tuple[SurfaceLintFailure, ...] = ()
 
 
 def _aggregate(results: list[_LintResult]) -> _Aggregate:
@@ -266,12 +310,15 @@ def _aggregate(results: list[_LintResult]) -> _Aggregate:
     severity_ct: collections.Counter[str] = collections.Counter()
     node_kind_ct: collections.Counter[str] = collections.Counter()
     errored: list[tuple[str, str]] = []
+    failure_witnesses: list[SurfaceLintFailure] = []
     total_lints = 0
     total_nodes = 0
     statutes_with_lints = 0
     for r in results:
         if r.error is not None:
             errored.append((r.sid, r.error))
+            if r.failure is not None:
+                failure_witnesses.append(r.failure)
             continue
         for k, n in r.lint_kind_counts:
             lint_kind_ct[k] += n
@@ -293,6 +340,7 @@ def _aggregate(results: list[_LintResult]) -> _Aggregate:
         node_kind_ct=node_kind_ct,
         errored=errored,
         results=results,
+        failure_witnesses=tuple(failure_witnesses),
     )
 
 
@@ -359,6 +407,9 @@ def run(args) -> None:
             "errored": [
                 {"sid": sid, "error": err} for sid, err in agg.errored[:top]
             ],
+            "failure_witnesses": [
+                failure.to_dict() for failure in agg.failure_witnesses[:top]
+            ],
         }
         json.dump(payload, sys.stdout)
         sys.stdout.write("\n")
@@ -411,6 +462,11 @@ def run(args) -> None:
         for sid, err in agg.errored[:top]:
             first_line = err.splitlines()[-1] if err else err
             print(f"    {sid}: {first_line}")
+        for failure in agg.failure_witnesses[:top]:
+            print(
+                f"    [{failure.rule_id} stage={failure.stage}] "
+                f"{failure.sid}: {failure.detail}"
+            )
 
 
 def main(args) -> None:
