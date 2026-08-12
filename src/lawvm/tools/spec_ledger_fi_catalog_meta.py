@@ -52,6 +52,7 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi.recovery.uncovered_body.part_insert_subtree_johto_bypass": "P",
     "fi.recovery.uncovered_chapter_scaffold": "P",
     "fi.recovery.uncovered_kumotaan": "P",
+    "fi.recovery.payload_free_chapter_replace_child.v1": "P",
     "fi.restructure.renumber_timeline": "S",
     "fi.restructure.relabel_section_snapshot": "P",
     "fi.restructure.chapter_part_move_timeline": "S",
@@ -185,7 +186,6 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi_flat_body_insert_scope_from_bracketing_live_siblings": "P",
     "fi_flat_body_insert_scope_from_base_family_continuation": "P",
     "fi_flat_body_replace_scope_from_live_section_gap": "P",
-    "fi.timeline.exact_subitem_node_projection.v1": "P",
 }
 
 
@@ -213,6 +213,7 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi.recovery.uncovered_body.part_insert_subtree_johto_bypass": "An oracle triple where a part-payload section materialized by this bypass is absent from (or misplaced in) the consolidated part.",
     "fi.recovery.uncovered_chapter_scaffold": "An oracle triple where the synthesized chapter scaffold hosts sections at a chapter the consolidated text does not show.",
     "fi.recovery.uncovered_kumotaan": "An oracle triple where the recovered kumotaan repeal removed a provision still present in the consolidated text.",
+    "fi.recovery.payload_free_chapter_replace_child.v1": "An oracle triple where payload-free chapter replacement recovery emits a child replacement at the wrong chapter, or changes a sibling not covered by the source-owned chapter payload.",
     "fi.restructure.renumber_timeline": "An oracle triple where a migration-event RENUMBER fired but the old address is still live (not tombstoned) in the consolidated text.",
     "fi.restructure.relabel_section_snapshot": "A rate of oracle triples where the post-relabel snapshot materialized a body at a path the consolidated text does not carry, exceeding tolerance.",
     "fi.restructure.chapter_part_move_timeline": "An oracle triple where a chapter moved under a new part is not preserved (old address kept or new address missing) in the consolidated text.",
@@ -335,5 +336,4 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi_flat_body_insert_scope_from_bracketing_live_siblings": "An oracle triple where the chapter inferred from bracketing siblings differs from the consolidated placement of the inserted section.",
     "fi_flat_body_insert_scope_from_base_family_continuation": "An oracle triple where the label-family chapter inherited by the lettered-suffix insert differs from the consolidated placement.",
     "fi_flat_body_replace_scope_from_live_section_gap": "An oracle triple where the gap-inferred chapter differs from the consolidated placement of the replaced section.",
-    "fi.timeline.exact_subitem_node_projection.v1": "An oracle triple where an exact subitem projection emits a subitem at the wrong target or with content not proved by the landed write.",
 }

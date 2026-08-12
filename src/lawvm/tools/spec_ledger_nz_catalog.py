@@ -1299,11 +1299,6 @@ _EXTRA_NZ_RULE_SPECS: Dict[str, str] = {
         "nz_api_v0_version_detail source-lane tag with the `_http_error` suffix, distinguishing the "
         "fetcher-failure lane from the source-lane-flavour lane (§1.10)."
     ),
-    "nz_chain_replay_archived_base_version_unavailable": (
-        "A chain-replay step whose required archived base version is unavailable is a typed "
-        "non-authorizing residual; replay withholds the step rather than reconstructing a base "
-        "from an unproved current surface."
-    ),
 }
 
 

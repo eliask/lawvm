@@ -388,10 +388,6 @@ _FI_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
         "An exact heading-node timeline row is projected only from the source-owned "
         "heading payload and its exact landed-write proof."
     ),
-    "fi.timeline.exact_subitem_node_projection.v1": (
-        "An exact subitem timeline row is projected only from the source-owned "
-        "subitem payload and its exact landed-write proof."
-    ),
     "fi.timeline.exact_subparagraph_recovery_projection.v1": (
         "A sparse recovered subparagraph is projected as a timeline row only when its "
         "exact target, payload, and parent write delta are independently proved."
