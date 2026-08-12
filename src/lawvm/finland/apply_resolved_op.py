@@ -545,7 +545,9 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
         raise TypeError("ordinary A3 member has the wrong exact type")
     prepared_attempt: FiSectionResolverAttempt | None = None
 
-    def reject(code: FiOrdinaryApplySubjectCrosswalkCode, detail: str) -> tuple[
+    def emit_rejection(
+        code: FiOrdinaryApplySubjectCrosswalkCode, detail: str
+    ) -> tuple[
         ApplyResolvedOpRequest, FiSectionResolverAttempt | None
     ]:
         nonlocal prepared_attempt
@@ -584,7 +586,7 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
         )
 
     if request.rop.intent is None:
-        return reject(
+        return emit_rejection(
             FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
             "live apply operation has no canonical typed intent",
         )
@@ -604,32 +606,32 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
             migration_ledger=request.migration_ledger,
         )
     except (TypeError, ValueError, RuntimeError) as error:
-        return reject(
+        return emit_rejection(
             FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
             f"apply-owned resolver preparation failed: {error}",
         )
     except Exception as error:
-        return reject(
+        return emit_rejection(
             FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
             "apply-owned resolver preparation raised an unexpected "
             f"{type(error).__name__}: {error}",
         )
     attempt = preparation.attempt
     if type(attempt) is not FiSectionResolverAttempt:
-        return reject(
+        return emit_rejection(
             FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
             "apply-owned resolver did not emit an exact typed attempt",
         )
     prepared_attempt = attempt
 
     if attempt.binding is None:
-        return reject(
+        return emit_rejection(
             FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
             attempt.rejection_diagnostic,
         )
     binding = attempt.binding
     if binding.target_path is None or request.rop.resolved_target_address is None:
-        return reject(
+        return emit_rejection(
             FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
             "ordinary A5 resolver binding has no exact target path",
         )
@@ -661,7 +663,7 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
             tuple(request.rop.resolved_target_address.path),
         )
         if target_equivalence is None:
-            return reject(
+            return emit_rejection(
                 FiOrdinaryApplySubjectCrosswalkCode.TARGET_EQUIVALENCE_MISMATCH,
                 "ordinary A5 resolver target is not equivalent to the live legal target",
             )
@@ -678,12 +680,12 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
             before_state=ImmutableIRStateSnapshot(exclusively_owned_root=request.state.ir),
         )
     except (TypeError, ValueError, RuntimeError) as error:
-        return reject(
+        return emit_rejection(
             FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
             f"apply-owned crosswalk construction failed: {error}",
         )
     except Exception as error:
-        return reject(
+        return emit_rejection(
             FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
             "apply-owned crosswalk construction raised an unexpected "
             f"{type(error).__name__}: {error}",
@@ -702,7 +704,7 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
             attempt,
         )
     if type(crosswalk_result) is not FiOrdinaryApplySubjectCrosswalk:
-        return reject(
+        return emit_rejection(
             FiOrdinaryApplySubjectCrosswalkCode.INPUT_SHAPE_INVALID,
             "ordinary A5 crosswalk builder returned an unknown terminal",
         )
