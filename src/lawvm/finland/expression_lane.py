@@ -26,6 +26,7 @@ import lxml.etree as etree
 
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.source_witness import DigestWitness
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.citation_routing import (
     ExpressionCitationWitness,
     parse_source_citation_tokens,
@@ -666,7 +667,7 @@ def _parse_expression_tree(data: bytes, *, role: str) -> etree._Element:
     """Parse one paired expression and retain a bounded malformed-source witness."""
 
     try:
-        return etree.fromstring(data)
+        return parse_corpus_xml(data)
     except etree.XMLSyntaxError as exc:
         snippet = data.decode("utf-8", errors="replace")[:400]
         raise ExpressionLaneSourceMalformed(
