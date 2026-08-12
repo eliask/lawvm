@@ -51,7 +51,7 @@ def _load_matrix() -> tuple[dict[str, object], tuple[MutationRow, ...]]:
     assert fields.get("kernel_family") == "fi_he_reference_lowering"
     assert fields.get("production_owner") == "src/lawvm/finland/he_independent_lowering.py"
     assert fields.get("authority") == "observation_only"
-    assert fields.get("unique_kill_status") == "not_measured"
+    assert fields.get("unique_kill_status") == "measured"
     raw_rows = fields.get("rows")
     assert isinstance(raw_rows, list)
     rows: list[MutationRow] = []

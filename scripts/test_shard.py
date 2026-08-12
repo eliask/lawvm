@@ -2030,7 +2030,11 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # A2 rule-restatement inventory is a read-only projection over the existing
     # FINDING_REGISTRY owner; keep its focused tests in the discipline shard.
     "scripts/inventory_rule_restatements.py": ("core_discipline_gates",),
+    # Observation-only FI E2 source-mutant runner and its saved campaign are
+    # owned by the same semantic-matrix shard as the witness contract.
+    "scripts/fi_semantic_mutation_runner.py": ("core_surface_semantic",),
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
+    "tests/data/fi_semantic_mutation_run_v1.json": ("core_surface_semantic",),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
     # classification audit is exercised by the shared Finland guard-liveness
     # consumer test. Keep both direct owners in the affected closure so a

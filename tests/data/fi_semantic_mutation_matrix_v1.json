@@ -4,7 +4,7 @@
   "kernel_family": "fi_he_reference_lowering",
   "production_owner": "src/lawvm/finland/he_independent_lowering.py",
   "authority": "observation_only",
-  "unique_kill_status": "not_measured",
+  "unique_kill_status": "measured",
   "rows": [
     {
       "mutant_id": "fi_he_action_family_conversion",
@@ -65,7 +65,7 @@
       "mutant_id": "fi_he_residual_discard",
       "meaning": "discard an unrepresentable structural target instead of retaining a typed residual",
       "scope": "independent_lowering",
-      "witness_test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unrepresentable_structural_target_is_typed_residual",
+      "witness_test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness",
       "classification": "killed",
       "kill_signal": "unsupported_target_granularity residual",
       "production_entrypoint": "lower_xml_reference_for_proposals",
