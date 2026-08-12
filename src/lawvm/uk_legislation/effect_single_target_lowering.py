@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Optional, Protocol, Sequence
 
 from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.timeline_addresses import legal_address_identity_token, legal_address_prefix
 from lawvm.uk_legislation.canonicalize import uk_is_schedule_address
@@ -79,12 +80,14 @@ from lawvm.uk_legislation.source_amendment_program_fragments import (
     reject_amendment_program_inserted_parent_structural_insert,
 )
 from lawvm.uk_legislation.source_definition_fragments import (
+    UK_SOURCE_COMPLETE_SECTION_PAYLOAD_STRUCTURAL_RULE_ID,
     parse_uk_appropriate_place_definition_entry,
     lower_metadata_pseudo_definition_entry_insertions,
     lower_metadata_pseudo_definition_entry_range_insertions,
     lower_metadata_pseudo_definition_child_substitution,
     lower_source_carried_definition_child_at_end_insert,
     lower_source_carried_definition_child_text_omission,
+    _looks_like_complete_section_payload,
     source_definition_entry_text_fragments,
 )
 from lawvm.uk_legislation.source_definition_context import (
@@ -418,6 +421,29 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         source_root=ctx.source_root,
         extracted_el=extracted_el,
     )
+    complete_section_source_text = ctx.lowering_extracted_text or extracted_text or ""
+    if _looks_like_complete_section_payload(complete_section_source_text):
+        _append_uk_effect_lowering_observation(
+            lowering_rejections_out,
+            rule_id=UK_SOURCE_COMPLETE_SECTION_PAYLOAD_STRUCTURAL_RULE_ID,
+            family="source_context_elaboration",
+            reason_code="complete_section_payload_kept_structural",
+            reason=(
+                "The extracted source child carries a complete numbered section "
+                "payload; it remains owned by structural replacement even when a "
+                "nearby parent definition formula could otherwise attract it into "
+                "the leaf definition-entry lane."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=complete_section_source_text,
+            detail={
+                "target": legal_address_identity_token(target),
+                "source_shape": "complete_numbered_section_payload",
+                "strict_disposition": "record",
+                "quirks_disposition": QuirksDisposition.RECORD,
+            },
+        )
     if crossheading_compound_heading_text is not None:
         target_ops.append(
             build_crossheading_compound_heading_op(

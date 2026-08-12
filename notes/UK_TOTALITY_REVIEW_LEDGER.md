@@ -3027,3 +3027,43 @@ Evidence and gates:
 This closes the UK apply-account composition seam (R9a evidence ownership); it
 does not certify oracle agreement, reconstruct missing historical preimages, or
 promote the account into replay authority.
+
+### v374 UK complete-section ownership and flat definition-entry replay (2026-08-13)
+
+The archived ``ukpga/2007/11`` filing-date witness exposed a two-stage ownership
+gap in the TMA 1970 section 93 chain.  The preceding Finance Act 1994 whole-section
+payload contained definition-like ``means`` clauses and could be misclassified as
+a leaf definition fragment; the later source-named ``filing date`` patch then
+encountered an enacted subsection whose definition list is carried as flat
+paragraph text.  The first failure hid section 93 from later replay, while the
+second left a deterministic text patch unresolved even when the explicit parent
+was present.
+
+The source/lowering waist now recognizes a bounded heading/section-number/
+numbered-clause witness and records ``uk_effect_source_complete_section_payload_structural``
+before retaining the payload as a structural section replacement.  Replay admits
+``TEXT_DEFINITION_ENTRY_`` against a source-marked flat definition parent only
+when the typed selector proves one unique live preimage.  A bounded drafting
+article variant (``filing date`` → ``the filing date``) is likewise admitted only
+under that uniqueness proof and emits
+``uk_replay_definition_entry_article_normalized``; ambiguous article variants
+remain a blocking ``uk_replay_definition_entry_shape_gap``.
+
+The real Finance Act 1994/2007 prefix now emits the complete-section ownership
+record, lands the filing-date rewrite against subsection 93(10), and records the
+flat-parent and article recoveries without a blocking shape gap.  The regression
+checks the source-marked parent, exact replacement text, and conservative final
+repeal lane; synthetic tests cover the structural classifier, unique article
+variant, and ambiguous production-path withholding.
+
+Evidence and gates:
+
+- archive-backed section-chain regression: 1 passed;
+- source-definition/replay focused witnesses and ambiguity guard: passed;
+- UK spec-ledger/source-adjudication coverage: 388 passed;
+- targeted Ruff, Ty, byte-compile, and diff checks clean under bounded 8 GiB
+  systemd scopes.
+
+This closes the deterministic complete-section/flat-definition ownership family;
+it does not reconstruct missing historical preimages or infer a source-unstated
+definition, and the remaining multi-prior chronology residuals stay visible.

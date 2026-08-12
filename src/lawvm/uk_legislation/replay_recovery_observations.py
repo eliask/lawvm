@@ -57,6 +57,16 @@ UK_REPLAY_RECOVERY_OBSERVATIONS: dict[str, UKReplayRecoveryObservation] = {
         family="definition_entry_predicate_recovery",
         strict_disposition="record",
     ),
+    "uk_replay_definition_entry_article_normalized": UKReplayRecoveryObservation(
+        message=(
+            "UK replay applied a definition-entry text op after admitting the "
+            "bounded drafting-article variant (for example, 'the filing date') "
+            "for the source-named term."
+        ),
+        family="definition_entry_predicate_recovery",
+        strict_disposition="record",
+        source_shape="definition_entry_article_variant",
+    ),
     "uk_replay_definition_entry_orphan_separator_normalized": UKReplayRecoveryObservation(
         message=(
             "UK replay applied definition-entry text op after normalizing "

@@ -23,6 +23,7 @@ from lawvm.uk_legislation.replay_text_apply import (
 )
 from lawvm.uk_legislation.source_definition_fragments import (
     _looks_like_complete_schedule_payload,
+    _looks_like_complete_section_payload,
     source_definition_entry_text_fragments,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
@@ -663,6 +664,21 @@ def test_complete_schedule_payload_stays_structural_not_definition_leaf() -> Non
     )
 
 
+def test_complete_section_payload_stays_structural_not_definition_leaf() -> None:
+    """A numbered section body remains a structural replacement payload."""
+
+    complete_section = (
+        "Failure to make return for income tax and capital gains tax. "
+        "93 1 This section applies where a person has been required to deliver "
+        "a return. 2 The taxpayer shall be liable to a penalty. "
+        "3 If the taxpayer fails to comply, a further penalty may be imposed."
+    )
+    assert _looks_like_complete_section_payload(complete_section)
+    assert not _looks_like_complete_section_payload(
+        '“filing date” means the day mentioned in section 8.'
+    )
+
+
 def test_source_definition_entry_repeal_requires_typed_parent_context() -> None:
     positive_root = _definition_entry_parent_source_root(
         "In Schedule 1 (words and expressions defined)—",
@@ -712,6 +728,42 @@ def test_definition_entry_before_anchor_rewrite_preserves_typed_entry_boundary()
         == '“enactment” means any instrument having effect in the United Kingdom which '
         'includes any retained direct EU legislation but does not include retained EU law.'
     )
+
+
+def test_definition_entry_rewrite_records_unique_drafting_article_variant() -> None:
+    rewritten = _rewrite_definition_entry_text(
+        '“the filing date” means the day mentioned in section 8; '
+        '“other” means another thing.',
+        term="filing date",
+        replacement="the day fixed by section 8(1A)",
+        allow_punctuation_spacing=False,
+        allow_word_punctuation_elision=False,
+    )
+
+    assert rewritten.applied
+    assert rewritten.text.startswith("the day fixed by section 8(1A)")
+    assert '“other” means another thing.' in rewritten.text
+    assert rewritten.recovery_rule_ids == (
+        "uk_replay_definition_entry_article_normalized",
+    )
+
+
+def test_definition_entry_rewrite_rejects_ambiguous_drafting_article_variants() -> None:
+    original = (
+        '“the filing date” means the first day; '
+        '“the filing date” means the second day;'
+    )
+    rewritten = _rewrite_definition_entry_text(
+        original,
+        term="filing date",
+        replacement="NEW",
+        allow_punctuation_spacing=False,
+        allow_word_punctuation_elision=False,
+    )
+
+    assert not rewritten.applied
+    assert rewritten.text == original
+    assert rewritten.recovery_rule_ids == ()
 
 
 def test_definition_entry_rewrite_handles_quoted_alias_group_and_negative_predicate() -> None:

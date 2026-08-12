@@ -1728,6 +1728,44 @@ def _looks_like_complete_schedule_payload(text: str) -> bool:
     )
 
 
+def _looks_like_complete_section_payload(text: str) -> bool:
+    """Keep a complete numbered section in the structural payload lane.
+
+    A ``BlockAmendment`` child can carry the replacement body for a whole
+    section while a nearby parent contains a definition-entry instruction.
+    The child text may therefore look like a quoted ``means`` definition to
+    the source-context classifier even though it owns the section node.  A
+    heading, section number, and several numbered clauses are a deliberately
+    narrow witness for that shape; leaf definition payloads do not satisfy the
+    heading/numbered-clause sequence and remain eligible for the definition
+    recognizer.
+    """
+
+    normalized = " ".join((text or "").split()).strip()
+    if len(normalized) < 120:
+        return False
+    if re.match(
+        r"^.{3,180}?\.\s+[0-9]+[A-Za-z]?\s+1\s+(?=[A-Z])",
+        normalized,
+        flags=re.S,
+    ) is None:
+        return False
+    numbered_clause_count = len(
+        re.findall(
+            r"(?:^|[.;])\s*(?:[0-9]+[A-Za-z]?\s+)?"
+            r"[0-9]+[A-Za-z]?\s+(?=[A-Z])",
+            normalized,
+            flags=re.S,
+        )
+    )
+    return numbered_clause_count >= 3
+
+
+UK_SOURCE_COMPLETE_SECTION_PAYLOAD_STRUCTURAL_RULE_ID = (
+    "uk_effect_source_complete_section_payload_structural"
+)
+
+
 def _normalize_trailing_double_comma(text: str) -> str:
     """Normalize source payloads ending in a duplicated comma without regex backtracking."""
     stripped = text.rstrip()
@@ -2408,7 +2446,9 @@ def _fragment_substitution_source_carried_definition_entry_insert(
     # Do this gate before the source-context ancestor walk: that walk may find
     # an unrelated neighbouring definition formula and would otherwise smuggle
     # a whole schedule through a leaf text selector.
-    if _looks_like_complete_schedule_payload(inserted):
+    if _looks_like_complete_schedule_payload(inserted) or _looks_like_complete_section_payload(
+        inserted
+    ):
         return None
     if not inserted or not _looks_like_definition_entry_payload(inserted):
         deictic_fragment = _source_carried_deictic_definition_entry_insert(
@@ -2473,7 +2513,9 @@ def _fragment_substitution_source_carried_definition_entry_substitution(
     # Whole-schedule substitutions are complete structural payloads.  They
     # must not be reduced to a definition-entry text selector merely because
     # the replacement schedule happens to contain quoted ``means`` clauses.
-    if _looks_like_complete_schedule_payload(replacement):
+    if _looks_like_complete_schedule_payload(
+        replacement
+    ) or _looks_like_complete_section_payload(replacement):
         return None
     if not replacement or not _looks_like_definition_entry_payload(
         replacement,

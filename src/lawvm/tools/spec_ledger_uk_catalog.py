@@ -614,8 +614,12 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A source clause that inserts a definition payload before a named entry lowers to the named-entry text boundary and preserves the payload as a typed insertion rather than an arbitrary schedule prepend.",
     "uk_effect_source_definition_entry_repeal":
         "A source clause that omits one or more named definition entries lowers each term to a typed whole-entry text selector, preserving the schedule and unrelated definitions.",
+    "uk_effect_source_complete_section_payload_structural":
+        "A complete numbered section payload remains owned by structural replacement even when nearby source text contains definition-like means clauses; the ownership is recorded during lowering.",
     "uk_replay_definition_entry_flat_target_recovered":
-        "When a source-named schedule definition entry is absent as a typed child but its explicit schedule parent exists, replay may recover to that parent only for a typed definition selector and must declare the recovered physical boundary.",
+        "When a source-named definition entry is carried as flat text under its explicit source-marked parent (including a Schedule parent), replay may recover to that parent only for a typed definition selector and must declare the recovered physical boundary.",
+    "uk_replay_definition_entry_article_normalized":
+        "A source-named definition entry may match the enacted drafting-article variant (for example, 'the filing date') only when the typed entry selector yields one unique live preimage; the recovery is recorded.",
     "uk_replay_schedule_partition_transparent_schedule_entry_resolved":
         "A logical Schedule definition-entry target resolves through only the enacted Part/crossheading wrappers that carry its typed source-marked schedule_entry, preserving the exact logical address and recording the physical carrier.",
     "uk_replay_text_match_quote_shape_normalized":

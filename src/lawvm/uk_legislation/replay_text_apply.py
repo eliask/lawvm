@@ -577,6 +577,58 @@ def _definition_term_pattern(
     )
 
 
+def _definition_entry_term_candidates(term: str) -> tuple[tuple[str, bool], ...]:
+    """Return exact definition terms plus a bounded article variant.
+
+    Source amendments sometimes name ``filing date`` while the enacted
+    definition carries the drafting article ``the filing date``.  The variant
+    is admitted only as a unique typed definition-entry candidate; it is not a
+    general text search fallback.
+    """
+
+    cleaned = " ".join(str(term or "").split())
+    if not cleaned:
+        return ()
+    candidates: list[tuple[str, bool]] = [(cleaned, False)]
+    for variant in _uk_definition_term_lexical_variants(cleaned):
+        candidates.append((variant, True))
+    if cleaned.casefold().startswith("the "):
+        candidates.append((cleaned[4:].strip(), True))
+    else:
+        candidates.append((f"the {cleaned}", True))
+    return tuple(dict.fromkeys(candidates))
+
+
+@lru_cache(maxsize=256)
+def _compile_definition_entry_rewrite_pattern(
+    term: str,
+    allow_punctuation_spacing: bool,
+    allow_word_punctuation_elision: bool,
+) -> re.Pattern[str]:
+    """Cache the bounded definition-entry rewrite grammar per typed term."""
+
+    term_pattern = _text_patch_pattern(
+        term,
+        allow_punctuation_spacing=allow_punctuation_spacing,
+        allow_word_punctuation_elision=allow_word_punctuation_elision,
+    )
+    return re.compile(
+        rf"""
+        (?P<prefix>(?:^|[;\.:\u2014]\s*,?\s*))
+        \s*
+        [“"'\u2018]?\s*{term_pattern}\s*[”"'\u2019]?
+        (?:\s*\([^;]*?\))*
+        (?:\s*,\s*[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019]
+            (?:\s*\([^;]*?\))?)*
+        (?:\s+(?:and|or)\s+[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
+        (?P<qualifier>\s*,\s*[^;]{{1,240}}?\s*,)?
+        \s+
+        (?P<predicate>{_UK_DEFINITION_PREDICATE_PATTERN})\b
+        """,
+        flags=re.I | re.S | re.X,
+    )
+
+
 def _compile_definition_entry_start_pattern(
     term: str,
     *,
@@ -1145,30 +1197,21 @@ def _rewrite_definition_entry_text(
     allow_punctuation_spacing: bool,
     allow_word_punctuation_elision: bool,
 ) -> DefinitionTextRewriteResult:
-    term_pattern = _text_patch_pattern(
-        term,
-        allow_punctuation_spacing=allow_punctuation_spacing,
-        allow_word_punctuation_elision=allow_word_punctuation_elision,
-    )
-    definition_pattern = re.compile(
-        rf"""
-        (?P<prefix>(?:^|[;\.:\u2014]\s*,?\s*))
-        \s*
-        [“"'\u2018]?\s*{term_pattern}\s*[”"'\u2019]?
-        (?:\s*\([^;]*?\))*
-        (?:\s*,\s*[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019]
-            (?:\s*\([^;]*?\))?)*
-        (?:\s+(?:and|or)\s+[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
-        (?P<qualifier>\s*,\s*[^;]{{1,240}}?\s*,)?
-        \s+
-        (?P<predicate>{_UK_DEFINITION_PREDICATE_PATTERN})\b
-        """,
-        flags=re.I | re.S | re.X,
-    )
-    matches = list(definition_pattern.finditer(text))
-    if len(matches) != 1:
+    match: re.Match[str] | None = None
+    recovered_article = False
+    for candidate_term, is_recovery in _definition_entry_term_candidates(term):
+        definition_pattern = _compile_definition_entry_rewrite_pattern(
+            candidate_term,
+            allow_punctuation_spacing,
+            allow_word_punctuation_elision,
+        )
+        matches = list(definition_pattern.finditer(text))
+        if len(matches) == 1:
+            match = matches[0]
+            recovered_article = is_recovery
+            break
+    if match is None:
         return DefinitionTextRewriteResult(text, False, ())
-    match = matches[0]
     next_definition = _UK_NEXT_DEFINITION_PATTERN.search(text, match.end())
     if next_definition is not None:
         entry_end = next_definition.start() + 1
@@ -1206,6 +1249,8 @@ def _rewrite_definition_entry_text(
         recovery_rule_ids.append("uk_replay_definition_entry_qualifier_phrase_normalized")
     if used_orphan_separator:
         recovery_rule_ids.append("uk_replay_definition_entry_orphan_separator_normalized")
+    if recovered_article:
+        recovery_rule_ids.append("uk_replay_definition_entry_article_normalized")
     return DefinitionTextRewriteResult(
         " ".join(new_text.split()).strip(),
         True,

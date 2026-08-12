@@ -94,6 +94,9 @@ if TYPE_CHECKING:
 
 _UK_REPLAY_TABLE_ENTRY_INLINE_UNRESOLVED_RULE_ID = "uk_replay_table_entry_inline_text_insertion_unresolved"
 _UK_REPLAY_TABLE_ENTRY_INLINE_PREIMAGE_GAP_RULE_ID = "uk_replay_table_entry_inline_text_preimage_gap"
+_UK_REPLAY_DEFINITION_ENTRY_FLAT_TARGET_RECOVERED_RULE_ID = (
+    "uk_replay_definition_entry_flat_target_recovered"
+)
 UK_REPLAY_TEXT_MATCH_QUOTE_SHAPE_NORMALIZED_RULE_ID = (
     "uk_replay_text_match_quote_shape_normalized"
 )
@@ -1355,14 +1358,64 @@ class UKReplayTextActionApplyMixin:
                     recovery_rule_ids_out=recovery_rule_ids,
                 )
             else:
-                allow_flat_definition_entry_parent = (
-                    text_patch.selector.match_text.startswith("TEXT_BEFORE_DEFINITION_")
-                    and len(target.path) >= 2
-                    and str(target.path[-1][0]).casefold() == "schedule_entry"
-                    and str(node.kind.value if isinstance(node.kind, IRNodeKind) else node.kind).casefold()
-                    == "schedule"
-                    and str(target.root or "").casefold() == UK_SUPPLEMENTS_ROOT.casefold()
+                source_marked_flat_definition_parent = (
+                    text_patch.selector.match_text.startswith(
+                        "TEXT_DEFINITION_ENTRY_"
+                    )
+                    and bool(node.children)
+                    and str(
+                        node.attrs.get("source_definition_list_class") or ""
+                    ).casefold()
+                    == "definition"
+                    and bool(target.path)
+                    and str(target.path[-1][0]).casefold()
+                    in {"section", "subsection"}
                 )
+                allow_flat_definition_entry_parent = (
+                    (
+                        text_patch.selector.match_text.startswith(
+                            "TEXT_BEFORE_DEFINITION_"
+                        )
+                        and len(target.path) >= 2
+                        and str(target.path[-1][0]).casefold() == "schedule_entry"
+                        and str(
+                            node.kind.value
+                            if isinstance(node.kind, IRNodeKind)
+                            else node.kind
+                        ).casefold()
+                        == "schedule"
+                        and str(target.root or "").casefold()
+                        == UK_SUPPLEMENTS_ROOT.casefold()
+                    )
+                    or source_marked_flat_definition_parent
+                )
+                if source_marked_flat_definition_parent:
+                    _append_uk_replay_adjudication(
+                        self.adjudications_out,
+                        kind=_UK_REPLAY_DEFINITION_ENTRY_FLAT_TARGET_RECOVERED_RULE_ID,
+                        message=(
+                            "UK replay recovered a source-named definition entry "
+                            "against its explicit source-marked flat definition "
+                            "parent; the typed selector still proves one live "
+                            "definition preimage."
+                        ),
+                        op=op,
+                        detail={
+                            **uk_replay_recovery_action_target_detail(
+                                op,
+                                target,
+                                family="target_resolution_recovery",
+                                recovery_target=legal_address_identity_token(target),
+                                source_shape="flat_definition_list_parent",
+                            ),
+                            "source_definition_term": text_patch.selector.match_text[
+                                len("TEXT_DEFINITION_ENTRY_") :
+                            ].strip(),
+                            "selector": text_patch.selector.match_text,
+                            "strict_disposition": "record",
+                            "quirks_disposition": QuirksDisposition.APPLY,
+                        },
+                    )
                 node, applied = self._apply_text_replace_on_subtree(
                     node,
                     text_patch.selector.match_text,

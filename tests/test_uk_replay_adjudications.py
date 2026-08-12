@@ -12467,6 +12467,78 @@ def test_executor_applies_before_definition_insert_to_flat_definition_entry() ->
     assert adjudications[1].detail["source_shape"] == "flat_definition_text_selector"
 
 
+def test_executor_withholds_ambiguous_article_variant_definition_entry() -> None:
+    """A non-unique drafting-article candidate remains a blocking shape gap."""
+
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/1970/9",
+        title="Taxes Management Act 1970",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="93",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="10",
+                            text="In this section—",
+                            attrs={
+                                "source_definition_list_class": "Definition",
+                            },
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    text='“the filing date” means the first day;',
+                                ),
+                                IRNode(
+                                    kind=IRNodeKind.PARAGRAPH,
+                                    text='“the filing date” means the second day;',
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+    original = executor.statute.body.children[0].children[0]
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_definition_entry_ambiguous_article_variant",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(
+                path=(("section", "93"), ("subsection", "10")),
+            ),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text="TEXT_DEFINITION_ENTRY_filing date",
+                    occurrence=0,
+                ),
+                replacement="NEW",
+            ),
+            source=_source(),
+        )
+    )
+
+    live = executor.statute.body.children[0].children[0]
+    assert live == original
+    shape_gaps = [
+        item
+        for item in adjudications
+        if item.kind == "uk_replay_definition_entry_shape_gap"
+    ]
+    assert len(shape_gaps) == 1
+    assert shape_gaps[0].blocking is True
+
+
 def test_executor_records_definition_anchor_education_lexical_variant_recovery() -> None:
     adjudications: list[CompileAdjudication] = []
     statute = IRStatute(

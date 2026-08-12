@@ -635,9 +635,10 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_definition_anchor_parenthetical_translation_normalized",
         "uk_replay_definition_anchor_qualifier_phrase_normalized",
         "uk_replay_definition_entry_already_absent_observed",
+        "uk_replay_definition_entry_article_normalized",
         # A typed definition-entry selector may be replayed against its
-        # explicit schedule parent when the enacted IR carries the entry as
-        # flat text.  This is witnessed target-resolution recovery, not an
+        # explicit source-marked parent when the enacted IR carries the entry
+        # as flat text.  This is witnessed target-resolution recovery, not an
         # unresolved/unknown adjudication; the selector still proves its
         # unique text preimage at the replay waist.
         "uk_replay_definition_entry_flat_target_recovered",
