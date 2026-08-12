@@ -242,6 +242,35 @@ def _synthetic_plaw(section_body: str) -> bytes:
     ).encode("utf-8")
 
 
+def test_amendatory_xml_boundary_does_not_expand_entities_into_statute_identity():
+    """The production lowerer must not let an XML entity become source metadata.
+
+    This drives the actual ``lower_plaw_amendatory`` path rather than testing the
+    shared parser in isolation.  With the old stdlib parser, ``&leaked;`` became
+    ``LEAK`` and changed the derived Public Law id; the hardened source waist
+    leaves the unresolved entity outside the projected semantic tree.
+    """
+    data = (
+        f'<!DOCTYPE lawDoc [<!ENTITY leaked "LEAK">]>'
+        f'<lawDoc xmlns="{_USLM_NS}">'
+        "<meta><congress>&leaked;</congress><docNumber>900</docNumber>"
+        "<approvedDate>2020-01-01</approvedDate></meta><main /></lawDoc>"
+    ).encode("utf-8")
+
+    report = lower_plaw_amendatory(data)
+
+    assert report.statute_id == "PL ?-?"
+    assert "LEAK" not in repr(report)
+    root = us_amendatory._parse_uslm_xml(data)
+    assert root.findtext(".//u:meta/u:congress", namespaces={"u": _USLM_NS}) == ""
+
+
+def test_amendatory_xml_boundary_preserves_fail_loud_parse_errors():
+    """Malformed Public Law XML remains a typed parse failure at the boundary."""
+    with pytest.raises(ET.ParseError):
+        lower_plaw_amendatory(f'<lawDoc xmlns="{_USLM_NS}">'.encode("utf-8"))
+
+
 def _canonical_archive_available() -> bool:
     root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
     if not root:

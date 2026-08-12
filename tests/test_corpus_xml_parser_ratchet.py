@@ -82,7 +82,6 @@ _CURRENT_DEBT_BASELINE_OVERLAY: dict[str, int] = {
     # Legacy raw parses surfaced by the expanded scanner scope.
     "src/lawvm/eu/fmx4_amendment_grammar.py": 1,
     "src/lawvm/uk_legislation/uk_amendment_replay.py": 1,
-    "src/lawvm/us_federal/amendatory.py": 2,
 }
 
 

@@ -39,6 +39,8 @@ from enum import StrEnum
 from functools import lru_cache
 from typing import Any, Iterable, List, Literal, Mapping, assert_never
 
+from lxml import etree as LET
+
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -62,9 +64,43 @@ from lawvm.core.provenance import (
 )
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.core.xml_parse import parse_corpus_xml
 
 USLM_NS = "http://schemas.gpo.gov/xml/uslm"
 _NS = {"u": USLM_NS}
+
+
+def _parse_uslm_xml(data: bytes) -> ET.Element:
+    """Parse Public Law USLM through the hardened XML waist.
+
+    The amendatory recognizers intentionally retain the stdlib ElementTree
+    surface, including its element-identity checks and ``ET.ParseError`` API.
+    Projecting the hardened lxml tree into that local surface carries only
+    source structure and text; it does not authorize an operation or
+    reinterpret a clause.  Unresolved entity nodes are omitted just as the
+    stdlib parser omits comments and processing instructions, so untrusted
+    entity declarations can never enter the semantic text plane.
+    """
+    try:
+        source_root = parse_corpus_xml(data)
+    except LET.XMLSyntaxError as exc:
+        # Preserve the historical public exception type while keeping the
+        # source parser fail-loud and hardened at the XML boundary.
+        raise ET.ParseError(str(exc)) from exc
+
+    def project(node: LET._Element) -> ET.Element:
+        projected = ET.Element(node.tag, dict(node.attrib))
+        projected.text = node.text
+        projected.tail = node.tail
+        for child in node:
+            # lxml represents comments, processing instructions, and unresolved
+            # entity references with non-string tags; stdlib ElementTree's
+            # default parser does not retain those nodes in the source tree.
+            if isinstance(child.tag, str):
+                projected.append(project(child))
+        return projected
+
+    return project(source_root)
 
 # ---------------------------------------------------------------------------
 # Witness rule ids (stable). Each lowered family carries its own id; the single
@@ -1567,7 +1603,7 @@ def extract_cross_act_effective_date_references(data: bytes) -> tuple[tuple[str,
     Quoted statutory payloads are excluded from the scan, so a phrase inside new
     law text cannot become a temporal scope for the enclosing amendment.
     """
-    root = ET.fromstring(data)
+    root = _parse_uslm_xml(data)
     main = root.find(".//u:main", _NS)
     if main is None:
         return ()
@@ -1593,7 +1629,7 @@ def extract_public_law_title_effective_date(data: bytes, *, title_token: str) ->
     dates are treated as ambiguous and return ``""`` rather than being ordered by
     XML position.
     """
-    root = ET.fromstring(data)
+    root = _parse_uslm_xml(data)
     wanted = title_token.strip().upper()
     dates: set[str] = set()
     for title in root.findall(".//u:title", _NS):
@@ -1759,7 +1795,7 @@ def _plaw_usc_title_scope(root: ET.Element) -> str:
     the scope ambiguous and returns "", refusing the fallback.
 
     Accepts the already-parsed PLAW root (``lower_plaw_amendatory`` parses the data
-    once via ``ET.fromstring`` before this helper is reached).  Re-parsing ``data``
+    once via ``_parse_uslm_xml`` before this helper is reached).  Re-parsing ``data``
     here would re-raise the same ``ET.ParseError`` and mask it behind a silent ``""``
     return — an invariant-masking broad catch (AGENTS.md §1.10).  By taking the
     parsed root we never reach the catch path: malformed XML fails loudly at the
@@ -18002,7 +18038,7 @@ def _unique_byte_run_body_records(
         candidate_clause_tuple = unique_clauses
     if root is None:
         try:
-            root = ET.fromstring(raw_bytes)
+            root = _parse_uslm_xml(raw_bytes)
         except ET.ParseError:
             return bodies
     # Collect the deduplicated, document-order flattened element bodies, then let
@@ -18364,7 +18400,7 @@ def lower_plaw_amendatory(
     _parsed_root: ET.Element | None = None,
 ) -> USAmendatoryReport:
     """Lower one Public Law's USLM amendatory text into candidate operations."""
-    root = _parsed_root if _parsed_root is not None else ET.fromstring(data)
+    root = _parsed_root if _parsed_root is not None else _parse_uslm_xml(data)
     congress = (root.findtext(".//u:meta/u:congress", namespaces=_NS) or "").strip()
     docnum = (root.findtext(".//u:meta/u:docNumber", namespaces=_NS) or "").strip()
     approved = (root.findtext(".//u:meta/u:approvedDate", namespaces=_NS) or "").strip()
