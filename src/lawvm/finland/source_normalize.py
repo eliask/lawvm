@@ -6110,29 +6110,46 @@ def _strip_native_source_positional_witnesses(
 
 @dataclass(frozen=True, slots=True)
 class FIProjectionMarkerStripResult:
-    """One publication projection plus the marker classes it removed."""
+    """One publication projection plus the marker classes it removed.
+
+    Native positional witnesses and paired-expression structure markers are
+    independent source/elaboration carriers.  The result keeps their
+    dispositions distinct so timeline evidence can retain the existing rule
+    ids, while allowing a publication caller to traverse one immutable IR
+    tree once instead of applying two equivalent structural projections.
+    """
 
     node: IRNode
     native_changed: bool
     expression_changed: bool
 
 
-@dataclass(frozen=True, slots=True)
-class _FIProjectionMarkerChange:
-    """Private changed-subtree carrier for the fused marker walk."""
-
-    node: IRNode
-    flags: int
-
-
 def strip_fi_projection_markers(node: IRNode) -> FIProjectionMarkerStripResult:
-    """Strip both non-legal publication marker classes in one tree walk."""
+    """Strip both non-legal publication marker classes in one tree walk.
 
+    This is a mechanical composition of the existing native and expression
+    projections.  It does not alter either marker's ownership rule:
+
+    * ``lawvm_source_positional_label`` is removed only when the explicit
+      expression-payload witness does not protect it;
+    * the FI embedded-split witness is removed at the same native projection
+      rebuild boundary as the incumbent pass;
+    * ``lawvm_expression_payload_projection`` is removed by the expression
+      projection.
+
+    The helper returns per-class change bits for callers that must emit the
+    same typed projection provenance as the two historical passes.  Untouched
+    subtrees remain identity-shared.
+    """
+
+    # Import locally to keep the source-normalization module independent from
+    # the source-model adapter at import time.  The constant is a registered
+    # projection marker, not semantic input.
     from lawvm.finland.source_model import (
         EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR,
     )
 
-    def walk(current: IRNode) -> _FIProjectionMarkerChange | None:
+    def walk(current: IRNode) -> FIProjectionMarkerStripResult:
         native_local = (
             "lawvm_source_positional_label" in current.attrs
             and current.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
@@ -6143,23 +6160,28 @@ def strip_fi_projection_markers(node: IRNode) -> FIProjectionMarkerStripResult:
         )
 
         projected_children: list[IRNode] | None = None
-        flags = (1 if native_local else 0) | (2 if expression_local else 0)
+        native_changed = native_local
+        expression_changed = expression_local
         for index, child in enumerate(current.children):
-            child_change = walk(child)
-            if child_change is not None:
-                flags |= child_change.flags
-            if child_change is not None and child_change.node is not child:
+            child_result = walk(child)
+            native_changed = native_changed or child_result.native_changed
+            expression_changed = expression_changed or child_result.expression_changed
+            if child_result.node is not child:
                 if projected_children is None:
                     projected_children = list(current.children)
-                projected_children[index] = child_change.node
+                projected_children[index] = child_result.node
 
-        if flags == 0:
-            return None
+        if not native_changed and not expression_changed:
+            return FIProjectionMarkerStripResult(
+                node=current,
+                native_changed=False,
+                expression_changed=False,
+            )
 
         attrs = current.attrs
-        if (flags & 1) or expression_local:
+        if native_changed or expression_local:
             attrs = dict(current.attrs)
-            if flags & 1:
+            if native_changed:
                 if (
                     attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
                     is not True
@@ -6173,7 +6195,7 @@ def strip_fi_projection_markers(node: IRNode) -> FIProjectionMarkerStripResult:
             if projected_children is not None
             else current.children
         )
-        return _FIProjectionMarkerChange(
+        return FIProjectionMarkerStripResult(
             node=IRNode(
                 kind=current.kind,
                 label=current.label,
@@ -6181,150 +6203,11 @@ def strip_fi_projection_markers(node: IRNode) -> FIProjectionMarkerStripResult:
                 attrs=attrs,
                 children=children,
             ),
-            flags=flags,
+            native_changed=native_changed,
+            expression_changed=expression_changed,
         )
 
-    changed = walk(node)
-    if changed is None:
-        return FIProjectionMarkerStripResult(
-            node=node,
-            native_changed=False,
-            expression_changed=False,
-        )
-    return FIProjectionMarkerStripResult(
-        node=changed.node,
-        native_changed=bool(changed.flags & 1),
-        expression_changed=bool(changed.flags & 2),
-    )
-
-
-def project_source_semantic_operation(
-    operation: "LegalOperation",
-) -> "LegalOperation":
-    """Project one legal operation into the source-semantic payload waist."""
-
-    from lawvm.core.ir import LegalOperation
-
-    if type(operation) is not LegalOperation:
-        raise TypeError(
-            "source semantic operation projection requires an exact LegalOperation"
-        )
-    payload = operation.payload
-    if payload is None:
-        return operation
-    semantic_payload = strip_native_source_positional_witnesses(payload)
-    if semantic_payload is payload:
-        return operation
-    return dc_replace(operation, payload=semantic_payload)
-
-
-def project_source_semantic_resolved_op(
-    rop: "ResolvedOp",
-) -> "ResolvedOp":
-    """Remove native parser-order metadata from a resolved-op legal carrier.
-
-    ``lawvm_source_positional_label`` is source evidence, not legal-state
-    identity.  The source normalizer owns its removal at every operation
-    payload lane that crosses into replay/timeline semantics.  Source-facing
-    carriers remain available to the extraction and receipt planes; callers
-    use this projection only for the semantic operation they execute or
-    publish.
-    """
-
-    from lawvm.finland.ops import ResolvedOp
-
-    if type(rop) is not ResolvedOp:
-        raise TypeError(
-            "source semantic resolved-op projection requires an exact ResolvedOp"
-        )
-
-    operation = rop.op
-    legal_operation = operation.lo
-    if legal_operation is None:
-        return rop
-
-    semantic_operation = project_source_semantic_operation(legal_operation)
-    semantic_op = (
-        operation
-        if semantic_operation is legal_operation
-        else dc_replace(operation, lo=semantic_operation)
-    )
-
-    semantic_slot_assignment = rop.slot_assignment
-    if semantic_slot_assignment is not None:
-        # Slot assignment is a typed elaboration carrier, but its mapped IR
-        # values still originate in the source payload.  Project both map
-        # lanes, and preserve a blank-id object-identity lookup for the newly
-        # copied AmendmentOp.  Stable op IDs remain the normal lookup waist.
-        from lawvm.finland.payload_normalize import SubsectionSlotMap
-
-        source_map = semantic_slot_assignment.subsec_map
-        projected_map = SubsectionSlotMap(
-            {
-                key: strip_native_source_positional_witnesses(value)
-                for key, value in source_map._by_op_id.items()
-            },
-            by_stable_op_id={
-                key: strip_native_source_positional_witnesses(value)
-                for key, value in source_map._by_stable_op_id.items()
-            },
-            stable_id_by_identity_key=dict(
-                source_map._stable_id_by_identity_key
-            ),
-        )
-        if semantic_op is not operation:
-            mapped_for_original = source_map.for_op(operation)
-            if mapped_for_original is not None:
-                projected_map._by_op_id[id(semantic_op)] = (
-                    strip_native_source_positional_witnesses(mapped_for_original)
-                )
-        semantic_slot_assignment = dc_replace(
-            semantic_slot_assignment,
-            subsec_map=projected_map,
-        )
-
-    def semantic_ir(node: IRNode | None) -> IRNode | None:
-        return (
-            strip_native_source_positional_witnesses(node)
-            if node is not None
-            else None
-        )
-
-    # Keep source-facing IR witnesses on the resolved carrier through the
-    # apply/recovery seam.  The canonical operation and projected slot map
-    # remain the semantic lanes; these witness fields are consumed only by
-    # named source-pathology recovery rules and are not legal-state authority.
-    semantic_muutos_ir = rop.muutos_ir
-    semantic_cross_ir = rop.cross_ir
-    semantic_amend_sub_ir = rop.amend_sub_ir
-    if (
-        semantic_slot_assignment is not None
-        and rop.op_id
-        and legal_operation.action.value == "renumber"
-    ):
-        # The apply-side renumber binding is intentionally identity-based: its
-        # payload must be the exact value owned by the projected slot map, not
-        # an equal-looking independently copied IR node.  Reuse that projected
-        # map value whenever the stable operation id owns one.
-        mapped_payload = semantic_slot_assignment.for_stable_op_id(rop.op_id)
-        if mapped_payload is not None:
-            semantic_amend_sub_ir = mapped_payload
-    if (
-        semantic_op is operation
-        and semantic_slot_assignment is rop.slot_assignment
-        and semantic_muutos_ir is rop.muutos_ir
-        and semantic_cross_ir is rop.cross_ir
-        and semantic_amend_sub_ir is rop.amend_sub_ir
-    ):
-        return rop
-    return dc_replace(
-        rop,
-        op=semantic_op,
-        slot_assignment=semantic_slot_assignment,
-        muutos_ir=semantic_muutos_ir,
-        cross_ir=semantic_cross_ir,
-        amend_sub_ir=semantic_amend_sub_ir,
-    )
+    return walk(node)
 
 
 def _clear_parallel_payload_label_collisions(
@@ -6966,8 +6849,6 @@ __all__ = [
     "normalize_source_ir",
     "EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR",
     "strip_native_source_positional_witnesses",
-    "project_source_semantic_operation",
-    "project_source_semantic_resolved_op",
     "FIProjectionMarkerStripResult",
     "strip_fi_projection_markers",
     "source_normalization_fact_finding_kind",
