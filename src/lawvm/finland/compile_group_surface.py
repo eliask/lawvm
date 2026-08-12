@@ -16,12 +16,16 @@ from lawvm.finland.helpers import _is_omission_ir, _norm_num_token
 from lawvm.finland.op_provenance import Recovered, RecoverySurface
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.payload_normalize import payload_slot_contains_typed_item
+from lawvm.finland.payload_realization_binding import PayloadRealizationBindingStatus
 from lawvm.finland.sparse_tail_claims import (
     SPARSE_OMISSION_TAIL_CLAIM_RULE,
     SparseOmissionTailClaim,
     sparse_tail_claim_for_target,
 )
-from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.source_model import (
+    FI_PRECEDING_CROSS_HEADING_PAYLOAD_RULE_ID,
+    AmendmentSourceModel,
+)
 from lawvm.finland.source_normalize import (
     SourceNormalizationProfile,
     normalize_source_ir,
@@ -749,6 +753,48 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
         target_chapter,
         target_part,
     )
+    if (
+        source_payload.payload_ir is None
+        and target_unit_kind == "section"
+        and any(
+            op.target_cols.target_special == "otsikko_edella"
+            for op in group_ops
+        )
+    ):
+        preceding_heading_payload = (
+            request.source_model.lookup_preceding_cross_heading_payload(
+                target_norm,
+                target_chapter=target_chapter,
+                target_part=target_part,
+            )
+        )
+        if (
+            preceding_heading_payload.lookup_status == "unique"
+            and preceding_heading_payload.cross_heading_ir is not None
+            and preceding_heading_payload.payload_binding is not None
+            and preceding_heading_payload.payload_binding.binding_status
+            is PayloadRealizationBindingStatus.PROVED
+        ):
+            source_payload = preceding_heading_payload
+            surface_findings.append(
+                Finding(
+                    kind="ELAB.SOURCE_PATHOLOGY",
+                    role="observation",
+                    stage="_build_group_surface",
+                    detail={
+                        "rule_id": FI_PRECEDING_CROSS_HEADING_PAYLOAD_RULE_ID,
+                        "target_unit_kind": target_unit_kind,
+                        "target_norm": target_norm,
+                        "target_chapter": target_chapter or "",
+                        "target_part": target_part or "",
+                        "payload_basis": preceding_heading_payload.payload_basis,
+                        "payload_binding": preceding_heading_payload.payload_binding.as_detail(),
+                        "strict_disposition": "record_exact_typed_cross_heading",
+                    },
+                    source_statute=source_statute,
+                    blocking=False,
+                )
+            )
     if (
         source_payload.payload_ir is None
         and target_unit_kind == "section"
