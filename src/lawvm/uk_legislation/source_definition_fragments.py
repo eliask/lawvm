@@ -45,6 +45,29 @@ _SOURCE_CARRIED_FRAGMENT_ACTION_RE = re.compile(
     flags=re.I,
 )
 
+# A carried definition payload may borrow an instruction from its nearest
+# source carrier, but broad document containers are not source ownership
+# boundaries.  Their flattened text includes unrelated sibling amendments;
+# searching them can bind a complete inserted section to an earlier
+# ``after the definition of ...`` clause.  Keep the local P*/Pblock carriers
+# eligible and stop at the first document-wide containers.
+_SOURCE_DEFINITION_CONTEXT_DOCUMENT_TAGS = frozenset(
+    {
+        "Legislation",
+        "Primary",
+        "Secondary",
+        "Body",
+        "Part",
+        "Chapter",
+        "Schedule",
+        "ScheduleBody",
+    }
+)
+
+
+def _source_definition_context_is_local(ancestor: ET._Element) -> bool:
+    return _tag(ancestor) not in _SOURCE_DEFINITION_CONTEXT_DOCUMENT_TAGS
+
 # Source-owned definition-entry edits that are easy to misclassify as a
 # schedule-list mutation.  These productions deliberately require a named
 # definition entry in the same source clause; a bare quoted-word omission or
@@ -1737,6 +1760,8 @@ def _source_parent_appropriate_place_definition_entry_insert_context(
     if not ancestors:
         ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
     for ancestor_index, ancestor in enumerate(ancestors):
+        if not _source_definition_context_is_local(ancestor):
+            continue
         # The immediate parent may contain several sibling BlockAmendments.
         # Use only the text preceding this payload so one definition cannot
         # absorb the next sibling while proving the shared placement formula.
@@ -1788,6 +1813,8 @@ def _source_parent_definition_entry_insert_fragment(
     if not ancestors:
         ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
     for ancestor_index, ancestor in enumerate(ancestors):
+        if not _source_definition_context_is_local(ancestor):
+            continue
         # The immediate parent may contain several sibling BlockAmendments.
         # Use only the text preceding this payload so one definition cannot
         # absorb the next sibling while proving the shared placement formula.
@@ -2333,6 +2360,8 @@ def _fragment_substitution_source_carried_definition_entry_insert(
     if not ancestors:
         ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
     for ancestor_index, ancestor in enumerate(ancestors):
+        if not _source_definition_context_is_local(ancestor):
+            continue
         candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
         anchor_term = _source_after_definition_insert_term(candidate_text)
         if not anchor_term:
@@ -2379,6 +2408,8 @@ def _fragment_substitution_source_carried_definition_entry_substitution(
     if not ancestors:
         ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
     for ancestor_index, ancestor in enumerate(ancestors):
+        if not _source_definition_context_is_local(ancestor):
+            continue
         candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
         original_term = _source_definition_term_from_substitution_formula(candidate_text)
         if not original_term:
