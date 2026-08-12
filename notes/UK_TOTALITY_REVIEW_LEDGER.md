@@ -1817,3 +1817,28 @@ This closes another W0B lowering-evidence projection family.  Remaining
 table-selector, table-lowering, text-rewrite, and source-witness string uses
 stay separately triaged; semantic string predicates are not mechanically
 replaced with identity tokens.
+
+### v333 UK table evidence identity projections (2026-08-12)
+
+The table-source, table-lowering, and table-selector families still serialized
+typed targets through ``str(LegalAddress)`` in selector payloads,
+source-table observations, target-resolution details, and table-carrier
+recovery witnesses.  That display form omits sparse occurrence ordinals and
+could collapse duplicate table-bearing provisions in the causal evidence
+account.  All typed target/parent projections in those families now use
+``legal_address_identity_token``.  The seven raw string uses that remain in
+table selectors are semantic table-name prefilters and remain explicitly
+non-authoritative surface predicates.
+
+Evidence and gates:
+
+- production-shaped body-root/ordinal table selector preserves the full
+  ``@body …[ordinals:…]`` identity token;
+- table-heavy schedule, replay/adjudication, and effect-tooling suites pass;
+- targeted Ruff/Ty and inventory checks are clean; the catalog now records
+  455 sites under the project runtime;
+- committed as ``pending``.
+
+This closes the table evidence/projection tranche under W0B.  Text-rewrite
+fragment projections and other explicitly source-witness strings remain
+separately triaged; no serialized table selector grants replay authority.

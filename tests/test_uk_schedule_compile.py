@@ -52192,6 +52192,27 @@ def test_schedule_connector_selector_preserves_address_identity_token() -> None:
     assert selector["target"] == "@body section:558[ordinals:0=2]"
 
 
+def test_table_selector_preserves_address_identity_token() -> None:
+    target = LegalAddress(
+        path=(("section", "558"),),
+        root="body",
+        ordinals=((0, 2),),
+    )
+    selector = table_selectors_mod._uk_table_entry_relating_cells_text_selector(
+        target_ref="s. 558 table",
+        target=target,
+        extracted_text=(
+            "In the first column of the Table, for the entries relating to "
+            "sections 432 and 433 of ITEPA 2003 substitute— "
+            "‘updated text’"
+        ),
+        source_names_containing_target=True,
+    )
+
+    assert selector is not None
+    assert selector["original_target"] == "@body section:558[ordinals:0=2]"
+
+
 @pytest.mark.parametrize(
     ("connector_selector", "reason_code"),
     [

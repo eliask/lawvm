@@ -10,6 +10,7 @@ from typing import Any, NamedTuple, Optional, Sequence
 from lawvm.core.ir import LegalAddress
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.canonicalize import UK_SUPPLEMENTS_ROOT
 from lawvm.uk_legislation.affecting_act_commencement import _normalize_schedule_part_label
 from lawvm.uk_legislation.affecting_class import (
@@ -1874,7 +1875,7 @@ def _uk_source_owned_table_entry_repeal(
             "source_table_mode": "source_owned_list_entry_instruction",
             "table_column_entry_action": "delete_entry_text",
             "allow_unique_descendant_table": True,
-            "original_target": str(target),
+            "original_target": legal_address_identity_token(target),
             "target_ref": str(effect.affected_provisions or ""),
             **list_instruction.as_detail(),
         }
@@ -1979,7 +1980,9 @@ def _uk_source_owned_table_entry_repeal(
                         selector = {
                             **selector,
                             "allow_unique_descendant_table": True,
-                            "table_marker_parent_target": str(parent_target),
+                            "table_marker_parent_target": legal_address_identity_token(
+                                parent_target
+                            ),
                             "table_carrier_recovery_rule": (
                                 "uk_replay_table_carrier_anchor_filtered_descendant_table"
                             ),
@@ -5020,7 +5023,7 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "table_index": substitution.table_index,
                 "row_text": substitution.row_text,
                 "original": substitution.original,
@@ -5051,7 +5054,7 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "match_count": substitution.match_count,
             "replacement": substitution.replacement or "",
         },
