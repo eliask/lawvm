@@ -290,7 +290,7 @@ def _effects_feed_source_preview(data: bytes) -> str:
 def _parse_effects_feed_payload(data: bytes) -> tuple[ET._Element | None, str | None]:
     """Parse one downloaded body and require an Atom ``feed`` root."""
     try:
-        root = ET.fromstring(data)
+        root = parse_corpus_xml(data)
     except ET.XMLSyntaxError:
         return None, "malformed_effects_feed"
     root_name = str(root.tag).rsplit("}", 1)[-1].casefold()

@@ -44,6 +44,7 @@ from lawvm.core.ir import (
 from lawvm.core.provenance import MigrationEvent, SourceAnchor, unique_byte_run_text_positions
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.uk_grafter import _LEG_NS as _LEG_NS
 
@@ -500,7 +501,7 @@ def _unique_byte_run_body_records(
         clause for clause in (candidate_clauses or ()) if clause and "\x00" not in clause
     )
     try:
-        tree = ET.fromstring(raw_bytes)
+        tree = parse_corpus_xml(raw_bytes)
     except ET.XMLSyntaxError:
         return []
     seen: set[str] = set()
