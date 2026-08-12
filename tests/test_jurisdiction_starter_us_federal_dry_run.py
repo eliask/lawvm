@@ -52,6 +52,7 @@ from lawvm.us_federal.amendatory import (
     RULE_ADD_AT_END,
     RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
     STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID,
+    RULE_EXPLICIT_SUBUNIT_TARGET_LIST,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
     RULE_EXPLICIT_TEXT_OCCURRENCE,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
@@ -71,6 +72,7 @@ from lawvm.us_federal.amendatory import (
     UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE,
     US_EACH_PLACE_STRIKE_EXCEPTION_DIMENSION,
     USActSectionReferenceMapping,
+    _parse_explicit_subunit_target_list,
     lower_plaw_amendatory,
 )
 from lawvm.us_federal.dry_run import (
@@ -6487,6 +6489,107 @@ def test_real_title10_1044e_section_insert_preserves_all_subsections() -> None:
     assert "/us/pl/113/66/dA/tXVII/stB/s1716/a/1" in row.op_id
     assert "/us/pl/113/291/dA/tV/stD/s533/a" in row.op_id
     assert "/us/pl/113/291/dA/tV/stD/s533/b" in row.op_id
+
+
+def test_parent_qualified_plural_target_list_lowers_only_named_children() -> None:
+    """A parent-qualified paragraph list must retain both typed path levels."""
+    body = (
+        '<section identifier="/us/pl/114/92/dA/tII/stB/s215">'
+        '<chapeau><ref href="/us/usc/t10/s2365">Section 2365 of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended'
+        '</amendingAction>.</chapeau>'
+        '<paragraph identifier="/us/pl/114/92/dA/tII/stB/s215/1">'
+        '<num>(1) </num><content>in paragraphs (1) and (2) of subsection (b), '
+        'by <amendingAction type="insert">inserting</amendingAction> '
+        '&quot;<quotedText>and private sector persons</quotedText>&quot; after '
+        '&quot;<quotedText>foreign nations</quotedText>&quot; both places it appears;'
+        '</content></paragraph></section>'
+    )
+    xml = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+        '<congress>114</congress><docNumber>92</docNumber>'
+        '<approvedDate>2015-11-25</approvedDate></meta><main>'
+        f"{body}</main></lawDoc>"
+    ).encode()
+
+    lowered = lower_plaw_amendatory(
+        xml, statute_id="PL 114-92", enacted="2015-11-25", proof_title="10"
+    )
+    instruction = lowered.instructions[0]
+    operations = tuple(
+        operation
+        for operation in (instruction.operation, *instruction.extra_operations)
+        if operation is not None
+    )
+    assert [operation.target.path for operation in operations] == [
+        (
+            ("title", "10"),
+            ("section", "2365"),
+            ("subsection", "b"),
+            ("paragraph", "1"),
+        ),
+        (
+            ("title", "10"),
+            ("section", "2365"),
+            ("subsection", "b"),
+            ("paragraph", "2"),
+        ),
+    ]
+    assert all(
+        operation.text_patch is not None
+        and operation.text_patch.selector.occurrence == 0
+        and RULE_EXPLICIT_SUBUNIT_TARGET_LIST in operation.provenance_tags
+        for operation in operations
+    )
+    assert instruction.finding is None
+
+
+def test_parent_qualified_plural_target_list_rejects_section_parent() -> None:
+    """An unsupported section parent remains a typed residual, not a list match."""
+    assert (
+        _parse_explicit_subunit_target_list(
+            "in paragraphs (1) and (2) of section 2365, by inserting X"
+        )
+        is None
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="USC 2014/2016 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2365_parent_qualified_plural_scope_replays_only_named_paragraphs() -> None:
+    """PL 114-92 §215 must patch only paragraphs (b)(1) and (b)(2)."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2014, after_year=2016
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2365"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text.count(
+        "foreign nations and private sector persons"
+    ) == 2
+    assert row.materialized_text.count("foreign nations") == 3
+    assert "/us/pl/114/92/dA/tII/stB/s215/1#t0" in row.op_id
+    assert "/us/pl/114/92/dA/tII/stB/s215/1#t1" in row.op_id
 
 
 @pytest.mark.skipif(

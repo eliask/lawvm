@@ -5329,6 +5329,24 @@ _EXPLICIT_SUBUNIT_TARGET_LIST_ACTION_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.explicit_subunit_target_list_action",
 )
+# A bounded parent qualifier in the same chapeau family, for example
+# ``in paragraphs (1) and (2) of subsection (b), by inserting ...``.  This
+# predicate only exposes the typed parenthesised chain to the parser below;
+# it never authorizes a replay target on its own.
+_EXPLICIT_SUBUNIT_TARGET_LIST_PARENT_RE = compile_classifier_regex(
+    rf"of[ \t]{{1,20}}"
+    rf"(?P<kind>{_KIND_WORDS})[ \t]{{1,20}}"
+    r"(?P<label>\([0-9A-Za-z]{1,32}\))",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.explicit_subunit_target_list_parent",
+)
+_EXPLICIT_SUBUNIT_TARGET_LIST_PARENT_THE_RE = compile_classifier_regex(
+    rf"of[ \t]{{1,20}}the[ \t]{{1,20}}"
+    rf"(?P<kind>{_KIND_WORDS})[ \t]{{1,20}}"
+    r"(?P<label>\([0-9A-Za-z]{1,32}\))",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.explicit_subunit_target_list_parent_the",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -5342,13 +5360,16 @@ class _ExplicitSubunitTargetList:
 def _parse_explicit_subunit_target_list(
     raw_text: str,
 ) -> _ExplicitSubunitTargetList | None:
-    """Parse ``in subsections (a)(2) and (c), by <action>`` safely.
+    """Parse an explicit plural target list and its typed parent, safely.
 
     The source noun fixes the first USC ladder level; each parenthesised tail is
     typed by the same positional descent parser used by ordinary target refs.
-    A list is admitted only when its complete separator grammar is present and
-    the remaining chapeau starts a known amendatory action.  Quoted operands
-    are excluded before parsing, so text being inserted cannot smuggle a target
+    A parent qualifier may follow the list (``in paragraphs (1) and (2) of
+    subsection (b), by <action>``); the returned chains include that parent so
+    callers cannot widen a child patch back to the enclosing section.  A list
+    is admitted only when its complete separator grammar is present and the
+    remaining chapeau starts a known amendatory action.  Quoted operands are
+    excluded before parsing, so text being inserted cannot smuggle a target
     list into replay authority.
     """
     if not raw_text:
@@ -5421,6 +5442,56 @@ def _parse_explicit_subunit_target_list(
 
     if len(chains) < 2:
         return None
+
+    # ``of subsection (b)`` is a source-owned parent scope, not prose to be
+    # ignored.  Consume it before checking the action suffix and carry its
+    # typed descent into every member chain.  A malformed parent (for example
+    # ``of section 4``) is deliberately left in the suffix, which fails the
+    # action recognizer instead of falling back to a section-wide patch.
+    parent_segments: tuple[tuple[str, str], ...] = ()
+    parent_match = _EXPLICIT_SUBUNIT_TARGET_LIST_PARENT_THE_RE.match(
+        surface, cursor
+    ) or _EXPLICIT_SUBUNIT_TARGET_LIST_PARENT_RE.match(surface, cursor)
+    if parent_match is not None:
+        parent_kind = parent_match.group("kind").casefold()
+        parent_label_token = parent_match.group("label")
+        parent_label = parent_label_token[1:-1]
+        if not parent_label.isalnum():
+            return None
+        parent_label_values = [parent_label]
+        cursor = parent_match.end()
+        while len(parent_label_values) < 8:
+            while cursor < len(surface) and surface[cursor].isspace():
+                cursor += 1
+            if cursor >= len(surface) or surface[cursor] != "(":
+                break
+            close = surface.find(")", cursor + 1)
+            if close <= cursor + 1:
+                return None
+            label = surface[cursor + 1 : close]
+            if not label.isalnum() or len(label) > 32:
+                return None
+            parent_label_values.append(label)
+            cursor = close + 1
+        parent_labels = parent_label_values
+        parent_level = _USC_LEVELS.index(parent_kind)
+        typed_parent = [(parent_kind, parent_labels[0])]
+        typed_parent.extend(
+            _type_usc_segment_chain(
+                parent_labels[1:], start_frontier=parent_level
+            )
+        )
+        parent_levels = tuple(_USC_LEVELS.index(kind) for kind, _ in typed_parent)
+        if any(
+            left >= right
+            for left, right in zip(parent_levels, parent_levels[1:], strict=False)
+        ):
+            return None
+        parent_segments = tuple(typed_parent)
+        while cursor < len(surface) and surface[cursor].isspace():
+            cursor += 1
+        if cursor < len(surface) and surface[cursor] == ",":
+            cursor += 1
     suffix = surface[cursor:].strip()
     if _EXPLICIT_SUBUNIT_TARGET_LIST_ACTION_RE.match(suffix) is None:
         return None
@@ -5434,7 +5505,19 @@ def _parse_explicit_subunit_target_list(
                 list(chain_labels[1:]), start_frontier=first_level
             )
         )
-        typed_chains.append(tuple(typed))
+        full_chain = (*parent_segments, *typed)
+        levels = tuple(
+            _USC_LEVELS.index(segment_kind) for segment_kind, _ in full_chain
+        )
+        if any(
+            left >= right
+            for left, right in zip(levels, levels[1:], strict=False)
+        ):
+            # The parent must be strictly shallower than the listed member;
+            # rejecting an impossible descent preserves the source target
+            # boundary instead of silently broadening it.
+            return None
+        typed_chains.append(tuple(full_chain))
     return _ExplicitSubunitTargetList(kind=kind, chains=tuple(typed_chains))
 
 
