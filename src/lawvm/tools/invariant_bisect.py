@@ -812,6 +812,7 @@ def build_ee_invariant_bisect_bundle(
                 source_id=f"ee/{ref.aktViide}",
             )
             cumulative_statute = apply_ee_ops(cumulative_statute, ops)
+        # lawvm-failloud: failing amendment is retained as an explicit error step and scanning continues.
         except Exception as e:
             # Skip the failing amendment but keep scanning; record an error
             # step so the bisect surface is honest about the gap.

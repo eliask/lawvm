@@ -55,6 +55,7 @@ def _fetch_one(congress: int, session: int, *, verbose: bool) -> list[Classifica
     t0 = time.monotonic()
     try:
         html = fetch_classification_table(congress, session)
+    # lawvm-failloud: source fetch failure is retained as the unavailable classification row.
     except Exception as exc:  # noqa: BLE001 -- surface any fetch failure
         print(
             f"  tbl{congress}pl_{_session_token(session)}.htm: FETCH FAILED -- {exc}",

@@ -27,6 +27,7 @@ import importlib
 import json
 import re
 import sys
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
@@ -70,6 +71,18 @@ from lawvm.core.provenance_graph_storage import (
 _DEFAULT_GRAPH_ROOT = "data/fi/v1/provenance_graph"
 
 _PLAIN_STATUTE_RE = re.compile(r"\b(\d{1,4})/(\d{4})\b")
+
+
+@dataclass(frozen=True, slots=True)
+class GapDiscoverySourceFailure:
+    """Typed source-store failure retained by the HE gap-discovery warning."""
+
+    he_id: str
+    detail: str
+    rule_id: str = "fi.gap_discovery.he_source_unavailable"
+
+    def to_message(self) -> str:
+        return f"{self.rule_id}: {self.detail[:400]}"
 
 
 # ---------------------------------------------------------------------------
@@ -837,15 +850,24 @@ def _discover_gaps_from_he(
 ) -> List[GapDiscoveryRow]:
     gap_rows: List[GapDiscoveryRow] = []
     he_xml: Optional[bytes] = None
+    source_failure: GapDiscoverySourceFailure | None = None
     try:
         from lawvm.finland.corpus import get_corpus_store
         store = get_corpus_store()
         he_xml = store.read_oracle(he_id)
-    except Exception:
-        pass
+    except Exception as exc:
+        source_failure = GapDiscoverySourceFailure(
+            he_id=he_id,
+            detail=f"{type(exc).__name__}: {exc}",
+        )
 
     if he_xml is None:
-        print(f"  warning: HE {he_id!r} not found in corpus store", file=sys.stderr)
+        detail = (
+            source_failure.to_message()
+            if source_failure is not None
+            else "not found in corpus store"
+        )
+        print(f"  warning: HE {he_id!r} {detail}", file=sys.stderr)
         return gap_rows
 
     text = he_xml.decode("utf-8", errors="replace")

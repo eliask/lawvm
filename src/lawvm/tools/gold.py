@@ -421,6 +421,7 @@ def _cmd_verify_strict(sid: Optional[str], mode: Literal["official_consolidation
             facade = compile_fi_facade(target_sid, replay_mode=mode)
             blockers = list(facade.to_wire_artifact().processing_status.blockers or [])
             results.append((target_sid, blockers))
+        # lawvm-failloud: compile failure is retained in the per-statute error list and fail reasons.
         except Exception as exc:
             errors.append(f"{target_sid}: {exc}")
             results.append((target_sid, [f"compile_error: {exc}"]))

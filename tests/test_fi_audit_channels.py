@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from lawvm.tools.audit_channels import (
+    AuditChannelWorkerFailure,
+    _compile_with_warnings_worker,
     adjudications_channel_spec,
     invariants_channel_spec,
     warnings_channel_spec,
@@ -30,6 +32,23 @@ def test_classify_violation_duplicate_label() -> None:
 
 def test_warnings_channel_spec() -> None:
     assert warnings_channel_spec().channel.value == "warnings"
+
+
+def test_warnings_worker_retains_compile_failure_witness(monkeypatch) -> None:
+    def boom(_sid: str) -> None:
+        raise RuntimeError("synthetic compile failure")
+
+    monkeypatch.setattr("lawvm.finland.compile.compile_fi_facade", boom)
+    sid, rows = _compile_with_warnings_worker("2099/1")
+    assert sid == "2099/1"
+    assert rows == [{
+        "category": "ERROR",
+        "message": "RuntimeError: synthetic compile failure",
+        "filename": "",
+        "lineno": 0,
+    }]
+    failure = AuditChannelWorkerFailure("2099/1", "detail")
+    assert failure.to_warning()["category"] == "ERROR"
 
 
 def test_fi_adjudication_audit_import() -> None:

@@ -363,6 +363,7 @@ def _compile_event_proof(
             ),
             sinks=ReplayXmlSinks(lo_ops_out=lo_ops),
         )
+    # lawvm-failloud: per-work replay fault is retained in the typed _replay_error event bucket.
     except Exception as exc:  # noqa: BLE001 — per-work data fault; typed below
         return {"_replay_error": {"error": f"{type(exc).__name__}: {exc}"}}
 

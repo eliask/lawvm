@@ -148,6 +148,7 @@ def build_product_debug_bundle(
             active_source = ""
             if sel.version is not None and sel.version.source:
                 active_source = sel.version.source.statute_id or ""
+        # lawvm-failloud: timeline selection failure is retained in the explicit active_status field.
         except Exception as exc:
             active_status = f"error: {exc}"
             active_source = ""

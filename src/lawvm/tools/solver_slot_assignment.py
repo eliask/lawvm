@@ -485,6 +485,7 @@ def cli_solver_diag(args: object) -> None:
             request=ReplayXmlRequest(parent_id=sid, quiet=True),
             sinks=ReplayXmlSinks(replay_meta_out=replay_meta),
         )
+    # lawvm-failloud: CLI replay failure emits stderr error and exits nonzero.
     except Exception as exc:
         print(f"error: replay failed for {sid}: {exc}", file=sys.stderr)
         sys.exit(1)

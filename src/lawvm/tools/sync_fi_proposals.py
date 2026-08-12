@@ -169,6 +169,7 @@ def sync_fi_proposals(
                         row_count=int(counts[_proj]),
                         tier_1_dependencies=("fi_government_proposal.farchive",),
                     )
+                # lawvm-failloud: sidecar write failure is emitted as an explicit warning.
                 except Exception as _exc:  # never fail the sync over a sidecar
                     print(
                         f"  warning: could not write {_proj}.state.json: {_exc}",

@@ -208,6 +208,7 @@ def project_nz_self_consistency(
     db_path = Path(str(store))
     try:
         report = build_archived_work_actual_replay(db_path, work_id)
+    # lawvm-failloud: replay crash is retained in the explicit error-row partition.
     except Exception as exc:  # a crashing replay is itself a finding
         return [], [{
             "statute_id": work_id,

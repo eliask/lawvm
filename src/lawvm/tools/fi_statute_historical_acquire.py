@@ -170,6 +170,7 @@ def make_live_fetch(*, timeout: float = _DEFAULT_TIMEOUT) -> Fetch:
             body = b""
             try:
                 body = exc.read()
+            # lawvm-failloud: optional HTTP error body remains empty while the status code is retained.
             except Exception:  # pragma: no cover - defensive; error body is optional
                 body = b""
             return (exc.code, body, None)

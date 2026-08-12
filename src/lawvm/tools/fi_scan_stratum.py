@@ -209,6 +209,7 @@ def _measure_one(locator: str, *, finlex_path: str) -> PdfStratumRecord:
         if not pdf_bytes:
             raise ValueError("empty bytes")
         return measure_pdf(locator, pdf_bytes)
+    # lawvm-failloud: unreadable PDF is retained as the typed STRATUM_UNREADABLE record.
     except Exception:  # a bad PDF is a typed record, not a crash (§1.8)
         return PdfStratumRecord(
             locator=locator,

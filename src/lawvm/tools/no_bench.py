@@ -872,6 +872,7 @@ def _no_bench_score_one_worker(row: tuple[str, str, str]) -> BenchUnitResult:
             data_dir=data_dir,
         )
         mapped = run_bench_comparator("no", verify_result)
+    # lawvm-failloud: per-work verifier crash becomes the typed CRASH bench row.
     except Exception as exc:  # noqa: BLE001 — pin the crash with witnesses
         # Surface the per-statute failure as a typed CRASH row so the
         # bench does not silently drop a corpus member; the sync loop

@@ -105,6 +105,7 @@ def _parse_one(
     try:
         m = load_manifestation_from_farchive(loc, farchive_path=finlex_path, source_role=role)
         record = parse_struct_and_cache(m, store, spec=spec, force=force)  # ty: ignore[invalid-argument-type]
+    # lawvm-failloud: attachment failure is returned in the status/detail tuple.
     except Exception as exc:  # a bad attachment is a typed failure, not a crash
         return (loc, "failed", f"{type(exc).__name__}: {exc}")
     finally:
