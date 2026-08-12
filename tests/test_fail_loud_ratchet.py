@@ -86,6 +86,18 @@ class TestFailLoudRatchet:
             )
         assert excinfo.value.code == 2
 
+    def test_repository_wide_source_scope_has_no_unowned_broad_handlers(self) -> None:
+        """The observation scope is a live guard for every production package.
+
+        The committed ratchet baseline remains scoped to ``core_finland``; this
+        assertion separately pins the stronger repository-wide source result so
+        a new unowned handler cannot hide outside the baseline's historical
+        scope.
+        """
+        state = _INV.scan_fail_loud_ratchet(_REPO_ROOT, scope="all")
+        assert state["total_unwaived"] == 0
+        assert state["unwaived_counts"] == {}
+
     def test_estonia_replay_source_pathology_handlers_are_explicitly_owned(self) -> None:
         records = _INV.scan_file_fail_loud_sites(
             "src/lawvm/estonia/replay.py",
