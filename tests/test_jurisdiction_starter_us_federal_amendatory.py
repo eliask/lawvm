@@ -5798,6 +5798,49 @@ def test_end_punct_strike_insert_accepts_bare_unit_end_variants(
     assert patch.replacement == expected_new
 
 
+@pytest.mark.parametrize(
+    ("surface", "expected_target", "expected_new"),
+    (
+        (
+            "the period at the end of item (cc) and inserting a semicolon;",
+            "title:11/section:364/subsection:b/item:cc",
+            ";",
+        ),
+        (
+            "the period at the end of item (bb), as redesignated by subclause (I), "
+            "and inserting “<quotedText>; and</quotedText>”;",
+            "title:11/section:364/subsection:b/item:bb",
+            "; and",
+        ),
+    ),
+)
+def test_end_punct_strike_insert_drills_named_items(
+    surface: str, expected_target: str, expected_new: str
+):
+    """An explicit item endpoint owns the item, including a redesignation note."""
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s364/b">Section 364(b) of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        f"{surface}"
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11")
+    )
+    assert instr.action == "strike_insert_end_punct"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    assert instr.operation is not None
+    assert str(instr.operation.target) == expected_target
+    patch = _patch(instr)
+    assert patch.selector.match_text == "."
+    assert patch.selector.occurrence == -1
+    assert patch.replacement == expected_new
+
+
 def test_end_punct_strike_insert_accepts_terminal_position_after_quoted_insert():
     """A quoted replacement may state its terminal position after insertion."""
 
@@ -5896,6 +5939,63 @@ def test_real_terminal_punctuation_source_order_variants_lower():
             assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
             assert instr.operation is not None
             assert instr.operation.text_patch is not None
+    finally:
+        archive.close()
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_item_terminal_punctuation_variants_lower():
+    """Item endpoints remain scoped below a nested clause target."""
+
+    from lawvm.us_federal.sources import read_plaw
+
+    cases = (
+        (
+            117,
+            169,
+            "/s11201/a/3/A/i/III",
+            "42",
+            "bb",
+            "; and",
+        ),
+        (
+            117,
+            200,
+            "/s2/b/2",
+            "20",
+            "cc",
+            "; or",
+        ),
+    )
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        for congress, number, suffix, proof_title, item_label, replacement in cases:
+            blob = read_plaw(archive, congress, number)
+            assert blob is not None
+            report = lower_plaw_amendatory(
+                blob,
+                statute_id=f"PL {congress}-{number}",
+                proof_title=proof_title,
+            )
+            instr = next(
+                item
+                for item in report.instructions
+                if item.instruction_id.endswith(suffix)
+            )
+            assert instr.instruction_status == "accepted"
+            assert instr.finding is None
+            assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+            operation = instr.operation
+            assert operation is not None
+            assert str(operation.target).endswith(f"/item:{item_label}")
+            patch = operation.text_patch
+            assert patch is not None
+            assert patch.selector.match_text == "."
+            assert patch.selector.occurrence == -1
+            assert patch.replacement == replacement
     finally:
         archive.close()
 

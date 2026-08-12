@@ -5515,12 +5515,12 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     r"striking\s+(?:at\s+(?:the\s+)?end(?:ing)?\s+)?"
     r"(?:the\s+)?(?P<struck_punct>period|semicolon|comma|colon)"
     r"(?:\s+at\s+(?:the\s+)?end(?:ing)?)?"
-    r"(?:\s+of\s+(?:(?:the|such)\s+)?(?P<punct_subunit_kind>section|subsection|paragraph|subparagraph|clause|subclause)"
+    r"(?:\s+of\s+(?:(?:the|such)\s+)?(?P<punct_subunit_kind>section|subsection|paragraph|subparagraph|clause|subclause|item)"
     r"(?:\s+\((?P<punct_subunit_label>[0-9A-Za-z]+)\)(?P<punct_subunit_extra>(?:\([0-9A-Za-z]+\))*))?)?"
     # A bare colon may sit directly after ``inserting`` (``inserting: “…”``),
     # as in PL 116-94 §406(1). It is a connector, not an operand; keep the
     # same typed terminal-punctuation proof for the quoted replacement.
-    r"(?:,\s+as\s+so\s+redesignated)?\s*,?\s+and\s+(?:by\s+)?inserting"
+    r"(?:,\s+as\s+(?:so\s+)?redesignated(?:\s+by\s+(?:section|subsection|paragraph|subparagraph|clause|subclause)\s+\([0-9A-Za-z]+\))?)?\s*,?\s+and\s+(?:by\s+)?inserting"
     r"(?:[ \t]{0,3}:[ \t]*|[ \t]+)"
     r"(?:the\s+following:\s*)?(?:a\s+)?(?:[\"“”'](?P<quoted_ins>[^\"“”']{0,1500})[\"“”']|(?P<word_ins>a\s+(?:semi[- ]?colon|comma|period)))"
     # Pattern B: the struck anchor is a QUOTED literal (e.g. ``"; and"``), not a
@@ -5530,7 +5530,7 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     # prose names the sub-unit (e.g. ``striking "; and" at the end of paragraph
     # (2)`` -> op target paragraph:2, NOT the enclosing subsection b).
     r"|striking\s+[\"“”'](?P<quoted_old_end>[^\"“”']{0,300})[\"“”']\s+at\s+(?:the\s+)?end"
-    r"(?:\s+of\s+(?:(?:the|such)\s+)?(?P<punct_subunit_kind_b>section|subsection|paragraph|subparagraph|clause|subclause)"
+    r"(?:\s+of\s+(?:(?:the|such)\s+)?(?P<punct_subunit_kind_b>section|subsection|paragraph|subparagraph|clause|subclause|item)"
     r"(?:\s+\((?P<punct_subunit_label_b>[0-9A-Za-z]+)\)(?P<punct_subunit_extra_b>(?:\([0-9A-Za-z]+\))*))?)?"
     r"[^\"“”']{0,400}?and\s+(?:by\s+)?inserting\s+(?:a\s+)?(?:[\"“”'](?P<quoted_new_end>[^\"“”']{0,1500})[\"“”']|(?P<word_ins_end>a\s+(?:semi[- ]?colon|comma|period)))"
     # Variant B2: the old quoted punctuation is implicitly terminal because
@@ -5546,7 +5546,7 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     r"\s+and\s+(?:by\s+)?inserting\s+(?:a\s+)?"
     r"(?:[\"“”'](?P<quoted_new_terminal_post>[^\"“”']{0,1500})[\"“”']|(?P<word_ins_terminal_post>a\s+(?:semi[- ]?colon|comma|period)))"
     r"\s+at\s+(?:the\s+)?end"
-    r"(?:\s+of\s+(?:(?:the|such)\s+)?(?P<punct_subunit_kind_terminal_post>section|subsection|paragraph|subparagraph|clause|subclause)"
+    r"(?:\s+of\s+(?:(?:the|such)\s+)?(?P<punct_subunit_kind_terminal_post>section|subsection|paragraph|subparagraph|clause|subclause|item)"
     r"(?:\s+\((?P<punct_subunit_label_terminal_post>[0-9A-Za-z]+)\)(?P<punct_subunit_extra_terminal_post>(?:\([0-9A-Za-z]+\))*))?)?"
     # Variant C: a named punctuation anchor is applied to a list of structural
     # siblings: ``striking the semicolon at the end of paragraphs (1), (2), and

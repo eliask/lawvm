@@ -1834,6 +1834,23 @@ explicit paragraph list.  Direct archive witnesses cover PL 115-91
 pytest is skipped without the canonical-root flag.  Ordinary phrase swaps and
 unmapped punctuation words remain outside this lane.
 
+## F105 — terminal strike-insert item endpoints lower — RESOLVED (lowering)
+
+Recent residual witnesses PL 117-169 §11201(a)(3)(A)(i)(III) and PL 117-200
+§2(b)(2) name the terminal punctuation of an explicit item nested below a
+resolved clause/subparagraph target.  The bounded terminal recognizer now
+admits `item` as a typed endpoint and accepts the witnessed `as redesignated by
+subclause (I)` modifier.  Lowering appends only the named item to the already
+proved address and emits the existing last-occurrence terminal TEXT_PATCH; it
+does not treat the redesignation citation as a second target or widen to the
+parent node.
+
+Synthetic production-path tests cover both a quoted replacement and a word
+punctuation replacement, with exact item targets and last-occurrence selectors.
+Direct archive checks prove both residual instructions; the archive-backed
+pytest is skipped when the canonical-root flag is absent.  The existing
+unmapped punctuation negative remains residual.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
