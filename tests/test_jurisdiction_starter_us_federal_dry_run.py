@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import os
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -131,6 +132,7 @@ from lawvm.us_federal.dry_run import (
     USDryRunReport,
     USDryRunRowStatus,
     USDryRunSectionRow,
+    USDryRunSectionCatchlineProjection,
     USDryRunTargetRecovery,
     USDryRunTextAnchorRecovery,
     USDryRunIdempotentTextInsertObservation,
@@ -10890,13 +10892,168 @@ def test_insert_after_patched_subtree_does_not_reuse_duplicate_stale_siblings() 
         running, rule_id, _disposition = outcome
         assert rule_id == ""
 
-    assert "(A) alpha; (B) beta; (C) gamma; and (D) delta." in running
+    assert re.search(
+        r"\(A\) alpha; \(B\) beta;\s+\(C\) gamma; and \(D\) delta\.",
+        running,
+    )
     assert "(2) Limitation." in running
     assert running.index("(D) delta.") < running.index("(2) Limitation.")
     # The later duplicate list remains untouched; stale source fallback must
     # never make the first paragraph's append land there.
     assert running.count("(D) delta.") == 1
     assert "(h) Health. (1) Other— (A) alpha; (B) beta; and (C) gamma." in running
+
+
+def test_typed_section_insert_composes_same_wave_child_patches_before_duplicate_sibling() -> None:
+    """A rich section INSERT owns descendants for later same-wave edits.
+
+    The source-shaped payload mirrors PL 114-22 §101(a)/§905: ``(e)(1)`` and
+    ``(h)(2)`` both carry ``(B)/(C)`` lists, while the later ``(D)`` append is
+    scoped to ``(e)(1)``.  The materializer must use the typed section child
+    rather than flat-marker reparsing or a stale duplicate span.
+    """
+
+    def node(
+        kind: IRNodeKind,
+        label: str,
+        text: str,
+        children: tuple[IRNode, ...] = (),
+    ) -> IRNode:
+        return IRNode(kind=kind, label=label, text=text, children=children)
+
+    body = (
+        "(e) Use. (1) In general— (A) alpha; (B) beta; and (C) gamma. "
+        "(2) Limitation. (h) Health. (2) Use of funds— (A) alpha; "
+        "(B) beta; and (C) gamma."
+    )
+    section = node(
+        IRNodeKind.SECTION,
+        "3014",
+        body,
+        (
+            node(
+                IRNodeKind.SUBSECTION,
+                "e",
+                "(e) Use. (1) In general— (A) alpha; (B) beta; and (C) gamma. "
+                "(2) Limitation.",
+                (
+                    node(
+                        IRNodeKind.PARAGRAPH,
+                        "1",
+                        "(1) In general— (A) alpha; (B) beta; and (C) gamma.",
+                        (
+                            node(IRNodeKind.SUBPARAGRAPH, "A", "(A) alpha;"),
+                            node(IRNodeKind.SUBPARAGRAPH, "B", "(B) beta; and"),
+                            node(IRNodeKind.SUBPARAGRAPH, "C", "(C) gamma."),
+                        ),
+                    ),
+                    node(IRNodeKind.PARAGRAPH, "2", "(2) Limitation."),
+                ),
+            ),
+            node(
+                IRNodeKind.SUBSECTION,
+                "h",
+                "(h) Health. (2) Use of funds— (A) alpha; (B) beta; and (C) gamma.",
+                (
+                    node(
+                        IRNodeKind.PARAGRAPH,
+                        "2",
+                        "(2) Use of funds— (A) alpha; (B) beta; and (C) gamma.",
+                        (
+                            node(IRNodeKind.SUBPARAGRAPH, "A", "(A) alpha;"),
+                            node(IRNodeKind.SUBPARAGRAPH, "B", "(B) beta; and"),
+                            node(IRNodeKind.SUBPARAGRAPH, "C", "(C) gamma."),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    payload = node(
+        IRNodeKind.CONTENT,
+        "",
+        "§ 3014. Additional special assessment. " + body,
+        (section,),
+    )
+    before_section = synthetic_usc_section(title=18, section="3014", text=body)
+    section_address = LegalAddress(path=(("title", "18"), ("section", "3014")))
+    e1_address = LegalAddress(
+        path=(
+            ("title", "18"),
+            ("section", "3014"),
+            ("subsection", "e"),
+            ("paragraph", "1"),
+        )
+    )
+
+    operations = (
+        LegalOperation(
+            op_id="typed-section-insert",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=section_address,
+            payload=payload,
+            witness_rule_id=RULE_ADD_AT_END,
+        ),
+        LegalOperation(
+            op_id="typed-section-patch-b",
+            sequence=2,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(*e1_address.path, ("subparagraph", "B"))),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="and", occurrence=-1, occurrence_mode="Last"),
+                replacement="",
+            ),
+        ),
+        LegalOperation(
+            op_id="typed-section-patch-c",
+            sequence=3,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(*e1_address.path, ("subparagraph", "C"))),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text=".", occurrence=-1, occurrence_mode="Last"),
+                replacement="; and",
+            ),
+        ),
+        LegalOperation(
+            op_id="typed-section-insert-d",
+            sequence=4,
+            action=StructuralAction.INSERT,
+            target=e1_address,
+            anchor=e1_address,
+            payload=IRNode(
+                kind=IRNodeKind.SUBPARAGRAPH,
+                label="D",
+                text="(D) delta.",
+            ),
+            witness_rule_id=RULE_ADD_AT_END,
+        ),
+    )
+
+    running = ""
+    node_overrides: dict[tuple[tuple[str, str], ...], str] = {}
+    for operation in operations:
+        outcome = _materialize_one(
+            operation,
+            running,
+            before_section=before_section,
+            node_overrides=node_overrides,
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        running, signal_rule_id, disposition = outcome
+        assert signal_rule_id == ""
+        assert disposition == ""
+
+    assert re.search(
+        r"\(A\) alpha; \(B\) beta;\s+\(C\) gamma; and \(D\) delta\.",
+        running,
+    )
+    assert running.count("(D) delta.") == 1
+    assert running.index("(D) delta.") < running.index("(2) Limitation.")
+    assert running.index("(D) delta.") < running.index("(h) Health.")
+    assert "(h) Health. (2) Use of funds— (A) alpha; (B) beta; and (C) gamma." in running
 
 
 def test_renumber_subsection_relabels_only_the_leading_enumerator() -> None:
@@ -11290,6 +11447,19 @@ def test_norm_editorial_undoes_conjunction_marker_courtesy_space() -> None:
     assert _norm_editorial(enacted) != _norm_editorial(other)
 
 
+def test_norm_editorial_undoes_attested_undersection_flattening() -> None:
+    # PL 114-22 §101(a) is a source-backed USLM inline-boundary witness: the
+    # enacted carrier contains ``undersection 3013`` while OLRC publishes
+    # ``under section 3013``.  The projection is intentionally narrow and does
+    # not turn unrelated compounds into whitespace-equivalent text.
+    faithful = "the assessment imposed undersection 3013"
+    published = "the assessment imposed under section 3013"
+    assert _norm_editorial(faithful) == _norm_editorial(published)
+    assert _norm_editorial(faithful) != _norm_editorial(
+        "the assessment imposed under section 3014"
+    )
+
+
 def test_norm_editorial_undoes_insert_after_anchor_courtesy_space() -> None:
     # F1 case ii: the enacted insert-after places matter directly after a
     # parenthesized anchor (no space); the published Code adds a courtesy space.
@@ -11429,6 +11599,70 @@ def test_source_truncated_section_insert_requires_typed_catchline_witness() -> N
         materialized=payload.text,
         oracle=oracle,
         operations=(operation,),
+    )
+
+    # The production lowerer may retain the catchline as one typed SECTION
+    # child.  That child is still catchline-only when it carries no descendants,
+    # so the same source-truncation finding must survive the typed carrier.
+    typed_catchline = "§ 40. Catchline-only source section"
+    typed_operation = replace(
+        operation,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="40",
+            text=typed_catchline,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="40",
+                    text=typed_catchline,
+                ),
+            ),
+        ),
+        source=replace(
+            source,
+            raw_text=f'(A) by adding at the end the following new section:“{typed_catchline}” ;',
+        ),
+    )
+    typed_payload = typed_operation.payload
+    typed_source = typed_operation.source
+    assert typed_payload is not None
+    assert typed_source is not None
+    assert _has_source_truncated_section_insert_payload(
+        before_text="",
+        materialized=typed_payload.text,
+        oracle=oracle,
+        operations=(typed_operation,),
+    )
+
+    # A typed child with a real descendant is not catchline-only.  Keep this
+    # negative witness so a rich source tree cannot be reclassified as an
+    # oracle/editorial residual merely because its materialized text is short.
+    rich_operation = replace(
+        typed_operation,
+        payload=replace(
+            typed_payload,
+            children=(
+                replace(
+                    typed_payload.children[0],
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="a",
+                            text="(a) Complete body.",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    rich_payload = rich_operation.payload
+    assert rich_payload is not None
+    assert not _has_source_truncated_section_insert_payload(
+        before_text="",
+        materialized=rich_payload.text,
+        oracle=oracle,
+        operations=(rich_operation,),
     )
 
     # A source witness that actually carries a nested statutory unit is not
@@ -12997,6 +13231,57 @@ def test_flattened_catchline_projection_refuses_unwitnessed_parenthetical() -> N
     materialized, _signal_rule_id, _disp = outcome
     assert materialized == "§ 3084. Heading referring to subsection (a) for details."
     assert projections == []
+
+
+def test_typed_section_insert_keeps_catchline_projection_observation() -> None:
+    """Typed descendants drive replay while the catchline remains accounted."""
+    payload_text = "§ 257. Supplemental examinations (a) A source-owned body."
+    operation = LegalOperation(
+        op_id="typed-section-catchline-projection",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "35"), ("section", "257"))),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text=payload_text,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="257",
+                    text="(a) A source-owned body.",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="a",
+                            text="(a) A source-owned body.",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        source=OperationSource(
+            statute_id="PL synthetic",
+            raw_text=(
+                "by adding the following new section: "
+                "§ 257. Supplemental examinations (a) A source-owned body."
+            ),
+        ),
+    )
+    projections: list[USDryRunSectionCatchlineProjection] = []
+    outcome = _materialize_one(
+        operation,
+        "",
+        section_catchline_projections=projections,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, _disposition = outcome
+    assert signal_rule_id == ""
+    assert materialized == "(a) A source-owned body."
+    assert len(projections) == 1
+    projection = projections[0]
+    assert projection.mode == "typed_child"
+    assert projection.section_number == "257"
+    assert projection.body_marker == "(a)"
 
 
 @pytest.mark.skipif(

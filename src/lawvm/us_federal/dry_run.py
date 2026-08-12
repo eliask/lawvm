@@ -726,6 +726,12 @@ _EDITORIAL_SEMICOLON_AND_SPACE_RE = re.compile(r";\s+(?=and\b)")
 _EDITORIAL_CONJ_PAREN_MARKER_SPACE_RE = re.compile(
     r"(;\s*(?:and|or))\s+(\([A-Za-z0-9]+[)\.])"
 )
+# USLM occasionally flattens a source phrase across an inline element boundary
+# (PL 114-22 §101(a) renders ``undersection 3013``), while OLRC restores the
+# ordinary word boundary in the annual Code.  This comparison-only projection is
+# deliberately the single attested compound; it must not become a blanket
+# whitespace repair or alter materialized legal text.
+_EDITORIAL_UNDERSECTION_SPACE_RE = re.compile(r"\bundersection\b")
 # OLRC hyphenated-compound line-wrap space (F1, ``non- Federal`` -> ``non-Federal``)
 # is the jurisdiction-agnostic ``editorial_hyphen_wrap_space`` primitive, now owned
 # by the shared comparison-normalization registry
@@ -774,6 +780,68 @@ def _structured_section_payload_body(
     if len(matches) != 1:
         return None
     return matches[0].text
+
+
+def _typed_section_catchline_projection(
+    payload: IRNode | None,
+    section_number: str,
+    *,
+    source_witness: str,
+) -> _FlattenedSectionCatchlineProjection | None:
+    """Return a projection witness for a typed whole-section INSERT.
+
+    The typed SECTION child owns the body boundary, so replay must consume its
+    descendants rather than split the flattened payload.  The comparison plane
+    still needs the same catchline/body accounting as the historical flat
+    INSERT lane.  Admit that observation only when the child exposes a first
+    structural descendant, the payload's typed section identity matches the
+    operation section, and the source clause carries the same catchline/body
+    boundary.  This never changes the materialized body or grants replay
+    authority.
+    """
+    if payload is None or not payload.text or len(payload.children) != 1:
+        return None
+    section = payload.children[0]
+    if (
+        section.kind is not IRNodeKind.SECTION
+        or not section.label
+        or not US_LABEL_ALGEBRA.collides(
+            US_LABEL_ALGEBRA.parse(section.label),
+            (US_LABEL_ALGEBRA.parse(section_number),),
+        )
+    ):
+        return None
+    descendants = tuple(
+        child
+        for child in section.children
+        if child.kind in _TYPED_PAYLOAD_INDEX_KINDS and child.label
+    )
+    if not descendants:
+        return None
+    body_marker = f"({descendants[0].label})"
+    catchline_match = _SECTION_CATCHLINE_RE.match(payload.text)
+    if catchline_match is None:
+        return None
+    body_start = payload.text.find(body_marker, catchline_match.end())
+    if body_start < 0:
+        return None
+    catchline_text = payload.text[:body_start].strip()
+    if not catchline_text:
+        return None
+    # Source bytes are an evidence footing for this projection, not a second
+    # parser.  Require the typed catchline and first marker to occur in the
+    # operation's own clause before recording the observation.
+    if not source_witness or catchline_text not in source_witness:
+        return None
+    source_marker = source_witness.find(body_marker, source_witness.find(catchline_text))
+    if source_marker < 0:
+        return None
+    return _FlattenedSectionCatchlineProjection(
+        body_text=section.text,
+        catchline_text=catchline_text,
+        body_marker=body_marker,
+        mode="typed_child",
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1043,6 +1111,7 @@ def _norm_editorial(text: str) -> str:
     respaced = _EDITORIAL_INSERT_AFTER_ANCHOR_SPACE_RE.sub(r"\1", respaced)
     respaced = _EDITORIAL_SEMICOLON_AND_SPACE_RE.sub(";", respaced)
     respaced = _EDITORIAL_CONJ_PAREN_MARKER_SPACE_RE.sub(r"\1\2", respaced)
+    respaced = _EDITORIAL_UNDERSECTION_SPACE_RE.sub("under section", respaced)
     respaced = normalize_comparison_text(
         respaced, (EDITORIAL_HYPHEN_WRAP_SPACE_RULE,)
     ).text
@@ -2392,11 +2461,32 @@ def _has_source_truncated_section_insert_payload(
     ):
         return False
     payload = operation.payload
-    if payload is None or not payload.text or payload.children:
+    if payload is None or not payload.text:
         return False
     if _SOURCE_BODY_MARKER_RE.search(payload.text) is not None:
         return False
-    payload_section = _insert_payload_catchline_section_number(payload.text)
+    # The source-owned section parser may retain the catchline in one typed
+    # SECTION child even when that child has no statutory descendants.  Admit
+    # that shape only as the same catchline-only witness: one exact child,
+    # empty descendants, and no body marker in the child text.  A rich typed
+    # subtree stays outside this residual classifier; its missing material is
+    # then a replay/composition question rather than an oracle-surface gap.
+    typed_child: IRNode | None = None
+    if payload.children:
+        if len(payload.children) != 1:
+            return False
+        candidate = payload.children[0]
+        if (
+            candidate.kind is not IRNodeKind.SECTION
+            or not candidate.label
+            or candidate.children
+            or _SOURCE_BODY_MARKER_RE.search(candidate.text) is not None
+        ):
+            return False
+        typed_child = candidate
+        payload_section = _typed_payload_section_number(payload)
+    else:
+        payload_section = _insert_payload_catchline_section_number(payload.text)
     if payload_section is None or not US_LABEL_ALGEBRA.collides(
         US_LABEL_ALGEBRA.parse(payload_section),
         (US_LABEL_ALGEBRA.parse(target_path[1][1]),),
@@ -2412,10 +2502,19 @@ def _has_source_truncated_section_insert_payload(
     source = operation.source
     if source is None or not source.raw_text:
         return False
-    payload_start = source.raw_text.find(payload.text)
-    if payload_start < 0:
+    source_witnesses = (payload.text, typed_child.text) if typed_child is not None else (payload.text,)
+    source_match = next(
+        (
+            (candidate, source.raw_text.find(candidate))
+            for candidate in source_witnesses
+            if candidate and source.raw_text.find(candidate) >= 0
+        ),
+        None,
+    )
+    if source_match is None:
         return False
-    source_tail = source.raw_text[payload_start + len(payload.text) :]
+    matched_text, payload_start = source_match
+    source_tail = source.raw_text[payload_start + len(matched_text) :]
     if _SOURCE_BODY_MARKER_RE.search(source_tail) is not None:
         return False
     # A body-shaped oracle with enough continuation is required; a short heading
@@ -5053,6 +5152,75 @@ def _index_typed_payload_nodes(
     return target_segments
 
 
+def _index_typed_section_payload_nodes(
+    payload: IRNode,
+    target: LegalAddress,
+    node_overrides: NodeOverrides,
+) -> bool:
+    """Index a typed whole-section payload below the section-text waist.
+
+    ``node_overrides`` keys intentionally begin *below* ``section`` (the section
+    itself is represented by the running text).  The generic typed indexer cannot
+    be used with a full ``title/section`` target without introducing an incompatible
+    key shape, so this adapter consumes the one typed section child and indexes its
+    direct structural descendants at the existing subsection-key waist.
+    """
+    if not target.path or target.path[-1][0] != "section":
+        return False
+    section_label = target.path[-1][1]
+    sections = tuple(
+        child
+        for child in payload.children
+        if child.kind is IRNodeKind.SECTION
+        and child.label
+        and _normalized_label_key(child.label)
+        == _normalized_label_key(section_label)
+    )
+    if len(sections) != 1:
+        return False
+
+    def address_kind(node: IRNode) -> str:
+        source_kind = node.attrs.get("source_kind")
+        return source_kind if isinstance(source_kind, str) else node.kind.value
+
+    def walk(node: IRNode, path: tuple[tuple[str, str], ...]) -> None:
+        node_overrides[path] = _normalize_text(node.text)
+        for child in node.children:
+            if child.kind not in _TYPED_PAYLOAD_INDEX_KINDS or not child.label:
+                continue
+            walk(child, path + ((address_kind(child), child.label),))
+
+    indexed = False
+    section_children = sections[0].children
+    for child_index, child in enumerate(section_children):
+        if child.kind not in _TYPED_PAYLOAD_INDEX_KINDS or not child.label:
+            continue
+        indexed = True
+        # The USLM quotedContent wrapper contributes one leading/trailing quote
+        # to the section body's first/last typed child.  Whole-section
+        # materialization removes those transport markers before the running
+        # text is indexed.  Mirror that bounded projection at the typed index
+        # waist; do not mutate or reparse the source payload, and leave internal
+        # quote markers (which are part of the enacted witness) untouched.
+        child_text = child.text
+        if child_index == 0 and child_text[:1] in {'"', "“"}:
+            child_text = child_text[1:].lstrip()
+        if child_index == len(section_children) - 1 and child_text[-1:] in {
+            '"',
+            "”",
+        }:
+            child_text = child_text[:-1].rstrip()
+        if child_text == child.text:
+            walk(child, ((address_kind(child), child.label),))
+            continue
+        projected_child = _dc_replace(child, text=child_text)
+        walk(projected_child, ((address_kind(child), child.label),))
+    # An empty typed section does not prove any descendant span.  Let the caller
+    # retain the witnessed flat path for that malformed/partial carrier instead of
+    # silently suppressing indexing and making later child edits disappear.
+    return indexed
+
+
 def _index_section_payload_nodes(
     payload_text: str,
     *,
@@ -5315,12 +5483,34 @@ def _refresh_ancestor_overrides(
         if refreshed == ancestor_text:
             break
         if refreshed not in running:
-            # The substituted occurrence was not the child's unique span in the ancestor
-            # (or the ancestor also spans unrelated text). Stop to avoid corrupting a parent.
-            break
+            # A terminal-word strike can leave a transport separator at the child
+            # boundary while the next source operation composes against the live
+            # parent span with the adjacent whitespace collapsed.  The typed path
+            # still owns the ancestor; relocate it only when the proposed text has
+            # exactly one whitespace-equivalent live span.  A duplicate or
+            # non-whitespace mismatch remains unresolved and stops propagation,
+            # preserving the no-sibling-hijack rule.
+            pattern = _compile_whitespace_equivalent_pattern(refreshed)
+            live_matches = tuple(pattern.finditer(running))
+            if len(live_matches) != 1:
+                break
+            live_text = live_matches[0].group(0)
+            node_overrides[ancestor_key] = live_text
+            current_old = ancestor_text
+            current_new = live_text
+            continue
         node_overrides[ancestor_key] = refreshed
         current_old = ancestor_text
         current_new = refreshed
+
+
+@lru_cache(maxsize=128)
+def _compile_whitespace_equivalent_pattern(text: str) -> re.Pattern[str]:
+    """Compile a bounded whitespace-only locator for one typed live span."""
+    words = tuple(re.findall(r"\S+", text))
+    if not words:
+        return re.compile(r"(?!)")
+    return re.compile(r"\s+".join(re.escape(word) for word in words))
 
 
 def _refresh_sibling_overrides(
@@ -5770,6 +5960,14 @@ def _running_subtree_text(
                 continue
             end = min(start + len(text), len(running))
             spans.append((start, end))
+            continue
+        # A typed parent override normally carries its descendants inline.  In
+        # that case the child is already inside the parent's owned span; searching
+        # only after ``own_end`` would skip the real child and select an identical
+        # phrase from a later sibling (PL 114-22 §3014's duplicated ``(B)/(C)``
+        # list is the witness).  The typed path, not the next raw-text occurrence,
+        # owns the child location (AGENTS.md §1.12).
+        if text in own:
             continue
         # Descendant identity comes from the typed source tree, while this
         # lookup only locates its current live span.  Bound it to the region
@@ -7087,11 +7285,21 @@ def _materialize_one(
                         as_root=True,
                     )
                     refreshed_key = indexed_root or target_index_segments
+                    # The section-text surface preserves the patch's literal
+                    # whitespace (a deleted terminal word can leave a doubled
+                    # separator), while the typed index normalizes node text.
+                    # Propagate the raw composed node when it is the witness that
+                    # actually occurs in the running section; otherwise the
+                    # ancestor would remain stale and a later same-wave anchor
+                    # could widen into an identically worded sibling.
+                    ancestor_new_text = node_overrides[refreshed_key]
+                    if new_node_text in materialized:
+                        ancestor_new_text = new_node_text
                     _refresh_ancestor_overrides(
                         node_overrides,
                         refreshed_key,
                         old_text=node_text,
-                        new_text=node_overrides[refreshed_key],
+                        new_text=ancestor_new_text,
                         running=materialized,
                     )
                     _refresh_sibling_overrides(
@@ -7423,11 +7631,19 @@ def _materialize_one(
                         as_root=True,
                     )
                     refreshed_key = indexed_root or target_index_segments
+                    # Preserve the literal composed whitespace for ancestor
+                    # propagation. The typed index normalizes node text, but a
+                    # terminal-word strike can leave a doubled separator in the
+                    # running surface; propagating the normalized value alone
+                    # would leave the parent stale for the next same-wave edit.
+                    ancestor_new_text = node_overrides[refreshed_key]
+                    if new_node_text in materialized:
+                        ancestor_new_text = new_node_text
                     _refresh_ancestor_overrides(
                         node_overrides,
                         refreshed_key,
                         old_text=node_text,
-                        new_text=node_overrides[refreshed_key],
+                        new_text=ancestor_new_text,
                         running=materialized,
                     )
                     _refresh_sibling_overrides(
@@ -8131,6 +8347,24 @@ def _materialize_one(
                 operation.payload, section_number or ""
             )
             if structured_body is not None:
+                typed_projection = _typed_section_catchline_projection(
+                    operation.payload,
+                    section_number or "",
+                    source_witness=(
+                        operation.source.raw_text if operation.source is not None else ""
+                    ),
+                )
+                if typed_projection is not None and section_catchline_projections is not None:
+                    section_catchline_projections.append(
+                        USDryRunSectionCatchlineProjection(
+                            op_id=op_id,
+                            target_address=str(operation.target),
+                            section_number=section_number or "",
+                            catchline_text=typed_projection.catchline_text,
+                            body_marker=typed_projection.body_marker,
+                            mode=typed_projection.mode,
+                        )
+                    )
                 payload_text = structured_body
             elif section_number is not None:
                 # A whole-new-section insert payload carries its own catchline.
@@ -8185,6 +8419,17 @@ def _materialize_one(
                 # entire flattened payload as the first subsection's live span.
                 # The typed synthetic source split keeps sibling replacements
                 # confined to their named node (AGENTS.md §1.0/§1.3).
+                section_typed_indexed = _index_typed_section_payload_nodes(
+                    operation.payload,
+                    operation.target,
+                    node_overrides,
+                ) if operation.payload is not None else False
+                if section_typed_indexed:
+                    # The parsed section tree owns every descendant path. Do not
+                    # re-scan the flattened body after this admission: prose
+                    # references such as ``paragraph (1)`` are not new structural
+                    # children (AGENTS.md §1.12).
+                    return (materialized, "", "")
                 title_labels = tuple(
                     label
                     for kind, label in operation.target.path
@@ -9100,6 +9345,7 @@ def build_us_dry_run(
     # We parse the initial INSERT payload into a best-effort UscSection so
     # subsequent ops can compose sub-section edits on the newly created section.
     created_section_sequence: dict[str, int] = {}
+    created_section_typed_payload: dict[str, IRNode] = {}
     for operations in section_ops.values():
         for op in operations:
             if op.action is not StructuralAction.INSERT:
@@ -9122,6 +9368,12 @@ def build_us_dry_run(
                 op.payload, section_number
             )
             if structured_body is not None:
+                prior_typed_sequence = created_section_sequence.get(section_number)
+                if (
+                    prior_typed_sequence is None
+                    or op.sequence < prior_typed_sequence
+                ):
+                    created_section_typed_payload[section_number] = op.payload
                 candidate = structured_body
             else:
                 candidate = payload_text
@@ -9310,8 +9562,18 @@ def build_us_dry_run(
         # Seed from the before-edition split for accurate first-op addresses; new
         # windows use the synthetic section created by a window-level INSERT.
         if before_section is not None:
-            for node in split_statutory_subsections(before_section)[0]:
-                node_overrides[_subsection_segments(node.address)] = node.text
+            typed_payload = created_section_typed_payload.get(section)
+            typed_indexed = (
+                typed_payload is not None
+                and _index_typed_section_payload_nodes(
+                    typed_payload,
+                    before_section.address,
+                    node_overrides,
+                )
+            )
+            if not typed_indexed:
+                for node in split_statutory_subsections(before_section)[0]:
+                    node_overrides[_subsection_segments(node.address)] = node.text
         for operation_index, operation in enumerate(operations):
             section_rekey_plan = section_rekey_by_op_id.get(operation.op_id)
             if section_rekey_plan is not None:

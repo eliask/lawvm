@@ -4013,7 +4013,10 @@ def _is_editorial_sidenote(
 
 
 def _itertext_excluding_sidenotes(
-    elem: ET.Element, *, prune_unclassified_sidenotes: bool = False
+    elem: ET.Element,
+    *,
+    prune_unclassified_sidenotes: bool = False,
+    inside_quoted_content: bool = False,
 ) -> str:
     """Concatenated descendant text of ``elem`` with editorial sidenotes pruned.
 
@@ -4060,7 +4063,11 @@ def _itertext_excluding_sidenotes(
             if child.tail:
                 parts.append(child.tail)
 
-    _walk(elem, emit_own_text=True, inside_quoted_content=False)
+    _walk(
+        elem,
+        emit_own_text=True,
+        inside_quoted_content=inside_quoted_content,
+    )
     return "".join(parts)
 
 
@@ -4152,6 +4159,10 @@ def _quoted_section_body_text(
         _itertext_excluding_sidenotes(
             child,
             prune_unclassified_sidenotes=prune_unclassified_sidenotes,
+            # ``child`` is below the quotedContent root, but the source-owned
+            # pruning lane still needs the quoted-payload context to recognize
+            # the attested unclassified ``Evaluation.`` sidenote.
+            inside_quoted_content=True,
         )
         for child in elem
         if _localname(child.tag).casefold() not in {"num", "heading", "sidenote"}
@@ -15208,42 +15219,14 @@ def _lower_instruction(
             elif _payload_opens_new_section(add_payload_text):
                 # "by adding at the end the following: '§ 1181. ... § 1182. ...'" — a
                 # container-level (usually chapter) insertion of one or more new sections.
-                # Split the block and emit one INSERT per enacted section number so the
-                # dry-run can materialize each new section against its after-edition oracle.
-                section_slices = _split_new_section_payload(add_payload_text or "")
-                if section_slices:
-                    insert_title = _address_title(address)
-                    if not insert_title:
-                        insert_title = _address_title(inherited_address)
-                    for idx, (section_number, section_payload) in enumerate(section_slices):
-                        section_node = IRNode(kind=IRNodeKind.CONTENT, text=section_payload)
-                        insert_op = _make_op(
-                            StructuralAction.INSERT,
-                            rule_id=RULE_ADD_AT_END_NEW_SECTIONS,
-                            payload=section_node,
-                            target=LegalAddress(
-                                path=(
-                                    (("title", insert_title), ("section", section_number))
-                                    if insert_title
-                                    else (("section", section_number),)
-                                )
-                            ),
-                        )
-                        if idx == 0:
-                            op = insert_op
-                            witness_rule_id = RULE_ADD_AT_END_NEW_SECTIONS
-                        else:
-                            # Each additional section is emitted as part of the same
-                            # source instruction but as its own LegalOperation.
-                            extra_ops.append(insert_op)
-                elif (
-                    typed_section := _single_typed_new_section_payload(payload_node)
-                ) is not None:
-                    # A structured USLM section child is authoritative even when
-                    # its flattened catchline omits the customary period (for
-                    # example ``§ 2350n North Atlantic ...``).  Preserve the full
-                    # typed payload so replay can consume its body carrier while
-                    # addressing the created section by the child label.
+                # A single typed section child owns its catchline/body boundary.  It
+                # must win over the flattened splitter: the latter is deliberately a
+                # text-only fallback and would discard the child tree even when the
+                # source has already proved it (AGENTS.md §1.12).  That loss is
+                # material for same-wave edits which target descendants of the newly
+                # created section (PL 114-22 §101(a), then §905(1)-(3)).
+                typed_section = _single_typed_new_section_payload(payload_node)
+                if typed_section is not None:
                     section_number, typed_payload = typed_section
                     insert_title = _address_title(address)
                     if not insert_title:
@@ -15267,11 +15250,49 @@ def _lower_instruction(
                             "typed new-section payload has no resolved title scope",
                         )
                 else:
-                    finding = _finding(
-                        NEW_SECTION_INSERT_FINDING_RULE_ID,
-                        "add-at-end payload opens with a new section/chapter head "
-                        "but the block could not be split into per-section slices",
-                    )
+                    # The flattened path remains available for a genuinely
+                    # multi-section payload.  Each slice is intentionally a
+                    # text-only carrier because no unique typed section child can
+                    # own the cross-section boundary in that shape.
+                    section_slices = _split_new_section_payload(add_payload_text or "")
+                    if section_slices:
+                        insert_title = _address_title(address)
+                        if not insert_title:
+                            insert_title = _address_title(inherited_address)
+                        for idx, (section_number, section_payload) in enumerate(
+                            section_slices
+                        ):
+                            section_node = IRNode(
+                                kind=IRNodeKind.CONTENT, text=section_payload
+                            )
+                            insert_op = _make_op(
+                                StructuralAction.INSERT,
+                                rule_id=RULE_ADD_AT_END_NEW_SECTIONS,
+                                payload=section_node,
+                                target=LegalAddress(
+                                    path=(
+                                        (
+                                            ("title", insert_title),
+                                            ("section", section_number),
+                                        )
+                                        if insert_title
+                                        else (("section", section_number),)
+                                    )
+                                ),
+                            )
+                            if idx == 0:
+                                op = insert_op
+                                witness_rule_id = RULE_ADD_AT_END_NEW_SECTIONS
+                            else:
+                                # Each additional section is emitted as part of the same
+                                # source instruction but as its own LegalOperation.
+                                extra_ops.append(insert_op)
+                    else:
+                        finding = _finding(
+                            NEW_SECTION_INSERT_FINDING_RULE_ID,
+                            "add-at-end payload opens with a new section/chapter head "
+                            "but the block could not be split into per-section slices",
+                        )
             elif payload_node is not None:
                 op = _make_op(
                     StructuralAction.INSERT,

@@ -7637,6 +7637,55 @@ def test_add_at_end_multisection_payload_splits_into_per_section_inserts():
     assert targets == {"title:11/section:1100A", "title:11/section:1100B"}
 
 
+def test_add_at_end_single_typed_section_payload_preserves_descendant_tree():
+    """A one-section add-at-end uses the typed section boundary, not flat splitting.
+
+    PL 114-22 §101(a) carries the new USC section as one structured child.  The
+    lowerer must retain that child and its descendants so same-act §905 edits
+    can address ``§3014(e)(1)(B)/(C)`` without reparsing prose.
+    """
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t18/ch201">Chapter 201 of title 18, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction>'
+        ' by <amendingAction type="add">adding</amendingAction> at the end the '
+        'following:<quotedContent><section><num value="3014">“§ 3014.</num>'
+        '<heading>Additional special assessment</heading>'
+        '<subsection><num value="e">“(e) </num><heading>Use of Funds.—</heading>'
+        '<paragraph><num value="1">“(1) </num><heading>In general.—</heading>'
+        '<subparagraph><num value="A">“(A) </num><content>alpha;</content></subparagraph>'
+        '<subparagraph><num value="B">“(B) </num><content>beta; and</content></subparagraph>'
+        '<subparagraph><num value="C">“(C) </num><content>gamma.</content></subparagraph>'
+        '</paragraph><paragraph><num value="2">“(2) </num><content>Limitation.</content>'
+        '</paragraph></subsection>'
+        '<subsection><num value="h">“(h) </num><heading>Health or Medical Services.—</heading>'
+        '<paragraph><num value="2">“(2) </num><content>Use of funds—</content>'
+        '<subparagraph><num value="A">“(A) </num><content>alpha;</content></subparagraph>'
+        '<subparagraph><num value="B">“(B) </num><content>beta; and</content></subparagraph>'
+        '<subparagraph><num value="C">“(C) </num><content>gamma.</content></subparagraph>'
+        '</paragraph></subsection></section></quotedContent>.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="18")
+    instruction = report.instructions[0]
+    assert instruction.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instruction.operation is not None
+    operation = instruction.operation
+    assert operation.action is StructuralAction.INSERT
+    assert operation.target == LegalAddress(
+        path=(("title", "18"), ("section", "3014"))
+    )
+    payload = operation.payload
+    assert payload is not None
+    assert len(payload.children) == 1
+    section = payload.children[0]
+    assert section.kind is IRNodeKind.SECTION
+    assert section.label == "3014"
+    assert {child.label for child in section.children} == {"e", "h"}
+    paragraph = next(child for child in section.children if child.label == "e").children[0]
+    assert paragraph.kind is IRNodeKind.PARAGRAPH
+    assert [child.label for child in paragraph.children] == ["A", "B", "C"]
+
+
 def test_add_at_end_duplicate_section_labels_keep_typed_operation_identity():
     """A reused source label keeps both distinct payloads addressable."""
     body = (
