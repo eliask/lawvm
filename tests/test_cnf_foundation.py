@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import replace
+import json
 from pathlib import Path
 from collections import Counter
 from typing import cast
@@ -18,6 +19,8 @@ from lawvm.core.cnf_foundation import (
     CNFError,
     CNFFacet,
     CNFDisposition,
+    CNFOneSidedDiagnosticStatus,
+    CNFOneSidedDiagnosticError,
     CNFExtension,
     CNFIntrinsicIdentity,
     CNFPredecessorEvidence,
@@ -29,6 +32,8 @@ from lawvm.core.cnf_foundation import (
     CNFStateUnit,
     CNFStatus,
     check_cnf_projection,
+    diagnose_cnf_one_sided_projection,
+    diagnose_cnf_one_sided_snapshot,
     project_selected_state,
 )
 from lawvm.substrate.roots import leaf_hash
@@ -680,3 +685,126 @@ def test_single_constructive_entrypoint_guard_and_v0_schema() -> None:
             if isinstance(node.value, ast.Constant) and node.value.value is True:
                 candidates.append(str(path.relative_to(root)))
     assert candidates == ["core/cnf_foundation.py"]
+
+
+def test_one_sided_snapshot_diagnostic_is_non_authorizing_and_total() -> None:
+    profile = CNFProfile.conservative()
+    selected = _selected(
+        (
+            _unit("parent", text="parent\r\n"),
+            _unit("child", parent=_identity("parent").key, text="child"),
+        ),
+        profile=profile,
+    )
+
+    diagnostic = diagnose_cnf_one_sided_snapshot(selected, profile, strict=True)
+
+    assert diagnostic.status is CNFOneSidedDiagnosticStatus.COMPLETE
+    assert diagnostic.entity_continuity == "not_computed"
+    assert diagnostic.population.input_units == 2
+    assert diagnostic.population.output_units == 2
+    assert diagnostic.population.normalized_units == 1
+    assert diagnostic.population.retained_units == 1
+    assert diagnostic.population.blocked_units == 0
+    assert diagnostic.population.witness_count == 1
+    assert diagnostic.population.residual_count == 0
+    assert diagnostic.residual_ids == ()
+    assert diagnostic.strict is True
+    assert diagnostic.authorizes_mutation is False
+    assert diagnostic.replay_authorized is False
+    assert diagnostic.grants_execution_permit is False
+    assert diagnostic.to_canonical_dict()["authority"] == "diagnostic_only"
+
+
+def test_one_sided_diagnostic_is_idempotent_and_order_independent() -> None:
+    profile = CNFProfile.conservative()
+    units = (_unit("a", text="A"), _unit("b", text="B"))
+    first = diagnose_cnf_one_sided_snapshot(_selected(units, profile=profile), profile)
+    repeated = diagnose_cnf_one_sided_snapshot(_selected(units, profile=profile), profile)
+    reordered = diagnose_cnf_one_sided_snapshot(
+        _selected(tuple(reversed(units)), profile=profile), profile
+    )
+
+    assert repeated.diagnostic_root == first.diagnostic_root
+    assert reordered.diagnostic_root == first.diagnostic_root
+    assert reordered.population == first.population
+    # The public carrier has no pairwise/partner field that could influence
+    # this one-sided result.
+    assert "comparison" not in first.to_canonical_dict()
+    assert "oracle" not in first.to_canonical_dict()
+
+
+def test_one_sided_diagnostic_retains_context_tamper_as_mismatch() -> None:
+    profile = CNFProfile.conservative()
+    selected = _selected((_unit("1"),), profile=profile)
+    forged = replace(
+        selected,
+        context_root=leaf_hash("test.cnf.forged_context", {"context": "changed"}),
+    )
+
+    diagnostic = diagnose_cnf_one_sided_snapshot(forged, profile)
+
+    assert diagnostic.status is CNFOneSidedDiagnosticStatus.BLOCKED
+    assert "CNF.CONTEXT_MISMATCH" in diagnostic.residual_codes
+    assert diagnostic.residual_ids
+    assert diagnostic.entity_continuity == "not_computed"
+    assert diagnostic.replay_authorized is False
+
+
+def test_one_sided_diagnostic_never_invents_identity_or_leaks_text() -> None:
+    profile = CNFProfile.conservative()
+    marker = "synthetic-marker-must-stay-in-the-owned-projection"
+    selected = _selected(
+        (
+            CNFStateUnit.build(
+                identity=None,
+                kind="section",
+                label="1",
+                order_key="1",
+                text_payload=marker,
+            ),
+        ),
+        profile=profile,
+    )
+
+    diagnostic = diagnose_cnf_one_sided_snapshot(selected, profile)
+    rendered = json.dumps(diagnostic.to_canonical_dict(), sort_keys=True)
+
+    assert diagnostic.status is CNFOneSidedDiagnosticStatus.BLOCKED
+    assert diagnostic.population.input_units == 1
+    assert diagnostic.population.blocked_units == 1
+    assert diagnostic.entity_continuity == "not_computed"
+    assert "CNF.MISSING_INTRINSIC_IDENTITY" in {
+        residual.code
+        for residual in project_selected_state(selected, profile).residuals
+    }
+    assert diagnostic.residual_ids
+    assert marker not in rendered
+    assert "identity_continuity" not in rendered
+    assert diagnostic.authorizes_mutation is False
+
+
+def test_one_sided_diagnostic_projection_rejects_forged_subclass() -> None:
+    profile = CNFProfile.conservative()
+    selected = _selected((_unit("1"),), profile=profile)
+    projection = project_selected_state(selected, profile)
+
+    class LookalikeProjection(CNFProjection):
+        pass
+
+    forged = LookalikeProjection(
+        status=projection.status,
+        selected_state_root=projection.selected_state_root,
+        context_root=projection.context_root,
+        profile_root=projection.profile_root,
+        projected_units=projection.projected_units,
+        dispositions=projection.dispositions,
+        witnesses=projection.witnesses,
+        residuals=projection.residuals,
+        account=projection.account,
+        strict=projection.strict,
+        predecessor=projection.predecessor,
+        replay_authorized=False,
+    )
+    with pytest.raises(CNFOneSidedDiagnosticError, match="exactly CNFProjection"):
+        diagnose_cnf_one_sided_projection(forged, selected, profile)
