@@ -118,6 +118,19 @@ class ClauseASTSourceNodeRole(StrEnum):
     SCOPE_CONTAINER = "scope_container"
 
 
+class ClauseASTUnderlyingActResolution(StrEnum):
+    """Codification outcome for a source-owned named-Act citation.
+
+    The outcome is evidence about the Act/codification plane only.  Even a
+    ``CODIFIED`` carrier does not grant replay authority; the ordinary
+    ``ClauseASTTarget`` remains the sole observation of the USC target in this
+    shadow lane.
+    """
+
+    CODIFIED = "codified"
+    UNRESOLVED = "unresolved"
+
+
 class ClauseASTParityStatus(StrEnum):
     """Comparison result against the incumbent typed instruction."""
 
@@ -248,6 +261,60 @@ class ClauseASTStructuralTargetSet:
 
 
 @dataclass(frozen=True, slots=True)
+class ClauseASTUnderlyingActTarget:
+    """Source-owned Act section kept separate from a codified USC target.
+
+    Named-Act prose identifies an originating Act section, while the USC
+    address (when one is proved) is an editorial codification relation.  The
+    two claims must remain distinct: an unmapped or note-only Act citation is
+    preserved here as a residual instead of being pointed at a guessed USC
+    node, and a codified address is only a witness on this observation carrier.
+    """
+
+    act_name: str
+    act_section: str
+    origin_act_key: str = ""
+    codified_address: LegalAddress | None = None
+    resolution: ClauseASTUnderlyingActResolution = (
+        ClauseASTUnderlyingActResolution.UNRESOLVED
+    )
+
+    def __post_init__(self) -> None:
+        if not self.act_name.strip():
+            raise ValueError("ClauseASTUnderlyingActTarget.act_name must be non-empty")
+        if not self.act_section.strip():
+            raise ValueError(
+                "ClauseASTUnderlyingActTarget.act_section must be non-empty"
+            )
+        if not isinstance(self.resolution, ClauseASTUnderlyingActResolution):
+            raise TypeError(
+                "ClauseASTUnderlyingActTarget.resolution must be "
+                "ClauseASTUnderlyingActResolution"
+            )
+        if self.resolution is ClauseASTUnderlyingActResolution.CODIFIED:
+            if self.codified_address is None:
+                raise ValueError(
+                    "codified underlying-Act target must carry a USC address"
+                )
+        elif self.codified_address is not None:
+            raise ValueError(
+                "unresolved underlying-Act target cannot carry a USC address"
+            )
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "act_name": self.act_name,
+            "act_section": self.act_section,
+            "origin_act_key": self.origin_act_key,
+            "codified_address": (
+                str(self.codified_address) if self.codified_address is not None else ""
+            ),
+            "resolution": self.resolution.value,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class ClauseASTTemporalFrame:
     """Temporal/applicability riders copied from the typed operation source."""
 
@@ -362,6 +429,7 @@ class ClauseASTSourceNode:
     payload_digest: str = ""
     temporal: ClauseASTTemporalFrame = field(default_factory=ClauseASTTemporalFrame)
     structural_targets: ClauseASTStructuralTargetSet | None = None
+    underlying_act_target: ClauseASTUnderlyingActTarget | None = None
     scope_witness_text: str = ""
     exception_targets: tuple[LegalAddress, ...] = ()
     exception_keys: tuple[str, ...] = ()
@@ -387,6 +455,11 @@ class ClauseASTSourceNode:
             "structural_targets": (
                 self.structural_targets.to_jsonable()
                 if self.structural_targets is not None
+                else None
+            ),
+            "underlying_act_target": (
+                self.underlying_act_target.to_jsonable()
+                if self.underlying_act_target is not None
                 else None
             ),
             "scope_witness_text": self.scope_witness_text,
@@ -415,6 +488,9 @@ class ClauseASTSourceCoverage:
     source_spans_unavailable: int
     shared_payload_nodes: int
     dependencies: int
+    underlying_act_targets: int
+    underlying_act_codified: int
+    underlying_act_unresolved: int
     residual_counts: tuple[tuple[str, int], ...] = ()
 
     def __post_init__(self) -> None:
@@ -432,6 +508,9 @@ class ClauseASTSourceCoverage:
             ("source_spans_unavailable", self.source_spans_unavailable),
             ("shared_payload_nodes", self.shared_payload_nodes),
             ("dependencies", self.dependencies),
+            ("underlying_act_targets", self.underlying_act_targets),
+            ("underlying_act_codified", self.underlying_act_codified),
+            ("underlying_act_unresolved", self.underlying_act_unresolved),
         )
         for name, value in numeric_fields:
             if type(value) is not int or value < 0:
@@ -468,6 +547,19 @@ class ClauseASTSourceCoverage:
             raise ValueError(
                 f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: shared-payload count "
                 "exceeds source-tree nodes"
+            )
+        if (
+            self.underlying_act_codified + self.underlying_act_unresolved
+            != self.underlying_act_targets
+        ):
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: underlying-Act "
+                "resolution counts do not conserve carriers"
+            )
+        if self.underlying_act_targets > self.nodes_total:
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: underlying-Act "
+                "carrier count exceeds source nodes"
             )
         residual_ids = tuple(rule_id for rule_id, _count in self.residual_counts)
         if any(not rule_id.strip() for rule_id in residual_ids):
@@ -534,6 +626,21 @@ class ClauseASTSourceCoverage:
                 bool(node.shared_payload_group) for node in node_tuple
             ),
             dependencies=dependency_count,
+            underlying_act_targets=sum(
+                node.underlying_act_target is not None for node in node_tuple
+            ),
+            underlying_act_codified=sum(
+                node.underlying_act_target is not None
+                and node.underlying_act_target.resolution
+                is ClauseASTUnderlyingActResolution.CODIFIED
+                for node in node_tuple
+            ),
+            underlying_act_unresolved=sum(
+                node.underlying_act_target is not None
+                and node.underlying_act_target.resolution
+                is ClauseASTUnderlyingActResolution.UNRESOLVED
+                for node in node_tuple
+            ),
             residual_counts=tuple(sorted(residual_counts.items())),
         )
 
@@ -576,6 +683,9 @@ class ClauseASTSourceCoverage:
             "source_spans_unavailable": self.source_spans_unavailable,
             "shared_payload_nodes": self.shared_payload_nodes,
             "dependencies": self.dependencies,
+            "underlying_act_targets": self.underlying_act_targets,
+            "underlying_act_codified": self.underlying_act_codified,
+            "underlying_act_unresolved": self.underlying_act_unresolved,
             "residual_counts": dict(self.residual_counts),
         }
 
@@ -900,6 +1010,9 @@ class ClauseASTShadowCensus:
     source_spans_unavailable: int
     shared_payload_nodes: int
     dependencies: int
+    underlying_act_targets: int
+    underlying_act_codified: int
+    underlying_act_unresolved: int
     parity_rows: int
     parity_exact: int
     parity_residual: int
@@ -932,6 +1045,9 @@ class ClauseASTShadowCensus:
             ("source_spans_unavailable", self.source_spans_unavailable),
             ("shared_payload_nodes", self.shared_payload_nodes),
             ("dependencies", self.dependencies),
+            ("underlying_act_targets", self.underlying_act_targets),
+            ("underlying_act_codified", self.underlying_act_codified),
+            ("underlying_act_unresolved", self.underlying_act_unresolved),
             ("parity_rows", self.parity_rows),
             ("parity_exact", self.parity_exact),
             ("parity_residual", self.parity_residual),
@@ -964,6 +1080,19 @@ class ClauseASTShadowCensus:
             raise ValueError(
                 f"{CLAUSE_AST_CENSUS_RULE_ID}: target-claim counts do not conserve "
                 "target claims"
+            )
+        if (
+            self.underlying_act_codified + self.underlying_act_unresolved
+            != self.underlying_act_targets
+        ):
+            raise ValueError(
+                f"{CLAUSE_AST_CENSUS_RULE_ID}: underlying-Act resolution counts "
+                "do not conserve carriers"
+            )
+        if self.underlying_act_targets > self.source_node_occurrences:
+            raise ValueError(
+                f"{CLAUSE_AST_CENSUS_RULE_ID}: underlying-Act carrier count "
+                "exceeds source occurrences"
             )
 
     @classmethod
@@ -1025,6 +1154,15 @@ class ClauseASTShadowCensus:
             ),
             shared_payload_nodes=sum(item.shared_payload_nodes for item in coverage),
             dependencies=sum(item.dependencies for item in coverage),
+            underlying_act_targets=sum(
+                item.underlying_act_targets for item in coverage
+            ),
+            underlying_act_codified=sum(
+                item.underlying_act_codified for item in coverage
+            ),
+            underlying_act_unresolved=sum(
+                item.underlying_act_unresolved for item in coverage
+            ),
             parity_rows=sum(len(shadow.parity) for shadow in shadow_tuple),
             parity_exact=sum(shadow.exact_count for shadow in shadow_tuple),
             parity_residual=sum(shadow.residual_count for shadow in shadow_tuple),
@@ -1074,6 +1212,9 @@ class ClauseASTShadowCensus:
             "source_spans_unavailable": self.source_spans_unavailable,
             "shared_payload_nodes": self.shared_payload_nodes,
             "dependencies": self.dependencies,
+            "underlying_act_targets": self.underlying_act_targets,
+            "underlying_act_codified": self.underlying_act_codified,
+            "underlying_act_unresolved": self.underlying_act_unresolved,
             "parity_rows": self.parity_rows,
             "parity_exact": self.parity_exact,
             "parity_residual": self.parity_residual,
@@ -1324,22 +1465,38 @@ def _source_tree_has_owned_action(element: ET.Element) -> bool:
     )
 
 
-def _source_tree_has_named_act_target(
+def _source_tree_underlying_act_target(
     raw_text: str,
     *,
     element: ET.Element,
-) -> bool:
-    """Recognize a source-owned named-Act target claim for residual accounting.
+    codified_address: LegalAddress | None,
+) -> ClauseASTUnderlyingActTarget | None:
+    """Build the source-owned underlying-Act carrier, without granting authority.
 
     The named-Act parser is the same typed recognizer used by the incumbent
-    non-positive resolver.  This helper only records that the source made such
-    a claim; it never maps the Act section to a USC address and never consults
-    the amending Public Law's classification row.
+    non-positive resolver.  The carrier records the Act citation and, when the
+    incumbent typed resolver proved one, its codified USC witness.  It never
+    consults a live tree or the amending Public Law's classification row as a
+    fallback.
     """
 
-    if not raw_text or parse_named_act_citation(raw_text) is None:
-        return False
-    return _source_tree_has_owned_action(element)
+    if not raw_text or not _source_tree_has_owned_action(element):
+        return None
+    citation = parse_named_act_citation(raw_text)
+    if citation is None:
+        return None
+    resolution = (
+        ClauseASTUnderlyingActResolution.CODIFIED
+        if codified_address is not None
+        else ClauseASTUnderlyingActResolution.UNRESOLVED
+    )
+    return ClauseASTUnderlyingActTarget(
+        act_name=citation.act_name,
+        act_section=citation.act_section,
+        origin_act_key=citation.origin_act_key,
+        codified_address=codified_address,
+        resolution=resolution,
+    )
 
 
 def _source_tree_resolve_typed_own_target(
@@ -1782,9 +1939,11 @@ def build_clause_ast_source_tree(
             )
             if typed_own_target is not None:
                 own_target = typed_own_target
-        named_act_target = _source_tree_has_named_act_target(
+        source_owned_target = own_target
+        underlying_act_target = _source_tree_underlying_act_target(
             source_scope_text,
             element=element,
+            codified_address=source_owned_target,
         )
         inherited_record = inherited_by_element.get(element)
         inherited_address = inherited_record[0] if inherited_record is not None else None
@@ -1915,7 +2074,11 @@ def build_clause_ast_source_tree(
         ):
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_NODE_ROLE_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_NODE_ROLE_RULE_ID)
-        if named_act_target and target.address is None:
+        if (
+            underlying_act_target is not None
+            and underlying_act_target.resolution
+            is ClauseASTUnderlyingActResolution.UNRESOLVED
+        ):
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_NAMED_ACT_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_NAMED_ACT_RULE_ID)
         if exception_entries is None:
@@ -1954,6 +2117,7 @@ def build_clause_ast_source_tree(
                 payload_digest=payload_digest,
                 temporal=temporal,
                 structural_targets=structural_targets,
+                underlying_act_target=underlying_act_target,
                 scope_witness_text=scope_witness_text,
                 exception_targets=exception_targets,
                 exception_keys=exception_keys,
