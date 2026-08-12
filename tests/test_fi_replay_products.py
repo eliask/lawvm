@@ -6245,6 +6245,109 @@ def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
     assert attacked.migration_events == baseline.migration_events
 
 
+@pytest.mark.parametrize(
+    ("tamper", "expected_code"),
+    (
+        (
+            "before_state",
+            "FI_ORDINARY_A5_CROSSWALK_BEFORE_STATE_INVALID",
+        ),
+        (
+            "resolved_op",
+            "FI_ORDINARY_A5_CROSSWALK_RESOLVED_OPERATION_MISMATCH",
+        ),
+        (
+            "attempt",
+            "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID",
+        ),
+        (
+            "member",
+            "FI_ORDINARY_A5_CROSSWALK_A3_MEMBER_DETACHED",
+        ),
+    ),
+)
+def test_replay_xml_2023_127_crosswalk_live_fact_tamper_is_typed_and_neutral(
+    monkeypatch: pytest.MonkeyPatch,
+    tamper: str,
+    expected_code: str,
+) -> None:
+    """A hostile observation result cannot survive the apply boundary."""
+
+    import lawvm.finland.apply_resolved_op as apply_resolved_op
+    from lawvm.core.promotion_chain_carriers.state_snapshot import (
+        ImmutableIRStateSnapshot,
+    )
+    from lawvm.finland.ordinary_apply_subject_crosswalk import (
+        FiOrdinaryApplySubjectCrosswalk,
+    )
+
+    original_builder = apply_resolved_op.build_fi_ordinary_apply_subject_crosswalk
+
+    def tampering_builder(*args: Any, **kwargs: Any) -> Any:
+        result = original_builder(*args, **kwargs)
+        if type(result) is not FiOrdinaryApplySubjectCrosswalk:
+            return result
+        dossier = kwargs["dossier"]
+        if tamper == "before_state":
+            object.__setattr__(
+                result,
+                "before_state",
+                ImmutableIRStateSnapshot(
+                    exclusively_owned_root=IRNode(
+                        kind=IRNodeKind.BODY,
+                        text="tampered crosswalk before-state",
+                    )
+                ),
+            )
+        elif tamper == "resolved_op":
+            object.__setattr__(result.resolved_op, "target_path", (("section", "999"),))
+        elif tamper == "attempt":
+            object.__setattr__(
+                result.resolver_attempt_projection,
+                "resolution_path",
+                (("section", "999"),),
+            )
+        elif tamper == "member":
+            ordinary_member = kwargs["ordinary_member"]
+            replacement = next(
+                member
+                for member in dossier.members
+                if member.member_id != ordinary_member.member_id
+            )
+            object.__setattr__(result, "ordinary_member", replacement)
+        else:
+            raise AssertionError(f"unknown crosswalk tamper {tamper!r}")
+        return result
+
+    monkeypatch.setattr(
+        apply_resolved_op,
+        "build_fi_ordinary_apply_subject_crosswalk",
+        tampering_builder,
+    )
+    occurrences: list[Any] = []
+    rejections: list[Any] = []
+    attacked = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        promotion_apply_occurrences_out=occurrences,
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+    baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+
+    assert occurrences == []
+    assert len(rejections) == 2
+    assert {rejection.code.value for rejection in rejections} == {expected_code}
+    assert attacked.serialize_text() == baseline.serialize_text()
+    assert attacked.timelines == baseline.timelines
+    assert attacked.migration_events == baseline.migration_events
+    assert attacked.write_receipts == baseline.write_receipts
+    assert irnode_content_hash(attacked.state.ir) == irnode_content_hash(baseline.state.ir)
+    assert irnode_content_hash(attacked.materialized_state.ir) == irnode_content_hash(
+        baseline.materialized_state.ir
+    )
+
+
 def test_replay_xml_2023_127_crosswalk_builder_failure_is_typed_and_noninterfering(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -6392,6 +6495,77 @@ def test_replay_xml_2023_127_resolver_failure_has_no_second_chance_apply(
         for rejection in rejections
     )
     assert failed.write_receipts == ()
+
+
+def test_replay_xml_2023_127_swapped_resolver_attempt_is_terminal_and_neutral(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A wrong live resolver path cannot redirect or authorize ordinary apply."""
+
+    import lawvm.finland.apply_typed_dispatch as apply_typed_dispatch
+    from lawvm.finland.apply_policy import (
+        FiSectionResolverAttempt,
+        section_resolver_binding,
+    )
+    from lawvm.finland.ops import SectionPathResolution
+
+    original_prepare = apply_typed_dispatch.prepare_section_resolution
+
+    def swapped_prepare(*args: Any, **kwargs: Any) -> Any:
+        preparation = original_prepare(*args, **kwargs)
+        rop = args[1]
+        if rop.op_id not in {"op_0", "op_1"}:
+            return preparation
+        wrong_label = "4" if rop.op_id == "op_0" else "3"
+        wrong_resolution = SectionPathResolution(
+            path=(("section", wrong_label),),
+            rung_id="scoped_find",
+        )
+        wrong_attempt = FiSectionResolverAttempt(
+            resolution=wrong_resolution,
+            binding=section_resolver_binding(
+                rop,
+                wrong_resolution,
+                f"[swapped {rop.op_id}]",
+            ),
+        )
+        return dc_replace(
+            preparation,
+            resolution=wrong_resolution,
+            attempt=wrong_attempt,
+        )
+
+    monkeypatch.setattr(
+        apply_typed_dispatch,
+        "prepare_section_resolution",
+        swapped_prepare,
+    )
+    occurrences: list[Any] = []
+    rejections: list[Any] = []
+    attacked = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        promotion_apply_occurrences_out=occurrences,
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+    baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+
+    assert occurrences == []
+    assert len(rejections) == 2
+    assert all(
+        rejection.code.value
+        == "FI_ORDINARY_A5_CROSSWALK_TARGET_EQUIVALENCE_MISMATCH"
+        for rejection in rejections
+    )
+    assert attacked.serialize_text() == baseline.serialize_text()
+    assert attacked.timelines == baseline.timelines
+    assert attacked.migration_events == baseline.migration_events
+    assert attacked.write_receipts == baseline.write_receipts
+    assert irnode_content_hash(attacked.state.ir) == irnode_content_hash(baseline.state.ir)
+    assert irnode_content_hash(attacked.materialized_state.ir) == irnode_content_hash(
+        baseline.materialized_state.ir
+    )
 
 
 def test_replay_xml_2021_978_ordinary_ops_keep_move_fields_empty() -> None:

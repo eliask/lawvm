@@ -708,6 +708,52 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
             FiOrdinaryApplySubjectCrosswalkCode.INPUT_SHAPE_INVALID,
             "ordinary A5 crosswalk builder returned an unknown terminal",
         )
+    expected_before_state = ImmutableIRStateSnapshot(
+        exclusively_owned_root=request.state.ir
+    )
+    expected_attempt_projection = (
+        FiOrdinaryApplyResolverAttemptProjection.from_attempt(attempt)
+    )
+    if crosswalk_result.dossier.dossier_id != dossier.dossier_id:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.DOSSIER_INVALID,
+            "ordinary A5 crosswalk returned a different dossier",
+        )
+    if crosswalk_result.ordinary_member.member_id != ordinary_member.member_id:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.A3_MEMBER_DETACHED,
+            "ordinary A5 crosswalk returned a different A3 member",
+        )
+    if not crosswalk_result.matches_resolved_op(request.rop):
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
+            "ordinary A5 crosswalk does not match the live resolved operation",
+        )
+    if crosswalk_result.before_state != expected_before_state:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.BEFORE_STATE_INVALID,
+            "ordinary A5 crosswalk before-state is not the immediate apply state",
+        )
+    if crosswalk_result.resolver_attempt_projection != expected_attempt_projection:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
+            "ordinary A5 crosswalk resolver attempt differs from the live attempt",
+        )
+    if crosswalk_result.resolver_record.binding != binding:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
+            "ordinary A5 crosswalk resolver record differs from the live binding",
+        )
+    if (
+        crosswalk_result.apply_subject.execution_subject_root
+        != apply_subject.execution_subject_root
+        or crosswalk_result.apply_subject_leaf_hash
+        != apply_member.member_leaf_hash
+    ):
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.APPLY_SUBJECT_MISMATCH,
+            "ordinary A5 crosswalk returned a different apply subject",
+        )
     promotion_input = FiPromotionPreApplyOccupancyInput(
         member=crosswalk_result.apply_member,
         resolver_record=crosswalk_result.resolver_record,
