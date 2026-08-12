@@ -1162,6 +1162,42 @@ def test_complete_chapter_insert_base_merge_projects_qualified_insert() -> None:
     assert pathologies == []
 
 
+def test_landed_exact_complete_chapter_snapshot_retains_completeness_markers() -> None:
+    """A complete container row must own its PIT tail policy after exact export.
+
+    The apply fold strips source-only markers from the live node.  The exact
+    timeline row is nevertheless a complete chapter snapshot, so the exporter
+    must project the typed witness back onto that container row; otherwise a
+    same-date descendant row can be treated as sparse and resurrect stale base
+    children during materialization.
+    """
+
+    rop, evidence, _after_body = _source_complete_chapter_base_merge_fixture()
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emitted = emit_landed_exact_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        "2099/414",
+        "Complete chapter base merge",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert emitted == frozenset({rop.op_id})
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].target.path == (("part", "3"), ("chapter", "7"))
+    assert rows[0].payload is not None
+    assert rows[0].payload.attrs["lawvm_tail_policy"] == (
+        "replace_if_target_scope_requires"
+    )
+    assert rows[0].payload.attrs["lawvm_payload_completeness_kind"] == "complete"
+
+
 def test_complete_chapter_insert_base_merge_rejects_sibling_touch() -> None:
     rop, evidence, after_body = _source_complete_chapter_base_merge_fixture()
     assert evidence.full_tree_before is not None
