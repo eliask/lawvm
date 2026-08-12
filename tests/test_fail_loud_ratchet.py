@@ -97,6 +97,21 @@ class TestFailLoudRatchet:
         assert sum(1 for record in records if record["waived"]) == 8
         assert not any(record["counts"] for record in records)
 
+    def test_fi_anchor_manifest_named_projection_statuses_are_live(self) -> None:
+        source_path = _REPO_ROOT / "src/lawvm/tools/fi_anchor_manifest.py"
+        source = source_path.read_text(encoding="utf-8")
+        records = _INV.scan_file_fail_loud_sites(
+            "src/lawvm/tools/fi_anchor_manifest.py", source
+        )
+        for rule_id in (
+            "fi_anchor_manifest_cnf_projection_error",
+            "fi_anchor_manifest_plan_snapshot_error",
+            "fi_anchor_manifest_anchor_score_error",
+        ):
+            assert rule_id in source
+        assert len(records) == 9
+        assert sum(1 for record in records if record["waived"]) == 3
+
     def test_no_new_silent_broad_except(self) -> None:
         baseline = _load_baseline()
         state = _INV.scan_fail_loud_ratchet(_REPO_ROOT)
