@@ -64,6 +64,21 @@ def _occurrence_target_path(
         return assessment.evaluated_path
     raise TypeError("occurrence assessment has an unknown exact type")
 
+
+def _s2_changed_path_projection(path: TreePath) -> TreePath:
+    """Normalize the core replay wrapper before the S2 path carrier.
+
+    Mutation events are emitted in the canonical replay-root coordinate frame,
+    which may include the anonymous ``hcontainer`` wrapper.  The S2 account's
+    exact apply-path grammar deliberately excludes that empty presentation
+    wrapper; retaining the substantive path is a projection, not a resolver
+    reinterpretation.
+    """
+
+    if path and path[0] == ("hcontainer", ""):
+        return path[1:]
+    return path
+
 FI_S2_MEMBER_ACCOUNT_RULE_ID = "fi.s2.member_slot_scope_account.2022_526.v1"
 FI_S2_MEMBER_ACCOUNT_SCHEMA = "lawvm.fi.s2_member_slot_scope_account.v1"
 FI_S2_AFFECTING_WORK_ID = "2022/526"
@@ -775,7 +790,7 @@ class FiS2ApplyMemberObservation:
         expected_changed_paths = tuple(
             sorted(
                 {
-                    path
+                    _s2_changed_path_projection(path)
                     for event in occurrence.mutation_events
                     for path in mutation_event_touched_paths(event)
                 }
@@ -1027,7 +1042,7 @@ def _s2_apply_member_observation(
     changed_paths = tuple(
         sorted(
             {
-                path
+                _s2_changed_path_projection(path)
                 for event in occurrence.mutation_events
                 for path in mutation_event_touched_paths(event)
             }
@@ -1278,7 +1293,7 @@ def build_fi_s2_group_apply_account(
     for previous, current in zip(
         ordered_occurrences,
         ordered_occurrences[1:],
-        strict=True,
+        strict=False,
     ):
         if previous.after_state is None or previous.after_state.snapshot_root != current.before_state.snapshot_root:
             residuals.append(

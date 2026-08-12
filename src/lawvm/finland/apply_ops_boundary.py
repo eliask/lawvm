@@ -50,6 +50,9 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossier,
     )
+    from lawvm.finland.fi_s2_member_account import (
+        FiS2MemberSlotScopeAccount,
+    )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
         FiPromotionApplyTerminalResidual,
@@ -106,6 +109,10 @@ class ApplyOpsRequest:
     # Private process-owned A3 evidence used only to reconstruct an apply-local
     # A5 subject crosswalk. Callers cannot supply this carrier directly.
     ordinary_candidate_dossier: Optional["FiOrdinaryCandidateDossier"] = None
+    # Private process-owned S2 denominator used only to reconstruct an
+    # apply-local singleton evidence subject. It never selects or authorizes a
+    # mutation; the live apply resolver still owns the binding.
+    fi_s2_member_account: Optional["FiS2MemberSlotScopeAccount"] = None
 
 
 @dataclass(frozen=True, slots=True)

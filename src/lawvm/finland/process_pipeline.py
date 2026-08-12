@@ -126,6 +126,7 @@ from lawvm.finland.source_group_binding import (
 )
 from lawvm.finland.fi_s2_member_account import (
     FI_S2_AFFECTING_WORK_ID,
+    FiS2MemberSlotScopeAccount,
     build_fi_s2_member_slot_scope_account,
 )
 from lawvm.finland.ordinary_candidate_population import (
@@ -434,6 +435,7 @@ def process_muutoslaki_resolved(
     )
     fi_s2_member_accounts_out = process_call.fi_s2_member_accounts_out
     ordinary_candidate_dossier_for_apply: FiOrdinaryCandidateDossier | None = None
+    fi_s2_member_account_for_apply: FiS2MemberSlotScopeAccount | None = None
     source_witness_projections_out = (
         process_call.source_witness_projections_out
     )
@@ -1668,7 +1670,7 @@ def process_muutoslaki_resolved(
             )
         resolved = compile_result.output
         if fi_s2_member_account_requested and fi_s2_member_accounts_out is not None:
-            fi_s2_member_accounts_out.append(
+            fi_s2_member_account_for_apply = (
                 build_fi_s2_member_slot_scope_account(
                     canonical_parse_result,
                     tuple(canonical_stage_capture or ()),
@@ -1677,6 +1679,7 @@ def process_muutoslaki_resolved(
                     ),
                 )
             )
+            fi_s2_member_accounts_out.append(fi_s2_member_account_for_apply)
         if source_group_binding_requested:
             source_group_binding_result = (
                 bind_fi_source_groups_to_canonical_stage(
@@ -2057,6 +2060,7 @@ def process_muutoslaki_resolved(
                     process_call.pilot_local_namespace_owner
                 ),
                 ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
+                fi_s2_member_account=fi_s2_member_account_for_apply,
             ),
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,

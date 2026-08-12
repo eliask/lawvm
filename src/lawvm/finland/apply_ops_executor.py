@@ -1043,6 +1043,7 @@ def _apply_ops_to_tree_typed(
                     temporal_events=tuple(request.temporal_events),
                     temporal_target_statute=request.temporal_target_statute,
                     ordinary_candidate_dossier=request.ordinary_candidate_dossier,
+                    fi_s2_member_account=request.fi_s2_member_account,
                 ),
                 ApplyResolvedOpSinks(
                     write_receipts_out=write_receipts_out,
