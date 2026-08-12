@@ -56,6 +56,11 @@ from lawvm.finland.totalization_table import FI_TOTALIZATION_TABLE
 from lawvm.substrate.canonical_json import nfc
 
 
+FI_LANDED_EVIDENCE_STATE_LINK_RULE_ID = (
+    "fi.apply.landed_evidence_state_link.v1"
+)
+
+
 class FiPromotionApplyTerminalStatus(StrEnum):
     APPLIED = "applied"
     APPLY_FAILED = "apply_failed"
@@ -759,6 +764,13 @@ class FiLandedWriteEvidence:
             raise ValueError(
                 "full-tree before/after evidence must travel together"
             )
+        if self.full_tree_before is not None and (
+            type(self.full_tree_before) is not IRNode
+            or type(self.full_tree_after) is not IRNode
+        ):
+            raise TypeError(
+                "full-tree before/after evidence must use exact IRNode values"
+            )
         if (
             self.expired_temporary_section_insert_proof is not None
             and type(self.expired_temporary_section_insert_proof)
@@ -999,6 +1011,46 @@ class FiPromotionApplyOccurrence:
                 raise ValueError(
                     "ordinary subject crosswalk disagrees with occurrence apply facts"
                 )
+
+        def _assert_landed_evidence_state_link(
+            evidence: FiLandedWriteEvidence,
+        ) -> None:
+            """Keep raw landed trees tied to the occurrence-owned snapshots."""
+
+            before_tree = evidence.full_tree_before
+            after_tree = evidence.full_tree_after
+            if before_tree is None or after_tree is None:
+                raise ValueError(
+                    f"{FI_LANDED_EVIDENCE_STATE_LINK_RULE_ID}: landed evidence "
+                    "must retain both full-tree state witnesses"
+                )
+            before_root = ImmutableIRStateSnapshot(
+                exclusively_owned_root=before_tree
+            ).snapshot_root
+            after_root = ImmutableIRStateSnapshot(
+                exclusively_owned_root=after_tree
+            ).snapshot_root
+            if before_root != self.before_state.snapshot_root:
+                raise ValueError(
+                    f"{FI_LANDED_EVIDENCE_STATE_LINK_RULE_ID}: landed evidence "
+                    "before tree disagrees with occurrence before state"
+                )
+            if self.after_state is None or after_root != self.after_state.snapshot_root:
+                raise ValueError(
+                    f"{FI_LANDED_EVIDENCE_STATE_LINK_RULE_ID}: landed evidence "
+                    "after tree disagrees with occurrence after state"
+                )
+
+        evidence = self.landed_write_evidence
+        if evidence is not None:
+            if type(evidence) is not FiLandedWriteEvidence:
+                raise TypeError(
+                    "landed_write_evidence must be exactly FiLandedWriteEvidence"
+                )
+            if self.terminal_status is not FiPromotionApplyTerminalStatus.APPLY_EXCEPTION:
+                _assert_landed_evidence_state_link(evidence)
+            elif self.after_state is not None:
+                _assert_landed_evidence_state_link(evidence)
         if len(self.exception_diagnostic) > 400:
             raise ValueError("exception_diagnostic must be at most 400 characters")
         if proposition is not None and (
@@ -1241,6 +1293,7 @@ __all__ = [
     "FiExpiredTemporarySectionInsertProof",
     "FiLandedPathState",
     "FiLandedWriteEvidence",
+    "FI_LANDED_EVIDENCE_STATE_LINK_RULE_ID",
     "FI_EXPIRED_TEMPORARY_SECTION_INSERT_PROOF_RULE_ID",
     "FiPromotionApplyAudit",
     "FiPromotionApplyExceptionPhase",

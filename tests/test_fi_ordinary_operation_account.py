@@ -214,6 +214,27 @@ def test_landed_write_evidence_rejects_detached_audit_and_path_state(
         )
 
 
+def test_landed_write_evidence_links_full_tree_to_occurrence_state(
+    real_a6_packet: _RealA6Packet,
+) -> None:
+    occurrence = real_a6_packet.occurrences[0]
+    evidence = occurrence.landed_write_evidence
+    assert evidence is not None
+    assert evidence.full_tree_after is not None
+
+    detached_after = replace(
+        evidence.full_tree_after,
+        text=evidence.full_tree_after.text + " detached full-tree evidence",
+    )
+    detached_evidence = replace(evidence, full_tree_after=detached_after)
+
+    with pytest.raises(
+        ValueError,
+        match="landed evidence after tree disagrees with occurrence after state",
+    ):
+        replace(occurrence, landed_write_evidence=detached_evidence)
+
+
 def test_nearby_statute_without_the_declared_dossier_is_rejected() -> None:
     results: list[object] = []
     replay_xml_for_test(
