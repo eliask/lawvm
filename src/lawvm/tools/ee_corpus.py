@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import re
 import sqlite3
 import sys
@@ -95,6 +96,40 @@ _DECREE_SCHEMAS = frozenset(["maarus", "muutmismaarus", "juurakt"])
 _MIN_BODY_BYTES = 500
 
 
+@dataclass(frozen=True, slots=True)
+class EECorpusFailure:
+    """Bounded witness for one Estonia corpus acquisition/statistics failure."""
+
+    item_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_ee_corpus_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "item_id", self.item_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "item_id": self.item_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class Phase2FetchResult:
+    """Accounting result for phase-two acquisition."""
+
+    cached: int
+    fetched: int
+    failed: int
+    failures: tuple[EECorpusFailure, ...] = ()
+
+
 def phase1_discover(db_path: Path, parts: list[str], delay: float) -> dict[str, list[str]]:
     """Discover all aktViide ids by crawling RT publication feeds."""
     from farchive import Farchive
@@ -165,7 +200,12 @@ def phase1_discover(db_path: Path, parts: list[str], delay: float) -> dict[str, 
     return acts_by_part
 
 
-def phase2_fetch(db_path: Path, acts: list[str], workers: int, delay: float) -> None:
+def phase2_fetch(
+    db_path: Path,
+    acts: list[str],
+    workers: int,
+    delay: float,
+) -> Phase2FetchResult:
     """Fetch RT act XMLs for discovered aktViide ids."""
     from farchive import Farchive
     print(f"\n=== Phase 2: Fetch {len(acts):,} act XMLs ===")
@@ -185,13 +225,14 @@ def phase2_fetch(db_path: Path, acts: list[str], workers: int, delay: float) -> 
     print(f"  Already cached: {cached:,}, need to fetch: {len(uncached):,}")
     if not uncached:
         print("  Nothing to fetch.")
-        return
+        return Phase2FetchResult(cached=cached, fetched=0, failed=0)
 
     local = threading.local()
     lock = threading.Lock()
     stats = {"fetched": 0, "failed": 0}
+    failures: list[EECorpusFailure] = []
 
-    def _fetch_one(aid: str) -> tuple[str, bool]:
+    def _fetch_one(aid: str) -> tuple[str, bool, EECorpusFailure | None]:
         if not hasattr(local, "archive"):
             from farchive import Farchive as _Farchive
             local.archive = _Farchive(db_path)
@@ -203,19 +244,33 @@ def phase2_fetch(db_path: Path, acts: list[str], workers: int, delay: float) -> 
                     stats["fetched"] += 1
                 if delay:
                     time.sleep(delay)
-                return aid, True
+                return aid, True, None
+            failure = EECorpusFailure(
+                item_id=aid,
+                stage="fetch_empty_response",
+                detail="archive fetch returned no usable XML payload",
+                rule_id="lawvm_ee_corpus_fetch_empty",
+            )
             with lock:
                 stats["failed"] += 1
-            return aid, False
-        except Exception:
+            return aid, False, failure
+        except Exception as exc:
+            failure = EECorpusFailure(
+                item_id=aid,
+                stage="fetch_worker",
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_ee_corpus_fetch_failed",
+            )
             with lock:
                 stats["failed"] += 1
-            return aid, False
+            return aid, False, failure
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(_fetch_one, aid): aid for aid in uncached}
         for idx, future in enumerate(as_completed(futures)):
-            future.result()
+            _aid, _ok, failure = future.result()
+            if failure is not None:
+                failures.append(failure)
             if (idx + 1) % 200 == 0:
                 with lock:
                     fetched = stats["fetched"]
@@ -232,6 +287,16 @@ def phase2_fetch(db_path: Path, acts: list[str], workers: int, delay: float) -> 
         f"{raw_mb:.1f} MB raw, {stored_mb:.1f} MB stored"
     )
     archive.close()
+    if failures:
+        print(f"  Fetch failures retained: {len(failures)}", file=sys.stderr)
+        for failure in failures:
+            print(json.dumps(failure.to_dict(), ensure_ascii=False), file=sys.stderr)
+    return Phase2FetchResult(
+        cached=cached,
+        fetched=stats["fetched"],
+        failed=stats["failed"],
+        failures=tuple(failures),
+    )
 
 
 @dataclass
@@ -882,6 +947,7 @@ def run_stats(args: "argparse.Namespace") -> None:
 
     from farchive import Farchive
     archive = Farchive(db_path)
+    failures: list[EECorpusFailure] = []
     try:
         conn = archive._conn
 
@@ -891,7 +957,15 @@ def run_stats(args: "argparse.Namespace") -> None:
             n_blobs = archive_stats.blob_count
             raw_mb = archive_stats.total_raw_bytes / 1e6
             stored_mb = archive_stats.total_stored_bytes / 1e6
-        except Exception:
+        except Exception as exc:
+            failures.append(
+                EECorpusFailure(
+                    item_id=str(db_path),
+                    stage="archive_stats",
+                    detail=f"{type(exc).__name__}: {exc}",
+                    rule_id="lawvm_ee_corpus_archive_stats_failed",
+                )
+            )
             n_urls, n_blobs, raw_mb, stored_mb = _safe_archive_size_stats(conn)
 
         locator_table = _locator_table_name(conn)
@@ -933,6 +1007,7 @@ def run_stats(args: "argparse.Namespace") -> None:
             "rt_observations": n_rt_obs,
             "unique_act_ids": n_unique_acts,
             "schema_distribution": dict(schema_counts),
+            "failures": [failure.to_dict() for failure in failures],
         }
     finally:
         archive.close()
