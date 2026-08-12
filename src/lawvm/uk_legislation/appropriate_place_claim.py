@@ -49,11 +49,15 @@ The owned position is one of two witnessed forms:
   list — the slot the entry sorts into. The validator never infers either; it
   only accepts an owned one and checks it is real and not incompatibly occupied.
 
-The owned CONTAINER is one of two shapes (``container_kind``):
+The owned CONTAINER is one of three shapes (``container_kind``):
 
 - the default list/entry container — retained as an evidence-only placement
-  claim. The current IR/replay waist has no typed ``list``/``entry`` carrier, so
-  the gate deliberately withholds it until a local-list selector is owned; or
+  claim. It remains evidence-only until the caller opts into an explicit typed
+  carrier; or
+- ``local_list_entry`` — a section/subsection body list whose existing
+  ``non_schedule_local_list`` replay lane owns direct ``SCHEDULE_ENTRY``
+  siblings. This carrier requires a typed body target and a named sibling; it
+  deliberately does not infer an alphabetical index; or
 - a ``table_row`` container — the affected provision is a ``SECTION → TABLE →
   ROW*`` index/definition table (e.g. ``ukpga/2008/17`` s.276 "Index of defined
   terms"). The gate then emits the SAME table-row INSERT op the production
@@ -74,6 +78,7 @@ from typing import Any, Optional, Sequence
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.canonicalize import UK_SUPPLEMENTS_ROOT
 from lawvm.uk_legislation.effect_lowering_tail import (
     _looks_like_appropriate_place_insert_text,
@@ -139,13 +144,14 @@ APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID = (
 APPROPRIATE_PLACE_INSERT_WITHHELD_RULE_ID = (
     "uk_appropriate_place_insert_withheld_unvalidated"
 )
-# The generic list/entry claim shape predates the typed UK replay carrier.  It
-# may still be useful as a placement-review record, but there is no IR node kind
-# or replay selector for ``list/<eid>/entry/<label>`` today.  Keep a validated
-# editorial claim from crossing the evidence → legal-state boundary until a
-# named local-list carrier owns that shape.
+# The default generic list/entry claim remains an evidence-only placement
+# record.  ``local_list_entry`` below is the explicit carrier for the narrower
+# section/subsection sibling form owned by the existing replay lane.
 APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_CONTAINER_RULE_ID = (
     "uk_appropriate_place_insert_withheld_unsupported_container"
+)
+APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_POSITION_RULE_ID = (
+    "uk_appropriate_place_insert_withheld_unsupported_position"
 )
 APPROPRIATE_PLACE_INSERT_WITHHELD_TARGET_CARRIER_RULE_ID = (
     "uk_appropriate_place_insert_withheld_target_carrier"
@@ -169,8 +175,11 @@ _POSITION_KINDS = frozenset(
 # text of the row the new row follows), so the gate never has to derive the
 # preceding cell from a live sibling order it was not handed.
 CONTAINER_LIST_ENTRY = ""
+CONTAINER_LOCAL_LIST_ENTRY = "local_list_entry"
 CONTAINER_TABLE_ROW = "table_row"
-_CONTAINER_KINDS = frozenset({CONTAINER_LIST_ENTRY, CONTAINER_TABLE_ROW})
+_CONTAINER_KINDS = frozenset(
+    {CONTAINER_LIST_ENTRY, CONTAINER_LOCAL_LIST_ENTRY, CONTAINER_TABLE_ROW}
+)
 
 # Provenance-note prefix the apply path's table-row selector decoder reads. Kept
 # local (rather than importing the lowering module) so the gate has no dependency
@@ -778,6 +787,18 @@ def _schema_error(claim: AppropriatePlaceInsertClaim) -> str:
                         "table_rows row "
                         f"{row_index} contains a non-string cell"
                     )
+    elif claim.container_kind == CONTAINER_LOCAL_LIST_ENTRY:
+        if claim.table_rows:
+            return "table_rows is only supported by the table_row container"
+        if claim.position_kind not in {
+            POSITION_PRECEDING_SIBLING,
+            POSITION_FOLLOWING_SIBLING,
+        }:
+            return (
+                "local_list_entry requires a named preceding_sibling or "
+                "following_sibling position; an alphabetical index needs a "
+                "separate exact-slot carrier"
+            )
     elif claim.table_rows:
         return "table_rows is only supported by the table_row container"
     if claim.position_kind == POSITION_PRECEDING_SIBLING:
@@ -802,17 +823,23 @@ def _schema_error(claim: AppropriatePlaceInsertClaim) -> str:
 
 
 def _target_address_error(claim: AppropriatePlaceInsertClaim) -> str:
-    """Validate the typed table container against its eid display witness."""
-    if claim.container_kind != CONTAINER_TABLE_ROW:
+    """Validate typed claim containers against their eid display witness."""
+    if claim.container_kind not in {
+        CONTAINER_TABLE_ROW,
+        CONTAINER_LOCAL_LIST_ENTRY,
+    }:
         return ""
     target = claim.target_address
     if target is None:
         return (
-            "table_row container requires a typed target_address; target_list_eid "
-            "is retained only as a display/source witness"
+            f"{claim.container_kind} container requires a typed target_address; "
+            "target_list_eid is retained only as a display/source witness"
         )
     if target.special is not None or not target.path:
-        return "table_row target_address must be an ordinary non-empty legal address"
+        return (
+            f"{claim.container_kind} target_address must be an ordinary "
+            "non-empty legal address"
+        )
     expected_kind, expected_label = _table_container_path_part(claim)
     actual_kind, actual_label = target.path[-1]
     if (
@@ -820,10 +847,19 @@ def _target_address_error(claim: AppropriatePlaceInsertClaim) -> str:
         or str(actual_label).strip().casefold() != str(expected_label).strip().casefold()
     ):
         return (
-            "table_row target_address terminal path does not match target_list_eid "
+            f"{claim.container_kind} target_address terminal path does not match "
+            "target_list_eid "
             f"witness ({expected_kind}-{expected_label})"
         )
-    if expected_kind == "schedule":
+    if claim.container_kind == CONTAINER_LOCAL_LIST_ENTRY:
+        if expected_kind not in {"section", "subsection"}:
+            return (
+                "local_list_entry target_address must terminate at a section or "
+                "subsection carrier"
+            )
+        if target.root not in (None, "body"):
+            return "local_list_entry target_address must carry root=None or root='body'"
+    elif expected_kind == "schedule":
         if target.root != UK_SUPPLEMENTS_ROOT:
             return "schedule table_row target_address must carry root='supplements'"
     elif target.root not in (None, "body"):
@@ -1007,6 +1043,76 @@ def _table_container_path_part(claim: AppropriatePlaceInsertClaim) -> tuple[str,
     return "section", eid
 
 
+def _local_list_insert_operation(
+    claim: AppropriatePlaceInsertClaim,
+    *,
+    sequence: int,
+    source: Optional[OperationSource],
+) -> LegalOperation:
+    """Emit the existing typed non-schedule local-list insert carrier.
+
+    This is deliberately narrower than the generic manual claim: the target is
+    an explicit section/subsection address and placement is an owned named
+    sibling.  Replay's ``non_schedule_local_list`` selector then proves the
+    unique live ``SCHEDULE_ENTRY`` anchor before copy-on-write insertion.
+    """
+    target = claim.target_address
+    if target is None:
+        raise ValueError(
+            "uk_appropriate_place_insert_target_carrier_missing: validated "
+            "local_list_entry claim has no typed target_address"
+        )
+    if claim.position_kind == POSITION_PRECEDING_SIBLING:
+        direction = "after"
+        anchor_text = claim.preceding_sibling_eid
+    elif claim.position_kind == POSITION_FOLLOWING_SIBLING:
+        direction = "before"
+        anchor_text = claim.following_sibling_eid
+    else:
+        raise ValueError(
+            "uk_appropriate_place_insert_unsupported_position: local_list_entry "
+            "claims require a named sibling"
+        )
+    # The local-list waist stores one textual ``SCHEDULE_ENTRY``.  The claim's
+    # ``entry_text`` is the source-owned full payload when present; ``entry_label``
+    # is only the fallback for a label-only claim and is not concatenated (which
+    # would duplicate a label already carried in the payload text).
+    payload_text = (claim.entry_text or claim.entry_label).strip()
+    payload = IRNode(
+        kind=IRNodeKind.SCHEDULE_ENTRY,
+        text=payload_text,
+        attrs={"source_rule_id": "uk_manual_claim_local_list_entry_insert_payload"},
+    )
+    selector = {
+        "rule_id": "uk_effect_non_schedule_list_entry_insert",
+        "direction": direction,
+        "anchor_text": anchor_text,
+        "inserted_text": payload_text,
+        "target_ref": claim.target_list_eid,
+        "target": legal_address_identity_token(target),
+        "entry_carrier_family": "non_schedule_local_list",
+        "source_anchor_form": "manual_claim_named_sibling",
+        "source_payload_mode": "manual_claim",
+    }
+    note = f"schedule_list_entry_selector:{json.dumps(selector, ensure_ascii=False)}"
+    return LegalOperation(
+        op_id=f"{claim.effect_id}_appropriate_place_{claim.claim_id}",
+        sequence=sequence,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=payload,
+        source=source,
+        provenance_tags=(
+            "uk_manual_claim",
+            APPROPRIATE_PLACE_POSITION_PROOF_SEMANTIC,
+            f"position_kind:{claim.position_kind}",
+            f"container_kind:{CONTAINER_LOCAL_LIST_ENTRY}",
+            note,
+        ),
+        witness_rule_id=APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID,
+    )
+
+
 def gate_appropriate_place_insert(
     claim: AppropriatePlaceInsertClaim,
     *,
@@ -1019,13 +1125,9 @@ def gate_appropriate_place_insert(
 
     Precondition: ``validated`` reflects the result of
     ``validate_appropriate_place_claim`` for this claim. An unvalidated claim
-    withholds (returns no operation), and a validated generic list/entry claim is
-    also withheld because that carrier has no typed UK replay owner yet.
-
-    Only a validated ``table_row`` claim currently emits a replay operation. A
-    validated generic list/entry claim remains evidence-only and is withheld by
-    the named unsupported-container residual until a typed local-list carrier is
-    available.
+    withholds (returns no operation). The default generic list/entry claim
+    remains evidence-only; the explicit ``local_list_entry`` and ``table_row``
+    carriers are the only forms with a typed UK replay owner.
     """
     if not validated:
         return AppropriatePlaceInsertGateResult(
@@ -1040,12 +1142,53 @@ def gate_appropriate_place_insert(
         )
 
     # The default list/entry form is still an evidence-only claim shape.  The
-    # current IR vocabulary has no ``list``/``entry`` node kinds and the UK
-    # replay waist has no selector that could resolve this address without
-    # inventing a parent/container.  Do not let a caller bypass that missing
-    # typed carrier merely by passing ``validated=True``: table-row claims have
-    # a real production owner, while generic list claims remain on the manual
-    # frontier with a named gate residual.
+    # explicit local-list carrier below is the only generic-list form allowed
+    # across the evidence → legal-state boundary; it owns a typed target and a
+    # named sibling and delegates to the existing replay selector.
+    if claim.container_kind == CONTAINER_LOCAL_LIST_ENTRY:
+        target_address_error = _target_address_error(claim)
+        if target_address_error:
+            return AppropriatePlaceInsertGateResult(
+                claim_id=claim.claim_id,
+                effect_id=claim.effect_id,
+                emitted=False,
+                rule_id=APPROPRIATE_PLACE_INSERT_WITHHELD_TARGET_CARRIER_RULE_ID,
+                reason=target_address_error,
+            )
+        if claim.position_kind not in {
+            POSITION_PRECEDING_SIBLING,
+            POSITION_FOLLOWING_SIBLING,
+        }:
+            return AppropriatePlaceInsertGateResult(
+                claim_id=claim.claim_id,
+                effect_id=claim.effect_id,
+                emitted=False,
+                rule_id=APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_POSITION_RULE_ID,
+                reason=(
+                    "local_list_entry claim has no exact replay carrier for its "
+                    "alphabetical/index position"
+                ),
+            )
+        operation = _local_list_insert_operation(
+            claim, sequence=sequence, source=source
+        )
+        return AppropriatePlaceInsertGateResult(
+            claim_id=claim.claim_id,
+            effect_id=claim.effect_id,
+            emitted=True,
+            rule_id=APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID,
+            reason=(
+                "validated local-list claim emits a schedule-entry insert at the "
+                "owned named sibling"
+            ),
+            anchor_eid=(
+                claim.preceding_sibling_eid
+                if claim.position_kind == POSITION_PRECEDING_SIBLING
+                else claim.following_sibling_eid
+            ),
+            operation=operation,
+        )
+
     if claim.container_kind != CONTAINER_TABLE_ROW:
         return AppropriatePlaceInsertGateResult(
             claim_id=claim.claim_id,

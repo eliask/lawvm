@@ -1149,10 +1149,12 @@ class UKReplayPipeline:
         # manual frontier exactly as today. Each claim is validated against the
         # bound effect (source-snippet binding + anchor-free check) before it can
         # emit; an unvalidated/mismatched claim never reaches the gate. The final
-        # gate also withholds validated generic list/entry claims until a typed
-        # local-list replay carrier exists. The target list (and thus
-        # position-consistency against the live siblings) is checked at
-        # validation time once an authored claim supplies it.
+        # gate withholds validated default generic list/entry claims because
+        # they have no typed target/container carrier. An explicit
+        # ``local_list_entry`` claim may cross the seam, but only after it owns
+        # a typed section/subsection target and named sibling. The target list
+        # (and thus position-consistency against the live siblings) is checked
+        # at validation time once an authored claim supplies it.
         validated_appropriate_place_claims: dict[str, AppropriatePlaceInsertClaim] = {}
         if appropriate_place_claims:
             effect_by_id_ap = {
@@ -1635,6 +1637,7 @@ class UKReplayPipeline:
                             insertion_anchor_witness=UKInsertionAnchorWitness(
                                 preceding_eid=ap_claim.preceding_sibling_eid,
                                 anchor_source="appropriate_place_claim",
+                                following_eid=ap_claim.following_sibling_eid,
                             ),
                         )
                         compiled = [

@@ -143,6 +143,20 @@
       "site_kind": "projection"
     },
     {
+      "classification": "projection_only",
+      "column": 18,
+      "function": "_local_list_insert_operation",
+      "line": 1092,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/appropriate_place_claim.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "a01e700f07382b0ea84e",
+      "site_kind": "projection"
+    },
+    {
       "classification": "intentional_dynamic_source_witness",
       "column": 11,
       "function": "_claim_target_address_from_data",

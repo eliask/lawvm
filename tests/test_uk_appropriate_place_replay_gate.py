@@ -3,8 +3,10 @@
 Proves the opt-in emission through ``UKReplayPipeline.compile_ops_for_statute``:
 
   - a VALIDATED table-row claim can emit an INSERT op at the claimed position;
-  - a VALIDATED generic list/entry claim is still withheld because no typed
-    replay carrier owns that address shape;
+  - a VALIDATED default generic list/entry claim is still withheld because no
+    typed replay carrier owns that unaddressed shape;
+  - a VALIDATED explicit local-list claim uses the existing section/subsection
+    sibling carrier and lands through the real compile→replay path;
   - with NO claim authored no insert op is produced (replay-neutral by default);
   - an unvalidated/mismatched claim is recorded but never emits an op.
 
@@ -13,15 +15,18 @@ does not depend on a specific corpus statute carrying this shape.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 import lawvm.uk_legislation.uk_amendment_replay as replay_mod
-from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.appropriate_place_claim import (
     APPROPRIATE_PLACE_INSERT_CLAIM_KIND,
+    CONTAINER_LOCAL_LIST_ENTRY,
+    POSITION_PRECEDING_SIBLING,
     POSITION_ALPHABETICAL_INDEX,
     AppropriatePlaceInsertClaim,
 )
@@ -159,6 +164,73 @@ def test_validated_generic_claim_stays_withheld_through_replay_path(patched_pipe
         and str(item.detail.get("target", "")).startswith("list:")
         for item in adjudications
     )
+
+
+def test_validated_local_list_claim_emits_through_compile_and_replay(
+    patched_pipeline,
+):
+    claim = _valid_claim()
+    claim = replace(
+        claim,
+        claim_id="local-c1",
+        target_list_eid="section-31",
+        target_address=LegalAddress(path=(("section", "31"),), root="body"),
+        position_kind=POSITION_PRECEDING_SIBLING,
+        preceding_sibling_eid="existing entry",
+        following_sibling_eid="",
+        alphabetical_index=-1,
+        container_kind=CONTAINER_LOCAL_LIST_ENTRY,
+        entry_text="inserted local entry",
+    )
+    diags: list[dict] = []
+    ops = patched_pipeline.compile_ops_for_statute(
+        _STATUTE,
+        pit_date="2019-01-01",
+        archive=object(),
+        effect_diagnostics_out=diags,
+        appropriate_place_claims=[claim],
+    )
+    emitted = [op for op in ops if op.op_id.endswith("_local-c1")]
+    assert len(emitted) == 1
+    assert emitted[0].target == claim.target_address
+    assert emitted[0].payload is not None
+    assert emitted[0].payload.kind is IRNodeKind.SCHEDULE_ENTRY
+    assert any(
+        row.get("rule_id") == "uk_appropriate_place_insert_emitted_at_claimed_position"
+        and row.get("claim_id") == claim.claim_id
+        for row in diags
+    )
+
+    base = IRStatute(
+        statute_id=_STATUTE,
+        title="Synthetic statute",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="31",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SCHEDULE_ENTRY,
+                            text="existing entry",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    adjudications: list = []
+    out = patched_pipeline.apply_ops(
+        base,
+        emitted,
+        allow_oracle_alignment=False,
+        adjudications_out=adjudications,
+    )
+    assert [child.text for child in out.body.children[0].children] == [
+        "existing entry",
+        "inserted local entry",
+    ]
 
 
 def test_absent_claim_emits_no_insert(patched_pipeline):

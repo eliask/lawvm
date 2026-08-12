@@ -2637,3 +2637,34 @@ Evidence and gates:
 This is a test-contract/evidence-plane correction only.  It does not lower a
 replay rejection, promote keeper overlap to source truth, or authorize any
 new operation.
+
+### v359 UK typed local-list appropriate-place carrier (2026-08-12)
+
+The appropriate-place claim lane now owns one deliberately narrow generic-list
+subfamily: an explicit ``local_list_entry`` claim targeting a typed body
+``section``/``subsection`` and naming an existing preceding or following
+``SCHEDULE_ENTRY`` sibling.  The gate emits the existing
+``non_schedule_local_list`` replay selector with a typed target and a
+source-owned payload; replay therefore proves the live anchor and applies the
+copy-on-write insertion through the normal UK waist.  The default untyped
+list/entry claim remains evidence-only, and alphabetical/index positions remain
+on the manual frontier because no exact-slot carrier has been proven.
+
+The carrier is not a late raw-text fallback: source binding, claim validation,
+typed target/root checks, named-sibling checks, and the emitted selector are
+all explicit and catalogued.  A validated local-list claim without an exact
+named sibling is withheld under the distinct unsupported-position rule; a
+missing or mismatched target is withheld under the target-carrier rule.
+
+Evidence and gates:
+
+- synthetic gate/replay witness inserts a local-list entry after a named
+  sibling and preserves the exact section target;
+- compile-to-replay guard-liveness witness emits the same typed operation;
+- negative witnesses cover missing typed targets and alphabetical/index claims;
+- appropriate-place claim/replay tests: 54 passed; focused schedule selector
+  test: 1 passed; targeted Ruff/Ty clean.
+
+This closes only the named-sibling local-list subfamily of UK-TOT-027.  Generic
+container claims and alpha/index placement remain conserved, typed residuals;
+no oracle text or self-declared path is granted replay authority.

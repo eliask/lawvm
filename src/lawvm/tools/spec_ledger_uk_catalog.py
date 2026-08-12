@@ -107,6 +107,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "An explicit 'immediately before section/article X insert — Y' instruction creates one typed cross-heading sibling immediately before the uniquely resolved named target; the target's identity and subtree remain unchanged, and the source anchor is retained as evidence.",
     "uk_replay_crossheading_structural_wrapper_parent_recovered":
         "When the named section is nested under transparent UK p1group/crossheading wrappers, structural cross-heading insertion climbs only to the nearest legal ancestor and inserts before that wrapper, preserving the target identity and recording the placement witness.",
+    "uk_replay_crossheading_structural_heading_sibling_recovered":
+        "When a source-owned cross-heading rewrite targets the heading facet of a section nested under a structurally inserted cross-heading, replay follows the exact inserted sibling under the resolved parent and records the heading-sibling recovery instead of mutating the section heading.",
     "uk_effect_child_qualified_final_word_omission_target_refined":
         "A child-qualified final-word omission narrows the mutation target to the explicitly named child occurrence rather than allowing a parent-level omission to consume adjacent children.",
     "uk_effect_source_parent_definition_child_at_end_text_insertion_patch":
@@ -950,6 +952,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "An appropriate-place insert claim is unvalidated, so the insert is withheld and the effect stays on the manual frontier.",
     "uk_appropriate_place_insert_withheld_unsupported_container":
         "An appropriate-place claim is validated as editorial evidence but withheld because its generic list/entry container has no typed UK replay carrier yet.",
+    "uk_appropriate_place_insert_withheld_unsupported_position":
+        "A local-list appropriate-place claim is withheld because its alphabetical/index position has no exact replay carrier; named-sibling claims remain separately typed.",
     "uk_manual_frontier_table_appropriate_place_candidate":
         "An 'in the appropriate place' insert into a table needing manual placement judgement.",
     "uk_manual_frontier_repeal_table_candidate":
