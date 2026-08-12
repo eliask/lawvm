@@ -2023,8 +2023,7 @@ def test_real_fi_sv_replay_keeps_unresolved_named_row_as_typed_receipt() -> None
         replay = replay_xml(
             request=ReplayXmlRequest(
                 parent_id="1993/821",
-                mode="legal_pit",
-                stop_before="2026/324",
+                mode="official_consolidation",
                 corpus=store,
                 quiet=True,
                 build_full_products=False,
@@ -2059,6 +2058,7 @@ def test_real_fi_sv_replay_keeps_unresolved_named_row_as_typed_receipt() -> None
         )
         section_text = irnode_to_text(section_one)
         assert "Idensalmi" in section_text
+        assert "Alavus" in section_text
         assert len(section_text) > 2000
     finally:
         store.close()

@@ -3410,6 +3410,69 @@ def test_normalize_group_payload_rewrites_named_row_replace_from_content_only_se
     assert irnode_to_text(paragraphs[0]) == "Iisalmi Iisalmi Iisalmi"
 
 
+def test_named_row_replace_rejects_unproved_pair_when_live_table_has_tombstones() -> None:
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="Tingsrätt Kansli Sammanträde"),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        attrs={"row_anchor": "iisalmi"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="Iisalmi Iisalmi"),),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="2",
+                        attrs={"lawvm_repeal_placeholder": "1"},
+                    ),
+                ),
+            ),
+        ),
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="Tingsrätt Kansli Sammanträde"),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        attrs={"row_anchor": "idensalmi"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="Idensalmi Idensalmi"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _mock_ctx("section", "1", live_node=live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="1",
+        source_statute="test/unproved-row-with-tombstone",
+        named_row_targets=("iisalmen",),
+    )
+
+    got = elaborate_payload_against_live(ctx, [op], muutos_ir, set())
+
+    assert got.group_ops == ()
+    assert [failed.reason_code for failed in got.rejected_ops] == [
+        "UNRESOLVED_NAMED_ROW_REPLACE"
+    ]
+
+
 def test_prepare_group_payload_collapses_intro_list_subsections_inside_section_replace() -> None:
     muutos_ir = IRNode(
         kind=IRNodeKind.SECTION,

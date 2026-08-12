@@ -7440,7 +7440,18 @@ def _single_subsection_row_table(section: Optional[IRNode]) -> Optional[IRNode]:
     paragraphs = [child for child in subsection.children if child.kind == IRNodeKind.PARAGRAPH]
     if not paragraphs:
         return None
-    if not all(_row_anchor(paragraph) for paragraph in paragraphs):
+    # A live table may contain paragraph-level repeal tombstones from an
+    # earlier amendment.  They deliberately have no row anchor, but their
+    # explicit placeholder marker is structural evidence that they are not
+    # substantive rows.  Admit those shells while continuing to reject an
+    # unanchored substantive paragraph: the row matcher below only indexes
+    # anchored rows, so a named operation cannot target a tombstone by
+    # accident.
+    if not all(
+        _row_anchor(paragraph)
+        or paragraph.attrs.get("lawvm_repeal_placeholder") == "1"
+        for paragraph in paragraphs
+    ):
         return None
     return subsection
 
