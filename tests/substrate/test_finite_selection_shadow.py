@@ -57,6 +57,7 @@ from lawvm.substrate.timeline_selection_account import (
     TimelineSelectionTimelineInput,
     build_timeline_selection_account,
 )
+from lawvm.substrate.roots import leaf_hash
 
 
 def _fact(
@@ -950,6 +951,27 @@ def test_population_relative_account_rejects_stale_reroot_and_candidate_row() ->
     )
     assert not forged.valid
     assert not forged.qualified
+
+
+def test_candidate_record_identity_commits_declared_content_hash() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    account = build_timeline_selection_account(population, profile, witnesses)
+    candidate = account.cells[0].candidates[0].candidate
+
+    assert candidate.candidate_id == leaf_hash(
+        "lawvm.timeline_selection.candidate.r4.v1",
+        candidate.to_identity_dict(),
+    )
+
+    forged = replace(candidate, declared_content_hash="sha256:" + "f" * 64)
+    forged_row = replace(account.cells[0].candidates[0], candidate=forged)
+    forged_cell = replace(
+        account.cells[0],
+        candidates=(forged_row, *account.cells[0].candidates[1:]),
+    )
+    forged_account = replace(account, cells=(forged_cell, *account.cells[1:]))
+    assert not forged_account.valid
+    assert not forged_account.qualified
 
 
 def test_population_relative_account_rederives_cell_disposition_and_blocked_population() -> None:

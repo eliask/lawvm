@@ -362,6 +362,7 @@ class TimelineSelectionCandidate:
     operation_sequence: int
     source_id: str
     content_root: str
+    declared_content_hash: str
     structure_root: str
     source_projection_root: str
     timeline_context_root: str
@@ -380,6 +381,7 @@ class TimelineSelectionCandidate:
             "variant_kind",
             "source_id",
             "content_root",
+            "declared_content_hash",
             "structure_root",
             "source_projection_root",
             "timeline_context_root",
@@ -400,21 +402,34 @@ class TimelineSelectionCandidate:
         return {
             "rule_id": TIMELINE_SELECTION_CANDIDATE_RULE_ID,
             "candidate_id": self.candidate_id,
-            "address": _address_projection(self.address),
-            "branch_id": self.branch_id,
-            "language_id": self.language_id,
-            "effective": self.effective,
-            "enacted": self.enacted,
-            "expires": self.expires,
-            "variant_kind": self.variant_kind,
-            "operation_sequence": self.operation_sequence,
-            "source_id": self.source_id,
-            "content_root": self.content_root,
-            "structure_root": self.structure_root,
-            "source_projection_root": self.source_projection_root,
-            "timeline_context_root": self.timeline_context_root,
-            "applicability": [_scope_projection(item) for item in self.applicability],
+            **self.to_identity_dict(),
         }
+
+    def to_identity_dict(self) -> dict[str, JsonValue]:
+        """Return the candidate fields committed by ``candidate_id``.
+
+        The canonical record also carries the rule and the derived ID.  Those
+        framing fields are deliberately excluded from the identity body so a
+        verifier can rederive the ID from the record without circularity.
+        """
+
+        return _candidate_identity_projection(
+            address=self.address,
+            branch_id=self.branch_id,
+            language_id=self.language_id,
+            effective=self.effective,
+            enacted=self.enacted,
+            expires=self.expires,
+            variant_kind=self.variant_kind,
+            operation_sequence=self.operation_sequence,
+            source_id=self.source_id,
+            content_root=self.content_root,
+            declared_content_hash=self.declared_content_hash,
+            structure_root=self.structure_root,
+            source_projection_root=self.source_projection_root,
+            timeline_context_root=self.timeline_context_root,
+            applicability=self.applicability,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -681,6 +696,43 @@ def _scope_projection(predicate: ScopePredicate) -> dict[str, JsonValue]:
     return {"dimension": predicate.dimension, "includes": sorted(predicate.includes)}
 
 
+def _candidate_identity_projection(
+    *,
+    address: LegalAddress,
+    branch_id: str,
+    language_id: str,
+    effective: str,
+    enacted: str,
+    expires: str,
+    variant_kind: str,
+    operation_sequence: int,
+    source_id: str,
+    content_root: str,
+    declared_content_hash: str,
+    structure_root: str,
+    source_projection_root: str,
+    timeline_context_root: str,
+    applicability: tuple[ScopePredicate, ...],
+) -> dict[str, JsonValue]:
+    return {
+        "address": _address_projection(address),
+        "branch_id": branch_id,
+        "language_id": language_id,
+        "effective": effective,
+        "enacted": enacted,
+        "expires": expires,
+        "variant_kind": variant_kind,
+        "operation_sequence": operation_sequence,
+        "source_id": source_id,
+        "content_root": content_root,
+        "declared_content_hash": declared_content_hash,
+        "structure_root": structure_root,
+        "source_projection_root": source_projection_root,
+        "timeline_context_root": timeline_context_root,
+        "applicability": [_scope_projection(item) for item in applicability],
+    }
+
+
 def _population_residuals(
     population: TimelineSelectionPopulation,
     profile: TimelineSelectionProfile,
@@ -837,23 +889,23 @@ def _project_candidate(
 ) -> TimelineSelectionCandidate:
     source_id = version.source.statute_id if version.source is not None else ""
     source_root = leaf_hash("timeline_selection_source_projection", _source_projection(version.source))
-    body = {
-        "address": _address_projection(entry.address),
-        "branch_id": entry.branch_id,
-        "language_id": entry.language_id,
-        "effective": version.effective,
-        "enacted": version.enacted,
-        "expires": version.expires,
-        "variant_kind": version.variant_kind,
-        "operation_sequence": version.operation_sequence,
-        "source_id": source_id,
-        "content_root": irnode_content_hash(version.content),
-        "structure_root": structural_subtree_hash(version.content),
-        "declared_content_hash": version.content_hash,
-        "source_projection_root": source_root,
-        "timeline_context_root": timeline_context_root,
-        "applicability": [_scope_projection(item) for item in version.applicability],
-    }
+    body = _candidate_identity_projection(
+        address=entry.address,
+        branch_id=entry.branch_id,
+        language_id=entry.language_id,
+        effective=version.effective,
+        enacted=version.enacted,
+        expires=version.expires,
+        variant_kind=version.variant_kind,
+        operation_sequence=version.operation_sequence,
+        source_id=source_id,
+        content_root=irnode_content_hash(version.content),
+        declared_content_hash=version.content_hash,
+        structure_root=structural_subtree_hash(version.content),
+        source_projection_root=source_root,
+        timeline_context_root=timeline_context_root,
+        applicability=tuple(version.applicability),
+    )
     return TimelineSelectionCandidate(
         address=entry.address,
         branch_id=entry.branch_id,
@@ -865,6 +917,7 @@ def _project_candidate(
         operation_sequence=version.operation_sequence,
         source_id=source_id,
         content_root=irnode_content_hash(version.content),
+        declared_content_hash=version.content_hash,
         structure_root=structural_subtree_hash(version.content),
         source_projection_root=source_root,
         timeline_context_root=timeline_context_root,
