@@ -2355,13 +2355,24 @@ class AmendmentSourceModel:
             raise ValueError(
                 "payload binding requires source_ref to identify the expression"
             )
-        if self.payload_language is None:
-            raise ValueError(
-                "payload binding requires the explicit payload expression language"
-            )
+        language = self.payload_language
+        if language is None:
+            # A native FI source has no separate payload tree, so its binding
+            # still needs an expression identity even though the paired-lane
+            # payload-language carrier is intentionally absent.  Use the
+            # parser-owned FRBR witness from that same source artifact.  This
+            # is not a default: an absent/unknown witness remains a hard
+            # source-boundary error rather than silently becoming Finnish.
+            source_language_witness = self.metadata_surface().source_language_witness
+            if source_language_witness is None:
+                raise ValueError(
+                    "payload binding requires an explicit source expression "
+                    "language witness"
+                )
+            language = LanguageTag(value=source_language_witness.language.value)
         return LegalExpressionRef(
             work=finland_sid_to_work_ref(self.source_ref),
-            language=self.payload_language,
+            language=language,
         )
 
     @staticmethod

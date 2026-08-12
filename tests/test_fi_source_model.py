@@ -1077,6 +1077,40 @@ def test_source_model_proves_paired_preceding_cross_heading_payload() -> None:
     )
 
 
+def test_native_cross_heading_binding_uses_explicit_fi_expression_witness() -> None:
+    """Native FI source bindings do not require a synthetic payload language."""
+
+    operation_tree = etree.fromstring(
+        """
+        <akomaNtoso><act>
+          <meta><identification><FRBRExpression>
+            <FRBRlanguage language="fin"/>
+          </FRBRExpression></identification></meta>
+          <body>
+            <chapter><num>5 luku</num>
+              <crossHeading>FI työntekijän asema</crossHeading>
+              <section><num>72 §</num>
+                <subsection><content>FI body.</content></subsection>
+              </section>
+            </chapter>
+          </body>
+        </act></akomaNtoso>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(
+        operation_tree,
+        source_ref="2013/1218",
+        source_bytes=etree.tostring(operation_tree, encoding="utf-8"),
+    )
+
+    lookup = model.lookup_preceding_cross_heading_payload("70")
+
+    assert lookup.lookup_status == "unique"
+    assert lookup.payload_binding is not None
+    assert lookup.payload_binding.payload_expression_ref.expression.language.value == "fi"
+    assert "source_preceding_cross_heading_unique" in lookup.payload_binding.proof_refs
+
+
 def test_source_model_payload_lookup_converts_only_selected_source_unit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
