@@ -75,8 +75,16 @@ CLAIM_REJECTED_ORACLE_ABSENT_RULE_ID = (
 ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID = (
     "uk_oracle_suspect_claim_store_residual"
 )
+ORACLE_SUSPECT_LEGACY_PROFILE_REFUSED_RULE_ID = (
+    "uk_oracle_suspect_claim_legacy_profile_refused"
+)
 ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID = "uk_oracle_suspect_proof_validated"
 ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID = "uk_oracle_suspect_proof_rejected"
+
+# Old persisted rows name only compare-side eIds.  They remain useful as a
+# deliberately weaker diagnostic profile, but cannot be promoted to the exact
+# rooted proof lane without a migration crosswalk and fresh keeper evidence.
+ORACLE_SUSPECT_LEGACY_PROFILE = "legacy_bare_eid_comparison_only"
 
 
 class UKKeeperAnnotationStatus(StrEnum):
@@ -164,6 +172,42 @@ class OracleSuspectClaim:
             "claimant": self.claimant,
             "claim_status": self.claim_status,
         }
+
+
+def legacy_oracle_suspect_profile_diagnostic(
+    claim: OracleSuspectClaim,
+) -> dict[str, Any]:
+    """Record explicit refusal to promote a legacy bare-EID claim.
+
+    The legacy claim may still participate in the comparison-only presence
+    projection after its ordinary reality validator succeeds.  This diagnostic
+    makes that profile boundary durable: no rooted subject, state coordinate,
+    source occurrence, keeper status, or landed-write chain is inferred from
+    the old row, and no replay authority is granted.
+    """
+
+    if not isinstance(claim, OracleSuspectClaim):
+        raise TypeError("legacy oracle-suspect profile requires OracleSuspectClaim")
+    return {
+        "rule_id": ORACLE_SUSPECT_LEGACY_PROFILE_REFUSED_RULE_ID,
+        "phase": "benchmark_compare",
+        "blocking": False,
+        "strict_disposition": "record",
+        "quirks_disposition": "record",
+        "family": "oracle_suspect_claim",
+        "reason": (
+            "legacy bare-EID oracle_suspect claim remains comparison-only; "
+            "promotion to exact rooted proof was explicitly refused because "
+            "the legacy row has no subject coordinate, source-account root, "
+            "keeper status, or landed-write chain"
+        ),
+        "claim_id": claim.claim_id,
+        "statute_id": claim.statute_id,
+        "profile": ORACLE_SUSPECT_LEGACY_PROFILE,
+        "replay_authorized": False,
+        "proof_promotion": "refused",
+        "suspect_eids": list(claim.suspect_eids),
+    }
 
 
 @dataclass(frozen=True, slots=True)

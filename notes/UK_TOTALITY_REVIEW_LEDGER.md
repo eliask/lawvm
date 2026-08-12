@@ -2865,3 +2865,20 @@ Evidence and gates:
 This closes the Wave 7 keeper annotation/effect-status proof obligation.  The
 legacy bare-EID claim store remains an explicitly separate comparison-only
 diagnostic and is not silently migrated into the proof lane.
+
+### v368 UK legacy oracle profile refusal (2026-08-12)
+
+The legacy bare-EID oracle-suspect loader now emits the named
+``uk_oracle_suspect_claim_legacy_profile_refused`` diagnostic for every
+successfully deserialized legacy row.  The row may continue through the
+ordinary, comparison-only presence projection after its existing reality
+validator succeeds, but the diagnostic records the explicit
+``legacy_bare_eid_comparison_only`` profile, ``proof_promotion=refused``, and
+``replay_authorized=false``.  It also states the missing rooted subject,
+coordinate, source-account root, keeper status, and landed-write chain; none is
+inferred from the old row.  The rule is catalogued and production-tested
+alongside malformed-store conservation and the exact proof lane.
+
+This closes the plan's explicit legacy-profile migration/refusal obligation
+without changing replay state, source-first operation selection, or the
+comparison-only semantics of an already validated legacy claim.

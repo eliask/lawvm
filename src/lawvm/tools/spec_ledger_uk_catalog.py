@@ -1019,6 +1019,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "An oracle_suspect claim is rejected because the oracle does NOT retain a claimed suspect eId live, so there is no publisher self-contradiction to type oracle_suspect.",
     "uk_oracle_suspect_claim_store_residual":
         "A malformed oracle_suspect compare-store root or row is retained as a bounded evidence residual with a reason code and never treated as an empty, silently accepted claim set; valid neighbouring claims remain independently loadable.",
+    "uk_oracle_suspect_claim_legacy_profile_refused":
+        "A persisted bare-EID oracle_suspect row is explicitly retained on the legacy comparison-only profile; promotion to an exact rooted proof is refused because no subject coordinate, source-account root, keeper status, or landed-write chain may be inferred, and replay_authorized remains false.",
     "uk_manual_frontier_as_if_application_modification_out_of_scope":
         "An 'as if' application/modification effect treated as out of current replay scope.",
     "uk_manual_frontier_application_modification_payload_out_of_scope":

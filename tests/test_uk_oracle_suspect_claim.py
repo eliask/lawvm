@@ -43,6 +43,7 @@ from lawvm.uk_legislation.oracle_suspect_claim import (
     CLAIM_VALIDATED_RULE_ID,
     ORACLE_SUSPECT_CLAIM_KIND,
     ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID,
+    ORACLE_SUSPECT_LEGACY_PROFILE_REFUSED_RULE_ID,
     ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID,
     ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID,
     OracleKeeperStatusWitness,
@@ -249,6 +250,15 @@ def test_resolver_retains_malformed_row_and_valid_neighbour(
         "uk_oracle_suspect_claim_store_deserialization_error"
     )
     assert residuals[0]["row_index"] == 0
+    legacy_profile = [
+        row
+        for row in diagnostics
+        if row.get("rule_id") == ORACLE_SUSPECT_LEGACY_PROFILE_REFUSED_RULE_ID
+    ]
+    assert len(legacy_profile) == 1
+    assert legacy_profile[0]["profile"] == "legacy_bare_eid_comparison_only"
+    assert legacy_profile[0]["proof_promotion"] == "refused"
+    assert legacy_profile[0]["replay_authorized"] is False
     assert any(row.get("rule_id") == CLAIM_VALIDATED_RULE_ID for row in diagnostics)
 
 
