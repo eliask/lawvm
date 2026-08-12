@@ -10,10 +10,16 @@ artifact-drift — the #137 predict-then-compare gate).
 """
 from __future__ import annotations
 
+import pytest
+
 from lawvm.tools.fi_anchor_manifest import (
     AnchorObservation,
+    AnchorProjectionFailure,
     StatuteAttribution,
+    _cnf_section_map,
     _cnf_hash_of_map,
+    _replay_section_structure,
+    _replay_section_text,
     attribute_divergences,
     diff_manifest,
     observation_to_residual,
@@ -53,6 +59,70 @@ def _obs(
 
 def _verdicts_by_key(obs_list) -> dict[str, str]:
     return {o.section_key: o.verdict for o in obs_list}
+
+
+def _raise_projection(message: str):
+    def _raise(*_args, **_kwargs):
+        raise RuntimeError(message)
+
+    return _raise
+
+
+def test_cnf_projection_failure_retains_section_witness(monkeypatch) -> None:
+    import lawvm.tools.section_keys as section_keys
+    import lawvm.xml_ingest as xml_ingest
+
+    monkeypatch.setattr(
+        section_keys,
+        "extract_oracle_sections",
+        lambda _root: {"section:1": object()},
+    )
+    monkeypatch.setattr(xml_ingest, "xml_element_to_text", _raise_projection("node"))
+
+    with pytest.raises(AnchorProjectionFailure) as excinfo:
+        _cnf_section_map(object())
+
+    failure = excinfo.value
+    assert failure.rule_id == "fi_anchor_manifest_cnf_projection_error"
+    assert failure.subject == "section:1"
+    assert failure.cause_witness == "RuntimeError:node"
+
+
+def test_replay_text_projection_failure_is_not_an_empty_string(monkeypatch) -> None:
+    import lawvm.tools.bench as bench
+
+    monkeypatch.setattr(bench, "_comparison_ir", _raise_projection("replay"))
+
+    with pytest.raises(AnchorProjectionFailure) as excinfo:
+        _replay_section_text(object())
+
+    assert excinfo.value.rule_id == "fi_anchor_manifest_replay_text_projection_error"
+    assert excinfo.value.subject == "replay_root"
+
+
+def test_replay_structure_projection_failure_is_not_an_empty_map(monkeypatch) -> None:
+    import lawvm.tools.bench as bench
+    import lawvm.tools.fi_anchor_manifest as manifest
+
+    monkeypatch.setattr(bench, "_comparison_ir", lambda _master: object())
+    monkeypatch.setattr(
+        manifest,
+        "_ir_structure_signature",
+        _raise_projection("shape"),
+    )
+    import lawvm.tools.section_keys as section_keys
+
+    monkeypatch.setattr(
+        section_keys,
+        "extract_ir_sections",
+        lambda _root: {"section:2": object()},
+    )
+
+    with pytest.raises(AnchorProjectionFailure) as excinfo:
+        _replay_section_structure(object())
+
+    assert excinfo.value.rule_id == "fi_anchor_manifest_replay_structure_projection_error"
+    assert excinfo.value.subject == "section:2"
 
 
 # ---------------------------------------------------------------------------

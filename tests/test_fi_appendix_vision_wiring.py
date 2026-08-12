@@ -443,7 +443,11 @@ def test_structure_statute_pdf_drives_vision_and_sink(monkeypatch, tmp_path) -> 
     monkeypatch.setattr(m, "_docling_document", lambda _b, name: sentinel)
     monkeypatch.setattr(dp, "_docling_document_to_page_views", lambda _doc: {1: sentinel})
     monkeypatch.setattr(dp, "docling_document_to_nodes", lambda _pv, artifact_digest, page_num: [node])
-    monkeypatch.setattr(m, "_verify_tables_against_pdfium", lambda _b, _tables: (det,))
+    monkeypatch.setattr(
+        m,
+        "_verify_tables_against_pdfium",
+        lambda _b, _tables, **_kwargs: (det,),
+    )
 
     store = DerivedTableStore(str(tmp_path / "derived.farchive"))
     try:

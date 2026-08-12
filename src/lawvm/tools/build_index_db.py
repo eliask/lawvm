@@ -79,6 +79,7 @@ def _build_fts_index(con: Any, table_name: str, text_column: str) -> bool:
             row[0]
             for row in con.execute(f"DESCRIBE {table_name}").fetchall()
         ]
+    # lawvm-failloud: optional FTS table inspection degrades to a typed False result.
     except Exception:
         return False
 
@@ -95,6 +96,7 @@ def _build_fts_index(con: Any, table_name: str, text_column: str) -> bool:
             )
         """)
         return True
+    # lawvm-failloud: optional FTS pragma failure is represented by fallback probing.
     except Exception:
         pass
 
@@ -105,6 +107,7 @@ def _build_fts_index(con: Any, table_name: str, text_column: str) -> bool:
             f"ON {table_name} USING FTS ({text_column})"
         )
         return True
+    # lawvm-failloud: optional FTS API failure returns the typed False result.
     except Exception:
         return False
 
@@ -261,6 +264,7 @@ def build_index_db(
                 ).fetchone()
                 n = row_count[0] if row_count else 0
                 print(f"  view  {view_name}: {n:,} rows")
+            # lawvm-failloud: verbose row-count failure preserves the view and emits a fallback line.
             except Exception:
                 print(f"  view  {view_name}")
 
@@ -316,6 +320,7 @@ def build_index_db(
                 "INSERT INTO lawvm_meta VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [profile.value, build_ts, "", "", "", "", "", "", ""],
             )
+    # lawvm-failloud: named metadata warning preserves the non-load-bearing write failure.
     except Exception as e:
         print(f"  warning: could not write lawvm_meta table: {e}", file=sys.stderr)
 

@@ -290,6 +290,41 @@ def test_replay_one_for_failures_serializes_reason_code(monkeypatch) -> None:
     ]
 
 
+def test_replay_one_for_failures_retains_worker_exception(monkeypatch) -> None:
+    def fail_replay(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("x" * 800)
+
+    monkeypatch.setattr(failures, "call_replay_xml", fail_replay)
+
+    rows = failures._replay_one_for_failures("2024/1")
+
+    assert len(rows) == 1
+    diagnostic = rows[0]
+    assert isinstance(diagnostic, failures.FailureReplayDiagnostic)
+    assert diagnostic.stage == "worker_replay"
+    assert diagnostic.statute_id == "2024/1"
+    assert diagnostic.detail.startswith("RuntimeError:")
+    assert len(diagnostic.detail) <= 400
+
+
+def test_collect_failures_emits_sequential_replay_diagnostic(
+    monkeypatch, capsys
+) -> None:
+    def fail_replay(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("replay unavailable")
+
+    monkeypatch.setattr(failures, "call_replay_xml", fail_replay)
+
+    collected, masters, pathologies = failures._collect_failures(
+        ["2024/1"], verbose=False, need_masters=False, parallel=1
+    )
+
+    assert collected == []
+    assert masters == {}
+    assert pathologies == {}
+    assert "failures.sequential_replay statute=2024/1" in capsys.readouterr().err
+
+
 def test_print_summary_includes_target_statute_id(capsys) -> None:
     failure = FailedOp(
         amendment_id="2024/2",

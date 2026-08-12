@@ -18,6 +18,19 @@ from pathlib import Path
 from typing import Any, Optional
 
 
+class SqlQueryFailure(RuntimeError):
+    """Bounded diagnostic for a DuckDB operation at the CLI boundary."""
+
+    rule_id = "sql_query.operation_failed"
+
+    def __init__(self, operation: str, exc: Exception) -> None:
+        self.operation = operation[:120]
+        self.detail = f"{type(exc).__name__}: {exc}"[:400]
+        super().__init__(
+            f"sql_query_operation_failed:{self.operation}: {self.detail}"
+        )
+
+
 def _check_duckdb() -> bool:
     """Check if duckdb is importable."""
     return importlib.util.find_spec("duckdb") is not None
@@ -75,8 +88,9 @@ def _print_table_info(con: Any, table_names: list[str]) -> None:
             row_count = con.execute(f"SELECT count(*) FROM {name}").fetchone()
             if row_count:
                 print(f"    ({row_count[0]:,} rows)")
-        except Exception as exc:
-            print(f"    (error describing: {exc})")
+        except Exception as exc:  # named SQL boundary; retain the diagnostic
+            failure = SqlQueryFailure(f"describe:{name}", exc)
+            print(f"    (error describing: {failure})")
 
 
 def _format_results(columns: list[str], rows: list[tuple[Any, ...]], max_width: int = 120) -> str:
@@ -143,8 +157,9 @@ def run_sql(
             columns = [desc[0] for desc in result.description]
             rows = result.fetchall()
             print(_format_results(columns, rows))
-        except Exception as exc:
-            print(f"error: {exc}", file=sys.stderr)
+        except Exception as exc:  # named SQL boundary; retain the diagnostic
+            failure = SqlQueryFailure("query:no_tables", exc)
+            print(f"error: {failure}", file=sys.stderr)
             sys.exit(1)
         finally:
             con.close()
@@ -197,8 +212,9 @@ def run_sql(
                 print(buf.getvalue(), end="")
             else:
                 print(_format_results(columns, rows))
-        except Exception as exc:
-            print(f"error: {exc}", file=sys.stderr)
+        except Exception as exc:  # named SQL boundary; retain the diagnostic
+            failure = SqlQueryFailure("query:registered_tables", exc)
+            print(f"error: {failure}", file=sys.stderr)
             sys.exit(1)
     finally:
         con.close()

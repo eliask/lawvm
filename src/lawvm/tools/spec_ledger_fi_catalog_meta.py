@@ -185,6 +185,7 @@ _FI_RULE_ROLES: Dict[str, RuleRole] = {
     "fi_flat_body_insert_scope_from_bracketing_live_siblings": "P",
     "fi_flat_body_insert_scope_from_base_family_continuation": "P",
     "fi_flat_body_replace_scope_from_live_section_gap": "P",
+    "fi.timeline.exact_subitem_node_projection.v1": "P",
 }
 
 
@@ -334,4 +335,5 @@ _FI_RULE_FALSIFIERS: Dict[str, str] = {
     "fi_flat_body_insert_scope_from_bracketing_live_siblings": "An oracle triple where the chapter inferred from bracketing siblings differs from the consolidated placement of the inserted section.",
     "fi_flat_body_insert_scope_from_base_family_continuation": "An oracle triple where the label-family chapter inherited by the lettered-suffix insert differs from the consolidated placement.",
     "fi_flat_body_replace_scope_from_live_section_gap": "An oracle triple where the gap-inferred chapter differs from the consolidated placement of the replaced section.",
+    "fi.timeline.exact_subitem_node_projection.v1": "An oracle triple where an exact subitem projection emits a subitem at the wrong target or with content not proved by the landed write.",
 }

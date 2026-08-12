@@ -22,6 +22,9 @@ from lawvm.core.tree_ops import normalized_label_key
 
 from lawvm.finland.helpers import _is_omission_ir
 from lawvm.finland.source_pathology import build_destructive_shape_loss_risk_pathology
+from lawvm.finland.source_normalization_kinds import (
+    EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
+)
 
 
 _STANDALONE_SUBSECTION_ITEM_PREFIX_RE = re.compile(
@@ -545,7 +548,16 @@ def _insert_item_with_suffix_renumber_ir(
 
 
 def _strip_standalone_subsection_item_prefixes_ir(node: IRNode) -> IRNode:
-    """Strip carried item markers from standalone subsection prose nodes."""
+    """Strip native carried item markers from standalone subsection prose.
+
+    A separately acquired expression body is not a native-FI item payload.  Its
+    parser-assigned subsection label is a typed source-order witness, and the
+    source body may carry the visible ordinal as prose (for example Swedish
+    ``1.``/``2.`` subsection starts).  The old surface-only cleanup stripped
+    those markers and made the paired body text incomplete.  Preserve the
+    expression payload verbatim; only untyped/native payloads enter this
+    historical cleanup rule.
+    """
     new_children = tuple(_strip_standalone_subsection_item_prefixes_ir(child) for child in node.children)
     if new_children != node.children:
         node = IRNode(
@@ -556,6 +568,8 @@ def _strip_standalone_subsection_item_prefixes_ir(node: IRNode) -> IRNode:
             children=new_children,
         )
     if node.kind is not IRNodeKind.SUBSECTION:
+        return node
+    if node.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR) is True:
         return node
     if any(child.kind is IRNodeKind.PARAGRAPH for child in node.children):
         return node

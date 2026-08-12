@@ -17,9 +17,10 @@ Classification (see ``scripts/inventory_control_flow_smells.py``):
   - An inline ``# lawvm-failloud: <reason>`` waiver (on the ``except`` line or the
     line directly above) clears a deliberately-silent site.
 
-This is a FREEZE-and-ratchet, not a drive-to-zero: the current 65 baselined
-broad-swallow sites are fenced, not fixed. Lowering them is future work; this gate
-only forbids ADDING a new one.
+This remains a monotone ratchet, not permission to hide failures. The historical
+baseline was 65 broad-swallow sites; the current committed scope is zero after
+typed-carrier and narrow-boundary closures. The gate still forbids adding a new
+unowned broad swallow.
 """
 from __future__ import annotations
 
@@ -63,6 +64,93 @@ def _load_baseline() -> dict[str, Any]:
 
 
 class TestFailLoudRatchet:
+    def test_repository_observation_scope_is_explicit_and_non_authorizing(self) -> None:
+        files = _INV.iter_scanned_files(_REPO_ROOT, scope="all")
+        assert "src/lawvm/tools/accepted_unit_audit.py" in files
+        assert files
+        assert all("/tests/" not in f"/{path}" for path in files)
+        state = _INV.scan_fail_loud_ratchet(_REPO_ROOT, scope="all")
+        assert state["scope"] == "all"
+        assert state["scanned_file_count"] == len(files)
+
+    def test_repository_scope_cannot_rewrite_scoped_baseline(self) -> None:
+        with pytest.raises(SystemExit) as excinfo:
+            _INV.main(
+                [
+                    "--ratchet",
+                    "failloud",
+                    "--scope",
+                    "all",
+                    "--update-baseline",
+                ]
+            )
+        assert excinfo.value.code == 2
+
+    def test_estonia_replay_source_pathology_handlers_are_explicitly_owned(self) -> None:
+        records = _INV.scan_file_fail_loud_sites(
+            "src/lawvm/estonia/replay.py",
+            (_REPO_ROOT / "src/lawvm/estonia/replay.py").read_text(
+                encoding="utf-8"
+            ),
+        )
+        assert len(records) == 8
+        assert sum(1 for record in records if record["waived"]) == 8
+        assert not any(record["counts"] for record in records)
+
+    def test_fi_anchor_manifest_named_projection_statuses_are_live(self) -> None:
+        source_path = _REPO_ROOT / "src/lawvm/tools/fi_anchor_manifest.py"
+        source = source_path.read_text(encoding="utf-8")
+        records = _INV.scan_file_fail_loud_sites(
+            "src/lawvm/tools/fi_anchor_manifest.py", source
+        )
+        for rule_id in (
+            "fi_anchor_manifest_cnf_projection_error",
+            "fi_anchor_manifest_plan_snapshot_error",
+            "fi_anchor_manifest_anchor_score_error",
+        ):
+            assert rule_id in source
+        assert len(records) == 9
+        assert sum(1 for record in records if record["waived"]) == 3
+
+    def test_build_and_freshness_typed_error_carriers_are_live(self) -> None:
+        expected = {
+            "src/lawvm/tools/build.py": 4,
+            "src/lawvm/tools/freshness.py": 5,
+            "src/lawvm/tools/parse_bench.py": 1,
+            "src/lawvm/tools/uk_bench.py": 7,
+            "src/lawvm/tools/bench.py": 7,
+            "src/lawvm/tools/evidence.py": 11,
+            "src/lawvm/tools/build_index_db.py": 5,
+            "src/lawvm/tools/fi_he_ir_compare.py": 5,
+            "src/lawvm/tools/audit.py": 3,
+            "src/lawvm/tools/fi_parse_corpus.py": 5,
+            "src/lawvm/tools/no_anchor_manifest.py": 3,
+            "src/lawvm/tools/oracle_check.py": 3,
+            "src/lawvm/tools/seeded_fault_study.py": 5,
+        }
+        for rel_path, waived_count in expected.items():
+            source = (_REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            records = _INV.scan_file_fail_loud_sites(rel_path, source)
+            assert records
+            assert sum(1 for record in records if record["waived"]) == waived_count
+
+    def test_fi_parse_corpus_row_failure_rules_are_live(self) -> None:
+        source_path = _REPO_ROOT / "src/lawvm/tools/fi_parse_corpus.py"
+        source = source_path.read_text(encoding="utf-8")
+        records = _INV.scan_file_fail_loud_sites(
+            "src/lawvm/tools/fi_parse_corpus.py", source
+        )
+        for rule_id in (
+            "fi_parse_corpus_load_failure",
+            "fi_parse_corpus_coverage_parse_failure",
+            "fi_parse_corpus_xml_gold_failure",
+            "fi_parse_corpus_resume_probe_failure",
+            "fi_parse_corpus_adjudication_failure",
+        ):
+            assert rule_id in source
+        assert len(records) == 5
+        assert sum(1 for record in records if record["waived"]) == 5
+
     def test_no_new_silent_broad_except(self) -> None:
         baseline = _load_baseline()
         state = _INV.scan_fail_loud_ratchet(_REPO_ROOT)
@@ -194,6 +282,20 @@ class TestFailLoudGuardLiveness:
             "        risky()\n"
             "    except Exception as exc:\n"
             "        out.append(HEAcquisitionFailure(exc))\n"
+            "        return None\n"
+        )
+        recs = self._scan(text)
+        assert len(recs) == 1
+        assert recs[0]["owned"] is True
+        assert recs[0]["counts"] is False
+
+    def test_typed_skip_carrier_is_owned_not_counted(self) -> None:
+        text = (
+            "def f(out):\n"
+            "    try:\n"
+            "        risky()\n"
+            "    except Exception as exc:\n"
+            "        out.append(CensusSkip(statute_id='1/2020', reason=repr(exc)))\n"
             "        return None\n"
         )
         recs = self._scan(text)

@@ -449,3 +449,35 @@ def test_fetch_manifestation_failure_prints_acquisition_diagnostics(tmp_path, ca
     assert "No manifestation found" in err
     assert '"rule_id": "eu_cellar_manifestation_option_skipped"' in err
     assert '"reason_code": "missing_expression_language"' in err
+
+
+def test_inspect_xml_retains_typed_failure_witness(monkeypatch, tmp_path, capsys) -> None:
+    path = tmp_path / "broken.xml"
+    path.write_text("<broken>", encoding="utf-8")
+
+    def _raise(_path):
+        raise ValueError("malformed notice " + ("x" * 500))
+
+    monkeypatch.setattr(cellar, "_extract_urls_from_xml", _raise)
+
+    assert cellar.inspect_xml([path]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["error_rule"] == "eu_cellar_inspection_failed"
+    assert payload["error_stage"] == "inspect_xml"
+    assert len(payload["error"]) == 400
+
+
+def test_inspect_payload_retains_typed_failure_witness(monkeypatch, tmp_path, capsys) -> None:
+    path = tmp_path / "broken.bin"
+    path.write_bytes(b"payload")
+
+    def _raise(_payload, *, path_hint):
+        raise ValueError(f"unsupported payload: {path_hint}")
+
+    monkeypatch.setattr(cellar, "summarize_payload_bytes", _raise)
+
+    assert cellar.inspect_payload([path]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["error_rule"] == "eu_cellar_inspection_failed"
+    assert payload["error_stage"] == "inspect_payload"
+    assert payload["error"] == "unsupported payload: broken.bin"

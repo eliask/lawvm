@@ -1,4 +1,10 @@
 > **Status (2026-08-11):** Proposed, non-normative implementation plan.
+> **Execution overlay:**
+> `SIX_ALGEBRA_ADJUDICATED_EXECUTION_PLAN.md` §§2, 4, 8, 17 governs the
+> executable CO-R1/CO-R2 critical path. The generic apply-owned observation and
+> independent checker already exist; the next task is the real anchored FI
+> replay-to-observation crosswalk and total terminal account, not another
+> checker or apply kernel.
 > **Implementation status:** CO2--CO4 and the conservative CO5 dependency
 > accounting seam are present as internal, non-authorizing carriers; the FI
 > closed-batch dependency evidence view now validates retained closed-operation
@@ -131,6 +137,22 @@ do not rerun apply, and retain `replay_authorized=False` and
 `authorizes_mutation=False`.  The production-path witness is part of
 `tests/test_fi_operation_account_qualification.py` and checks that both
 property roots match the direct adapter results.
+
+**Receipt/account parent-child relation owner (2026-08-11):** The apply-owned
+`ReceiptObservationBinding.PARENT_CHILD_LIST` relation is now consumed by the
+neutral operation-account owner as a typed `ReceiptObservationRelation`.  The
+raw child-target receipt path remains retained, while the independently
+observed parent child-list path is bound under the named relation before the
+account can become qualified.  This closes the prior account residual for the
+already-qualified whole-node `INSERT`/`REPEAL` observation shape without
+forgiving an arbitrary receipt mismatch.  The account root and independent
+checker projection include the relation, and malformed producer/effective
+path joins fail at the typed account boundary.  CNF4 now consumes this owner
+for whole-node `INSERT`; `REPEAL` remains blocked until a selected-state
+tombstone/occupancy owner exists.  The production witness is
+`tests/test_cnf_congruence.py::test_cnf4_bridge_qualifies_real_apply_seam_whole_node_insert`.
+The relation, account, and CNF binding remain non-authorizing evidence; no
+receipt schema, replay permit, or public account is frozen.
 
 # Canonical Operation Calculus — Integration and Delegation Plan
 
@@ -546,19 +568,43 @@ consume `NeutralTransitionAccount`, derive identity from labels/position, or
 reinterpret FI findings and no-op strings.  Missing/non-landed facts remain
 typed row blockers.
 
-The real FI fixture reaches the checker with an applied receipt and both state
-snapshots but remains `BLOCKED`: the operation's source anchor is absent, so
-the checker emits `IDENTITY_UNRESOLVED`.  This is the intended evidence result,
-not a reason to manufacture an effect/occurrence identity.  The adapter is
-therefore a production-path reconstruction witness, not a claim that FI has
-qualified CO7.
+The original FI qualification fixture reaches the checker with an applied
+receipt and both state snapshots but remains `BLOCKED`: its operation's source
+anchor is absent, so the checker emits `IDENTITY_UNRESOLVED`.  This is the
+intended evidence result, not a reason to manufacture an effect/occurrence
+identity.  The adapter is therefore a production-path reconstruction witness,
+not a claim that FI has qualified CO7.
+
+**Real source-anchor witness (2026-08-11):** The corpus-gated
+`2021/978` -> `2022/526` replay now proves that the existing FI acquisition /
+parse-witness path can carry exact per-clause anchors through lowering.  Its
+nine emitted operations all have a retained raw-byte `SourceAnchor`, and
+`project_operation_identity` produces non-empty effect and occurrence ids with
+no identity residuals; quote hashes are checked against acquired bytes in
+`tests/test_fi_source_anchor.py`.  This removes *identity* as a universal FI
+blocker, but does not promote the replay result to an account: the actual
+operation adapter still needs independently supplied before/after observations,
+non-landed outcome/account facts, and complete family coverage.  The separate
+`2025/368` repeated/tag-split fixture remains unresolved by design and retains
+its typed residual.
+
+**Anchored-to-apply crosswalk audit (2026-08-11):** The anchored replay path
+does not yet close the apply-owner seam.  Its normal receipts/audits are
+producer evidence only: `promotion_apply_occurrences_out` is empty, no
+per-operation immutable before/after IR pair is retained, and no anchored
+terminal-outcome owner is present.  Receipt subtree hashes cannot stand in for
+those snapshots, and receipt ids differ from the intrinsic operation ids, so
+order or legacy-id joins are forbidden.  The 2022/526 execution-subject
+candidate/resolver owner is likewise absent; the pinned 2000/1021 producer
+account cannot be reused.  This is the exact crosswalk frontier for the next
+CO7 tranche.
 
 The current actual-operation matrix is:
 
 | Subject | Typed actual facts | Independent result | Blocking owner gap |
 |---|---|---|---|
 | Core apply seam (synthetic IR) | before/after IR, recomputed paths, landed receipt, typed no-op/rejection facts | bounded replace/insert/repeal rows can qualify | remaining action families and cross-frontend parity |
-| FI closed promotion occurrence | `LegalOperation`, immutable before/after IR snapshots, landed receipt/audit for applied rows, and bound terminal-outcome report | checker runs; current fixture is blocked | stable source/occurrence identity; independent non-landed account facts; full family coverage |
+| FI closed promotion occurrence | `LegalOperation`, immutable before/after IR snapshots, landed receipt/audit for applied rows, and bound terminal-outcome report | identity qualifies on the anchored `2021/978` -> `2022/526` witness; the existing closed-batch fixture remains blocked | independent non-landed account facts; complete family coverage; a production crosswalk from anchored replay occurrences into the closed apply owner |
 | UK `UKEffectRecord` | typed effect/source-row identity and applied metadata | no actual-operation reconstruction | independent before/after state plus receipt/audit owner and operation binding |
 | NZ `NZSourceDocument`/`NZVersionDiff` | typed source-version/history and structural-diff witnesses | no actual-operation reconstruction | canonical operation binding, before/after state, receipt/audit, and outcome owner |
 
@@ -577,7 +623,7 @@ existing production guards are therefore the canonical blocker surface:
 
 | Frontend | Exact blocker that must be owned before actual-account qualification |
 |---|---|
-| FI | stable source-unit/occurrence identity (the current checker residual is `IDENTITY_UNRESOLVED`), independent non-landed account facts, and complete family coverage |
+| FI | independent non-landed account facts, complete family coverage, and a production crosswalk from the anchored replay occurrence owner into the closed apply/account owner; identity remains a typed residual for genuinely unanchorable clauses |
 | UK | canonical operation binding, independently supplied before/after state, receipt/audit relation, and total applied/no-op/rejected outcome owner for `UKEffectRecord` rows |
 | NZ | canonical operation binding, independently supplied before/after state, receipt/audit relation, and total applied/no-op/rejected outcome owner for `NZSourceDocument`/`NZVersionDiff` rows |
 

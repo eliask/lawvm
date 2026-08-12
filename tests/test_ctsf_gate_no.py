@@ -32,6 +32,7 @@ from lawvm.core.ctsf_gate import (
     residual_set_diff_gate,
 )
 from lawvm.core.ctsf_residual_report import RESIDUAL_VERDICT_FAMILIES
+from lawvm.tools import no_anchor_manifest
 from lawvm.tools.no_anchor_manifest import (
     GATE_NO_BASELINE_PATH,
     REAL_ANCHOR_NO_CORPUS,
@@ -44,6 +45,49 @@ from lawvm.tools.no_anchor_manifest import (
     score_no_real_corpus,
     write_no_baseline,
 )
+
+
+def test_no_section_projection_failure_is_typed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A malformed section cannot silently become an empty comparison string."""
+    monkeypatch.setattr(
+        "lawvm.tools.section_keys.extract_ir_sections",
+        lambda _body: {"section:1": object()},
+    )
+    monkeypatch.setattr(
+        "lawvm.norway.verify.irnode_to_no_comparison_text",
+        lambda _node: (_ for _ in ()).throw(RuntimeError("broken node")),
+    )
+    with pytest.raises(
+        no_anchor_manifest.NoSectionTextProjectionError,
+        match="no_anchor_section_text_projection_failed.*section='section:1'",
+    ):
+        no_anchor_manifest._no_section_text_map(object())
+
+
+def test_no_anchor_manifest_and_availability_preserve_failure_witnesses(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """Anchor.reason and the optional availability result retain source failures."""
+    monkeypatch.setattr(
+        "lawvm.norway.sources.load_no_original_lti_bytes",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("base broken")),
+    )
+    monkeypatch.setattr(
+        "lawvm.norway.sources.load_no_current_bytes",
+        lambda *_args: (_ for _ in ()).throw(RuntimeError("current broken")),
+    )
+    manifest = no_anchor_manifest.build_statute_manifest(
+        "no/lov/test", "2026-01-01", data_dir=tmp_path
+    )
+    assert manifest.anchors[0].reason == "error:base broken"
+    assert manifest.anchors[1].reason == "error:current broken"
+
+    monkeypatch.setattr(
+        no_anchor_manifest,
+        "_default_db",
+        lambda: (_ for _ in ()).throw(RuntimeError("probe broken")),
+    )
+    assert no_anchor_corpus_available() is False
 
 # The NO corpus is scored via replay over the Norway Farchive; skip the real-corpus
 # tests cleanly when it is absent. The unit surface is corpus-free and always runs.

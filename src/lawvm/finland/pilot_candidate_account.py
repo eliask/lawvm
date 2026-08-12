@@ -47,7 +47,6 @@ from lawvm.core.promotion_chain_carriers.candidate_set import CandidateRecord, C
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     UnrepresentableSubjectError,
     applicability_extent_commitment,
-    closed_legal_operation_projection,
     closed_scope_predicate_projection,
     elaborated_payload_commitment,
 )
@@ -68,6 +67,7 @@ from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.stage_result import CoverageCertificate, StageResult
 from lawvm.finland.execution_subject_adapter import (
+    fi_composite_operation_projection,
     extract_closed_executable_operation,
     project_closed_elaboration_bundle,
 )
@@ -1419,7 +1419,7 @@ def _parser_output_root(
     operation = operations[0]
     if operation.action is not StructuralAction.REPLACE or operation.target.path != (("section", "2"),):
         raise FiPilotCandidateAccountError("pilot parser output is not REPLACE section:2")
-    operation_projection = closed_legal_operation_projection(operation)
+    operation_projection = fi_composite_operation_projection(operation).selected_projection
     return (
         content_address(
             _PARSER_OUTPUT_DOMAIN,
@@ -1596,7 +1596,7 @@ def _stage_output(
     if type(operation) is not LegalOperation:
         raise FiPilotCandidateAccountError("pilot ResolvedOp lost its exact LegalOperation")
     elaboration_bundle = project_closed_elaboration_bundle(rop)
-    operation_projection = closed_legal_operation_projection(operation)
+    operation_projection = fi_composite_operation_projection(operation).selected_projection
     finding_commitments = tuple(
         content_address(
             _STAGE_OUTPUT_DOMAIN,
@@ -1825,9 +1825,9 @@ def _derive_candidate_record(
         "prelowering_population_root": (
             prelowering_population.recompute_population_root()
         ),
-        "legal_operation": closed_legal_operation_projection(
+        "legal_operation": fi_composite_operation_projection(
             resolved_operation
-        ),
+        ).selected_projection,
         "elaboration_bundle": elaboration_bundle,
         "effective_time_scope": scope.to_canonical_dict(),
         "temporal_authority": temporal_projection,

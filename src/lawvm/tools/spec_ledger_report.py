@@ -201,6 +201,7 @@ def _deterministic_payload(ledger: SpecLedger) -> Dict[str, object]:
         "mode": ledger.mode,
         "statutes": ledger.statutes,
         "statute_errors": ledger.statute_errors,
+        "input_diagnostics": [d.to_dict() for d in ledger.input_diagnostics],
         "n_rules": len(ledger.rules),
         "n_unattributed": len(ledger.unattributed),
         "rules": rule_rows,

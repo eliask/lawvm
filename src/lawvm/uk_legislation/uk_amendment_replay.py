@@ -45,6 +45,8 @@ from lawvm.core.provenance import MigrationEvent, SourceAnchor, unique_byte_run_
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.write_receipt import WriteReceipt
+from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.uk_grafter import _LEG_NS as _LEG_NS
 
@@ -508,7 +510,7 @@ def _unique_byte_run_body_records(
         clause for clause in (candidate_clauses or ()) if clause and "\x00" not in clause
     )
     try:
-        tree = ET.fromstring(raw_bytes)
+        tree = parse_corpus_xml(raw_bytes)
     except ET.XMLSyntaxError:
         return []
     seen: set[str] = set()
@@ -1093,7 +1095,7 @@ class UKReplayPipeline:
                     "owner_phase": "effect_metadata_frontend",
                     "blocking": True,
                     "strict_disposition": "block",
-                    "quirks_disposition": "record",
+                    "quirks_disposition": QuirksDisposition.RECORD,
                     "reason_code": "bound_effect_missing_from_effect_feed",
                     "reason": (
                         "The authored manual claim names an effect id that is not "

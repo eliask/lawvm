@@ -679,6 +679,23 @@ class TestBoundedTargetListGrammar:
             for row in result.residuals
         )
 
+    def test_appendix_target_residual_has_named_witness(self) -> None:
+        """Keep a stable non-parametrized witness for the E2 residual mutant."""
+        clause = (
+            "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "
+            f"5 {_SEC} ja liite seuraavasti:"
+        )
+
+        result = lower_xml_reference_for_proposals(
+            _modern_xml(clause, bodies={"5": f"5 {_SEC} viides"})
+        )
+
+        assert any(
+            row.code == "unsupported_target_granularity"
+            and row.detail.startswith("replace target kind appendix:")
+            for row in result.residuals
+        )
+
     def test_unresolved_commencement_placeholder_refuses_wrapper_boundary(self) -> None:
         clause = (
             "Eduskunnan päätöksen mukaisesti muutetaan testilain (123/2020) "

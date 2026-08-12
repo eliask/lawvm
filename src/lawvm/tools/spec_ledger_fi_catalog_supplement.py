@@ -380,6 +380,10 @@ _FI_RULE_SPECS_SUPPLEMENT: Dict[str, str] = {
         "A section-intro carrier projection preserves only the source-owned carrier "
         "children proved by the exact section write."
     ),
+    "fi.timeline.exact_subitem_node_projection.v1": (
+        "An exact subitem timeline row is projected only from the source-owned subitem "
+        "payload and its exact landed-write proof."
+    ),
     "fi.timeline.exact_heading_node_projection.v1": (
         "An exact heading-node timeline row is projected only from the source-owned "
         "heading payload and its exact landed-write proof."

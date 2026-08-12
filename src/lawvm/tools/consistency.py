@@ -54,6 +54,7 @@ class ConsistencyResult:
     oracle_sections: int = 0
     issues: List[ConsistencyIssue] = field(default_factory=list)
     error: str = ""     # non-empty if replay itself failed
+    oracle_error: str = ""  # non-empty if the comparison oracle could not be loaded
 
     # Derived counts (populated after issues list is built)
     @property
@@ -78,7 +79,7 @@ class ConsistencyResult:
 
     @property
     def verdict(self) -> str:
-        if self.error:
+        if self.error or self.oracle_error:
             return "ERROR"
         n_internal = len(self.section_no_timeline) + len(self.timeline_no_section) + len(self.content_drift)
         n_oracle = len(self.replay_extra) + len(self.replay_missing)
@@ -118,6 +119,19 @@ class ConsistencyResult:
                 output=self,
                 findings=tuple(findings),
             )
+
+        if self.oracle_error:
+            findings.append(Finding(
+                kind="ELAB.SOURCE_PATHOLOGY",
+                role="observation",
+                stage="check_consistency",
+                detail={
+                    "sid": self.sid,
+                    "sub_kind": "ORACLE_LOAD_FAILED",
+                    "error": self.oracle_error,
+                },
+                blocking=False,
+            ))
 
         _ISSUE_KIND_MAP = {
             "SECTION_NO_TIMELINE": "TIME.SECTION_NO_TIMELINE",
@@ -232,6 +246,16 @@ def _selection_note(selection: object) -> str:
     )
 
 
+def _record_replay_error(result: ConsistencyResult, exc: Exception) -> None:
+    """Retain a bounded replay failure on the result's blocking error lane."""
+    result.error = f"{exc.__class__.__name__}: {exc}"[:200]
+
+
+def _record_oracle_error(result: ConsistencyResult, exc: Exception) -> None:
+    """Retain a bounded oracle lookup failure without fabricating oracle absence."""
+    result.oracle_error = f"{exc.__class__.__name__}: {exc}"[:200]
+
+
 def _section_versions_from_timelines(
     timelines: Dict[Any, Any],
 ) -> tuple[Dict[str, Any], Dict[str, str]]:
@@ -286,7 +310,7 @@ def check_one(sid: str) -> ConsistencyResult:
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
     except Exception as e:
-        result.error = str(e)[:200]
+        _record_replay_error(result, e)
         return result
 
     # --- Step 2: sections from final PIT-materialized state ---
@@ -345,7 +369,8 @@ def check_one(sid: str) -> ConsistencyResult:
         oracle_root = get_ground_truth_tree(sid)
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
-    except Exception:
+    except Exception as exc:
+        _record_oracle_error(result, exc)
         oracle_root = None
 
     if oracle_root is not None:
@@ -396,6 +421,9 @@ def _print_single(result: ConsistencyResult, verbose: bool = False) -> None:
     if result.error:
         print(f"  ERROR: {result.error}")
         return
+
+    if result.oracle_error:
+        print(f"  ORACLE ERROR: {result.oracle_error}")
 
     print(f"  Replay sections  : {result.replay_sections}")
     print(f"  Timeline entries : {result.timeline_entries}")
@@ -448,8 +476,10 @@ def _print_single(result: ConsistencyResult, verbose: bool = False) -> None:
         print("  Verdict: CLEAN")
     elif verdict == "INTERNAL_DRIFT":
         print(f"  Verdict: INTERNAL_DRIFT ({n_internal} internal issues, {n_oracle} oracle gaps)")
-    else:
+    elif verdict == "ORACLE_ONLY":
         print(f"  Verdict: ORACLE_ONLY ({n_oracle} oracle gaps, timelines internally consistent)")
+    else:
+        print("  Verdict: ERROR (comparison could not be completed)")
 
 
 # ---------------------------------------------------------------------------
@@ -509,7 +539,8 @@ def _run_corpus(
                     raise  # programming bugs — fail loud
                 except Exception as exc:
                     sid = sids[idx]
-                    res = ConsistencyResult(sid=sid, error=str(exc)[:200])
+                    res = ConsistencyResult(sid=sid)
+                    _record_replay_error(res, exc)
                 results[idx] = res
                 done += 1
                 if verbose:
@@ -531,7 +562,7 @@ def _run_corpus(
 
 def _print_corpus_summary(results: List[ConsistencyResult], top_drift: int = 10) -> None:
     total = len(results)
-    errors = [r for r in results if r.error]
+    errors = [r for r in results if r.error or r.oracle_error]
     clean = [r for r in results if not r.error and r.verdict == "CLEAN"]
     internal = [r for r in results if not r.error and r.verdict == "INTERNAL_DRIFT"]
     oracle_only = [r for r in results if not r.error and r.verdict == "ORACLE_ONLY"]
@@ -611,13 +642,14 @@ def main(args: "argparse.Namespace") -> None:
                 w = _csv.writer(f)
                 w.writerow(["sid", "verdict", "replay_sections", "timeline_entries",
                              "oracle_sections", "section_no_tl", "tl_no_section",
-                             "content_drift", "replay_extra", "replay_missing", "error"])
+                             "content_drift", "replay_extra", "replay_missing", "error",
+                             "oracle_error"])
                 for r in results:
                     w.writerow([
                         r.sid, r.verdict, r.replay_sections, r.timeline_entries,
                         r.oracle_sections, len(r.section_no_timeline),
                         len(r.timeline_no_section), len(r.content_drift),
-                        len(r.replay_extra), len(r.replay_missing), r.error,
+                        len(r.replay_extra), len(r.replay_missing), r.error, r.oracle_error,
                     ])
             print(f"\n  Saved to {out_path}")
 

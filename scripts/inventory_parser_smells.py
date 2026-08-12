@@ -1227,6 +1227,18 @@ _FW08_BOUNDARY_TOKEN_RE = re.compile(
     r"(?:§|pykäl|momentt|subsection|paragraph|clause|kohdan|kohta)",
     re.IGNORECASE,
 )
+_FW08_REGEX_BINDING_RE = re.compile(
+    r"(?:pattern|regex|boundary)|(?:_RE|_PATTERNS?)$",
+    re.IGNORECASE,
+)
+_FW08_SPAN_NAME_RE = re.compile(
+    r"(?:^|_)(?:start|end|span)(?:$|_)",
+    re.IGNORECASE,
+)
+_FW08_OVERLAP_HELPER_RE = re.compile(
+    r"(?:span(?:s)?_)?overlap$",
+    re.IGNORECASE,
+)
 
 
 def _fw08_iter_scanned_files(repo_root: Path) -> list[str]:
@@ -1306,13 +1318,20 @@ def _fw08_per_op_fstring_regex(tree: ast.AST) -> list[int]:
 
 def _fw08_multi_finditer_same_source(tree: ast.AST) -> list[int]:
     """Lines of the 2nd+ finditer call over the SAME searched-string name within a
-    function scope (a multi-pass scan over one source)."""
+    single function scope (a multi-pass scan over one source). Nested function and
+    class bodies are visited as their own scopes, never folded into the parent.
+    """
     hits: list[int] = []
     for scope in ast.walk(tree):
         if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         seen_names: dict[str, int] = {}
-        for node in ast.walk(scope):
+        pending = list(ast.iter_child_nodes(scope))
+        while pending:
+            node = pending.pop()
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                continue
+            pending.extend(ast.iter_child_nodes(node))
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
@@ -1328,18 +1347,65 @@ def _fw08_multi_finditer_same_source(tree: ast.AST) -> list[int]:
     return sorted(hits)
 
 
+def _fw08_contains_span_endpoint(node: ast.AST) -> bool:
+    """Whether an expression contains a span endpoint or ``span()`` call."""
+    if isinstance(node, ast.Name):
+        return _FW08_SPAN_NAME_RE.search(node.id) is not None
+    if isinstance(node, ast.Attribute):
+        return node.attr in {"start", "end", "span"}
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        return node.func.attr == "span"
+    return any(_fw08_contains_span_endpoint(child) for child in ast.iter_child_nodes(node))
+
+
 def _fw08_span_overlap_dedup(tree: ast.AST) -> list[int]:
-    """Function-def lines where the body BOTH compares span endpoints AND keeps a
-    dedup/seen membership set (the ad-hoc span-overlap-dedup shape)."""
+    """Function-def lines that compare span endpoints and keep a dedup set.
+
+    Merely reading ``match.start()``/``match.end()`` while de-duplicating exact
+    references is not an overlap algorithm.  Require a comparison containing at
+    least two endpoint expressions (``start``/``end``/``span()``) so citation
+    dedup and horizon checks do not masquerade as span-overlap residue.
+    """
     hits: list[int] = []
     for scope in ast.walk(tree):
         if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        has_span = False
+        has_span_overlap = False
+        has_span_source = False
+        has_overlap_helper = False
         has_dedup = False
         for node in ast.walk(scope):
             if isinstance(node, ast.Attribute) and node.attr in {"start", "end", "span"}:
-                has_span = True
+                has_span_source = True
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr == "span":
+                    has_span_source = True
+                if (
+                    _FW08_OVERLAP_HELPER_RE.fullmatch(node.func.attr.lstrip("_"))
+                    is not None
+                    and len(node.args) >= 2
+                ):
+                    has_overlap_helper = True
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                if (
+                    _FW08_OVERLAP_HELPER_RE.fullmatch(node.func.id.lstrip("_"))
+                    is not None
+                    and len(node.args) >= 2
+                ):
+                    has_overlap_helper = True
+            if isinstance(node, ast.Compare):
+                operands = (node.left, *node.comparators)
+                endpoint_count = sum(
+                    1
+                    for operand in operands
+                    if _fw08_contains_span_endpoint(operand)
+                )
+                ordered = any(
+                    isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE))
+                    for op in node.ops
+                )
+                if endpoint_count >= 2 and ordered:
+                    has_span_overlap = True
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                 # seen.add(...) / used.add(...)
                 recv = node.func.value
@@ -1355,16 +1421,93 @@ def _fw08_span_overlap_dedup(tree: ast.AST) -> list[int]:
                     if isinstance(op, ast.In) and isinstance(comp, ast.Name):
                         if any(tok in comp.id.lower() for tok in ("seen", "used", "dedup", "emitted")):
                             has_dedup = True
-        if has_span and has_dedup:
+        if has_overlap_helper:
+            has_span_overlap = True
+        if (
+            (has_overlap_helper or (has_span_overlap and has_span_source))
+            and has_dedup
+        ):
             hits.append(getattr(scope, "lineno", 0))
     return hits
 
 
+def _fw08_is_regex_pattern_literal(
+    node: ast.Constant,
+    parents: dict[ast.AST, ast.AST],
+) -> bool:
+    """Return whether ``node`` is owned by a regex-pattern context.
+
+    The original sensor treated every repeated string containing a boundary
+    word and a regex metacharacter as a pattern.  That admitted type
+    annotations, logger messages, and prose/evidence strings (for example a
+    sentence mentioning ``§ 6(2)``).  Walk through expression composition and
+    accept only the narrow contexts that can actually carry a pattern: the
+    first argument of an ``re.*`` call, a keyword named ``pattern``/``regex``,
+    or a binding whose name explicitly identifies a pattern table/constant.
+    """
+    current: ast.AST = node
+    while current in parents:
+        parent = parents[current]
+        if isinstance(
+            parent,
+            (
+                ast.BinOp,
+                ast.BoolOp,
+                ast.JoinedStr,
+                ast.FormattedValue,
+                ast.Starred,
+                ast.UnaryOp,
+            ),
+        ):
+            current = parent
+            continue
+
+        if isinstance(parent, ast.Call):
+            func = parent.func
+            if (
+                isinstance(func, ast.Attribute)
+                and func.attr in _FW08_REGEX_PATTERN_METHODS
+                and isinstance(func.value, ast.Name)
+                and func.value.id == "re"
+                and parent.args
+                and current is parent.args[0]
+            ):
+                return True
+            return False
+
+        if isinstance(parent, ast.keyword):
+            return bool(
+                parent.arg
+                and re.search(r"(?:pattern|regex|boundary)", parent.arg, re.IGNORECASE)
+            )
+
+        if isinstance(parent, (ast.Assign, ast.AnnAssign)):
+            targets: list[ast.expr] = []
+            if isinstance(parent, ast.Assign):
+                targets.extend(parent.targets)
+            else:
+                targets.append(parent.target)
+            return any(
+                isinstance(target, ast.Name)
+                and _FW08_REGEX_BINDING_RE.search(target.id) is not None
+                for target in targets
+            )
+
+        if isinstance(parent, (ast.Dict, ast.List, ast.Set, ast.Tuple)):
+            current = parent
+            continue
+
+        return False
+    return False
+
+
 def _fw08_clause_boundary_dup(text: str) -> list[int]:
-    """File-level rule-of-three: a clause-boundary regex literal (a string that
-    BOTH names a clause-boundary token AND looks like a regex) that is REPEATED
-    verbatim 3+ times in one file. Returns the lines of the 3rd+ occurrence of each
-    such repeated literal (the over-threshold duplication debt).
+    """File-level rule-of-three for owned clause-boundary regex literals.
+
+    A candidate must name a clause-boundary token, look like a regex, and occur
+    in a regex-pattern context (not merely in an annotation, log message, or
+    prose/evidence string).  Repeated literals are reported from their 3rd
+    occurrence onward (the over-threshold duplication debt).
 
     NARROW by design: it flags genuine COPY duplication of the SAME boundary
     pattern (the missing-abstraction signal), not merely the presence of many
@@ -1374,12 +1517,17 @@ def _fw08_clause_boundary_dup(text: str) -> list[int]:
         tree = ast.parse(text)
     except SyntaxError:
         return []
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     by_literal: dict[str, list[int]] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             v = node.value
             # Looks like a regex (has a metachar) AND names a clause boundary token.
-            if _FW08_BOUNDARY_TOKEN_RE.search(v) and re.search(r"[\\\[\](){}|+*?^$]", v):
+            if (
+                _FW08_BOUNDARY_TOKEN_RE.search(v)
+                and re.search(r"[\\\[\](){}|+*?^$]", v)
+                and _fw08_is_regex_pattern_literal(node, parents)
+            ):
                 by_literal.setdefault(v, []).append(getattr(node, "lineno", 0))
     over: list[int] = []
     for lines in by_literal.values():

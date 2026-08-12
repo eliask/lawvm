@@ -11,9 +11,12 @@ must distinguish:
 from __future__ import annotations
 
 from datetime import date
-from typing import Optional
+from typing import Optional, cast
+
+import pytest
 
 from lawvm.core.ir import IRNode
+from lawvm.corpus_store import CorpusStore
 from lawvm.core.reference_mention import (
     CiteConfidence,
     CiteKind,
@@ -29,6 +32,7 @@ from lawvm.finland.legal_surface.bitemporal import (
     PitCache,
     cached_tree_as_of,
     citation_anchor_for_statute,
+    legal_pit_tree_as_of,
     scan_current_state,
     scan_one_statute,
     scan_one_statute_current_state,
@@ -384,6 +388,23 @@ def test_cache_remembers_misses_no_re_replay() -> None:
     assert cached("999/9999", d) is None
     assert cached("999/9999", d) is None  # served from the cached MISS
     assert inner.calls == [("999/9999", d)]  # underlying compute ran only once
+    assert cache.stats()["hits"] == 1
+
+
+def test_legal_pit_replay_failure_is_typed_unavailable_and_cached(monkeypatch) -> None:
+    """The real PIT seam converts replay failure to an unavailable target."""
+    import lawvm.finland.replay_entrypoint as replay_entrypoint
+
+    def _boom(**_kwargs):
+        raise RuntimeError("synthetic replay failure")
+
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", _boom)
+    cache = PitCache()
+    tree_as_of = legal_pit_tree_as_of(cast(CorpusStore, object()), cache=cache)
+    on = date(2024, 1, 1)
+    assert tree_as_of("999/1999", on) is None
+    assert tree_as_of("999/1999", on) is None
+    assert cache.stats()["misses"] == 1
     assert cache.stats()["hits"] == 1
 
 
@@ -862,6 +883,36 @@ def test_lifecycle_cache_unknown_when_no_corpus_xml() -> None:
     lookup = oracle_lifecycle_lookup(_Empty())  # ty: ignore[invalid-argument-type]
     lc = lookup("999/1999")
     assert lc.known is False
+
+
+def test_lifecycle_cache_absence_errors_are_narrow_and_programmer_errors_propagate() -> None:
+    """Archive absence is typed unknown; an unexpected store failure is not."""
+
+    class _OperationalMissing:
+        def read_source(self, sid):
+            raise KeyError(sid)
+
+        def read_amendment(self, sid):
+            return None
+
+        def read_oracle(self, sid):
+            raise OSError(sid)
+
+    missing = oracle_lifecycle_lookup(cast(CorpusStore, _OperationalMissing()))
+    assert missing("999/1999").known is False
+
+    class _BrokenStore:
+        def read_source(self, sid):
+            raise RuntimeError(f"broken store contract: {sid}")
+
+        def read_amendment(self, sid):
+            return None
+
+        def read_oracle(self, sid):
+            return None
+
+    with pytest.raises(RuntimeError, match="broken store contract"):
+        oracle_lifecycle_lookup(cast(CorpusStore, _BrokenStore()))("999/1999")
 
 
 def test_lifecycle_cache_in_force_when_no_repeal_block() -> None:

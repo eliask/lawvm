@@ -26,6 +26,7 @@ import multiprocessing as mp
 import os
 import sys
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -37,11 +38,48 @@ from lawvm.core.source_completeness import (
 from lawvm.finland.corpus import get_consolidated_oracle_suspect_cache_only
 from lawvm.finland.proof_surfaces import finland_frontier_proof_evidence_surface
 from lawvm.tools._evidence_helpers import _run_quietly
+from lawvm.tools.classify_result import ClassifyResult
 from lawvm.tools.replay_mode_arg import replay_mode_argument
 
 FRESH_ORACLE_CHECK_LIMIT = 100
 FRESH_SCORE_REFRESH_LIMIT = 100
 PROVISIONAL_ORACLE_REFRESH_LIMIT = 50
+
+
+class FrontierCacheLoadError(RuntimeError):
+    """Typed failure while reading the optional oracle-check cache."""
+
+    def __init__(self, detail: str) -> None:
+        self.detail = detail[:400]
+        super().__init__(f"frontier_cache_load_failed: {self.detail}")
+
+
+@dataclass(frozen=True, slots=True)
+class FrontierScoreRefresh:
+    """Typed score-refresh outcome retained across the worker boundary."""
+
+    statute_id: str
+    similarity: float
+    status: str
+
+
+def _record_frontier_oracle_failure(sid: str, exc: Exception) -> ClassifyResult:
+    """Build the typed classifier result retained for one failed future."""
+    return ClassifyResult(
+        sid=sid,
+        error=f"frontier_oracle_check_failed:{type(exc).__name__}: {exc}"[:400],
+    )
+
+
+def _record_frontier_score_failure(
+    sid: str, exc: Exception
+) -> FrontierScoreRefresh:
+    """Build the typed score-refresh row retained for one failed future."""
+    return FrontierScoreRefresh(
+        statute_id=sid,
+        similarity=-1.0,
+        status=f"frontier_score_refresh_failed:{type(exc).__name__}: {exc}"[:400],
+    )
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -211,8 +249,10 @@ def _load_oracle_check_cache(db_path: Path) -> Dict[str, Dict]:
         con.close()
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
-    except Exception:
-        return {}
+    except Exception as exc:
+        raise FrontierCacheLoadError(
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
 
     by_sid: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
     by_sid_unblamed: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
@@ -302,13 +342,35 @@ def _run_oracle_checks_parallel(
             except (NameError, TypeError, AttributeError):
                 raise  # programming bugs — fail loud
             except Exception as e:
-                from lawvm.tools.classify_result import ClassifyResult as _CR
-
-                r = _CR(sid=sid, error=str(e)[:80])
+                r = _record_frontier_oracle_failure(sid, e)
             done += 1
             if progress and (done % 10 == 0 or done == total):
                 print(f"  oracle-check [{done}/{total}]...", flush=True)
-            if r is None or r.error:
+            if r is None:
+                continue
+            if r.error:
+                # Keep the failed worker in the same keyed cache surface as
+                # successful classifications.  Dropping it would make a
+                # failed refresh look like an uncovered statute and let the
+                # next ranking pass silently fall back to stale/absent data.
+                results[sid] = {
+                    "oracle_check_error": str(r.error)[:400],
+                    "total_divergences": -1,
+                    "suspect_count": 0,
+                    "replay_bug_count": 0,
+                    "replay_bug_unblamed_count": 0,
+                    "replay_bug_unblamed_fraction": 0.0,
+                    "suspect_fraction": 1.0,
+                    "top_diagnosis": "ORACLE_CHECK_FAILED",
+                    "source_pathology": False,
+                    "source_pathology_codes": [],
+                    "source_pathology_rows": [],
+                    "html_topology_mismatch": False,
+                    "html_missing_from_xml": [],
+                    "html_extra_in_xml": [],
+                    "html_noncommensurable_reason": "",
+                    "contingent_effective_sources": [],
+                }
                 continue
             secs = r.section_results
             total_divs = len(secs)
@@ -424,7 +486,12 @@ def _run_score_refresh_parallel(
             except (NameError, TypeError, AttributeError):
                 raise  # programming bugs — fail loud
             except Exception as e:
-                score_sid, sim, status = sid, -1.0, str(e)[:80]
+                failed = _record_frontier_score_failure(sid, e)
+                score_sid, sim, status = (
+                    failed.statute_id,
+                    failed.similarity,
+                    failed.status,
+                )
             done += 1
             if progress and (done % 10 == 0 or done == total):
                 print(f"  score-refresh [{done}/{total}]...", flush=True)
@@ -452,6 +519,19 @@ def _apply_refreshed_scores(
                 {
                     **item,
                     "similarity": float(refreshed["similarity"]),
+                }
+            )
+        elif refreshed:
+            # Preserve a failed score refresh beside the stale value.  The
+            # stale score remains the conservative input, while the bounded
+            # status keeps the infrastructure failure visible to the frontier
+            # projection instead of silently treating it as an ordinary row.
+            out.append(
+                {
+                    **item,
+                    "score_refresh_error": str(
+                        refreshed.get("refresh_status") or "score refresh failed"
+                    )[:400],
                 }
             )
         else:
@@ -674,7 +754,14 @@ def _compute_fixability(
         version_suspect = version_gate.get("suspect_detail", "") or ""
         version_pending = version_gate.get("pending_detail", "") or ""
 
-    if version_suspect:
+    if oracle_info is not None and oracle_info.get("oracle_check_error"):
+        # A failed refresh is an explicit no-oracle-check residual.  It must
+        # not be treated as a successful zero-divergence classification or as
+        # an ordinary replay candidate.
+        suspect_penalty = 0.05
+        is_suspect = True
+        reason = "NO_ORACLE_CHECK"
+    elif version_suspect:
         suspect_penalty = 0.05
         is_suspect = True
         reason = "ORACLE_VERSION_MISMATCH"
@@ -744,6 +831,8 @@ def _bucket_frontier_row(
         or source_completeness_oracle_suspect or source_completeness_pending
     )
 
+    if oracle_info is not None and oracle_info.get("oracle_check_error"):
+        return "no_oracle_check"
     if oracle_or_version:
         return "oracle_version_suspect"
     if reason == "NO_ORACLE_CHECK":
@@ -857,6 +946,12 @@ def _build_frontier(
                 else "CONTINGENT_EFFECTIVE_DATE"
             )
 
+        oracle_check_error = str((oracle_info or {}).get("oracle_check_error") or "")
+        if oracle_check_error:
+            top_diag = f"ORACLE_CHECK_FAILED:{oracle_check_error}"[:400]
+            is_suspect = True
+            fixability *= 0.05
+
         if exclude_suspect and is_suspect:
             continue
 
@@ -897,6 +992,8 @@ def _build_frontier(
                 "contingent_effective_sources": "|".join(contingent_sources) if contingent_sources else "",
                 "projection_kinds": "|".join(sorted(projection_kinds)) if projection_kinds else "",
                 "suspect_fraction": oracle_info["suspect_fraction"] if oracle_info else None,
+                "oracle_check_error": oracle_check_error,
+                "score_refresh_error": str(item.get("score_refresh_error") or "")[:400],
                 "oracle_version_suspect": (version_gate or {}).get("suspect_detail", ""),
                 "oracle_version_pending": (version_gate or {}).get("pending_detail", ""),
                 "bucket": bucket,
@@ -1274,6 +1371,7 @@ def _print_frontier(rows: List[Dict], label: str, exclude_suspect: bool, mode: s
         path_codes = row["source_pathology_codes"]
         path_detail = row.get("source_pathology_detail", "")
         diag = row["top_diagnosis"]
+        refresh_error = row.get("score_refresh_error", "") or row.get("oracle_check_error", "")
         cont_src = row["contingent_effective_sources"]
         html_detail = row["html_missing_from_xml"] or row["html_extra_in_xml"]
         html_noncomm = row["html_noncommensurable_reason"]
@@ -1292,7 +1390,7 @@ def _print_frontier(rows: List[Dict], label: str, exclude_suspect: bool, mode: s
                         else (
                             html_detail
                             if html_detail
-                            else (cont_src if cont_src else (projection if projection else diag))
+                            else (cont_src if cont_src else (projection if projection else (refresh_error or diag)))
                         )
                     )
                 )
@@ -1334,6 +1432,8 @@ def _print_bucket_report(rows: List[Dict], top: int, label: str, mode: str) -> N
                 detail = row.get("html_missing_from_xml") or row.get("html_extra_in_xml")
             elif row.get("contingent_effective_sources"):
                 detail = row["contingent_effective_sources"]
+            elif row.get("score_refresh_error") or row.get("oracle_check_error"):
+                detail = row.get("score_refresh_error") or row.get("oracle_check_error")
             print(f"  {i:>2}. {row['statute_id']}  {row['score']:.1%}  {row['amendments']} amend  {detail}")
         print()
 
@@ -1435,6 +1535,8 @@ def _save_frontier_csv(rows: List[Dict], label: str) -> Path:
                 "contingent_effective_sources",
                 "projection_kinds",
                 "top_diagnosis",
+                "oracle_check_error",
+                "score_refresh_error",
             ]
         )
         for i, row in enumerate(rows, 1):
@@ -1463,6 +1565,8 @@ def _save_frontier_csv(rows: List[Dict], label: str) -> Path:
                     row["contingent_effective_sources"],
                     row["projection_kinds"],
                     row["top_diagnosis"],
+                    row.get("oracle_check_error", ""),
+                    row.get("score_refresh_error", ""),
                 ]
             )
     return path
@@ -1566,14 +1670,22 @@ def main(args) -> None:
     if divergences_db:
         db_path = Path(divergences_db)
         status(f"Loading oracle-check data from DB: {db_path}...")
-        oracle_checks = _load_oracle_check_cache(db_path)
+        try:
+            oracle_checks = _load_oracle_check_cache(db_path)
+        except FrontierCacheLoadError as exc:
+            status(f"WARNING: oracle-check cache unavailable: {exc.detail}")
+            oracle_checks = {}
         status(f"  Loaded oracle-check data for {len(oracle_checks)} statutes.")
     else:
         # Try default divergences.db location
         default_db = Path(__file__).resolve().parents[3] / ".tmp" / "divergences.db"
         if default_db.exists():
             status(f"Loading oracle-check data from {default_db}...")
-            oracle_checks = _load_oracle_check_cache(default_db)
+            try:
+                oracle_checks = _load_oracle_check_cache(default_db)
+            except FrontierCacheLoadError as exc:
+                status(f"WARNING: oracle-check cache unavailable: {exc.detail}")
+                oracle_checks = {}
             status(f"  Loaded oracle-check data for {len(oracle_checks)} statutes.")
 
     refresh_sids: List[str]

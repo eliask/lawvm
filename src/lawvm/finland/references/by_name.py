@@ -289,9 +289,10 @@ _TAIL_WINDOW = 120
 # capitalized/known modifier) this is mostly genuine. But the WEAK heads are
 # productive ordinary common nouns whose oblique forms saturate running prose:
 # ``vuokrasopimuksen`` (lease agreement), ``lupapäätöksen`` (permit decision),
-# ``veroilmoituksen`` (tax return) — not act titles. A corpus diagnostic
-# (``tools.resolution_miss_analysis``) attributes ~42% of by-name misses to these
-# weak-head false positives plus the ``-alainen``/``-nainen`` adjective family.
+# ``veroilmoituksen`` (tax return) — not act titles. A historical bounded
+# miss-analysis run attributed ~42% of by-name misses to these weak-head false
+# positives plus the ``-alainen``/``-nainen`` adjective family; no report module
+# is a runtime owner.
 #
 # So weak heads (and the one ``laki`` form that collides with an adjective) only
 # emit a cross-statute mention when there is POSITIVE EVIDENCE it is a real act

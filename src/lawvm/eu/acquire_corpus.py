@@ -92,6 +92,38 @@ class CorpusGap:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class ResumeProbeFailure:
+    """A typed failure while checking an existing farchive item.
+
+    A resume probe is an evidence lookup, not an acquisition outcome.  Keeping
+    its failure on a separate lane means a later successful fetch still owns
+    the CELEX in the closed-world account rather than being counted both as
+    acquired and failed.
+    """
+
+    locator: str
+    rule_id: str
+    reason: str
+    detail: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "locator": self.locator,
+            "rule_id": self.rule_id,
+            "reason": self.reason,
+            "detail": self.detail,
+        }
+
+
+class ResumeProbeError(RuntimeError):
+    """Typed boundary error carrying a retained resume-probe failure witness."""
+
+    def __init__(self, failure: ResumeProbeFailure) -> None:
+        self.failure = failure
+        super().__init__(f"{failure.rule_id}: {failure.detail}")
+
+
 @dataclass
 class CorpusAcquireRun:
     """Owned account of one full-corpus acquisition run."""
@@ -118,6 +150,9 @@ class CorpusAcquireRun:
     closure_acts_acquired: tuple[str, ...] = ()
     #: typed gap witnesses (REST 502s, missing manifestations, errors).
     gaps: list[CorpusGap] = field(default_factory=list)
+    #: typed evidence failures while probing ``--resume`` state.  These do not
+    #: classify a CELEX as failed; the subsequent acquisition outcome does.
+    resume_probe_failures: list[ResumeProbeFailure] = field(default_factory=list)
 
     @property
     def acquired_total(self) -> int:
@@ -149,6 +184,10 @@ class CorpusAcquireRun:
             "gap_count": len(self.gaps),
             "failed_celex_count": len(self.failed_celexes),
             "gaps": [g.to_dict() for g in self.gaps],
+            "resume_probe_failure_count": len(self.resume_probe_failures),
+            "resume_probe_failures": [
+                failure.to_dict() for failure in self.resume_probe_failures
+            ],
         }
 
 
@@ -170,9 +209,36 @@ def _already_present(farchive: Any, locator: str) -> bool:
     """
     try:
         spans = farchive.history(locator)
-    except Exception:  # pragma: no cover - farchive errors are non-fatal for resume
-        return False
+    except Exception as exc:
+        failure = ResumeProbeFailure(
+            locator=locator,
+            rule_id="EU_CORPUS.RESUME_PROBE_FAILED",
+            reason="farchive resume probe failed; acquisition continues",
+            detail=f"{exc.__class__.__name__}: {exc}"[:400],
+        )
+        raise ResumeProbeError(failure) from exc
     return bool(spans)
+
+
+def _record_corpus_gap(
+    run: CorpusAcquireRun,
+    *,
+    celex: str,
+    language: str,
+    rule_id: str,
+    reason: str,
+    detail: str,
+) -> None:
+    """Append one named per-act gap witness to the run's accounting ledger."""
+    run.gaps.append(
+        CorpusGap(
+            celex=celex,
+            language=language,
+            rule_id=rule_id,
+            reason=reason,
+            detail=detail,
+        )
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -256,7 +322,17 @@ def run_corpus_acquisition(
     for index, celex in enumerate(window, start=1):
         for language in languages:
             item_locator = eu_acquire.celex_locator(celex, "enacted", language, fmt)
-            if resume and _already_present(farchive, item_locator):
+            already_present = False
+            if resume:
+                try:
+                    already_present = _already_present(farchive, item_locator)
+                except ResumeProbeError as exc:
+                    run.resume_probe_failures.append(exc.failure)
+                    log(
+                        f"[{index}/{len(window)}] {celex} {language}: "
+                        f"resume probe failed ({exc.failure.detail}); acquisition continues"
+                    )
+            if already_present:
                 run.resumed_skipped_per_language[language] += 1
                 log(f"[{index}/{len(window)}] {celex} {language}: resume-skip (present)")
                 continue
@@ -270,14 +346,13 @@ def run_corpus_acquisition(
                     universe=universe,
                 )
             except Exception as exc:  # one bad act never aborts the corpus
-                run.gaps.append(
-                    CorpusGap(
-                        celex=celex,
-                        language=language,
-                        rule_id="EU_CORPUS.ACQUIRE_RAISED",
-                        reason="acquire_celex raised; recorded as a gap, loop continues",
-                        detail=f"{exc.__class__.__name__}: {exc}",
-                    )
+                _record_corpus_gap(
+                    run,
+                    celex=celex,
+                    language=language,
+                    rule_id="EU_CORPUS.ACQUIRE_RAISED",
+                    reason="acquire_celex raised; recorded as a gap, loop continues",
+                    detail=f"{exc.__class__.__name__}: {exc}",
                 )
                 log(f"[{index}/{len(window)}] {celex} {language}: GAP ({exc.__class__.__name__})")
                 continue
@@ -287,14 +362,13 @@ def run_corpus_acquisition(
             # gap, not a whole-act failure.
             if ingest.failures:
                 for fail in ingest.failures:
-                    run.gaps.append(
-                        CorpusGap(
-                            celex=celex,
-                            language=language,
-                            rule_id=fail.rule_id,
-                            reason=fail.reason,
-                            detail=fail.detail,
-                        )
+                    _record_corpus_gap(
+                        run,
+                        celex=celex,
+                        language=language,
+                        rule_id=fail.rule_id,
+                        reason=fail.reason,
+                        detail=fail.detail,
                     )
             if ingest.added or ingest.skipped:
                 run.acquired_per_language[language] += 1
@@ -320,27 +394,25 @@ def run_corpus_acquisition(
                     farchive=farchive,
                 )
             except Exception as exc:  # closure failure is a recorded gap, not abort
-                run.gaps.append(
-                    CorpusGap(
-                        celex=celex,
-                        language=languages[0],
-                        rule_id="EU_CORPUS.CLOSURE_RAISED",
-                        reason="acquire_amendment_closure raised; recorded gap, continue",
-                        detail=f"{exc.__class__.__name__}: {exc}",
-                    )
+                _record_corpus_gap(
+                    run,
+                    celex=celex,
+                    language=languages[0],
+                    rule_id="EU_CORPUS.CLOSURE_RAISED",
+                    reason="acquire_amendment_closure raised; recorded gap, continue",
+                    detail=f"{exc.__class__.__name__}: {exc}",
                 )
             else:
                 for acquired_celex in getattr(closure, "acquired_celexes", ()):  # noqa: B009
                     closure_acquired.add(acquired_celex)
                 for failed_celex in getattr(closure, "failed_celexes", ()):  # noqa: B009
-                    run.gaps.append(
-                        CorpusGap(
-                            celex=failed_celex,
-                            language=languages[0],
-                            rule_id="EU_CORPUS.CLOSURE_ACT_FAILED",
-                            reason="closure amender acquisition recorded a failure",
-                            detail=f"base={celex}",
-                        )
+                    _record_corpus_gap(
+                        run,
+                        celex=failed_celex,
+                        language=languages[0],
+                        rule_id="EU_CORPUS.CLOSURE_ACT_FAILED",
+                        reason="closure amender acquisition recorded a failure",
+                        detail=f"base={celex}",
                     )
 
     run.closure_acts_acquired = tuple(sorted(closure_acquired))

@@ -167,7 +167,13 @@ def _is_editorial_or_empty_shell(node: SemanticStructureNode) -> bool:
     """
     if node.label_basis in _REPEAL_LABEL_BASES:
         return True
-    has_own_text = bool(node.text) or any(f.text for f in node.facets)
+    # Finlex's XML serializer frequently preserves alignment/newline padding in
+    # an otherwise empty oracle shell.  Whitespace is not visible legal text;
+    # treating it as substantive here turns a presentation-only shell into a
+    # missing-unit diff and inflates both structural and wording residuals.
+    has_own_text = bool((node.text or "").strip()) or any(
+        bool((facet.text or "").strip()) for facet in node.facets
+    )
     if has_own_text:
         return False
     if not node.children:

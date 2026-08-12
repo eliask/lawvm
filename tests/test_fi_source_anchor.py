@@ -20,6 +20,7 @@ the writer-logic level here; a real-corpus end-to-end build is in
 
 from __future__ import annotations
 
+import copy
 import hashlib
 from pathlib import Path
 from typing import Any, List, cast
@@ -32,20 +33,28 @@ from lawvm.core.provenance import (
     compute_source_anchor,
     compute_source_anchor_after_unique_context,
 )
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpSinks,
     _collect_op_write_receipt,
 )
+from lawvm.finland.corpus import get_corpus
 from lawvm.finland.frontend_compile import (
     _source_anchor_from_parse_witness,
 )
+from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.johtolause.api import prepare_clause_parser_evidence
 from lawvm.finland.ops import AmendmentOp, ResolvedOp
-from lawvm.finland.statute import ReplayState
+from lawvm.finland.process_pipeline import process_muutoslaki
+from lawvm.finland.process_request import ProcessAmendmentRequest
+from lawvm.finland.process_result_builder import ProcessAmendmentSinks
+from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.promotion_apply_occurrence import FiPromotionApplyOccurrence
 
 
 # ---------------------------------------------------------------------------
@@ -117,6 +126,72 @@ def test_parse_witness_span_projects_to_unique_raw_source_anchor() -> None:
     assert raw[anchor.byte_offset : anchor.byte_offset + anchor.byte_len] == (
         "18 §:n 1 momentti"
     ).encode("utf-8")
+
+
+def test_parse_witness_repeated_clause_uses_preceding_citation_context() -> None:
+    clause = "muutetaan asetuksen (127/2023) 3 ja 4 § seuraavasti:"
+    evidence = prepare_clause_parser_evidence(clause)
+    start = next(
+        index for index, token in enumerate(evidence.parser_tokens) if token.text == "3"
+    )
+    end = next(
+        index
+        for index, token in enumerate(evidence.parser_tokens[start:], start)
+        if token.text == "§"
+    ) + 1
+    raw = (
+        b"<title>muutetaan asetuksen 3 ja 4 \xc2\xa7 seuraavasti:</title>"
+        b"<formula>muutetaan asetuksen <affectedDocument>127/2023</affectedDocument> "
+        b"3 ja 4 \xc2\xa7 seuraavasti:</formula>"
+    )
+
+    anchor = _source_anchor_from_parse_witness(
+        source_artifact_id="2026/87",
+        source_bytes=raw,
+        parse_witness=ParseWitness(
+            rule_id="fi.section_ref",
+            source_span=(start, end),
+        ),
+        parser_evidence=evidence,
+    )
+
+    assert anchor is not None
+    assert anchor.byte_offset == raw.rfind("3 ja 4 §".encode("utf-8"))
+    assert raw[anchor.byte_offset : anchor.byte_offset + anchor.byte_len] == (
+        "3 ja 4 §"
+    ).encode("utf-8")
+
+
+def test_parse_witness_repeated_clause_rejects_duplicate_citation_context() -> None:
+    clause = "muutetaan asetuksen (127/2023) 3 ja 4 § seuraavasti:"
+    evidence = prepare_clause_parser_evidence(clause)
+    start = next(
+        index for index, token in enumerate(evidence.parser_tokens) if token.text == "3"
+    )
+    end = next(
+        index
+        for index, token in enumerate(evidence.parser_tokens[start:], start)
+        if token.text == "§"
+    ) + 1
+    raw = (
+        b"<title>muutetaan asetuksen 3 ja 4 \xc2\xa7 seuraavasti:</title>"
+        b"<old>127/2023</old>"
+        b"<formula>muutetaan asetuksen <affectedDocument>127/2023</affectedDocument> "
+        b"3 ja 4 \xc2\xa7 seuraavasti:</formula>"
+    )
+
+    assert (
+        _source_anchor_from_parse_witness(
+            source_artifact_id="2026/87",
+            source_bytes=raw,
+            parse_witness=ParseWitness(
+                rule_id="fi.section_ref",
+                source_span=(start, end),
+            ),
+            parser_evidence=evidence,
+        )
+        is None
+    )
 
 
 def test_parse_witness_span_anchor_refuses_ambiguous_or_invalid_projection() -> None:
@@ -359,6 +434,173 @@ def test_landed_receipt_without_anchor_stays_none() -> None:
     )
     assert len(sinks.write_receipts_out) == 1
     assert sinks.write_receipts_out[0].source_anchor is None
+
+
+@pytest.mark.skipif(
+    not Path("data/finlex.farchive").exists(),
+    reason="data/finlex.farchive not present; skipping real-corpus test",
+)
+def test_real_fi_process_binds_source_anchor_and_operation_identity() -> None:
+    """A real FI parse witness reaches operation identity without fallbacks.
+
+    ``2022/526`` is a production amendment whose parser-owned target spans map
+    to unique byte runs in the acquired source.  The test drives the ordinary
+    ``process_muutoslaki`` path from the real parent source and checks the
+    resulting ``LegalOperation.source`` carrier directly.  It intentionally
+    does not use an operation id, position, label, or rendered text as an
+    identity substitute.
+    """
+    corpus = get_corpus()
+    parent_id = "2021/978"
+    amendment_id = "2022/526"
+    parent_xml = corpus.read_source(parent_id)
+    amendment_xml = corpus.read_source(amendment_id)
+    assert parent_xml is not None
+    assert amendment_xml is not None
+
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    operations: list[LegalOperation] = []
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id=amendment_id,
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id=parent_id,
+            corpus=corpus,
+        ),
+        ProcessAmendmentSinks(lo_ops_out=operations),
+    )
+
+    assert operations
+    projections = [project_operation_identity(operation) for operation in operations]
+    assert all(projection.effect_id for projection in projections)
+    assert all(projection.occurrence_id for projection in projections)
+    assert all(not projection.residuals for projection in projections)
+    for operation, projection in zip(operations, projections, strict=True):
+        assert operation.parse_witness is not None
+        assert operation.source is not None
+        assert operation.source.statute_id == amendment_id
+        assert operation.source.effective
+        anchor = operation.source.source_anchor
+        assert anchor is not None
+        assert anchor.source_artifact_id == amendment_id
+        quoted = amendment_xml[anchor.byte_offset : anchor.byte_offset + anchor.byte_len]
+        assert quoted
+        assert anchor.quote_hash == "sha256:" + hashlib.sha256(quoted).hexdigest()
+        assert project_operation_identity(operation) == projection
+
+
+@pytest.mark.skipif(
+    not Path("data/finlex.farchive").exists(),
+    reason="data/finlex.farchive not present; skipping real-corpus test",
+)
+def test_real_fi_2026_process_binds_two_contextual_anchors_and_receipts() -> None:
+    """The repeated 2026/87 formula phrase gets one byte-valid anchor for both members."""
+
+    corpus = get_corpus()
+    parent_id = "2023/127"
+    amendment_id = "2026/87"
+    parent_xml = corpus.read_source(parent_id)
+    amendment_xml = corpus.read_source(amendment_id)
+    assert parent_xml is not None
+    assert amendment_xml is not None
+
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    operations: list[LegalOperation] = []
+    receipts: list[WriteReceipt] = []
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id=amendment_id,
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id=parent_id,
+            corpus=corpus,
+        ),
+        ProcessAmendmentSinks(
+            lo_ops_out=operations,
+            write_receipts_out=receipts,
+        ),
+    )
+
+    source_operations = tuple(
+        operation
+        for operation in operations
+        if operation.source is not None
+        and operation.source.statute_id == amendment_id
+    )
+    assert len(source_operations) == 2
+    projections = tuple(project_operation_identity(operation) for operation in source_operations)
+    assert all(projection.occurrence_id for projection in projections)
+    assert all(not projection.residuals for projection in projections)
+    anchors = tuple(operation.source.source_anchor for operation in source_operations if operation.source)
+    assert len(anchors) == 2
+    assert anchors[0] is not None
+    assert anchors[0] == anchors[1]
+    assert anchors[0].source_artifact_id == amendment_id
+    quoted = amendment_xml[
+        anchors[0].byte_offset : anchors[0].byte_offset + anchors[0].byte_len
+    ]
+    assert quoted == "3 ja 4 §".encode("utf-8")
+    assert anchors[0].quote_hash == "sha256:" + hashlib.sha256(quoted).hexdigest()
+
+    source_receipts = tuple(
+        receipt
+        for receipt in receipts
+        if receipt.source_anchor is not None
+        and receipt.source_anchor.source_artifact_id == amendment_id
+    )
+    assert len(source_receipts) == 2
+    assert all(receipt.source_anchor == anchors[0] for receipt in source_receipts)
+
+
+@pytest.mark.skipif(
+    not Path("data/finlex.farchive").exists(),
+    reason="data/finlex.farchive not present; skipping real-corpus test",
+)
+def test_real_fi_ordinary_process_does_not_mint_promotion_occurrence_without_subject_owner() -> None:
+    """Receipts and parser operations do not qualify a promotion occurrence.
+
+    This is the CO-R1 stop-boundary witness
+    ``CO_R1_EXECUTION_SUBJECT_OWNER_UNAVAILABLE_2022_526``.  The ordinary
+    process path is allowed to expose anchored operations and landed receipts,
+    but it must not mint a ``FiPromotionApplyOccurrence`` unless the caller
+    supplies the exact subject/resolver input at the apply boundary.  In
+    particular, this test forbids a later positional join from laundering the
+    ordinary evidence into a transition account.
+    """
+    corpus = get_corpus()
+    parent_id = "2021/978"
+    amendment_id = "2022/526"
+    parent_xml = corpus.read_source(parent_id)
+    amendment_xml = corpus.read_source(amendment_id)
+    assert parent_xml is not None
+    assert amendment_xml is not None
+
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    operations: list[LegalOperation] = []
+    receipts: list[WriteReceipt] = []
+    occurrences: list[FiPromotionApplyOccurrence] = []
+    process_muutoslaki(
+        ProcessAmendmentRequest(
+            amendment_id=amendment_id,
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id=parent_id,
+            corpus=corpus,
+        ),
+        ProcessAmendmentSinks(
+            lo_ops_out=operations,
+            write_receipts_out=receipts,
+            promotion_apply_occurrences_out=occurrences,
+        ),
+    )
+
+    assert operations
+    assert receipts
+    assert occurrences == []
 
 
 # ---------------------------------------------------------------------------

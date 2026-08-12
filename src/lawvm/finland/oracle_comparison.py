@@ -20,6 +20,7 @@ adjudication (not pure comparison normalization).
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
@@ -887,6 +888,112 @@ def _is_lettered_subitem_owner_projection_diff(events: list[dict[str, Any]]) -> 
     return bool(right_subitems and left_items and right_subitems == left_items)
 
 
+def _is_numeric_subitem_owner_projection_direction(
+    events: list[dict[str, Any]],
+    *,
+    nested_event_kind: str,
+    nested_text_field: str,
+    flat_event_kind: str,
+    flat_text_field: str,
+) -> bool:
+    """Prove one direction of a numeric-subitem owner projection.
+
+    The proof is deliberately structural rather than label-only: each nested
+    ``subitem`` must have a numeric ``item`` parent under a typed subsection,
+    each flat ``item`` must be a direct numeric child of that same subsection,
+    and every subsection's normalized text multiset must be conserved exactly.
+    Repeated positional labels are therefore safe to handle without pretending
+    they identify a unique provision.
+    """
+
+    nested_by_parent: dict[tuple[str, ...], list[str]] = {}
+    flat_by_parent: dict[tuple[str, ...], list[str]] = {}
+    for event in events:
+        kind = event.get("kind")
+        unit_kind = event.get("unit_kind")
+        if kind == nested_event_kind and unit_kind == "subitem":
+            path = _semantic_path(event)
+            if len(path) < 4:
+                return False
+            parent_item = path[-2].split(":", 1)
+            nested_label = path[-1].split(":", 1)
+            if (
+                len(parent_item) != 2
+                or parent_item[0] != "item"
+                or not parent_item[1].isdigit()
+                or len(nested_label) != 2
+                or nested_label[0] != "subitem"
+                or not nested_label[1].isdigit()
+                or path[-3].split(":", 1)[0] != "subsection"
+            ):
+                return False
+            text = _normalize_for_pres_text(str(event.get(nested_text_field) or "").strip())
+            if not text:
+                return False
+            parent_path = tuple(path[:-2])
+            nested_by_parent.setdefault(parent_path, []).append(text)
+            continue
+        if kind == flat_event_kind and unit_kind == "item":
+            path = _semantic_path(event)
+            if len(path) < 3:
+                return False
+            flat_label = path[-1].split(":", 1)
+            if (
+                len(flat_label) != 2
+                or flat_label[0] != "item"
+                or not flat_label[1].isdigit()
+                or path[-2].split(":", 1)[0] != "subsection"
+            ):
+                return False
+            text = _normalize_for_pres_text(str(event.get(flat_text_field) or "").strip())
+            if not text:
+                return False
+            parent_path = tuple(path[:-1])
+            flat_by_parent.setdefault(parent_path, []).append(text)
+            continue
+        return False
+
+    if not nested_by_parent or set(nested_by_parent) != set(flat_by_parent):
+        return False
+    return all(
+        Counter(nested_by_parent[parent]) == Counter(flat_by_parent[parent])
+        for parent in nested_by_parent
+    )
+
+
+def _is_numeric_subitem_owner_projection_diff(events: list[dict[str, Any]]) -> bool:
+    """Detect conserved numeric subitems projected as flat numeric items.
+
+    Provenance: 2006/1395 § 2 and 2002/15 § 2.  The source/replay expression
+    nests numbered rows below numbered items, while the selected consolidated
+    projection emits the same rows as direct numbered items.  This is
+    comparison-only; exact typed paths and normalized text multisets are
+    required, so a wording change, reparenting, or unrelated event remains a
+    scored divergence.
+    """
+
+    if not events or any(
+        event.get("kind") not in {"unit_missing_left", "unit_missing_right"}
+        or event.get("unit_kind") not in {"item", "subitem"}
+        for event in events
+    ):
+        return False
+
+    return _is_numeric_subitem_owner_projection_direction(
+        events,
+        nested_event_kind="unit_missing_right",
+        nested_text_field="left_text",
+        flat_event_kind="unit_missing_left",
+        flat_text_field="right_text",
+    ) or _is_numeric_subitem_owner_projection_direction(
+        events,
+        nested_event_kind="unit_missing_left",
+        nested_text_field="right_text",
+        flat_event_kind="unit_missing_right",
+        flat_text_field="left_text",
+    )
+
+
 def _one_sided_event_text(event: dict[str, Any]) -> str:
     left = (event.get("left_text") or "").strip()
     right = (event.get("right_text") or "").strip()
@@ -959,13 +1066,16 @@ def is_presentation_structural_diff(sd: Mapping[str, Any], events: Sequence[Mapp
     in lists, tables, schedules, or appendices (for bench structural scoring).
 
     See module docstring for the family of patterns this covers.
-    Never returns True for labeled sections (sd['label'] truthy) or when a non-presentation
-    unit/event is present. Broadened for value tables (dots+bare nums, mk/ha headers),
+    Never returns True for labeled sections (sd['label'] truthy), except for the
+    exact typed numeric-subitem owner proof.  It never returns True when a
+    non-presentation unit/event is present. Broadened for value tables (dots+bare nums, mk/ha headers),
     chem lists (name patterns + wrapups), geo name lists under region facets, list ordinal
     prefixes in wording, Liite/amend notes, one-sided split wording (concat vs units).
     """
     sd = cast(dict[str, Any], sd)
     events = cast(list[dict[str, Any]], events)
+    if _is_numeric_subitem_owner_projection_diff(events):
+        return True
     if sd.get("label", 0):
         return False
     if not events:

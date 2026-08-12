@@ -78,6 +78,19 @@ class _FakeFarchive:
         pass
 
 
+class _ResumeProbeFailingFarchive(_FakeFarchive):
+    """Farchive double whose history lookup fails for one resume locator."""
+
+    def __init__(self, failing_locator: str) -> None:
+        super().__init__()
+        self.failing_locator = failing_locator
+
+    def history(self, locator):
+        if locator == self.failing_locator:
+            raise OSError("simulated history backend failure")
+        return super().history(locator)
+
+
 def _fake_acquire_factory(
     *,
     added_langs: set[str] | None = None,
@@ -224,6 +237,38 @@ def test_resume_skips_present_locators() -> None:
     assert run.resumed_skipped_per_language == {"eng": 1}
     # The other two acts were acquired; the present one was skipped.
     assert run.acquired_per_language == {"eng": 2}
+
+
+def test_resume_probe_failure_is_retained_and_fetch_still_owns_act() -> None:
+    failing_locator = eu_acquire.celex_locator(_ACTS[0], "enacted", "eng", "fmx4")
+    fa = _ResumeProbeFailingFarchive(failing_locator)
+    fake = _fake_acquire_factory(added_langs={"eng"})
+
+    run = run_corpus_acquisition(
+        farchive=fa,
+        snapshot=_snapshot(_ACTS),
+        fetched_at=FETCHED_AT,
+        languages=("eng",),
+        fmt="fmx4",
+        with_closure=False,
+        sample_limit=None,
+        resume=True,
+        dry_run=False,
+        _acquire_celex=fake,
+    )
+
+    # The failed evidence lookup is retained, but it does not make the CELEX a
+    # failed acquisition: the subsequent fetch owns all three acts exactly once.
+    assert run.acquired_per_language == {"eng": 3}
+    assert run.resumed_skipped_per_language == {"eng": 0}
+    assert run.failed_celexes == ()
+    assert len(run.resume_probe_failures) == 1
+    failure = run.resume_probe_failures[0]
+    assert failure.rule_id == "EU_CORPUS.RESUME_PROBE_FAILED"
+    assert failure.locator == failing_locator
+    summary = run.to_summary_dict()
+    assert summary["resume_probe_failure_count"] == 1
+    assert summary["resume_probe_failures"][0]["rule_id"] == failure.rule_id
 
 
 # --------------------------------------------------------------------------- #

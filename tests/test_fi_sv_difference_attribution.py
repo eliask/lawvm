@@ -1,7 +1,12 @@
+from typing import cast
+
 import pytest
 
 from lawvm.core.ctsf import CTSFResidual
+from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef, SourceProvisionRef
+from lawvm.core.ir import LegalAddress
 from lawvm.finland.sv_difference_attribution import (
+    SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID,
     SV_SOURCE_TYPO_CANDIDATE_RULE_ID,
     SvDifferenceCause,
     SvDifferenceEvidence,
@@ -247,6 +252,118 @@ def test_short_or_numeric_change_is_not_called_a_source_typo() -> None:
     assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
 
 
+def _oracle_candidate_effect(*, effective: str) -> EffectRef:
+    instrument = SourceInstrumentRef(
+        instrument_id="2011/250",
+        effective=effective,
+    )
+    provision = SourceProvisionRef(
+        instrument=instrument,
+        span_id="formula-1",
+        text_excerpt="ändras 1 §",
+        rule_id="fi.expression.effect.v1",
+    )
+    return EffectRef(
+        effect_id="effect-2011-250-section-1",
+        source_instrument=instrument,
+        target_statute="2009/1182",
+        target_address=LegalAddress(path=(("section", "1"),)),
+        source_provision=provision,
+    )
+
+
+def test_exact_sv_payload_yields_evidence_only_oracle_candidate() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2009/1182",
+            address="section:1",
+            sv_source_manifestation_id="2011/250",
+            operation_terminal_status="APPLIED_WITH_EXACT_SV_PAYLOAD",
+            oracle_commensurability=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+            source_effect_witnesses=(_oracle_candidate_effect(effective="2011-04-01"),),
+            oracle_cutoff_date="2011-06-17",
+            oracle_checkpoint_proof_id="fi.oracle_checkpoint.proof.v1:test",
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["section:1", "subsection:1"],
+                "left_text": "För undervisnings- och kulturministeriets prestationer.",
+                "right_text": "För undervisningsministeriets prestationer.",
+            },
+        ),
+    )
+
+    row = rows[0]
+    assert row.cause is SvDifferenceCause.UNCLASSIFIED
+    assert row.candidate_rule_ids == (SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID,)
+    assert len(row.oracle_suspect_candidates) == 1
+    candidate = row.oracle_suspect_candidates[0]
+    assert candidate.effect_id == "effect-2011-250-section-1"
+    assert candidate.source_provision_witness_id == "2011/250:formula-1"
+    assert candidate.replay_authorized is False
+    candidate_rows = row.to_dict()["oracle_suspect_candidates"]
+    assert isinstance(candidate_rows, list)
+    assert isinstance(candidate_rows[0], dict)
+    candidate_row = cast(dict[str, object], candidate_rows[0])
+    assert candidate_row["replay_authorized"] is False
+
+
+def test_oracle_candidate_rejects_effect_after_proved_cutoff() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2009/1182",
+            address="section:1",
+            sv_source_manifestation_id="2011/250",
+            operation_terminal_status="APPLIED_WITH_EXACT_SV_PAYLOAD",
+            oracle_commensurability=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+            source_effect_witnesses=(_oracle_candidate_effect(effective="2011-07-01"),),
+            oracle_cutoff_date="2011-06-17",
+            oracle_checkpoint_proof_id="fi.oracle_checkpoint.proof.v1:test",
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["section:1", "subsection:1"],
+                "left_text": "old wording",
+                "right_text": "new wording",
+            },
+        ),
+    )
+
+    # The future effect is not an oracle-suspect candidate: the effect was not
+    # legally active at the checkpoint.  It is nevertheless a proved temporal
+    # explanation for this event and must not fall into UNCLASSIFIED.
+    assert rows[0].cause is SvDifferenceCause.SV_ORACLE_NEWER
+    assert rows[0].candidate_rule_ids == ()
+    assert rows[0].oracle_suspect_candidates == ()
+
+
+def test_oracle_candidate_requires_terminal_source_manifestation_witness() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2009/1182",
+            address="section:1",
+            operation_terminal_status="APPLIED_WITH_EXACT_SV_PAYLOAD",
+            oracle_commensurability=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+            source_effect_witnesses=(_oracle_candidate_effect(effective="2011-04-01"),),
+            oracle_cutoff_date="2011-06-17",
+            oracle_checkpoint_proof_id="fi.oracle_checkpoint.proof.v1:test",
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["section:1", "subsection:1"],
+                "left_text": "old wording",
+                "right_text": "new wording",
+            },
+        ),
+    )
+
+    assert rows[0].candidate_rule_ids == ()
+    assert rows[0].oracle_suspect_candidates == ()
+
+
 def test_typed_source_pathology_witness_classifies_payload_shape_gap() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(
@@ -388,6 +505,49 @@ def test_unresolved_scope_pathology_classifies_target_gap() -> None:
                 "kind": "wording_text_changed",
                 "left_text": "old",
                 "right_text": "new",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_TARGET_BINDING_GAP
+
+
+def test_timeline_export_authority_pathology_is_not_sv_target_gap() -> None:
+    """A FI export proof frontier must not masquerade as SV target failure."""
+
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2010/290",
+            address="chapter:9/section:85b",
+            source_pathology_codes=("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["chapter:9", "section:85b"],
+                "left_text": "replay",
+                "right_text": "oracle",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
+    assert rows[0].cause is not SvDifferenceCause.SV_TARGET_BINDING_GAP
+
+
+def test_subsection_rebound_pathology_remains_sv_target_gap() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2010/290",
+            address="chapter:9/section:85b",
+            source_pathology_codes=("SUBSECTION_TARGET_REBOUND",),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["chapter:9", "section:85b"],
+                "left_text": "replay",
+                "right_text": "oracle",
             },
         ),
     )

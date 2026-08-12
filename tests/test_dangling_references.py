@@ -260,6 +260,31 @@ def test_locator_drops_subsection_and_kohta_tail():
     assert [(s.kind, s.label) for s in loc.segments] == [("section", "5")]
 
 
+def test_existence_oracle_retains_read_and_parse_failures() -> None:
+    class _Store:
+        def read_oracle(self, statute_id: str) -> bytes:
+            if statute_id == "read/1":
+                raise OSError("oracle unavailable")
+            return b"<not valid xml"
+
+    oracle = dr.CurrentStateExistenceOracle(_Store())
+
+    status, reason = oracle.classify("read/1", "read/1/1")
+    assert status == dr.STATUS_EXISTENCE_UNKNOWN
+    assert reason == dr.REASON_UNKNOWN_ACT_ABSENT
+    status, reason = oracle.classify("parse/1", "parse/1/1")
+    assert status == dr.STATUS_EXISTENCE_UNKNOWN
+    assert reason == dr.REASON_UNKNOWN_UNPARSEABLE_XML
+
+    assert [failure.stage for failure in oracle.load_failures] == [
+        "read_oracle",
+        "parse_xml",
+    ]
+    assert oracle.load_failures[0].to_dict()["rule_id"] == (
+        "lawvm_dangling_existence_read_failed"
+    )
+
+
 # ---------------------------------------------------------------------------
 # CORPUS-GATED witness — the real existence oracle end-to-end.
 # ---------------------------------------------------------------------------

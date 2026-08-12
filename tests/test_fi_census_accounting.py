@@ -31,6 +31,7 @@ import pytest
 
 from lawvm.finland.johtolause.census_accounting import (
     CENSUS_ACCOUNTING_BUCKETS,
+    CensusResidual,
     FI_JOHTOLAUSE_GENUINE_DELTA_ADJUDICATED_FIXES_V0,
     FI_JOHTOLAUSE_GENUINE_DELTA_DROP_RECOVERY_V0,
     FI_JOHTOLAUSE_GENUINE_DELTA_HUMAN_CORRECTIONS_V0,
@@ -62,6 +63,41 @@ def test_bucket_ids_are_the_closed_five() -> None:
         "genuine_delta_adjudicated_fix",
     )
     assert len(set(CENSUS_ACCOUNTING_BUCKETS)) == 5
+
+
+def test_extraction_failure_is_a_typed_census_residual(monkeypatch) -> None:
+    """A corpus unit is retained when johtolause extraction fails."""
+    import farchive
+    import lawvm.finland.metadata as metadata
+    import lawvm.finland.transparent_store as transparent_store
+    import lawvm.tools.parse_bench as parse_bench
+
+    class _Store:
+        def list_statute_ids(self):
+            return ["1/2020"]
+
+        def read_source(self, _sid):
+            return b"<akomaNtoso><body><p>witness</p></body></akomaNtoso>"
+
+        def read_amendment(self, _sid):
+            return None
+
+    def _boom(_xb):
+        raise RuntimeError("synthetic extraction failure")
+
+    monkeypatch.setattr(farchive, "Farchive", lambda *_a, **_k: object())
+    monkeypatch.setattr(transparent_store, "TransparentCorpusStore", lambda *_a, **_k: _Store())
+    monkeypatch.setattr(parse_bench, "_archive_path", lambda: "synthetic.farchive")
+    monkeypatch.setattr(metadata, "get_johtolause", _boom)
+
+    result = census_accounting(limit=1)
+    assert result.partition_total == 0
+    assert len(result.residuals) == 1
+    residual = result.residuals[0]
+    assert isinstance(residual, CensusResidual)
+    assert residual.statute_id == "1/2020"
+    assert residual.reason_code == "johtolause_extraction_failure"
+    assert "witness" in residual.source_snippet
 
 
 def test_adjudication_ledger_holds_the_33_corrections() -> None:

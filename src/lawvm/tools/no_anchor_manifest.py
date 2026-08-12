@@ -4,7 +4,7 @@ attribution engine (#183/#205, FOURTH jurisdiction).
 This is the Norway analogue of :mod:`lawvm.tools.uk_anchor_manifest` (United
 Kingdom), :mod:`lawvm.tools.ee_anchor_manifest` (Estonia) and
 :mod:`lawvm.tools.fi_anchor_manifest` (Finland), extending the drift-robust #183
-metric (``notes_internal/FABLE_CORRECTNESS_METRIC.md`` §3 / §5.4) to a fourth
+metric to a fourth
 jurisdiction. It is ADDITIVE: it never mutates the NO corpus, replay, or the
 existing ``no-bench`` scoring; the default Norway bench stays byte-identical.
 
@@ -120,6 +120,21 @@ _BASE_TAG = "base"
 _CURRENT_TAG = "current"
 
 
+class NoSectionTextProjectionError(RuntimeError):
+    """A section could not be projected onto Norway's comparison surface."""
+
+    rule_id = "no_anchor_section_text_projection_failed"
+
+    def __init__(self, section_key: str, cause: BaseException) -> None:
+        self.section_key = section_key
+        self.cause_type = type(cause).__name__
+        detail = str(cause).strip()[:360]
+        super().__init__(
+            f"{self.rule_id}: section={section_key!r}; "
+            f"cause={self.cause_type}: {detail}"
+        )
+
+
 def _default_db() -> Path:
     """The default Norway source archive (the symlinked/canonical farchive)."""
     from lawvm.norway.sources import resolve_no_source_path
@@ -162,8 +177,8 @@ def _no_section_text_map(body: Any) -> dict[str, str]:
             out[str(key)] = normalize_no_comparison_text(
                 irnode_to_no_comparison_text(node)
             )
-        except Exception:  # noqa: BLE001 — a bad node must not sink the map
-            out[str(key)] = ""
+        except Exception as exc:  # noqa: BLE001 — wrap as a typed projection failure
+            raise NoSectionTextProjectionError(str(key), exc) from exc
     return out
 
 
@@ -255,6 +270,7 @@ def build_statute_manifest(
             base_n = len(cnf_map)
         else:
             base_reason = "base-artifact-absent"
+    # lawvm-failloud: no_anchor_base_manifest_error is preserved in Anchor.reason.
     except Exception as exc:  # noqa: BLE001
         base_reason = f"error:{exc}"
     anchors.append(
@@ -280,6 +296,7 @@ def build_statute_manifest(
             cur_art = _sha256_hex(cur_raw)
         else:
             cur_reason = "current-artifact-absent"
+    # lawvm-failloud: no_anchor_current_manifest_error is preserved in Anchor.reason.
     except Exception as exc:  # noqa: BLE001
         cur_reason = f"error:{exc}"
     anchors.append(
@@ -479,7 +496,12 @@ def _score_no_replay(
     if not base_raw:
         return _NOReplayScore({}, {}, frozenset(), frozenset(), 0, None, "BASE_ABSENT")
     base_statute = parse_no_statute(base_raw, base_id)
-    base_text = _no_section_text_map(base_statute.body if base_statute else None)
+    try:
+        base_text = _no_section_text_map(base_statute.body if base_statute else None)
+    except NoSectionTextProjectionError as exc:
+        return _NOReplayScore(
+            {}, {}, frozenset(), frozenset(), 0, None, f"ERROR:{exc}"
+        )
 
     result = verify_no_against_current(base_id, as_of=as_of, data_dir=dd)
     if result.error:
@@ -491,7 +513,12 @@ def _score_no_replay(
     replayed_body = (
         replay.replayed.body if replay is not None and replay.replayed is not None else None
     )
-    replayed_text = _no_section_text_map(replayed_body)
+    try:
+        replayed_text = _no_section_text_map(replayed_body)
+    except NoSectionTextProjectionError as exc:
+        return _NOReplayScore(
+            base_text, {}, frozenset(), frozenset(), 0, None, f"ERROR:{exc}"
+        )
 
     # Penalized keys = the PRIMARY divergences Norway's verify emitted (the SAME set
     # ``no-bench``'s structural_err counts). A divergence's section key is the
@@ -515,7 +542,9 @@ def _score_no_replay(
         try:
             oracle_statute = load_no_current_statute(base_id, dd)
             oracle_text = _no_section_text_map(oracle_statute.body)
-        except Exception:  # noqa: BLE001 — a missing oracle just leaves keys billable
+        except (FileNotFoundError, NoSectionTextProjectionError):
+            # A missing/unprojectable oracle leaves keys billable; unexpected
+            # programming or archive failures must remain visible.
             oracle_text = {}
         for key in penalized:
             witness = _oracle_editorial_reconciles(
@@ -772,6 +801,7 @@ def no_anchor_corpus_available() -> bool:
     """True iff the Norway source archive is present (the corpus can be scored)."""
     try:
         return _default_db().exists()
+    # lawvm-failloud: no_anchor_availability_probe_failure is a typed unavailable result.
     except Exception:  # noqa: BLE001
         return False
 

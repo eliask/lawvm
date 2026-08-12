@@ -289,7 +289,9 @@ def legal_pit_tree_as_of(
                 quiet=True,
             )
             result = replay_xml(request=request)
-        except Exception:
+        # lawvm-failloud: replay failure returns None, which the detector
+        # promotes to BrokenCheckUnavailable rather than a broken finding.
+        except Exception:  # lawvm-failloud: typed BrokenCheckUnavailable path
             return None
         state = getattr(getattr(result, "products", None), "materialized_state", None)
         ir = getattr(state, "ir", None)
@@ -450,7 +452,7 @@ def scan_one_statute(
 
     try:
         xb = _resolved_body(store, sid)
-    except Exception as exc:  # noqa: BLE001 — fail-loud into the errored bucket
+    except Exception as exc:  # lawvm-failloud: typed StatuteScanResult.error carrier
         return StatuteScanResult(
             sid=sid,
             mentions_checked=0,
@@ -465,7 +467,7 @@ def scan_one_statute(
 
     try:
         extraction = extract_all_reference_mentions(xb, sid)
-    except Exception as exc:  # noqa: BLE001 — fail-loud into the errored bucket
+    except Exception as exc:  # lawvm-failloud: typed StatuteScanResult.error carrier
         return StatuteScanResult(
             sid=sid,
             mentions_checked=0,
@@ -662,7 +664,9 @@ class LifecycleCache:
             src = self._store.read_source(statute_id) or self._store.read_amendment(
                 statute_id
             )
-        except Exception:
+        # lawvm-failloud: source read failure yields known=False and therefore
+        # a typed StatuteLifecycleUnverifiable outcome.
+        except (KeyError, OSError):
             src = None
         if src:
             saw_any = True
@@ -672,7 +676,9 @@ class LifecycleCache:
 
         try:
             oracle = self._store.read_oracle(statute_id)
-        except Exception:
+        # lawvm-failloud: oracle read failure yields known=False and therefore
+        # a typed StatuteLifecycleUnverifiable outcome.
+        except (KeyError, OSError):
             oracle = None
         if oracle:
             saw_any = True
@@ -1155,7 +1161,7 @@ def scan_one_statute_current_state(
     # CITER SCOPE GATE — fail-loud out-of-scope, never silently dropped.
     try:
         citer_in_scope = in_scope(sid)
-    except Exception as exc:  # noqa: BLE001 — scope read failure → record, don't crash
+    except Exception as exc:  # lawvm-failloud: typed CurrentStateScanResult.error carrier
         return CurrentStateScanResult(
             sid=sid,
             mentions_checked=0,
@@ -1182,7 +1188,7 @@ def scan_one_statute_current_state(
 
     try:
         xb = _resolved_body(store, sid)
-    except Exception as exc:  # noqa: BLE001 — fail-loud into the errored bucket
+    except Exception as exc:  # lawvm-failloud: typed CurrentStateScanResult.error carrier
         return CurrentStateScanResult(
             sid=sid,
             mentions_checked=0,
@@ -1197,7 +1203,7 @@ def scan_one_statute_current_state(
 
     try:
         extraction = extract_all_reference_mentions(xb, sid)
-    except Exception as exc:  # noqa: BLE001 — fail-loud into the errored bucket
+    except Exception as exc:  # lawvm-failloud: typed CurrentStateScanResult.error carrier
         return CurrentStateScanResult(
             sid=sid,
             mentions_checked=0,

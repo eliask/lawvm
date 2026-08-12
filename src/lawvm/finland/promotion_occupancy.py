@@ -26,7 +26,6 @@ from lawvm.core.ir import LegalOperation
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
     ExecutionSubjectMember,
-    closed_legal_operation_projection,
 )
 from lawvm.core.promotion_chain_carriers.hashing import (
     canonical_json_hash,
@@ -50,6 +49,9 @@ from lawvm.finland.execution_subject_reconcile import (
     ActionReconciliationError,
     FiClaimActionFamily,
     reconcile_action_family,
+)
+from lawvm.finland.execution_subject_adapter import (
+    fi_composite_operation_projection_for_resolved_op,
 )
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.statute import ReplayState
@@ -1015,8 +1017,8 @@ def build_fi_repeal_target_absent_idempotent_proposition(
         subject_operation_commitment=canonical_json_hash(
             member.closed_executable_operation
         ),
-        legal_operation_projection_hash=canonical_json_hash(
-            closed_legal_operation_projection(legal_operation)
+        legal_operation_projection_hash=(
+            fi_composite_operation_projection_for_resolved_op(rop).selected_hash
         ),
         resolver_binding_account_leaf_hash=(
             resolver.resolver_binding_account_leaf_hash

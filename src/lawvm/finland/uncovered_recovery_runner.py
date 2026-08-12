@@ -4,11 +4,11 @@ from __future__ import annotations
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Dict, List, Optional, Set
 
 from lawvm.core import tree_ops as _tops
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.apply_ir_ops import _relabel_section_ir
 from lawvm.finland.constraints import DEBUG
@@ -23,6 +23,7 @@ from lawvm.finland.ops import (
     ScopeResolutionConfidence,
     ScopeResolutionSource,
 )
+from lawvm.finland.payload_realization_binding import PayloadRealizationBinding
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.uncovered_dispose import (
     ExistingDisposition,
@@ -99,6 +100,11 @@ class UncoveredRecoveryRun:
     johto_insert_section_targets: Set[str]
     johto_named_subprovision_section_targets: Set[str]
     johto_insert_subsection_section_targets: Set[str]
+    payload_bindings_by_target: Dict[LegalAddress, List[PayloadRealizationBinding]] = field(
+        default_factory=dict,
+        repr=False,
+    )
+    active_admission_rule_id: str = field(default="", init=False, repr=False)
 
     def record_skip(
         self,
@@ -190,7 +196,17 @@ class UncoveredRecoveryRun:
 
     def append_recovered_rop(self, rop: ResolvedOp) -> None:
         disposition, reason = _uncovered_disposition_for_op_id(rop.op_id or "")
-        self.rstate.append_recovered_rop(rop, disposition=disposition, reason=reason)
+        self.rstate.append_recovered_rop(
+            rop,
+            disposition=disposition,
+            reason=reason,
+            admission_rule_id=self.active_admission_rule_id,
+        )
+        target = rop.resolved_target_address
+        if target is None:
+            return
+        for binding in self.payload_bindings_by_target.get(target, ()):
+            self.rstate.record_payload_binding(binding)
 
     def section_payload_ir(self, candidate: UncoveredSectionCandidate) -> IRNode | None:
         """Resolve one candidate's section payload through the source model."""
@@ -202,10 +218,18 @@ class UncoveredRecoveryRun:
     ) -> "SourcePayloadLookupResult":
         """Resolve one candidate's section payload and neighboring heading witness."""
         payload_lookup = self.source_model.lookup_payload_ir_for_coverage_ref(candidate.source_ref)
+        if payload_lookup.payload_binding is not None:
+            bindings = self.payload_bindings_by_target.setdefault(
+                payload_lookup.payload_binding.legal_target,
+                [],
+            )
+            if payload_lookup.payload_binding not in bindings:
+                bindings.append(payload_lookup.payload_binding)
         return payload_lookup
 
     def process_section_candidate(self, candidate: UncoveredSectionCandidate) -> None:
         """Process one uncovered section candidate and commit a typed disposition."""
+        self.active_admission_rule_id = candidate.admission_rule_id
         label = candidate.label
         amend_chapter_label = candidate.amend_chapter_label
         amend_part_label = candidate.amend_part_label

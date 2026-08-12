@@ -89,7 +89,11 @@ def _capture_one(statute_id: str) -> list:
             try:
                 legal_ops = extract_legal_ops(cap.preamble_normalized)
                 cap.peg_ops = [
-                    {"action": op.action, "target": str(op.target), "op_id": op.op_id}
+                    {
+                        "action": op.action.value,
+                        "target": str(op.target),
+                        "op_id": op.op_id,
+                    }
                     for op in legal_ops
                 ]
                 cap.extraction_path = "grammar"

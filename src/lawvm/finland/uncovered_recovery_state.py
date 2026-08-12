@@ -8,7 +8,12 @@ from lawvm.core.ir import OperationSource
 from lawvm.core.phase_result import Finding
 from lawvm.finland.helpers import _norm_num_token, _roman_label_to_arabic
 from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.payload_realization_binding import (
+    PayloadRealizationBinding,
+    PayloadRealizationBindingStatus,
+)
 from lawvm.finland.uncovered_recovery_findings import (
+    PayloadBindingFindingKey,
     RecoveryFindingKey,
     UncoveredBodyRecoveryFindingRequest,
     UncoveredSkipKey,
@@ -146,6 +151,7 @@ class UncoveredCandidateAudit:
     disposition: str  # "INSERT" | "REPLACE" | "MERGE" | "ADOPT" | "OWNED" | "SKIP"
     reason: str
     op_id: str = ""
+    admission_rule_id: str = ""
 
     def __post_init__(self) -> None:
         if not self.section:
@@ -169,6 +175,8 @@ class UncoveredCandidateAudit:
         }
         if self.op_id:
             detail["op_id"] = self.op_id
+        if self.admission_rule_id:
+            detail["admission_rule_id"] = self.admission_rule_id
         return {
             "kind": "APPLY.UNCOVERED_BODY_CANDIDATE_AUDIT",
             "source_statute": source_statute,
@@ -193,6 +201,7 @@ class RecoveryState:
     audits: List[UncoveredCandidateAudit] = field(default_factory=list)
     recovered_section_keys: Set[RecoveredSectionKey] = field(default_factory=set)
     seen_recovery_findings: Set[RecoveryFindingKey] = field(default_factory=set)
+    seen_payload_binding_findings: Set[PayloadBindingFindingKey] = field(default_factory=set)
     recorded_skip_keys: Set[UncoveredSkipKey] = field(default_factory=set)
     chapter_payload_dispositions: Dict[str, Dict[str, int]] = field(default_factory=dict)
 
@@ -260,6 +269,7 @@ class RecoveryState:
         *,
         disposition: str,
         reason: str,
+        admission_rule_id: str = "",
     ) -> None:
         """Append a recovered ResolvedOp, recording its key, finding and audit."""
         target_scope = rop.resolved_target_scope_view
@@ -278,6 +288,7 @@ class RecoveryState:
                 disposition=disposition,
                 reason=reason,
                 op_id=rop.op_id or "",
+                admission_rule_id=admission_rule_id,
             )
         )
         if self.findings_out is None:
@@ -305,6 +316,44 @@ class RecoveryState:
             return
         self.seen_recovery_findings.add(key)
         self.findings_out.append(finding)
+
+    def record_payload_binding(self, binding: PayloadRealizationBinding) -> None:
+        """Record a typed payload binding used by a recovered operation.
+
+        The body-coverage source reference owns this evidence.  It is emitted
+        only after a recovery operation is actually appended, so an inventory
+        lookup that is later skipped cannot create an orphan binding row.
+        """
+        if self.findings_out is None:
+            return
+        detail = binding.as_detail()
+        binding_ref = str(detail.get("binding_ref") or "").strip()
+        key = PayloadBindingFindingKey(
+            binding_ref=binding_ref,
+            target_path=binding.legal_target.path,
+        )
+        if key in self.seen_payload_binding_findings:
+            return
+        self.seen_payload_binding_findings.add(key)
+        self.findings_out.append(
+            Finding(
+                kind="SOURCE.EXPRESSION_PAYLOAD_BINDING",
+                role="observation",
+                stage="grafter_uncovered",
+                blocking=False,
+                source_statute=self.amendment_id,
+                detail={
+                    **detail,
+                    "strict_disposition": (
+                        "source_selector_proved"
+                        if binding.binding_status
+                        is PayloadRealizationBindingStatus.PROVED
+                        else "retain_typed_binding_residual"
+                    ),
+                    "recovery_rule_id": FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
+                },
+            )
+        )
 
     def note_chapter_disposition(self, chapter_label: str, kind: str) -> None:
         """Tally an adopt/own disposition for a chapter-payload section."""

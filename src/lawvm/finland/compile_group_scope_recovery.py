@@ -101,6 +101,8 @@ class SameAmendmentStemScopeOwner:
     stem_label: str
     stem_op_id: str
     stem_scope_rule_id: str
+    stem_scope_source: ScopeResolutionSource
+    stem_op_type: OpType
 
 
 def _rejected_operation_findings(failed_ops: list[FailedOp]) -> tuple[Finding, ...]:
@@ -230,7 +232,41 @@ def _same_amendment_stem_scope_owner(
         stem_label=stem_label,
         stem_op_id=stem_op_id,
         stem_scope_rule_id=stem_witness.tag,
+        stem_scope_source=stem_witness.source,
+        stem_op_type=stem_op.op_type,
     )
+
+
+def _pseudo_chapter_body_scope_overrides_stem_owner(
+    request: CompileGroupScopeRecoveryRequest,
+    owner: SameAmendmentStemScopeOwner,
+    *,
+    body_chapter: str | None,
+) -> bool:
+    """Prove that a pseudo-chapter body scope owns the suffix insertion.
+
+    A same-amendment stem fallback remains authoritative for an ordinary
+    wrapper, but an explicitly scoped stem alongside a pseudo-chapter marker
+    is a different typed shape: the source body has declared a pseudo-chapter
+    container and carries the exact suffix beneath it.  Require all three
+    facts (explicit-chunk stem, pseudo-chapter marker, unique exact source-body
+    lookup) before allowing that source scope to outrank the late stem
+    fallback.  This keeps the existing foreign-wrapper guard intact for
+    live-stem cases.
+    """
+    if body_chapter is None:
+        return False
+    if owner.stem_scope_source is not ScopeResolutionSource.EXPLICIT_CHUNK:
+        return False
+    if not request.source_model.body_has_pseudo_chapter_marker(body_chapter):
+        return False
+    lookup = request.source_model.lookup_body_unit(
+        "section",
+        request.target_norm,
+        target_chapter=body_chapter,
+        target_part=request.target_part,
+    )
+    return lookup.lookup_status == "unique"
 
 
 def _group_has_witness_rule(group_ops: list[AmendmentOp], rule_id: str) -> bool:
@@ -901,6 +937,14 @@ def _maybe_apply_body_chapter_insert_correction(
         )
     )
     stem_scope_owner = _same_amendment_stem_scope_owner(request)
+    pseudo_chapter_scope_overrides_stem_owner = (
+        stem_scope_owner is not None
+        and _pseudo_chapter_body_scope_overrides_stem_owner(
+            request,
+            stem_scope_owner,
+            body_chapter=body_chapter,
+        )
+    )
     if (
         stem_scope_owner is not None
         and body_chapter is not None
@@ -909,6 +953,7 @@ def _maybe_apply_body_chapter_insert_correction(
         != _norm_num_token(request.target_chapter)
         and body_chapter_is_inserted
         and body_chapter_is_source_container
+        and not pseudo_chapter_scope_overrides_stem_owner
     ):
         finding = Finding(
             kind=_BODY_CHAPTER_STEM_OWNER_RULE_ID,
@@ -929,6 +974,8 @@ def _maybe_apply_body_chapter_insert_correction(
                 "stem_label": stem_scope_owner.stem_label,
                 "stem_op_id": stem_scope_owner.stem_op_id,
                 "stem_scope_rule_id": stem_scope_owner.stem_scope_rule_id,
+                "stem_scope_source": stem_scope_owner.stem_scope_source.value,
+                "stem_op_type": stem_scope_owner.stem_op_type.value,
                 "blocking": False,
                 "strict_disposition": "record",
                 "quirks_disposition": QuirksDisposition.RECORD,
@@ -1272,6 +1319,11 @@ def _maybe_apply_body_chapter_insert_correction(
             "target_part": request.target_part or "",
             "body_chapter": body_chapter or "",
             "resolved_body_chapter": resolved_body_chapter,
+            "stem_scope_overrides": (
+                "typed_pseudo_chapter_exact_section"
+                if pseudo_chapter_scope_overrides_stem_owner
+                else "none"
+            ),
             "blocking": True,
             "strict_disposition": "record",
             "quirks_disposition": QuirksDisposition.APPLY,

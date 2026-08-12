@@ -93,6 +93,7 @@ from lawvm.core.operation_account import (
     FootprintComparison,
     NeutralTransitionAccount,
     ObservedFootprint,
+    ReceiptObservationRelation,
     build_neutral_transition_account,
     compare_footprints,
 )
@@ -2626,6 +2627,18 @@ def apply_op(
         declared_footprint=declared_footprint,
         observed_footprint=observed_footprint,
         receipt=write_receipt,
+        receipt_observation=(
+            ReceiptObservationRelation(
+                producer_paths=operation_observation.receipt_binding.producer_paths,
+                effective_paths=operation_observation.receipt_binding.effective_paths,
+                rule=operation_observation.receipt_binding.rule,
+            )
+            if (
+                operation_observation is not None
+                and operation_observation.receipt_binding.rule is not None
+            )
+            else None
+        ),
         observed_audit=observed_audit,
     )
 

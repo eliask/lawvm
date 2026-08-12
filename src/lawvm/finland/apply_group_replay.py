@@ -50,6 +50,7 @@ from lawvm.finland.timeline_export_plan import (
 if TYPE_CHECKING:
     from lawvm.core.compile_result import SourcePathology
     from lawvm.finland.apply_loop_state import AppliedGroupMemberEvidence
+    from lawvm.finland.source_model import AmendmentSourceModel
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +64,10 @@ class ApplyGroupSnapshotRequest:
     amendment_issue_date: Optional[dt.date]
     amendment_effective_date: Optional[dt.date]
     migration_ledger: Optional[MigrationLedger]
+    # The acquired source model carries the explicitly selected payload
+    # expression.  Timeline export may use it only for an exact, binding-
+    # proved landed-subtree witness; it never re-parses source text here.
+    source_model: "AmendmentSourceModel | None" = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +221,7 @@ def emit_apply_group_snapshot_if_allowed(
     amendment_issue_date = request.amendment_issue_date
     amendment_effective_date = request.amendment_effective_date
     migration_ledger = request.migration_ledger
+    source_model = request.source_model
 
     if (lo_ops_out is None) != (source_pathologies_out is None):
         raise RuntimeError(
@@ -316,6 +322,7 @@ def emit_apply_group_snapshot_if_allowed(
                 amendment_effective_date,
                 source_pathologies_out,
                 path_hint=group.group_path_hint,
+                defer_failed_exact_descendant=True,
             )
         )
         remaining_members = tuple(
@@ -472,6 +479,7 @@ def emit_apply_group_snapshot_if_allowed(
                 amendment_effective_date,
                 source_pathologies_out,
                 path_hint=group.group_path_hint,
+                defer_failed_exact_descendant=True,
             )
             if parent_recovery_members
             else frozenset()
@@ -545,6 +553,7 @@ def emit_apply_group_snapshot_if_allowed(
             amendment_effective_date,
             source_pathologies_out,
             path_hint=group.group_path_hint,
+            defer_failed_exact_descendant=True,
         )
     )
     owned_op_ids.update(_proved_no_apply_pass_op_ids(group))
@@ -567,6 +576,7 @@ def emit_apply_group_snapshot_if_allowed(
             source_pathologies_out,
             path_hint=group.group_path_hint,
             skip_op_ids=frozenset(owned_op_ids),
+            source_model=source_model,
         )
     )
     unowned = {

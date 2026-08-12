@@ -23,12 +23,14 @@ import hashlib
 import time
 import urllib.error
 import urllib.request
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from lxml import etree as ET
+
 from lawvm.core.http_identity import LAWVM_USER_AGENT
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.uk_legislation.source_state import (
     UKSourceStatus,
     classify_uk_statute_xml_acquisition,
@@ -245,11 +247,11 @@ def _fetch_multiple_choice_candidate_sources(
     )
 
 
-def _parse_effects_feed(data: bytes) -> tuple[ET.Element | None, str | None]:
+def _parse_effects_feed(data: bytes) -> tuple[ET._Element | None, str | None]:
     """Parse one effects response and reject XML that is not an Atom feed."""
     try:
-        root = ET.fromstring(data)
-    except ET.ParseError:
+        root = parse_corpus_xml(data)
+    except ET.XMLSyntaxError:
         return None, "malformed_effects_feed"
     root_name = str(root.tag).rsplit("}", 1)[-1].casefold()
     if root_name != "feed":

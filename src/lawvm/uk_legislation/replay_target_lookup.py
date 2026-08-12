@@ -286,7 +286,7 @@ def append_uk_replay_malformed_target_address_adjudication(
             target_field=error.field,
             target_field_raw=error.raw_witness,
             strict_disposition="block",
-            quirks_disposition="record",
+            quirks_disposition=QuirksDisposition.RECORD,
         ),
     )
 

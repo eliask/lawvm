@@ -19,9 +19,13 @@ from lawvm.core import tree_ops as _tops
 from lawvm.core.tree_ops import LabelIndex, Path, build_label_index, normalized_label_key
 from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot, SnapshotEntry, SnapshotLookup
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.xml_ir import fi_xml_to_ir_node, detect_unnumbered_paragraph_peers, detect_label_eid_divergence
 from lawvm.xml_ingest import _IngestSink
-from lawvm.finland.source_normalize import normalize_source_ir
+from lawvm.finland.source_normalize import (
+    SourceNormalizationProfile,
+    normalize_source_ir,
+)
 from lawvm.finland.projection_rows import projection_rows as _projection_rows
 from lawvm.finland.scoped_section_resolver import find_scoped_section_path
 
@@ -186,7 +190,13 @@ class StatuteContext:
     attachment_supplements: tuple = field(default_factory=tuple)
 
     @classmethod
-    def from_xml(cls, xml_bytes: bytes, label_postprocessor=None) -> "StatuteContext":
+    def from_xml(
+        cls,
+        xml_bytes: bytes,
+        label_postprocessor=None,
+        *,
+        normalization_profile: SourceNormalizationProfile = SourceNormalizationProfile.NATIVE_FINLEX,
+    ) -> "StatuteContext":
         """Construct a StatuteContext by parsing base XML bytes.
 
         Parameters
@@ -198,13 +208,14 @@ class StatuteContext:
             Finnish section labels (trailing periods, section signs, etc.).
             If None, labels are used as-is.
         """
-        tree = etree.fromstring(xml_bytes)
+        tree = parse_corpus_xml(xml_bytes)
         return cls._from_source_trees(
             metadata_tree=tree,
             body_tree=tree,
             metadata_xml_bytes=xml_bytes,
             body_xml_bytes=xml_bytes,
             label_postprocessor=label_postprocessor,
+            normalization_profile=normalization_profile,
         )
 
     @classmethod
@@ -213,6 +224,8 @@ class StatuteContext:
         metadata_xml_bytes: bytes,
         body_xml_bytes: bytes,
         label_postprocessor=None,
+        *,
+        normalization_profile: SourceNormalizationProfile = SourceNormalizationProfile.NATIVE_FINLEX,
     ) -> "StatuteContext":
         """Build a context from separate metadata and operative body sources.
 
@@ -224,14 +237,15 @@ class StatuteContext:
         ``base_body_xml_bytes`` is the source used by body-only XML fallbacks.
         """
 
-        metadata_tree = etree.fromstring(metadata_xml_bytes)
-        body_tree = etree.fromstring(body_xml_bytes)
+        metadata_tree = parse_corpus_xml(metadata_xml_bytes)
+        body_tree = parse_corpus_xml(body_xml_bytes)
         return cls._from_source_trees(
             metadata_tree=metadata_tree,
             body_tree=body_tree,
             metadata_xml_bytes=metadata_xml_bytes,
             body_xml_bytes=body_xml_bytes,
             label_postprocessor=label_postprocessor,
+            normalization_profile=normalization_profile,
         )
 
     @classmethod
@@ -243,6 +257,7 @@ class StatuteContext:
         metadata_xml_bytes: bytes,
         body_xml_bytes: bytes,
         label_postprocessor=None,
+        normalization_profile: SourceNormalizationProfile = SourceNormalizationProfile.NATIVE_FINLEX,
     ) -> "StatuteContext":
         """Construct the immutable context from already-separated sources."""
 
@@ -273,7 +288,11 @@ class StatuteContext:
         # peers from the tree, which would otherwise cause the observation to
         # silently miss them (T1b wiring gap).
         base_observations = _collect_base_observations(raw_ir, sid)
-        base_ir, norm_facts = normalize_source_ir(raw_ir, sid)
+        base_ir, norm_facts = normalize_source_ir(
+            raw_ir,
+            sid,
+            profile=normalization_profile,
+        )
         # Fold the witnessed ingest observations + coverage into a metadata
         # channel mirroring IRStatute.metadata. Published only when non-empty so
         # a clean parse does not dirty the context for the common case.
@@ -949,7 +968,7 @@ class ReplayResult:
         try:
             return object.__getattribute__(self, '_tree_cache')
         except AttributeError:
-            tree = etree.fromstring(self.ctx.operative_body_xml_bytes)
+            tree = parse_corpus_xml(self.ctx.operative_body_xml_bytes)
             object.__setattr__(self, '_tree_cache', tree)
             return tree
 

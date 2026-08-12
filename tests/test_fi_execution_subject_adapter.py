@@ -46,11 +46,25 @@ from lawvm.finland.execution_subject_adapter import (
     FI_EXECUTION_SUBJECT_ADAPTER_VERSION,
     FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID,
     FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
+    FI_OPERATION_PROJECTION_ARTIFACT_SCHEMA,
+    FiOperationProjectionArtifact,
+    fi_composite_operation_projection_for_resolved_op,
+    fi_composite_operation_projection,
+    fi_comparison_operation_projection_for_resolved_op,
+    fi_operation_projection_artifact_for_operation,
+    fi_operation_projection_crosswalk,
     extract_closed_executable_operation,
     project_closed_elaboration_bundle,
 )
 from lawvm.finland.op_provenance import Parsed
-from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
+from lawvm.finland.ops import (
+    AmendmentOp,
+    OpType,
+    ResolvedOp,
+    ScopeConfidence,
+    ScopeResolutionConfidence,
+    ScopeResolutionSource,
+)
 from lawvm.finland.payload_normalize import (
     SubsectionSlotAssignmentResult,
     SubsectionSlotMap,
@@ -117,6 +131,36 @@ def _replace_rop(*, with_intent=True, with_lo=True, with_source=True, with_prove
     return rop, address, payload
 
 
+def _scoped_replace_rop() -> tuple[ResolvedOp, ScopeConfidence]:
+    rop, address, payload = _replace_rop()
+    scoped_address = LegalAddress(
+        path=(("chapter", "4"), ("section", address.path[-1][1]))
+    )
+    scope = ScopeConfidence(
+        tag="chapter_scope_from_explicit_chunk",
+        source=ScopeResolutionSource.EXPLICIT_CHUNK,
+        confidence=ScopeResolutionConfidence.EXPLICIT,
+        resolved_chapter="4",
+    )
+    assert rop.op.lo is not None
+    rop.op.lo = dc_replace(
+        rop.op.lo,
+        target=scoped_address,
+        scope_confidence=scope,
+    )
+    rop.op.scope_confidence = scope
+    rop.scope_confidence = scope
+    rop.scope_provenance_tags = ("chapter_scope_from_explicit_chunk",)
+    rop._target_address_override = scoped_address
+    rop.intent = Replace(
+        kind=IntentKind.REPLACE,
+        target=NodeTarget(scoped_address),
+        payload=cast("Any", payload),
+        contract=ExecutionContract(occupancy=OccupancyPolicy.same_slot_replace()),
+    )
+    return rop, scope
+
+
 def _claim_for(closed) -> CandidateClaim:
     return CandidateClaim(
         source_witness_set_id=canonical_json_hash({"f": "sws"}),
@@ -163,15 +207,15 @@ def test_projection_shape_and_key_fields():
     rop, _address, _payload = _replace_rop()
     closed = extract_closed_executable_operation(rop)
     assert _d(closed["projection_schema"])["adapter_id"] == "fi.execution_subject_adapter"
-    assert FI_EXECUTION_SUBJECT_ADAPTER_VERSION == "v8"
-    assert FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID == "fi.execution_subject_read_set.v7"
-    assert _d(closed["projection_schema"])["adapter_version"] == "v8"
+    assert FI_EXECUTION_SUBJECT_ADAPTER_VERSION == "v9"
+    assert FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID == "fi.execution_subject_read_set.v8"
+    assert _d(closed["projection_schema"])["adapter_version"] == "v9"
     assert _d(closed["projection_schema"])["read_set_manifest_id"] == (
-        "fi.execution_subject_read_set.v7"
+        "fi.execution_subject_read_set.v8"
     )
     boundary_binding = _d(closed["mutation_boundary_binding"])
-    assert boundary_binding["legal_operation_projection_hash"] == canonical_json_hash(
-        closed_legal_operation_projection(rop.op.lo)
+    assert boundary_binding["legal_operation_projection_hash"] == (
+        fi_composite_operation_projection_for_resolved_op(rop).selected_hash
     )
     assert boundary_binding["strip_root_prefix"] == [
         list(step) for step in FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX
@@ -203,6 +247,178 @@ def test_projection_shape_and_key_fields():
     assert _d(_d(closed["source_execution_slice"])["descendant_scope_result"])[
         "disposition"
     ] == "source_unavailable"
+
+
+def test_scoped_composite_projection_commits_rider_and_preserves_core_lane():
+    rop, scope = _scoped_replace_rop()
+    operation = rop.op.lo
+    assert operation is not None
+    composite = fi_composite_operation_projection_for_resolved_op(rop)
+    assert composite.scoped is True
+    assert composite.target_chapter == "4"
+    assert composite.scope_projection == {
+        "tag": scope.tag,
+        "source": scope.source.value,
+        "scope_resolution_confidence": scope.confidence.value,
+        "resolved_chapter": "4",
+        "fallback_reason": None,
+        "rung_id": scope.rung_id,
+    }
+    assert composite.projection["scope_confidence"] == composite.scope_projection
+    assert composite.core_projection["scope_confidence"] is None
+    assert composite.composite_hash != composite.core_hash
+    # Core still rejects the opaque rider; only the detached copy is sent there.
+    with pytest.raises(TypeError, match="frontend-private scope_confidence"):
+        closed_legal_operation_projection(operation)
+
+
+def test_scoped_composite_projection_rejects_foreign_same_value_rider():
+    rop, scope = _scoped_replace_rop()
+
+    class ForeignScope:
+        tag = scope.tag
+        source = scope.source
+        confidence = scope.confidence
+        resolved_chapter = scope.resolved_chapter
+        fallback_reason = scope.fallback_reason
+
+        @property
+        def rung_id(self) -> str:
+            return scope.rung_id
+
+    object.__setattr__(rop.op.lo, "scope_confidence", ForeignScope())
+    with pytest.raises(UnrepresentableSubjectError, match="not exactly a ScopeConfidence"):
+        fi_composite_operation_projection_for_resolved_op(rop)
+
+
+def test_scoped_composite_projection_rejects_lo_and_rop_rider_substitution():
+    rop, scope = _scoped_replace_rop()
+    replacement = ScopeConfidence(
+        tag="chapter_scope_from_grouped_part",
+        source=ScopeResolutionSource.GROUPED_PART,
+        confidence=ScopeResolutionConfidence.INFERRED,
+        resolved_chapter="4",
+    )
+    object.__setattr__(rop.op.lo, "scope_confidence", replacement)
+    with pytest.raises(UnrepresentableSubjectError, match="owners disagree"):
+        fi_composite_operation_projection_for_resolved_op(rop)
+    object.__setattr__(rop.op.lo, "scope_confidence", scope)
+    object.__setattr__(rop, "scope_confidence", replacement)
+    with pytest.raises(UnrepresentableSubjectError, match="owners disagree"):
+        fi_composite_operation_projection_for_resolved_op(rop)
+
+
+def test_scoped_rider_mutation_changes_the_composite_hash():
+    rop, scope = _scoped_replace_rop()
+    baseline = fi_composite_operation_projection_for_resolved_op(rop)
+    changed = ScopeConfidence(
+        tag="grouped_part_scope",
+        source=ScopeResolutionSource.GROUPED_PART,
+        confidence=ScopeResolutionConfidence.INFERRED,
+        resolved_chapter=scope.resolved_chapter,
+    )
+    object.__setattr__(rop.op.lo, "scope_confidence", changed)
+    object.__setattr__(rop, "scope_confidence", changed)
+    object.__setattr__(rop, "scope_provenance_tags", (changed.tag,))
+    current = fi_composite_operation_projection_for_resolved_op(rop)
+    assert current.composite_hash != baseline.composite_hash
+
+
+def test_scoped_composite_projection_rejects_scope_target_chapter_mismatch():
+    rop, _scope = _scoped_replace_rop()
+    wrong_target = LegalAddress(path=(("chapter", "9"), ("section", "1")))
+    object.__setattr__(rop, "_target_address_override", wrong_target)
+    with pytest.raises(UnrepresentableSubjectError, match="scope-confidence owners disagree"):
+        fi_composite_operation_projection_for_resolved_op(rop)
+    assert rop.op.lo is not None
+    with pytest.raises(UnrepresentableSubjectError, match="differs from resolved target chapter"):
+        fi_composite_operation_projection(
+            rop.op.lo,
+            target_address=wrong_target,
+        )
+
+
+def test_projection_crosswalk_requires_exact_old_core_read_set():
+    rop, _scope = _scoped_replace_rop()
+    composite = fi_composite_operation_projection_for_resolved_op(rop)
+    crosswalk = fi_operation_projection_crosswalk(
+        composite,
+        old_projection=composite.core_projection,
+    )
+    assert crosswalk.old_hash == composite.core_hash
+    assert crosswalk.new_hash == composite.composite_hash
+    assert crosswalk.semantic_equivalence is True
+    assert crosswalk.authorizes_mutation is False
+    with pytest.raises(ValueError, match="differs from the complete detached core"):
+        fi_operation_projection_crosswalk(
+            composite,
+            old_projection={**composite.core_projection, "sequence": 99},
+        )
+    with pytest.raises(ValueError, match="scope rider that differs"):
+        old_scoped = cast(dict[str, Any], dict(composite.projection))
+        old_scoped["scope_confidence"] = {
+            **cast(dict[str, Any], composite.scope_projection),
+            "tag": "changed",
+        }
+        fi_operation_projection_crosswalk(composite, old_projection=old_scoped)
+
+
+def test_comparison_projection_has_distinct_domain_and_exact_hash():
+    rop, _scope = _scoped_replace_rop()
+    exact = fi_composite_operation_projection_for_resolved_op(rop)
+    comparison = fi_comparison_operation_projection_for_resolved_op(rop)
+    assert comparison.exact_hash == exact.composite_hash
+    assert comparison.comparison_hash != comparison.exact_hash
+    assert comparison.projection["op_id"] == ""
+    assert comparison.projection["sequence"] == 0
+
+
+def test_projection_artifact_roundtrip_and_deterministic_rebuild():
+    rop, _scope = _scoped_replace_rop()
+    operation = rop.op.lo
+    assert operation is not None
+    artifact = fi_operation_projection_artifact_for_operation(operation)
+    encoded = artifact.to_canonical_dict()
+    assert encoded["schema"] == FI_OPERATION_PROJECTION_ARTIFACT_SCHEMA
+    decoded = FiOperationProjectionArtifact.from_canonical_dict(encoded)
+    assert decoded == artifact
+    rebuilt = fi_operation_projection_artifact_for_operation(operation)
+    decoded.validate_against(
+        fi_composite_operation_projection_for_resolved_op(rop)
+    )
+    assert rebuilt == artifact
+
+
+def test_unscoped_artifact_selects_the_unchanged_core_hash():
+    rop, _address, _payload = _replace_rop()
+    assert rop.op.lo is not None
+    artifact = fi_operation_projection_artifact_for_operation(rop.op.lo)
+    core = closed_legal_operation_projection(rop.op.lo)
+    assert artifact.scope_bound is False
+    assert artifact.projection_schema == "lawvm.core.legal_operation_projection.v1"
+    assert artifact.projection_domain == "lawvm.core.closed_legal_operation_projection"
+    assert artifact.projection == core
+    assert artifact.projection_hash == canonical_json_hash(core)
+
+
+def test_projection_artifact_rejects_old_generation_and_stale_fields():
+    rop, _scope = _scoped_replace_rop()
+    operation = rop.op.lo
+    assert operation is not None
+    artifact = fi_operation_projection_artifact_for_operation(operation)
+    old = artifact.to_canonical_dict()
+    old["adapter_version"] = "v8"
+    with pytest.raises(UnrepresentableSubjectError, match="stale FI adapter version"):
+        FiOperationProjectionArtifact.from_canonical_dict(old)
+    stale = artifact.to_canonical_dict()
+    stale_projection = cast(dict[str, Any], stale["projection"])
+    stale_scope = cast(dict[str, Any], stale_projection["scope_confidence"])
+    stale["projection"] = {
+        **stale_projection,
+        "scope_confidence": {**stale_scope, "tag": "mutated"},
+    }
+    with pytest.raises(UnrepresentableSubjectError, match="composite hash is stale"):
+        FiOperationProjectionArtifact.from_canonical_dict(stale)
 
 
 def test_blank_nested_legacy_id_is_dual_carried_without_positional_stamping():

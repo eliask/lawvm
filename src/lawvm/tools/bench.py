@@ -45,6 +45,8 @@ if TYPE_CHECKING:
 from rapidfuzz.distance import Indel as _RapidFuzzIndel
 from lxml import etree
 
+from lawvm.core.effect_lifecycle import EffectRef
+from lawvm.core.ir import LegalAddress
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.consolidated_store import pin_selection_as_of
 from lawvm.finland.corpus import get_ground_truth, get_ground_truth_bytes, get_ground_truth_tree
@@ -127,6 +129,34 @@ _NONSCORED_STATUSES = frozenset(
 )
 _LATEST_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.latest_cached_editorial()
 _BENCH_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.bench_comparable()
+
+
+@dataclass(frozen=True, slots=True)
+class BenchBoundaryFailure:
+    """Bounded witness for a non-scoring or cache-boundary bench failure."""
+
+    stage: str
+    detail: str
+    statute_id: str = ""
+    rule_id: str = "lawvm_bench_boundary_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "stage", self.stage[:100])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def as_message(self) -> str:
+        subject = f"{self.statute_id}: " if self.statute_id else ""
+        return f"{subject}{self.stage}: {self.detail}"
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "stage": self.stage,
+            "statute": self.statute_id,
+            "detail": self.detail,
+        }
 
 
 def _expression_lane_source_unavailable(
@@ -1005,7 +1035,14 @@ def _lev_sim_fast(sid: str, master: Any, *, lang: str = "fi") -> float:
         if not c_truth:
             return -1.0
         return _levenshtein_ratio(c_res, c_truth)
-    except Exception:
+    except Exception as exc:
+        failure = BenchBoundaryFailure(
+            stage="levenshtein_metric",
+            statute_id=sid,
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_bench_levenshtein_failed",
+        )
+        py_warnings.warn(failure.as_message(), RuntimeWarning, stacklevel=2)
         return -1.0
 
 
@@ -1256,6 +1293,7 @@ class _BenchSemanticScore:
     # Swedish comparison-only attribution.  The counters are populated only
     # for the SV expression lane; FI keeps its historical score surface.
     sv_attribution_cause_counts: Counter[str] = field(default_factory=Counter)
+    sv_attribution_candidate_rule_counts: Counter[str] = field(default_factory=Counter)
     sv_attribution_raw_edit_mass: Counter[str] = field(default_factory=Counter)
     sv_attribution_cnf_edit_mass: Counter[str] = field(default_factory=Counter)
     # Events drawn only from PENALIZED sections (diverging and not neutralized).
@@ -1289,6 +1327,7 @@ def _empty_bench_semantic_score(
         comparison_status=comparison_status,
         penalized_event_counts=Counter(),
         sv_attribution_cause_counts=Counter(),
+        sv_attribution_candidate_rule_counts=Counter(),
         sv_attribution_raw_edit_mass=Counter(),
         sv_attribution_cnf_edit_mass=Counter(),
     )
@@ -1301,6 +1340,8 @@ def _merge_sv_attribution_diagnostics(
     merged = Counter(diagnostics)
     for cause, count in semantic_score.sv_attribution_cause_counts.items():
         merged[f"sv_attribution_cause:{cause}"] += count
+    for rule_id, count in semantic_score.sv_attribution_candidate_rule_counts.items():
+        merged[f"sv_attribution_candidate_rule:{rule_id}"] += count
     for cause, mass in semantic_score.sv_attribution_raw_edit_mass.items():
         merged[f"sv_attribution_raw_edit_mass:{cause}"] += mass
     for cause, mass in semantic_score.sv_attribution_cnf_edit_mass.items():
@@ -1311,6 +1352,22 @@ def _merge_sv_attribution_diagnostics(
 _BENCH_ADDRESS_PATH_KINDS = frozenset(
     {"part", "chapter", "section", "subsection", "item", "subitem"}
 )
+_BENCH_PATH_KIND_ALIASES = {
+    # The semantic comparison waist canonicalizes paragraph nodes to ``item``
+    # (and subparagraph nodes to ``subitem``). Findings and LegalAddress
+    # witnesses can still carry the source structural name; normalize that
+    # representation at this projection seam so the witness remains exact
+    # instead of being silently truncated. This never changes replay state.
+    "paragraph": "item",
+    "subparagraph": "subitem",
+}
+
+
+def _canonical_bench_path_kind(raw_kind: object) -> str:
+    """Map typed structural aliases into the semantic comparison vocabulary."""
+
+    kind = str(raw_kind or "").strip().lower()
+    return _BENCH_PATH_KIND_ALIASES.get(kind, kind)
 
 
 def _strict_bench_label(kind: str, raw_label: object) -> str | None:
@@ -1323,6 +1380,7 @@ def _strict_bench_label(kind: str, raw_label: object) -> str | None:
     outcome for a malformed projection.
     """
 
+    kind = _canonical_bench_path_kind(kind)
     label = str(raw_label).strip()
     if not label:
         return None
@@ -1350,7 +1408,7 @@ def _terminal_target_path(address: object) -> tuple[tuple[str, str], ...]:
     for raw_step in raw_path:
         if not isinstance(raw_step, (tuple, list)) or len(raw_step) != 2:
             continue
-        kind = str(raw_step[0]).strip().lower()
+        kind = _canonical_bench_path_kind(raw_step[0])
         label = str(raw_step[1]).strip()
         if kind not in _BENCH_ADDRESS_PATH_KINDS:
             continue
@@ -1376,7 +1434,7 @@ def _terminal_section_key(address: object) -> str:
     for raw_step in raw_path:
         if not isinstance(raw_step, (tuple, list)) or len(raw_step) != 2:
             continue
-        kind = str(raw_step[0]).strip().lower()
+        kind = _canonical_bench_path_kind(raw_step[0])
         if kind not in {"part", "chapter", "section"}:
             continue
         label = str(raw_step[1]).strip()
@@ -1407,13 +1465,13 @@ def _event_target_path(event: Mapping[str, object]) -> tuple[tuple[str, str], ..
     for raw_token in raw_path:
         if isinstance(raw_token, Mapping):
             token_mapping = cast(Mapping[str, object], raw_token)
-            kind = str(token_mapping.get("kind") or "").strip().lower()
+            kind = _canonical_bench_path_kind(token_mapping.get("kind"))
             label = str(token_mapping.get("label") or "").strip()
         else:
             match = _BENCH_ADDRESS_TOKEN_RE.match(str(raw_token).strip())
             if match is None:
                 continue
-            kind = match.group("kind").lower()
+            kind = _canonical_bench_path_kind(match.group("kind"))
             label = match.group("label").strip()
         if kind not in _BENCH_ADDRESS_PATH_KINDS:
             continue
@@ -1510,6 +1568,52 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
     }
 
 
+def _source_effect_witnesses_for_event(
+    *,
+    source_effects: tuple[EffectRef, ...],
+    terminal_rows: tuple[object, ...],
+    work_id: str,
+) -> tuple[EffectRef, ...]:
+    """Join source effects to an event's exact terminal target witness.
+
+    This is intentionally narrower than a section-wide source-instrument join:
+    the effect must target this work, name the same source instrument as a
+    terminal row, and carry the exact typed target address.  The resulting
+    effects are evidence for comparison adjudication only.
+    """
+
+    if type(source_effects) is not tuple or any(
+        type(effect) is not EffectRef for effect in source_effects
+    ):
+        raise TypeError("source_effects must be a tuple of EffectRef records")
+    # The source-effect owner uses core IR names (``paragraph`` /
+    # ``subparagraph``), while the FI/SV terminal/comparison waist uses its
+    # semantic aliases (``item`` / ``subitem``).  Compare their already-typed
+    # paths through the existing benchmark alias projection; never compare
+    # raw ``LegalAddress`` objects and accidentally lose an exact witness.
+    terminal_targets = frozenset(
+        (
+            str(getattr(row, "source_statute", "")).strip(),
+            _terminal_target_path(getattr(row, "target_address", None)),
+        )
+        for row in terminal_rows
+        if str(getattr(row, "source_statute", "")).strip()
+        and type(getattr(row, "target_address", None)) is LegalAddress
+    )
+    witnesses = tuple(
+        effect
+        for effect in source_effects
+        if effect.target_statute == work_id
+        and effect.target_address is not None
+        and (
+            effect.source_instrument.instrument_id,
+            _terminal_target_path(effect.target_address),
+        )
+        in terminal_targets
+    )
+    return tuple(sorted(witnesses, key=lambda effect: effect.effect_id))
+
+
 def _bench_semantic_event_row(
     *,
     work_id: str,
@@ -1521,6 +1625,8 @@ def _bench_semantic_event_row(
     event: Mapping[str, object],
     comparison_disposition: str,
     attribution: tuple[tuple[str, ...], int | None, int | None] = ((), None, None),
+    candidate_rule_ids: tuple[str, ...] = (),
+    candidate_witness_refs: tuple[str, ...] = (),
     source_pathology_codes: tuple[str, ...] = (),
     terminal_evidence: Mapping[str, str] | None = None,
 ) -> BenchSemanticDiffEventRow:
@@ -1562,6 +1668,8 @@ def _bench_semantic_event_row(
         oracle_diagnosis=str(event.get("oracle_diagnosis") or ""),
         comparison_disposition=comparison_disposition,
         attribution_causes=tuple(causes),
+        candidate_rule_ids=candidate_rule_ids,
+        candidate_witness_refs=candidate_witness_refs,
         source_pathology_codes=source_pathology_codes,
         terminal_evidence=evidence,
         raw_edit_mass=raw_mass,
@@ -1588,10 +1696,10 @@ def _comparison_path_from_raw(value: object) -> tuple[tuple[str, str], ...]:
     for raw_step in value:
         if isinstance(raw_step, Mapping):
             raw_mapping = cast(Mapping[str, object], raw_step)
-            kind = str(raw_mapping.get("kind") or "").strip().lower()
+            kind = _canonical_bench_path_kind(raw_mapping.get("kind"))
             label = str(raw_mapping.get("label") or "").strip()
         elif isinstance(raw_step, (tuple, list)) and len(raw_step) == 2:
-            kind = str(raw_step[0]).strip().lower()
+            kind = _canonical_bench_path_kind(raw_step[0])
             label = str(raw_step[1]).strip()
         else:
             continue
@@ -1618,13 +1726,13 @@ def _comparison_event_full_path(event: Mapping[str, object]) -> tuple[tuple[str,
     for raw_step in raw_path:
         if isinstance(raw_step, Mapping):
             raw_mapping = cast(Mapping[str, object], raw_step)
-            kind = str(raw_mapping.get("kind") or "").strip().lower()
+            kind = _canonical_bench_path_kind(raw_mapping.get("kind"))
             label = str(raw_mapping.get("label") or "").strip()
         else:
             match = _BENCH_ADDRESS_TOKEN_RE.match(str(raw_step).strip())
             if match is None:
                 continue
-            kind = match.group("kind").lower()
+            kind = _canonical_bench_path_kind(match.group("kind"))
             label = match.group("label").strip()
         if kind not in _BENCH_ADDRESS_PATH_KINDS:
             continue
@@ -1709,6 +1817,7 @@ def _source_pathology_finding_projection(
         or kind
         in {
             "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+            "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
             "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
         }
     ):
@@ -1997,6 +2106,7 @@ def _semantic_section_score(
     event_counts: Counter[str] = Counter()
     penalized_event_counts: Counter[str] = Counter()
     sv_attribution_cause_counts: Counter[str] = Counter()
+    sv_attribution_candidate_rule_counts: Counter[str] = Counter()
     sv_attribution_raw_edit_mass: Counter[str] = Counter()
     sv_attribution_cnf_edit_mass: Counter[str] = Counter()
     amb_witnesses: list[str] = []
@@ -2018,6 +2128,7 @@ def _semantic_section_score(
                 or str(getattr(finding, "kind", ""))
                 in {
                     "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+                    "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
                     "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
                 }
             )
@@ -2108,6 +2219,8 @@ def _semantic_section_score(
 
         non_editorial_count += 1
         event_attributions: dict[int, tuple[tuple[str, ...], int | None, int | None]] = {}
+        event_candidate_rule_ids: dict[int, tuple[str, ...]] = {}
+        event_candidate_witness_refs: dict[int, tuple[str, ...]] = {}
         event_terminal_evidence: dict[int, dict[str, str]] = {}
         event_source_pathology_codes: dict[int, tuple[str, ...]] = {}
         if (
@@ -2133,6 +2246,20 @@ def _semantic_section_score(
                 raw_status = OracleCommensurabilityStatus(
                     getattr(raw_status, "value", raw_status)
                 )
+            source_effects = getattr(getattr(master, "products", None), "source_effects", ())
+            if source_effects is None:
+                source_effects = ()
+            oracle_cutoff_date = str(
+                getattr(commensurability, "keeper_date_consolidated", "") or ""
+            ).strip()
+            checkpoint_proof_id = str(
+                getattr(
+                    getattr(commensurability, "checkpoint_proof", None),
+                    "proof_id",
+                    "",
+                )
+                or ""
+            ).strip()
             for event in events:
                 if not isinstance(event, Mapping):
                     continue
@@ -2141,6 +2268,11 @@ def _semantic_section_score(
                 )
                 terminal_evidence = _terminal_evidence_for_event_rows(
                     event_terminal_rows
+                )
+                source_effect_witnesses = _source_effect_witnesses_for_event(
+                    source_effects=source_effects,
+                    terminal_rows=event_terminal_rows,
+                    work_id=sid,
                 )
                 source_pathology_codes = _source_pathology_codes_for_event(
                     event,
@@ -2172,12 +2304,38 @@ def _semantic_section_score(
                             if ctsf_report is not None
                             else ()
                         ),
+                        source_effect_witnesses=source_effect_witnesses,
+                        oracle_cutoff_date=oracle_cutoff_date,
+                        oracle_checkpoint_proof_id=checkpoint_proof_id,
                         **terminal_evidence,
                     ),
                     events=(event,),
                 )
                 event_source_pathology_codes[id(event)] = source_pathology_codes
                 event_terminal_evidence[id(event)] = terminal_evidence
+                event_candidate_rule_ids[id(event)] = tuple(
+                    sorted(
+                        {
+                            rule_id
+                            for row in attribution_rows
+                            for rule_id in row.candidate_rule_ids
+                        }
+                    )
+                )
+                event_candidate_witness_refs[id(event)] = tuple(
+                    sorted(
+                        {
+                            witness_ref
+                            for row in attribution_rows
+                            for candidate in row.oracle_suspect_candidates
+                            for witness_ref in (
+                                f"effect:{candidate.effect_id}",
+                                f"source_provision:{candidate.source_provision_witness_id}",
+                                f"oracle_checkpoint:{candidate.checkpoint_proof_id}",
+                            )
+                        }
+                    )
+                )
                 event_attributions[id(event)] = (
                     tuple(sorted({row.cause.value for row in attribution_rows})),
                     sum((row.raw_edit_mass for row in attribution_rows), 0)
@@ -2190,6 +2348,8 @@ def _semantic_section_score(
                 for row in attribution_rows:
                     cause = row.cause.value
                     sv_attribution_cause_counts[cause] += 1
+                    for rule_id in row.candidate_rule_ids:
+                        sv_attribution_candidate_rule_counts[rule_id] += 1
                     sv_attribution_raw_edit_mass[cause] += row.raw_edit_mass
                     sv_attribution_cnf_edit_mass[cause] += row.cnf_edit_mass
         has_diff = (
@@ -2249,6 +2409,10 @@ def _semantic_section_score(
                             event=event,
                             comparison_disposition=comparison_disposition,
                             attribution=event_attributions.get(id(event), ((), None, None)),
+                            candidate_rule_ids=event_candidate_rule_ids.get(id(event), ()),
+                            candidate_witness_refs=event_candidate_witness_refs.get(
+                                id(event), ()
+                            ),
                             source_pathology_codes=event_source_pathology_codes.get(id(event), ()),
                             terminal_evidence=event_terminal_evidence.get(id(event)),
                         )
@@ -2307,6 +2471,7 @@ def _semantic_section_score(
         event_counts=event_counts,
         penalized_event_counts=penalized_event_counts,
         sv_attribution_cause_counts=sv_attribution_cause_counts,
+        sv_attribution_candidate_rule_counts=sv_attribution_candidate_rule_counts,
         sv_attribution_raw_edit_mass=sv_attribution_raw_edit_mass,
         sv_attribution_cnf_edit_mass=sv_attribution_cnf_edit_mass,
         amb_alternate_witnesses=tuple(amb_witnesses),
@@ -2539,6 +2704,7 @@ def _score_one(
         return sid, sim, "OK"
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
+    # lawvm-failloud: FI score tuple preserves the typed status/error witness.
     except Exception as e:
         from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
 
@@ -2644,6 +2810,7 @@ def _score_one_with_warning_summary(
         return sid, sim, "OK", lev_sim, warning_counts
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
+    # lawvm-failloud: semantic FI score tuple preserves the typed status/error witness.
     except Exception as e:
         from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
 
@@ -2844,6 +3011,7 @@ def fi_bench_unit_result(
         )
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
+    # lawvm-failloud: BenchUnitResult carries CRASH and the exception witness.
     except Exception as e:
         return BenchUnitResult(
             unit_id=sid,
@@ -2951,6 +3119,7 @@ def _section_score(
 
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
+    # lawvm-failloud: section score tuple preserves the typed status/error witness.
     except Exception as e:
         from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
 
@@ -3080,6 +3249,7 @@ def _section_score_with_warning_summary(
 
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
+    # lawvm-failloud: section score tuple preserves the typed status/error witness.
     except Exception as e:
         from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
 
@@ -4965,8 +5135,14 @@ def _diagnose_run(
             )
         except (NameError, TypeError, AttributeError):
             raise
-        except Exception:
-            rows.append((sid, sim, Counter(), "replay_error", proof))
+        except Exception as exc:
+            failure = BenchBoundaryFailure(
+                stage="diagnose_section_diff",
+                statute_id=sid,
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_bench_diagnose_section_diff_failed",
+            )
+            rows.append((sid, sim, Counter(), f"replay_error:{failure.detail}", proof))
             continue
 
         if oracle_absent:
@@ -5154,8 +5330,14 @@ def _warm_oracle(sids: list[str], *, force: bool = False) -> int:
     try:
         oracle_index = cs.oracle_path_index()
         missing = [s for s in sids if s not in oracle_index]
-    except (AttributeError, Exception):
+    except Exception as exc:
         # Fallback: check each statute individually (slow path)
+        failure = BenchBoundaryFailure(
+            stage="warm_oracle_index",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_bench_warm_oracle_index_failed",
+        )
+        print(f"  {json.dumps(failure.to_dict(), ensure_ascii=False)}", file=sys.stderr)
         missing = [s for s in sids if cs.read_oracle(s) is None]
 
     if not missing:
@@ -5171,8 +5353,14 @@ def _warm_oracle(sids: list[str], *, force: bool = False) -> int:
                 fetched += 1
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
-        except Exception:
-            pass
+        except Exception as exc:
+            failure = BenchBoundaryFailure(
+                stage="warm_oracle_refresh",
+                statute_id=sid,
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_bench_warm_oracle_refresh_failed",
+            )
+            print(f"  {json.dumps(failure.to_dict(), ensure_ascii=False)}", file=sys.stderr)
         if i % 20 == 0 or i == len(missing):
             print(f"    [{i}/{len(missing)}] {fetched} fetched")
 
@@ -5229,8 +5417,14 @@ def _warm_sources(sids: list[str]) -> int:
                 fetched += 1
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
-        except Exception:
-            pass
+        except Exception as exc:
+            failure = BenchBoundaryFailure(
+                stage="warm_source_refresh",
+                statute_id=sid,
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_bench_warm_source_refresh_failed",
+            )
+            print(f"  {json.dumps(failure.to_dict(), ensure_ascii=False)}", file=sys.stderr)
         if i % 20 == 0 or i == len(missing):
             print(f"    [{i}/{len(missing)}] {fetched} fetched")
 
@@ -5381,6 +5575,7 @@ def _all_pit_score_one_statute(sid: str) -> _AllPitStatuteResult:
                 sid=sid, snapshots=(), phase_status="ERROR:no-archive"
             )
         plans = plan_snapshots(archive, sid)
+    # lawvm-failloud: all-PIT result preserves the named phase-status witness.
     except Exception as exc:  # noqa: BLE001 — surface, don't crash the batch
         return _AllPitStatuteResult(sid=sid, snapshots=(), phase_status=f"ERROR:{exc}")
 
@@ -5408,6 +5603,7 @@ def _all_pit_score_one_statute(sid: str) -> _AllPitStatuteResult:
                 as_of=plan.as_of.isoformat(),
                 corpus=corpus,
             )
+        # lawvm-failloud: all-PIT snapshot preserves the named phase-status witness.
         except Exception as exc:  # noqa: BLE001
             snapshots.append(
                 _AllPitSnapshotResult(
@@ -5633,7 +5829,13 @@ def _show_all_pit_anchor_touch(sids: List[str], *, workers: int) -> None:
         try:
             attributions.append(attribute_statute(sid))
         except Exception as exc:  # noqa: BLE001 — surface, don't crash the batch
-            print(f"  {sid:12s}  ERROR: {exc}")
+            failure = BenchBoundaryFailure(
+                stage="anchor_touch_attribution",
+                statute_id=sid,
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_bench_anchor_touch_failed",
+            )
+            print(f"  {sid:12s}  ERROR: {failure.as_message()}")
     ok = [a for a in attributions if a.status == "OK"]
     hidden = [a for a in ok if a.has_hidden_mid_life_divergence]
     n_candidate = sum(len(a.candidate_bug_observations) for a in ok)

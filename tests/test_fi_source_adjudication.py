@@ -10,6 +10,7 @@ from lawvm.finland.source_adjudication import (
 )
 from lawvm.replay_adjudication import (
     OracleCheckpointCoverage,
+    OracleCheckpointGap,
     OracleCheckpointProof,
     OracleCommensurabilityStatus,
 )
@@ -185,6 +186,7 @@ def _valid_lineage() -> tuple[dict[str, object], ...]:
     return (
         {
             "sequence": 1,
+            "source_parent_id": "2015/147",
             "statute_id": "2015/147",
             "effective_date": "2015-02-01",
             "issue_date": "2015-01-01",
@@ -192,6 +194,7 @@ def _valid_lineage() -> tuple[dict[str, object], ...]:
         },
         {
             "sequence": 2,
+            "source_parent_id": "2015/147",
             "statute_id": "2024/1011",
             "effective_date": "2024-12-19",
             "issue_date": "2024-12-01",
@@ -266,6 +269,94 @@ def test_checkpoint_proof_rejects_nominal_head_not_at_lineage_boundary() -> None
         lineage=_valid_lineage(),
         selection_residuals=(),
     )
+    assert proof is not None
+    assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
+
+
+def test_checkpoint_proof_rejects_lineage_effect_after_legal_cutoff() -> None:
+    fields = _checkpoint_fields()
+    late = list(_valid_lineage())
+    late[1] = {**late[1], "effective_date": "2025-01-01"}
+    proof = build_oracle_checkpoint_proof(
+        **fields,
+        lineage=tuple(late),
+        selection_residuals=(),
+    )
+
+    assert proof is not None
+    assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
+    assert proof.gap_reasons == (OracleCheckpointGap.SELECTED_EFFECT_AFTER_CUTOFF,)
+    assert "checkpoint-gap:selected_effect_after_cutoff" in proof.evidence_refs
+
+
+def test_checkpoint_gap_classifies_known_newer_source_account() -> None:
+    fields = _checkpoint_fields()
+    late = list(_valid_lineage())
+    late[1] = {**late[1], "effective_date": "2025-01-01"}
+    proof = build_oracle_checkpoint_proof(
+        **fields,
+        lineage=tuple(late),
+        selection_residuals=(),
+    )
+
+    assert proof is not None
+    row = classify_oracle_commensurability(
+        **{key: fields[key] for key in fields if key != "observed_manifestation_digest"},
+        checkpoint_proof=proof,
+    )
+    assert row.status is OracleCommensurabilityStatus.SV_ORACLE_NEWER
+    assert "effective date after" in row.reason
+
+
+def test_checkpoint_proof_rejects_malformed_lineage_date() -> None:
+    fields = _checkpoint_fields()
+    malformed = list(_valid_lineage())
+    malformed[0] = {**malformed[0], "issue_date": "not-a-date"}
+    proof = build_oracle_checkpoint_proof(
+        **fields,
+        lineage=tuple(malformed),
+        selection_residuals=(),
+    )
+
+    assert proof is not None
+    assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
+
+
+def test_checkpoint_account_digests_bind_root_and_cutoff() -> None:
+    first = _checkpoint_fields()
+    second = {**first, "work_id": "2016/148", "included_amendment_root": "2016/148"}
+    second_lineage = tuple(
+        {**row, "source_parent_id": "2016/148"} for row in _valid_lineage()
+    )
+    first_proof = build_oracle_checkpoint_proof(
+        **first,
+        lineage=_valid_lineage(),
+        selection_residuals=(),
+    )
+    second_proof = build_oracle_checkpoint_proof(
+        **second,
+        lineage=second_lineage,
+        selection_residuals=(),
+    )
+
+    assert first_proof is not None and second_proof is not None
+    assert first_proof.coverage is OracleCheckpointCoverage.COMPLETE
+    assert second_proof.coverage is OracleCheckpointCoverage.COMPLETE
+    assert first_proof.replay_account_digest != second_proof.replay_account_digest
+    assert first_proof.selection_account_digest != second_proof.selection_account_digest
+    assert "included-root:2015/147" in first_proof.evidence_refs
+
+
+def test_checkpoint_proof_rejects_lineage_from_another_source_root() -> None:
+    fields = _checkpoint_fields()
+    foreign = list(_valid_lineage())
+    foreign[0] = {**foreign[0], "source_parent_id": "2016/148"}
+    proof = build_oracle_checkpoint_proof(
+        **fields,
+        lineage=tuple(foreign),
+        selection_residuals=(),
+    )
+
     assert proof is not None
     assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
 

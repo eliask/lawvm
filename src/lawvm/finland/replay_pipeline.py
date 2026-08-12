@@ -12,12 +12,20 @@ if TYPE_CHECKING:
     from lawvm.finland.ops import ResolvedOp
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossierResult,
+    )
+    from lawvm.finland.fi_s2_member_account import FiS2MemberSlotScopeAccount
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalCommitResult,
         FiPilotMainFoldPublicationResult,
     )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
+        FiPromotionApplyTerminalResidual,
+    )
+    from lawvm.finland.ordinary_apply_subject_crosswalk import (
+        FiOrdinaryApplySubjectCrosswalkRejection,
     )
     from lawvm.finland.replay_request import FiPilotReplayEvidenceInputs
 
@@ -59,6 +67,7 @@ from lawvm.finland.future_repeal_prescan import (
     PreScanRepealTargetsSinks,
 )
 from lawvm.finland.helpers import _fi_label_postprocessor, _parse_iso_date
+from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
@@ -80,6 +89,7 @@ from lawvm.finland.expression_lane import (
     FinlandExpressionSourcePair,
     require_expression_source_reader,
 )
+from lawvm.finland.source_normalize import SourceNormalizationProfile
 from lawvm.finland.statute_id import (
     bind_fi_base_work_identity,
     engine_statute_id,
@@ -186,10 +196,18 @@ class ReplaySignalBuffers:
     source_group_binding_results: list[
         "StageResult[tuple[FiSourceGroupBinding, ...]]"
     ]
+    ordinary_candidate_dossiers: list["FiOrdinaryCandidateDossierResult"]
+    fi_s2_member_accounts: list["FiS2MemberSlotScopeAccount"]
     source_witness_projections: list["FiSourceWitnessProjection"]
     pilot_local_transition_commits: list["FiPilotLocalCommitResult"]
     pilot_main_fold_publications: list["FiPilotMainFoldPublicationResult"]
     promotion_apply_occurrences: list["FiPromotionApplyOccurrence"]
+    ordinary_apply_subject_crosswalk_rejections: list[
+        "FiOrdinaryApplySubjectCrosswalkRejection"
+    ]
+    promotion_apply_terminal_residuals: list[
+        "FiPromotionApplyTerminalResidual"
+    ]
 
     @classmethod
     def empty(cls) -> "ReplaySignalBuffers":
@@ -213,10 +231,14 @@ class ReplaySignalBuffers:
             restructure_plans=[],
             canonical_op_stages=[],
             source_group_binding_results=[],
+            ordinary_candidate_dossiers=[],
+            fi_s2_member_accounts=[],
             source_witness_projections=[],
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],
             promotion_apply_occurrences=[],
+            ordinary_apply_subject_crosswalk_rejections=[],
+            promotion_apply_terminal_residuals=[],
         )
 
     @classmethod
@@ -241,6 +263,12 @@ class ReplaySignalBuffers:
         ] = None,
         promotion_apply_occurrences_out: Optional[
             List["FiPromotionApplyOccurrence"]
+        ] = None,
+        ordinary_apply_subject_crosswalk_rejections_out: Optional[
+            List["FiOrdinaryApplySubjectCrosswalkRejection"]
+        ] = None,
+        promotion_apply_terminal_residuals_out: Optional[
+            List["FiPromotionApplyTerminalResidual"]
         ] = None,
     ) -> "ReplaySignalBuffers":
         """Build buffers backed by legacy out-parameter lists where provided."""
@@ -285,6 +313,8 @@ class ReplaySignalBuffers:
             # assembly, so this buffer must never alias a caller-owned sink.
             canonical_op_stages=[],
             source_group_binding_results=[],
+            ordinary_candidate_dossiers=[],
+            fi_s2_member_accounts=[],
             source_witness_projections=(
                 source_witness_projections_out
                 if source_witness_projections_out is not None
@@ -295,6 +325,16 @@ class ReplaySignalBuffers:
             promotion_apply_occurrences=(
                 promotion_apply_occurrences_out
                 if promotion_apply_occurrences_out is not None
+                else []
+            ),
+            ordinary_apply_subject_crosswalk_rejections=(
+                ordinary_apply_subject_crosswalk_rejections_out
+                if ordinary_apply_subject_crosswalk_rejections_out is not None
+                else []
+            ),
+            promotion_apply_terminal_residuals=(
+                promotion_apply_terminal_residuals_out
+                if promotion_apply_terminal_residuals_out is not None
                 else []
             ),
         )
@@ -316,8 +356,20 @@ class ReplaySignalBuffers:
         source_group_binding_results_out: Optional[
             List["StageResult[tuple[FiSourceGroupBinding, ...]]"]
         ] = None,
+        ordinary_candidate_dossiers_out: Optional[
+            List["FiOrdinaryCandidateDossierResult"]
+        ] = None,
+        fi_s2_member_accounts_out: Optional[
+            List["FiS2MemberSlotScopeAccount"]
+        ] = None,
         promotion_apply_occurrences_out: Optional[
             List["FiPromotionApplyOccurrence"]
+        ] = None,
+        ordinary_apply_subject_crosswalk_rejections_out: Optional[
+            List["FiOrdinaryApplySubjectCrosswalkRejection"]
+        ] = None,
+        promotion_apply_terminal_residuals_out: Optional[
+            List["FiPromotionApplyTerminalResidual"]
         ] = None,
     ) -> ProcessAmendmentSinks:
         return ProcessAmendmentSinks(
@@ -339,6 +391,16 @@ class ReplaySignalBuffers:
             restructure_plans_out=self.restructure_plans,
             canonical_op_stages_out=self.canonical_op_stages,
             source_group_binding_results_out=source_group_binding_results_out,
+            ordinary_candidate_dossiers_out=(
+                ordinary_candidate_dossiers_out
+                if ordinary_candidate_dossiers_out is not None
+                else None
+            ),
+            fi_s2_member_accounts_out=(
+                fi_s2_member_accounts_out
+                if fi_s2_member_accounts_out is not None
+                else self.fi_s2_member_accounts
+            ),
             source_witness_projections_out=self.source_witness_projections,
             pilot_local_transition_commits_out=(
                 pilot_local_transition_commits_out
@@ -350,6 +412,16 @@ class ReplaySignalBuffers:
                 promotion_apply_occurrences_out
                 if promotion_apply_occurrences_out is not None
                 else self.promotion_apply_occurrences
+            ),
+            ordinary_apply_subject_crosswalk_rejections_out=(
+                ordinary_apply_subject_crosswalk_rejections_out
+                if ordinary_apply_subject_crosswalk_rejections_out is not None
+                else self.ordinary_apply_subject_crosswalk_rejections
+            ),
+            promotion_apply_terminal_residuals_out=(
+                promotion_apply_terminal_residuals_out
+                if promotion_apply_terminal_residuals_out is not None
+                else self.promotion_apply_terminal_residuals
             ),
         )
 
@@ -557,10 +629,16 @@ def prepare_replay_plan(
         label_postprocessor = _sv_label_postprocessor_for_expression_lane(
             expression_lane, label_postprocessor
         )
+        normalization_profile = (
+            SourceNormalizationProfile.EXPRESSION_PAYLOAD
+            if expression_lane.payload_language is not FinlandExpressionLanguage.FI
+            else SourceNormalizationProfile.NATIVE_FINLEX
+        )
         ctx = StatuteContext.from_xml_with_body_source(
             metadata_xml_bytes=orig_bytes,
             body_xml_bytes=payload_body_bytes,
             label_postprocessor=label_postprocessor,
+            normalization_profile=normalization_profile,
         )
     else:
         ctx = StatuteContext.from_xml(orig_bytes, label_postprocessor)
@@ -650,6 +728,12 @@ def prepare_replay_plan(
             parent_id,
             corpus=corpus,
             lang=expression_language,
+            # The paired lane's FI expression owns the johtolause and its
+            # effective-date authority; the payload language is only the
+            # selected body manifestation.  Keep that ownership explicit at
+            # the source/adjudication seam instead of asking the SV body to
+            # re-derive Finnish commencement semantics.
+            effective_date_language=expression_lane.operation_language.value,
         )
     return ReplayPlan(
         parent_id=parent_id,
@@ -951,6 +1035,12 @@ def execute_replay_plan(
     promotion_apply_occurrences_out: Optional[
         List["FiPromotionApplyOccurrence"]
     ] = None,
+    ordinary_apply_subject_crosswalk_rejections_out: Optional[
+        List["FiOrdinaryApplySubjectCrosswalkRejection"]
+    ] = None,
+    promotion_apply_terminal_residuals_out: Optional[
+        List["FiPromotionApplyTerminalResidual"]
+    ] = None,
     strict_profile: Any = None,
     logger: Any = None,
     checkpoint_callback: Optional[ReplayCheckpointCallback] = None,
@@ -958,6 +1048,8 @@ def execute_replay_plan(
     signal_buffers: Optional[ReplaySignalBuffers] = None,
     pilot_evidence_inputs: Optional["FiPilotReplayEvidenceInputs"] = None,
     capture_source_group_bindings: bool = False,
+    capture_ordinary_candidate_dossiers: bool = False,
+    capture_fi_s2_member_accounts: bool = False,
 ) -> ReplayState:
     """Execute the replay fold for a prepared plan."""
     state = plan.initial_state
@@ -976,6 +1068,12 @@ def execute_replay_plan(
         temporal_events_out=temporal_events_out,
         source_witness_projections_out=source_witness_projections_out,
         promotion_apply_occurrences_out=promotion_apply_occurrences_out,
+        ordinary_apply_subject_crosswalk_rejections_out=(
+            ordinary_apply_subject_crosswalk_rejections_out
+        ),
+        promotion_apply_terminal_residuals_out=(
+            promotion_apply_terminal_residuals_out
+        ),
         restructure_plans_out=restructure_plans_out,
     )
     signals.findings.extend(
@@ -1223,8 +1321,24 @@ def execute_replay_plan(
                     if capture_source_group_bindings
                     else None
                 ),
+                ordinary_candidate_dossiers_out=(
+                    signals.ordinary_candidate_dossiers
+                    if capture_ordinary_candidate_dossiers
+                    else None
+                ),
+                fi_s2_member_accounts_out=(
+                    signals.fi_s2_member_accounts
+                    if capture_fi_s2_member_accounts
+                    else None
+                ),
                 promotion_apply_occurrences_out=(
                     signals.promotion_apply_occurrences
+                ),
+                ordinary_apply_subject_crosswalk_rejections_out=(
+                    signals.ordinary_apply_subject_crosswalk_rejections
+                ),
+                promotion_apply_terminal_residuals_out=(
+                    signals.promotion_apply_terminal_residuals
                 ),
             ),
         )

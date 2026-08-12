@@ -13,9 +13,10 @@ from __future__ import annotations
 import sqlite3
 from typing import Protocol, runtime_checkable
 
-from lxml import etree
+from lxml.etree import XMLSyntaxError
 
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.corpus_store import CorpusArchiveMissingError
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.language import (
@@ -34,8 +35,8 @@ class _ExpressionSourceReader(Protocol):
 
 def _normalized_doc_title(source: bytes) -> str | None:
     try:
-        root = etree.fromstring(source)
-    except etree.XMLSyntaxError:
+        root = parse_corpus_xml(source)
+    except XMLSyntaxError:
         return None
     title = root.find(".//{*}docTitle")
     if title is None:

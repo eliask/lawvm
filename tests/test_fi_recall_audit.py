@@ -17,6 +17,8 @@ from lawvm.tools.recall_audit import (
     CLASS_NAME_HEAD,
     CLASS_TREATY,
     ProxyReport,
+    RecallAuditStoreError,
+    _statute_sample,
     run_gold,
     run_proxy,
     sweep_candidates,
@@ -160,6 +162,33 @@ def test_proxy_reader_error_is_fail_loud_not_silent() -> None:
     assert report.statutes_with_body == 0
     assert len(report.errored) == 1
     assert "boom" in report.errored[0][1]
+    assert len(report.failures) == 1
+    assert report.failures[0].rule_id == "fi_recall_audit_body_read_failed"
+    assert report.failures[0].phase == "acquisition"
+
+
+def test_proxy_scan_error_is_typed(monkeypatch) -> None:
+    import lawvm.tools.recall_audit as mod
+
+    monkeypatch.setattr(mod, "decode_body_text", lambda _body: (_ for _ in ()).throw(RuntimeError("decode boom")))
+    report = run_proxy(["x/1"], lambda _sid: _body("(1/2020)"))
+
+    assert len(report.failures) == 1
+    failure = report.failures[0]
+    assert failure.rule_id == "fi_recall_audit_scan_failed"
+    assert failure.phase == "extraction"
+    assert "decode boom" in failure.detail
+
+
+def test_statute_sample_failure_is_typed() -> None:
+    class _BrokenStore:
+        def list_statute_ids(self):
+            raise OSError("index unavailable")
+
+    with pytest.raises(RecallAuditStoreError) as caught:
+        _statute_sample(_BrokenStore(), 10)
+    assert caught.value.rule_id == "fi_recall_audit_statute_enumeration_failed"
+    assert "index unavailable" in caught.value.detail
 
 
 def test_proxy_uncaptured_cap_respected() -> None:

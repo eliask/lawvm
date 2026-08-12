@@ -45,6 +45,33 @@ from lawvm.tools.reconcile import reconcile_provision
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class ReconcileSweepFailure:
+    """Bounded witness for one reconcile sweep boundary failure."""
+
+    statute_id: str
+    stage: str
+    detail: str
+    locator: str = ""
+    rule_id: str = "lawvm_reconcile_sweep_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "locator", self.locator[:200])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "statute_id": self.statute_id,
+            "stage": self.stage,
+            "detail": self.detail,
+            "locator": self.locator,
+        }
+
+
 @dataclass
 class StatuteSweepResult:
     statute_id: str
@@ -53,6 +80,7 @@ class StatuteSweepResult:
     sections_checked: int = 0
     diverging: list[dict[str, Any]] = field(default_factory=list)
     replay_error: str = ""  # non-empty => data_defect (replay could not run)
+    failures: list[ReconcileSweepFailure] = field(default_factory=list)
 
     @property
     def divergence_count(self) -> int:
@@ -168,7 +196,14 @@ def reconcile_statute(
             ),
         )
     except Exception as exc:  # replay could not run => structural data defect
-        res.replay_error = f"{type(exc).__name__}: {str(exc)[:160]}"
+        failure = ReconcileSweepFailure(
+            statute_id=statute_id,
+            stage="replay_statute",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_reconcile_sweep_replay_failed",
+        )
+        res.failures.append(failure)
+        res.replay_error = failure.detail
         return res
 
     addrs = [str(a) for a in replayed.timelines]
@@ -198,6 +233,14 @@ def _reconcile_sections(
             )
         except Exception as exc:
             res.sections_checked += 1
+            failure = ReconcileSweepFailure(
+                statute_id=statute_id,
+                stage="reconcile_section",
+                detail=f"{type(exc).__name__}: {exc}",
+                locator=addr_str,
+                rule_id="lawvm_reconcile_sweep_section_failed",
+            )
+            res.failures.append(failure)
             res.diverging.append(
                 {
                     "statute_id": statute_id,
@@ -205,7 +248,8 @@ def _reconcile_sections(
                     "verdict": "ERROR",
                     "divergence_class": "data_defect",
                     "agree_ratio": 0.0,
-                    "detail": f"{type(exc).__name__}: {str(exc)[:160]}",
+                    "detail": failure.detail,
+                    "failure": failure.to_dict(),
                 }
             )
             continue

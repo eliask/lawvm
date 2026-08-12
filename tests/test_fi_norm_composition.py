@@ -27,6 +27,8 @@ The edge is sourced from the construction's ``attached_core_index`` /
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from lawvm.finland.legal_surface.bundle import build_surface_bundle
 from lawvm.finland.legal_surface.graph_build import build_legal_surface_graph
 from lawvm.finland.legal_surface.norm_composition import (
@@ -35,6 +37,7 @@ from lawvm.finland.legal_surface.norm_composition import (
     ATTACHMENT_RESOLVED_BY_CHAPEAU,
     ATTACHMENT_RESOLVED_BY_FOREST_SEGMENT,
     ATTACHMENT_RESOLVED_BY_PROVISION_REF,
+    CLAUSE_INDEX_FAILURE,
     EDGE_CONDITION_ATTACHES,
     EDGE_EXCEPTION_EXCEPTS,
     NO_CORE_IN_SENTENCE,
@@ -291,6 +294,49 @@ def test_pass_declares_its_kinds() -> None:
     assert set(pass_.emits_edge_kinds) == _NORM_KINDS
     assert "exception_condition_cue" in pass_.reads_node_kinds
     assert "deontic_core" in pass_.reads_node_kinds
+
+
+def test_clause_partition_failure_retains_typed_cue_residual(monkeypatch) -> None:
+    """Production pass path records a residual instead of silently dropping cues."""
+    bundle = build_surface_bundle(_XML, "999/2025")
+    graph = _build()
+    bundle = replace(
+        bundle,
+        units=tuple(replace(unit, clause_index=None) for unit in bundle.units),
+    )
+    (pass_,) = condition_attachment_passes(bundle)
+
+    def _fail(*args, **kwargs):
+        raise ValueError("synthetic clause-index failure")
+
+    monkeypatch.setattr(
+        "lawvm.finland.legal_surface.norm_composition.build_clause_index", _fail
+    )
+    assert pass_.run(graph) == ()
+    assert pass_.unattached
+    assert {row.reason for row in pass_.unattached} == {CLAUSE_INDEX_FAILURE}
+    assert all(row.cue_char_end > row.cue_char_start for row in pass_.unattached)
+
+
+def test_forest_assembly_failure_retains_typed_cue_residual(monkeypatch) -> None:
+    bundle = build_surface_bundle(_XML, "999/2025")
+    bundle = replace(
+        bundle,
+        units=tuple(replace(unit, clause_index=None) for unit in bundle.units),
+    )
+    graph = _build()
+    (pass_,) = forest_structural_attachment_passes(bundle)
+
+    def _fail(*args, **kwargs):
+        raise ValueError("synthetic forest failure")
+
+    monkeypatch.setattr(
+        "lawvm.finland.legal_surface.norm_composition.assemble_source_syntax_graph_for_unit",
+        _fail,
+    )
+    assert pass_.run(graph) == ()
+    assert pass_.unattached
+    assert {row.reason for row in pass_.unattached} == {"forest_assembly_failure"}
 
 
 # ─────────────────────────────────────────────────────────────────────────────

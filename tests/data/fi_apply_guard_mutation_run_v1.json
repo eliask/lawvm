@@ -1,0 +1,128 @@
+{
+  "authority": "observation_only",
+  "baseline": {
+    "selectors": [
+      "tests/test_fi_apply_guard_mutation_witness.py::test_granularity_guard_witness",
+      "tests/test_fi_apply_guard_mutation_witness.py::test_payload_smuggling_guard_witness",
+      "tests/test_fi_apply_guard_mutation_witness.py::test_unstated_migration_guard_witness"
+    ],
+    "status": "passed"
+  },
+  "designated_status_counts": {
+    "infrastructure_error": 0,
+    "killed": 3,
+    "survived": 0
+  },
+  "kernel": "src/lawvm/finland/apply_op_closure_sweeps.py",
+  "kernel_source_sha256": "6bc4a81f8561d2d41f484aaf13d5b4e0a977d7f2dd3fbeb9eea39e006300aeea",
+  "manual_frontier_rows": [],
+  "mutant_count": 3,
+  "mutants": [
+    {
+      "designated_kill": true,
+      "designated_selector": "tests/test_fi_apply_guard_mutation_witness.py::test_granularity_guard_witness",
+      "killed_by": [
+        "tests/test_fi_apply_guard_mutation_witness.py::test_granularity_guard_witness"
+      ],
+      "meaning": "suppress the strict granularity-escalation finding",
+      "mutant_id": "fi_apply_granularity_guard_suppression",
+      "source_sha256": "e57666c017b37241461b2a249b189d7ba265305164760306390289370e156b42",
+      "uniquely_killed": true,
+      "witnesses": [
+        {
+          "exit_code": 1,
+          "selector": "tests/test_fi_apply_guard_mutation_witness.py::test_granularity_guard_witness",
+          "status": "killed",
+          "stderr_tail": "",
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: a descendant op resolved to its bare host unit did not surface APPLY.GRANULARITY_ESCALATION_AT_OP from the strict production gate\n    assert []\n<repo>/tests/test_fi_guard_liveness.py:4108: AssertionError: a descendant op resolved to its bare host unit did not surface APPLY.GRANULARITY_ESCALATION_AT_OP from the strict production gate\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_apply_guard_mutation_witness.py::test_granularity_guard_witness - AssertionError: a descendant op resolved to its bare host unit did not surface APPLY.GRANULARITY_...\n1 failed in 1.18s\n"
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_apply_guard_mutation_witness.py::test_payload_smuggling_guard_witness",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_apply_guard_mutation_witness.py::test_unstated_migration_guard_witness",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        }
+      ]
+    },
+    {
+      "designated_kill": true,
+      "designated_selector": "tests/test_fi_apply_guard_mutation_witness.py::test_payload_smuggling_guard_witness",
+      "killed_by": [
+        "tests/test_fi_apply_guard_mutation_witness.py::test_payload_smuggling_guard_witness"
+      ],
+      "meaning": "suppress the parent-container payload-smuggling finding",
+      "mutant_id": "fi_apply_payload_smuggling_guard_suppression",
+      "source_sha256": "2d43207b1e6f2da218de4651b799b14819d6ddd71ef3ed1d00788643711b76d7",
+      "uniquely_killed": true,
+      "witnesses": [
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_apply_guard_mutation_witness.py::test_granularity_guard_witness",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 1,
+          "selector": "tests/test_fi_apply_guard_mutation_witness.py::test_payload_smuggling_guard_witness",
+          "status": "killed",
+          "stderr_tail": "",
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: a descendant-claiming op resolved to its bare host unit did not record APPLY.PAYLOAD_SMUGGLING_AT_OP from the production sweep\n    assert []\n<repo>/tests/test_fi_guard_liveness.py:4142: AssertionError: a descendant-claiming op resolved to its bare host unit did not record APPLY.PAYLOAD_SMUGGLING_AT_OP from the production sweep\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_apply_guard_mutation_witness.py::test_payload_smuggling_guard_witness - AssertionError: a descendant-claiming op resolved to its bare host unit did not record APPL...\n1 failed in 1.12s\n"
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_apply_guard_mutation_witness.py::test_unstated_migration_guard_witness",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        }
+      ]
+    },
+    {
+      "designated_kill": true,
+      "designated_selector": "tests/test_fi_apply_guard_mutation_witness.py::test_unstated_migration_guard_witness",
+      "killed_by": [
+        "tests/test_fi_apply_guard_mutation_witness.py::test_unstated_migration_guard_witness"
+      ],
+      "meaning": "suppress the unbacked nominal-to-resolved address migration finding",
+      "mutant_id": "fi_apply_unstated_migration_guard_suppression",
+      "source_sha256": "646377a2dd9f86e9958589f01c12c6644bdd617ed01e273262cb81731e58a3dc",
+      "uniquely_killed": true,
+      "witnesses": [
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_apply_guard_mutation_witness.py::test_granularity_guard_witness",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_apply_guard_mutation_witness.py::test_payload_smuggling_guard_witness",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 1,
+          "selector": "tests/test_fi_apply_guard_mutation_witness.py::test_unstated_migration_guard_witness",
+          "status": "killed",
+          "stderr_tail": "",
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: an unbacked nominal->resolved address-key delta did not record APPLY.UNSTATED_MIGRATION_AT_OP from the production sweep\n    assert []\n<repo>/tests/test_fi_guard_liveness.py:4168: AssertionError: an unbacked nominal->resolved address-key delta did not record APPLY.UNSTATED_MIGRATION_AT_OP from the production sweep\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_apply_guard_mutation_witness.py::test_unstated_migration_guard_witness - AssertionError: an unbacked nominal->resolved address-key delta did not record APPLY.UNSTA...\n1 failed in 1.08s\n"
+        }
+      ]
+    }
+  ],
+  "schema_id": "lawvm.fi.apply_guard_semantic_mutation_run",
+  "schema_version": 1,
+  "unique_kill_count": 3,
+  "unique_kill_status": "measured"
+}

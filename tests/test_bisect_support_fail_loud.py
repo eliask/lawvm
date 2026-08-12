@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+from lawvm.tools import bisect_support
+
+
+def test_bisect_batch_failure_is_retained_on_section_row(monkeypatch) -> None:
+    import lawvm.finland.corpus as corpus_module
+    import lawvm.tools.bisect_section as bisect_section_module
+
+    def fail_corpus() -> object:
+        raise RuntimeError("corpus unavailable")
+
+    def fail_batch(*_args: object, **_kwargs: object) -> object:
+        raise ValueError("batch unavailable")
+
+    monkeypatch.setattr(corpus_module, "get_corpus", fail_corpus)
+    monkeypatch.setattr(corpus_module, "get_ground_truth_tree", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(bisect_section_module, "build_bisect_bundles_batch", fail_batch)
+    monkeypatch.setattr(
+        bisect_section_module,
+        "build_bisect_bundle",
+        lambda *_args, **_kwargs: {
+            "baseline_score": 0.5,
+            "first_bad_source": "",
+            "first_drop_source": "",
+            "worst_drops": [],
+        },
+    )
+
+    rows = bisect_support._section_bisect_support(
+        "2024/1",
+        "legal_pit",
+        [
+            {
+                "section": "section:1",
+                "diagnosis": "REPLAY_EXTRA",
+                "blame_source": "",
+                "replay_text": "replay",
+                "oracle_text": "oracle",
+            }
+        ],
+        oracle_root=None,
+    )
+
+    assert len(rows) == 1
+    failures = rows[0]["bisect_boundary_failures"]
+    assert [item["stage"] for item in failures] == [
+        "corpus_acquisition",
+        "bisect_bundle_batch",
+    ]
+    assert failures[0]["rule_id"] == "evidence.bisect_corpus_acquisition_failed"
+    assert failures[0]["detail"] == "RuntimeError: corpus unavailable"
+
+
+def test_bisect_failure_carrier_bounds_detail() -> None:
+    failure = bisect_support.BisectSupportFailure(
+        stage="batch",
+        statute_id="2024/1",
+        detail="x" * 800,
+    )
+
+    assert len(failure.detail) <= 400
+    assert failure.as_record()["statute_id"] == "2024/1"

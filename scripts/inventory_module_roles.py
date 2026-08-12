@@ -10,7 +10,7 @@ WHAT IT DERIVES
 For every module under ``src/lawvm/`` it computes:
 
   * ``reachable_from_entrypoint`` — is the module reachable, over the import graph,
-    by a BFS from the five real ``[project.scripts]`` entrypoints (read from
+    by a BFS from the canonical ``[project.scripts]`` entrypoints (read from
     ``pyproject.toml`` at scan time, never hardcoded, so a removed entrypoint
     cannot silently shrink the live set)?
   * ``importer_kind`` — the strongest edge that reaches it:

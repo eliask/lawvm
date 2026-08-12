@@ -1539,6 +1539,246 @@ class FiniteSelectionBoundary:
         }
 
 
+class SelectionPartitionResidualCode(StrEnum):
+    """Typed failures retained by the finite partition adapter."""
+
+    UNRESOLVED_BOUNDARY = "selection_partition_unresolved_boundary"
+    BOUNDARY_AXIS_MISMATCH = "selection_partition_boundary_axis_mismatch"
+    BOUNDARY_OUTSIDE_HORIZON = "selection_partition_boundary_outside_horizon"
+    DUPLICATE_BOUNDARY = "selection_partition_duplicate_boundary"
+
+
+@dataclass(frozen=True, slots=True)
+class SelectionPartitionResidual:
+    """One unresolved or malformed boundary witness.
+
+    A residual belongs to the partition seam, not to a candidate result.  It
+    is therefore carried before cell enumeration and can block derivation
+    without being converted into a guessed interval or a selector status.
+    """
+
+    code: SelectionPartitionResidualCode
+    subject: str
+    detail: str
+    axis: str
+    blocking: bool = True
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not SelectionPartitionResidualCode:
+            raise TypeError("partition residual code must be SelectionPartitionResidualCode")
+        object.__setattr__(self, "subject", _finite_token(self.subject, "partition residual.subject"))
+        object.__setattr__(self, "detail", _finite_token(self.detail, "partition residual.detail"))
+        object.__setattr__(self, "axis", _finite_token(self.axis, "partition residual.axis"))
+        if self.axis not in {"effect", "account"}:
+            raise FiniteSelectionError("partition residual axis must be 'effect' or 'account'")
+        if type(self.blocking) is not bool:
+            raise TypeError("partition residual blocking must be bool")
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.selection_partition_residual.internal.v1",
+            "code": self.code.value,
+            "subject": self.subject,
+            "detail": self.detail,
+            "axis": self.axis,
+            "blocking": self.blocking,
+        }
+
+    @property
+    def residual_id(self) -> str:
+        return leaf_hash("selection_partition_residual", self.to_canonical_dict())
+
+
+class SelectionPartitionError(FiniteSelectionError):
+    """A partition cannot be derived while blocking residuals remain."""
+
+    def __init__(self, residuals: tuple[SelectionPartitionResidual, ...]) -> None:
+        if not residuals or any(type(item) is not SelectionPartitionResidual for item in residuals):
+            raise TypeError("partition error requires typed residuals")
+        self.residuals = tuple(sorted(residuals, key=lambda item: item.residual_id))
+        residual_ids = ", ".join(item.residual_id for item in self.residuals)
+        super().__init__(f"finite selection partition is unresolved: {residual_ids}")
+
+
+@dataclass(frozen=True, slots=True)
+class SelectionPartitionInput:
+    """Typed owner input for one finite effect or account partition.
+
+    The old selector accepted boundary tokens directly.  This adapter keeps
+    every boundary attached to its typed owner and retains unresolved boundary
+    residuals before any intervals are enumerated.  It is an evidence seam:
+    it neither interprets source text nor grants selection/replay authority.
+    """
+
+    axis: str
+    horizon: FiniteSelectionInterval
+    intervals: tuple[FiniteSelectionInterval, ...] = ()
+    boundaries: tuple[FiniteSelectionBoundary, ...] = ()
+    residuals: tuple[SelectionPartitionResidual, ...] = ()
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "axis", _finite_token(self.axis, "partition.axis"))
+        if self.axis not in {"effect", "account"}:
+            raise FiniteSelectionError("partition axis must be 'effect' or 'account'")
+        if type(self.horizon) is not FiniteSelectionInterval:
+            raise TypeError("partition horizon must be exactly FiniteSelectionInterval")
+        if self.horizon.end is None:
+            raise FiniteSelectionError("partition horizon must be closed")
+        if type(self.intervals) is not tuple:
+            raise TypeError("partition intervals must be tuple[FiniteSelectionInterval, ...]")
+        if any(type(item) is not FiniteSelectionInterval for item in self.intervals):
+            raise TypeError("partition intervals must contain FiniteSelectionInterval values")
+        if type(self.boundaries) is not tuple:
+            raise TypeError("partition boundaries must be tuple[FiniteSelectionBoundary, ...]")
+        if any(type(item) is not FiniteSelectionBoundary for item in self.boundaries):
+            raise TypeError("partition boundaries must contain FiniteSelectionBoundary values")
+        if type(self.residuals) is not tuple:
+            raise TypeError("partition residuals must be tuple[SelectionPartitionResidual, ...]")
+        if any(type(item) is not SelectionPartitionResidual for item in self.residuals):
+            raise TypeError("partition residuals must contain SelectionPartitionResidual values")
+        if any(item.axis != self.axis for item in self.residuals):
+            raise FiniteSelectionError("partition residual axis differs from partition axis")
+        object.__setattr__(
+            self,
+            "intervals",
+            tuple(
+                sorted(
+                    self.intervals,
+                    key=lambda item: (
+                        item.start,
+                        item.end is None,
+                        item.end or "",
+                    ),
+                )
+            ),
+        )
+        object.__setattr__(
+            self,
+            "boundaries",
+            tuple(sorted(self.boundaries, key=lambda item: (item.axis, item.token, item.owner_ref))),
+        )
+        object.__setattr__(
+            self,
+            "residuals",
+            tuple(sorted(self.residuals, key=lambda item: item.residual_id)),
+        )
+
+    @property
+    def boundary_residuals(self) -> tuple[SelectionPartitionResidual, ...]:
+        """Derive only deterministic boundary-accounting residuals."""
+
+        derived: list[SelectionPartitionResidual] = []
+        seen_ids: set[str] = set()
+        horizon_end = self.horizon.end
+        if horizon_end is None:
+            raise FiniteSelectionError("partition horizon must be closed")
+        for boundary in self.boundaries:
+            if boundary.axis != self.axis:
+                derived.append(
+                    SelectionPartitionResidual(
+                        code=SelectionPartitionResidualCode.BOUNDARY_AXIS_MISMATCH,
+                        subject=boundary.boundary_id,
+                        detail=(
+                            f"boundary axis {boundary.axis!r} cannot populate "
+                            f"{self.axis!r} partition"
+                        ),
+                        axis=self.axis,
+                    )
+                )
+                continue
+            if boundary.boundary_id in seen_ids:
+                derived.append(
+                    SelectionPartitionResidual(
+                        code=SelectionPartitionResidualCode.DUPLICATE_BOUNDARY,
+                        subject=boundary.boundary_id,
+                        detail="the same typed boundary owner was supplied more than once",
+                        axis=self.axis,
+                    )
+                )
+                continue
+            seen_ids.add(boundary.boundary_id)
+            if boundary.token < self.horizon.start or boundary.token > horizon_end:
+                derived.append(
+                    SelectionPartitionResidual(
+                        code=SelectionPartitionResidualCode.BOUNDARY_OUTSIDE_HORIZON,
+                        subject=boundary.boundary_id,
+                        detail=(
+                            f"boundary token {boundary.token!r} lies outside the "
+                            f"closed horizon {self.horizon.to_canonical()!r}"
+                        ),
+                        axis=self.axis,
+                    )
+                )
+        return tuple(sorted(derived, key=lambda item: item.residual_id))
+
+    @property
+    def all_residuals(self) -> tuple[SelectionPartitionResidual, ...]:
+        """Complete deterministic residual population for this input."""
+
+        return tuple(
+            sorted(
+                (*self.residuals, *self.boundary_residuals),
+                key=lambda item: item.residual_id,
+            )
+        )
+
+    @property
+    def blocking_residuals(self) -> tuple[SelectionPartitionResidual, ...]:
+        return tuple(item for item in self.all_residuals if item.blocking)
+
+    @property
+    def resolved(self) -> bool:
+        return not self.blocking_residuals
+
+    def derive_cells(self) -> tuple[FiniteSelectionInterval, ...]:
+        """Enumerate cells only after typed boundary validation succeeds."""
+
+        blocking = self.blocking_residuals
+        if blocking:
+            raise SelectionPartitionError(blocking)
+        return finite_atomic_intervals(
+            self.horizon,
+            self.intervals,
+            extra_boundaries=(
+                boundary.token
+                for boundary in self.boundaries
+                if boundary.axis == self.axis
+            ),
+        )
+
+    @property
+    def partition_root(self) -> str:
+        cells: tuple[FiniteSelectionInterval, ...] | None
+        if self.resolved:
+            cells = self.derive_cells()
+        else:
+            cells = None
+        return leaf_hash(
+            "selection_partition_input",
+            {
+                **self.to_canonical_dict(include_root=False),
+                "cells": [cell.to_canonical() for cell in cells] if cells is not None else None,
+            },
+        )
+
+    def to_canonical_dict(self, *, include_root: bool = True) -> dict[str, JsonValue]:
+        body: dict[str, JsonValue] = {
+            "schema": "lawvm.selection_partition_input.internal.v1",
+            "axis": self.axis,
+            "horizon": self.horizon.to_canonical(),
+            "intervals": [item.to_canonical() for item in self.intervals],
+            "boundaries": [item.to_canonical() for item in self.boundaries],
+            "residuals": [item.to_canonical_dict() for item in self.all_residuals],
+            "replay_authorized": False,
+        }
+        if include_root:
+            body["partition_root"] = self.partition_root
+        return body
+
+
 @dataclass(frozen=True, slots=True)
 class FiniteSelectionBinding:
     """Explicit work/source/time/account binding for one finite dossier.
@@ -2512,21 +2752,38 @@ class FiniteSelectionDataset:
         return {(item.winner_fact_id, item.loser_fact_id): item for item in self.precedence_overrides}
 
     @property
-    def effect_cells(self) -> tuple[FiniteSelectionInterval, ...]:
-        return finite_atomic_intervals(
-            self.effect_horizon,
-            [fact.effect_interval for fact in self.facts]
-            + [fact.enactment_interval for fact in self.facts],
-            extra_boundaries=(boundary.token for boundary in self.effect_boundaries),
+    def effect_partition_input(self) -> SelectionPartitionInput:
+        """Typed owner input for the effect-axis partition."""
+
+        return SelectionPartitionInput(
+            axis="effect",
+            horizon=self.effect_horizon,
+            intervals=tuple(
+                interval
+                for fact in self.facts
+                for interval in (fact.effect_interval, fact.enactment_interval)
+            ),
+            boundaries=self.effect_boundaries,
         )
 
     @property
-    def account_cells(self) -> tuple[FiniteSelectionInterval, ...]:
-        return finite_atomic_intervals(
-            self.account_horizon,
-            [fact.account_interval for fact in self.facts],
-            extra_boundaries=(boundary.token for boundary in self.account_boundaries),
+    def account_partition_input(self) -> SelectionPartitionInput:
+        """Typed owner input for the account-axis partition."""
+
+        return SelectionPartitionInput(
+            axis="account",
+            horizon=self.account_horizon,
+            intervals=tuple(fact.account_interval for fact in self.facts),
+            boundaries=self.account_boundaries,
         )
+
+    @property
+    def effect_cells(self) -> tuple[FiniteSelectionInterval, ...]:
+        return self.effect_partition_input.derive_cells()
+
+    @property
+    def account_cells(self) -> tuple[FiniteSelectionInterval, ...]:
+        return self.account_partition_input.derive_cells()
 
     @property
     def profile_root(self) -> str:

@@ -5,7 +5,7 @@ by hand and exercise (a) every fault-injection primitive, (b) the CAUGHT /
 ABSORBED / MASKED scoring partition, and (c) the aggregation + report, without
 touching the replay pipeline or requiring the canonical data root.  A separate
 end-to-end run against the real corpus is documented in
-notes_internal/SEEDED_FAULT_STUDY_2026_07_02.md; that is intentionally NOT run
+; that is intentionally NOT run
 in bounded CI (watchdog / time).
 """
 from __future__ import annotations
@@ -15,6 +15,17 @@ import random
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import seeded_fault_study as sfs
+
+
+def test_baseline_failure_is_a_named_injection_result(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "lawvm.tools.oracle_check._classify_statute",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("baseline broken")),
+    )
+    rows = sfs.run_statute("2099/1", ("wrong_section_content",))
+    assert len(rows) == 1
+    assert rows[0].outcome == "ERROR"
+    assert rows[0].note.startswith("seeded_fault_baseline_classify_failed:RuntimeError")
 
 
 def _sec(label: str, text: str) -> IRNode:

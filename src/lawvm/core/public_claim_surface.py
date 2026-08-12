@@ -82,6 +82,7 @@ class SurfaceResidualCode(StrEnum):
     SCHEMA_DESCRIPTOR_ROOT_MISMATCH = "PUBLIC_SCHEMA.SCHEMA_DESCRIPTOR_ROOT_MISMATCH"
     SCHEMA_REGISTRY_ROOT_MISMATCH = "PUBLIC_SCHEMA.SCHEMA_REGISTRY_ROOT_MISMATCH"
     REPORT_EVALUATION_BODY_MISMATCH = "PUBLIC_CLAIM.REPORT_EVALUATION_BODY_MISMATCH"
+    CONTEXT_ID_MISMATCH = "PUBLIC_CLAIM.CONTEXT_ID_MISMATCH"
     DUPLICATE_IMPLICATION_RESULT = "PUBLIC_CLAIM.DUPLICATE_IMPLICATION_RESULT"
     CONTRADICTORY_IMPLICATION_RESULT = "PUBLIC_CLAIM.CONTRADICTORY_IMPLICATION_RESULT"
     CONTEXT_PROJECTION_MISSING = "PUBLIC_CLAIM.CONTEXT_PROJECTION_MISSING"
@@ -694,6 +695,19 @@ def bind_public_schema_context(
         raise PublicClaimSurfaceError("schema context must be exactly ClaimContext")
     if type(registry) is not PublicSchemaRegistry:
         raise PublicClaimSurfaceError("schema registry must be exactly PublicSchemaRegistry")
+    if not context.context_id_matches_body():
+        # ``context_id`` is the exact-context owner commitment.  A caller can
+        # still mutate a frozen carrier through an unsafe decoder or
+        # object-level write; do not let the stale id bind schema roots to a
+        # different context body.
+        residuals.append(
+            PublicClaimSurfaceResidual(
+                SurfaceResidualCode.CONTEXT_ID_MISMATCH,
+                schema_id,
+                "schema context id does not rederive from the exact typed context bindings",
+                (),
+            )
+        )
     descriptor = registry.descriptor_for(schema_id)
     if descriptor is None:
         residuals.append(
@@ -1443,6 +1457,20 @@ def project_public_claim(
                 SurfaceResidualCode.REPORT_CONTEXT_MISMATCH,
                 evaluation.claim_id,
                 "supplied ClaimContext is not the exact evaluation context",
+            ),
+        )
+    if not context.context_id_matches_body():
+        # The projection carries context bindings as disclosed evidence.  A
+        # stale context commitment must be rejected before those bindings can
+        # reach a rebuildable public row, even when the old id still matches
+        # the report/evaluation.
+        return None, (
+            *residuals,
+            PublicClaimSurfaceResidual(
+                SurfaceResidualCode.CONTEXT_ID_MISMATCH,
+                evaluation.claim_id,
+                "supplied ClaimContext context_id does not rederive from the exact typed context bindings",
+                (),
             ),
         )
     claim = next(item for item in manifest.claims if item.claim_id == evaluation.claim_id)

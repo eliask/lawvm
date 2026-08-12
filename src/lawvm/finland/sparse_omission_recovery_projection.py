@@ -21,6 +21,19 @@ _SPARSE_MERGE_RULE = (
     RecoveryKind.SUBSECTION_REPLACE_SPARSE_OMISSION_ITEM_MERGE
 )
 _SPARSE_SLOT_CONTEXT_ATTR = "original_sparse_subsection_label"
+# These attrs are source-ingest witnesses, not semantic projection markers.
+# The same allowlist is owned by the timeline export firewall in
+# ``replay_history_emission``.  Sparse omission recovery runs in this smaller
+# validator to prove the exact before/after subtree, so it keeps a local copy
+# rather than reaching back across the module boundary.  An unchanged
+# positional witness must not withhold an otherwise exact timeline row;
+# semantic markers (for example repeal placeholders) remain rejectable.
+_NON_SEMANTIC_SOURCE_WITNESS_ATTRS = frozenset(
+    {
+        "lawvm_source_inline_tags",
+        "lawvm_source_positional_label",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,7 +235,11 @@ def sparse_omission_item_merge_projection_failure_reason(
 
 
 def _has_semantic_projection_attrs(node: IRNode) -> bool:
-    if any(str(key).startswith("lawvm_") for key in node.attrs):
+    if any(
+        str(key).startswith("lawvm_")
+        and str(key) not in _NON_SEMANTIC_SOURCE_WITNESS_ATTRS
+        for key in node.attrs
+    ):
         return True
     if (
         node.kind is IRNodeKind.HCONTAINER
@@ -279,7 +296,11 @@ def _account_sparse_source_children(
                 None,
                 "exact_sparse_omission_item_merge_source_row_text_unaccounted",
             )
-        unexpected_attrs = set(child.attrs) - {_SPARSE_SLOT_CONTEXT_ATTR}
+        unexpected_attrs = (
+            set(child.attrs)
+            - {_SPARSE_SLOT_CONTEXT_ATTR}
+            - _NON_SEMANTIC_SOURCE_WITNESS_ATTRS
+        )
         if unexpected_attrs:
             return (
                 None,

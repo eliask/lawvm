@@ -13,8 +13,10 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 import yaml
+from lxml import etree as LET
 
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.xml_parse import parse_corpus_xml
 
 
 USER_AGENT = "LawVM UK bootstrap/0.1 (+https://www.legislation.gov.uk/)"
@@ -166,8 +168,8 @@ def _load_xml_root(path: Path) -> ET.Element[str]:
 def _effects_feed_payload_error(data: bytes) -> str | None:
     """Return a named error when a downloaded effects body is not an Atom feed."""
     try:
-        root = ET.fromstring(data)
-    except ET.ParseError:
+        root = parse_corpus_xml(data)
+    except LET.XMLSyntaxError:
         return "malformed_effects_feed"
     root_name = str(root.tag).rsplit("}", 1)[-1].casefold()
     return None if root_name == "feed" else "unexpected_effects_feed_root"

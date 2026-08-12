@@ -44,12 +44,14 @@ from lawvm.estonia import grafter as grafter_module
 from lawvm.estonia.grafter import apply_ee_ops
 from lawvm.estonia.per_op_audit_probe import (
     EE_COMMENCEMENT_EFFECT_TOTALITY_KIND,
+    EE_COMMENCEMENT_EFFECT_TOTALITY_SKIPPED_KIND,
     EE_MUTATION_BOUNDARY_PER_OP_VIOLATION_KIND,
     commencement_totality_probe_enabled,
     mutation_boundary_probe_enabled,
     probe_ee_commencement_effect_totality,
     probe_ee_op_mutation_boundary,
 )
+from lawvm.estonia import per_op_audit_probe as per_op_audit_probe_module
 
 _MB_KIND = EE_MUTATION_BOUNDARY_PER_OP_VIOLATION_KIND
 _MB_ENV_FLAG = "LAWVM_EE_MUTATION_BOUNDARY_PER_OP"
@@ -403,6 +405,43 @@ def _commence_event(group_id: str, *, target_statute: str = "ee/ct/1") -> Tempor
 
 
 class TestEECommencementTotalityProbe:
+    def test_unexpected_audit_failure_retains_typed_skip_adjudication(
+        self, monkeypatch
+    ) -> None:
+        op = _ct_op(op_id="ee/ct/op/failing-audit", group_id="grp-failing-audit")
+
+        def _raise(*args, **kwargs):
+            raise RuntimeError("audit exploded")
+
+        monkeypatch.setattr(per_op_audit_probe_module, "assert_effect_totality", _raise)
+        adjudications: list[CompileAdjudication] = []
+
+        assert (
+            probe_ee_commencement_effect_totality(
+                [op], (), adjudications_out=adjudications, source_statute="ee/ct/1"
+            )
+            == ()
+        )
+        assert len(adjudications) == 1
+        assert adjudications[0].kind == EE_COMMENCEMENT_EFFECT_TOTALITY_SKIPPED_KIND
+        assert "audit exploded" in adjudications[0].detail["shortfall_probe_skip_reason"]
+
+    def test_detail_projection_retains_typed_render_failure(self) -> None:
+        class _ExplodingDetail:
+            def __bool__(self) -> bool:
+                return True
+
+            def items(self):
+                raise RuntimeError("detail cannot be iterated")
+
+        rendered = per_op_audit_probe_module._observation_detail_to_json_safe_dict(
+            _ExplodingDetail()
+        )
+        assert rendered["detail_render_failure_rule"] == (
+            EE_COMMENCEMENT_EFFECT_TOTALITY_SKIPPED_KIND
+        )
+        assert "detail cannot be iterated" in rendered["detail_render_failed"]
+
     def test_probe_fires_for_op_without_temporal_authority(self) -> None:
         """An executed op with no matching commence/revive event and no pending
         classification MUST surface the EE totality adjudication."""

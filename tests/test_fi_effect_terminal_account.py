@@ -9,6 +9,8 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.effect_terminal_account import (
     assess_fi_sv_effect_terminal_coverage,
     FiSvEffectTerminalStatus,
+    FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID,
+    FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID,
     PayloadBindingJoinMode,
     build_fi_sv_effect_terminal_account,
 )
@@ -757,6 +759,120 @@ def test_fi_sv_effect_terminal_account_prefers_unscoped_leaf_over_ancestor() -> 
     )
 
 
+def test_fi_sv_effect_terminal_account_prefers_scoped_proof_over_bare_conflict() -> None:
+    """A bare contradictory effect must not shadow a proved scoped body."""
+
+    source_statute = "2025/572"
+    operation = LegalOperation(
+        op_id="op-11",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("chapter", "2"),
+                ("section", "15"),
+                ("subsection", "2"),
+            )
+        ),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="15"),
+        source=OperationSource(statute_id=source_statute),
+    )
+    audit = {
+        "kind": "APPLY.RESOLVED_OP_AUDIT",
+        "source_statute": source_statute,
+        "detail": {
+            "op_id": "op-11",
+            "action_type": "replace",
+            "target_unit_kind": "section",
+            "target_norm": "15",
+            "target_chapter": "2",
+            "target_paragraph": "2",
+            "disposition": "APPLIED",
+        },
+    }
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation,),
+        observations=(audit,),
+        findings=(
+            _payload_binding_finding(
+                source_statute=source_statute,
+                target_path=(("chapter", "2"), ("section", "15")),
+                payload_source_path=(("chapter", "2"), ("section", "15")),
+                binding_ref="scoped-section-2-15",
+            ),
+            _payload_binding_finding(
+                source_statute=source_statute,
+                target_path=(("section", "15"),),
+                binding_status="CONTRADICTION",
+                relation="AMBIGUOUS",
+                binding_ref="bare-section-15-conflict",
+            ),
+        ),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+    assert rows[0].payload_binding_ref == "scoped-section-2-15"
+    assert (
+        rows[0].payload_binding_join_mode
+        is PayloadBindingJoinMode.SCOPED_SOURCE_CONTAINER
+    )
+    assert (
+        rows[0].payload_binding_join_rule_id
+        == FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID
+    )
+
+
+def test_fi_sv_effect_terminal_account_keeps_bare_conflict_without_scoped_proof() -> None:
+    """The precedence rule cannot manufacture a missing scoped witness."""
+
+    source_statute = "2025/572"
+    operation = LegalOperation(
+        op_id="op-11",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("chapter", "2"),
+                ("section", "15"),
+                ("subsection", "2"),
+            )
+        ),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="15"),
+        source=OperationSource(statute_id=source_statute),
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": source_statute,
+                "detail": {
+                    "op_id": "op-11",
+                    "action_type": "replace",
+                    "target_unit_kind": "section",
+                    "target_norm": "15",
+                    "target_chapter": "2",
+                    "target_paragraph": "2",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(
+            _payload_binding_finding(
+                source_statute=source_statute,
+                target_path=(("section", "15"),),
+                binding_status="CONTRADICTION",
+                relation="AMBIGUOUS",
+                binding_ref="bare-section-15-conflict",
+            ),
+        ),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION
+    assert rows[0].payload_binding_join_mode is PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
+    assert rows[0].payload_binding_join_rule_id == ""
+
+
 def test_fi_sv_effect_terminal_account_reconciles_typed_unique_scope_rewrite() -> None:
     """A proved FI chapter rewrite may join its source-body chapter alias."""
 
@@ -824,6 +940,78 @@ def test_fi_sv_effect_terminal_account_reconciles_typed_unique_scope_rewrite() -
         rows[0].payload_binding_join_mode
         is PayloadBindingJoinMode.SOURCE_SCOPE_RECONCILED
     )
+    assert rows[0].payload_binding_join_rule_id == FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID
+
+
+def test_fi_sv_effect_terminal_account_reconciles_base_scope_for_descendant() -> None:
+    """An immutable-base chapter crosswalk also covers a typed descendant."""
+
+    source_statute = "1995/1171"
+    target = LegalAddress(
+        path=(("chapter", "11"), ("section", "48"), ("subsection", "2"))
+    )
+    payload = IRNode(kind=IRNodeKind.SECTION, label="48")
+    scope = ScopeConfidence(
+        tag="chapter_scope_from_base_unique_descendant",
+        source=ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY,
+        confidence=ScopeResolutionConfidence.INFERRED,
+        resolved_chapter="11",
+    )
+    resolved = ResolvedOp(
+        op=AmendmentOp(
+            op_id="replace-48-2",
+            op_type=OpType.REPLACE,
+            target_section="48",
+            target_unit_kind="section",
+            target_chapter="11",
+            target_paragraph=2,
+            source_statute=source_statute,
+            scope_provenance_tags=("chapter_scope_from_base_unique_descendant",),
+            scope_confidence=scope,
+        ),
+        muutos_ir=payload,
+        cross_ir=None,
+        amend_sub_ir=None,
+        target_norm="48",
+        target_unit_kind="section",
+        op_id="replace-48-2",
+        _op_type_seed=OpType.REPLACE,
+        _target_address_override=target,
+        _source_statute_override=source_statute,
+        scope_provenance_tags=("chapter_scope_from_base_unique_descendant",),
+        scope_confidence=scope,
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        resolved_operations=(resolved,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": source_statute,
+                "detail": {
+                    "op_id": "replace-48-2",
+                    "action_type": "replace",
+                    "target_unit_kind": "section",
+                    "target_norm": "48",
+                    "target_chapter": "11",
+                    "target_paragraph": "2",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(
+            _payload_binding_finding(
+                source_statute=source_statute,
+                target_path=(("chapter", "3"), ("section", "48")),
+                payload_source_path=(("chapter", "4"), ("section", "48")),
+                binding_ref="source-chapter-4-section-48",
+            ),
+        ),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+    assert rows[0].payload_binding_join_mode is PayloadBindingJoinMode.SOURCE_SCOPE_RECONCILED
+    assert rows[0].payload_binding_join_rule_id == FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID
 
 
 def test_fi_sv_effect_terminal_account_does_not_reconcile_unwitnessed_scope_alias() -> None:
@@ -1036,6 +1224,117 @@ def test_sv_replay_terminal_account_prefers_nearest_section_binding_for_nested_o
         store.close()
 
 
+def test_sv_replay_terminal_account_prefers_scoped_proof_over_bare_conflict() -> None:
+    """Real 2025/572 witness for scoped proof precedence."""
+
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.expression_lane import (
+        ExpressionLaneSourceMissing,
+        FinlandExpressionLane,
+    )
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True), cache_only=True
+    )
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            lane.source_pair(store, "2025/572")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 2025/572 FI/SV expression pair")
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2011/587",
+                mode="official_consolidation",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
+        )
+        row = next(
+            row
+            for row in replay.products.fi_sv_effect_terminal_account
+            if row.source_statute == "2025/572" and row.op_id == "op_11"
+        )
+        assert row.status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+        assert str(row.target_address) == "chapter:2/section:15/subsection:2"
+        assert row.payload_binding_ref.endswith(
+            ":chapter:2/section:15:section:2/15"
+        )
+        assert (
+            row.payload_binding_join_mode
+            is PayloadBindingJoinMode.SCOPED_SOURCE_CONTAINER
+        )
+        assert (
+            row.payload_binding_join_rule_id
+            == FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID
+        )
+    finally:
+        store.close()
+
+
+def test_sv_replay_terminal_account_proves_uncovered_body_payload() -> None:
+    """A recovered body INSERT is closed by its coverage-source binding."""
+
+    from pathlib import Path
+
+    from farchive import Farchive
+
+    from lawvm.finland.expression_lane import (
+        ExpressionLaneSourceMissing,
+        FinlandExpressionLane,
+    )
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True), cache_only=True
+    )
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            lane.source_pair(store, "2002/1300")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 2002/1300 FI/SV expression pair")
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1985/434",
+                mode="official_consolidation",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
+        )
+        row = next(
+            row
+            for row in replay.products.fi_sv_effect_terminal_account
+            if row.source_statute == "2002/1300" and row.op_id == "uncovered_insert_1"
+        )
+        assert row.status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+        assert row.payload_binding_status is not None
+        assert row.payload_binding_status.value == "PROVED"
+        assert row.payload_binding_ref.endswith(":coverage:section_1:section_1")
+    finally:
+        store.close()
+
+
 def test_sv_replay_terminal_account_reconciles_historical_scoped_sections() -> None:
     """Real 1993/1058 witness for FI leaf bindings under scoped replay paths."""
 
@@ -1085,13 +1384,18 @@ def test_sv_replay_terminal_account_reconciles_historical_scoped_sections() -> N
         assert coverage.complete
         assert coverage.terminal_row_count == coverage.expected_occurrence_count
 
-        for op_id in ("op_7", "op_43", "op_54"):
+        for op_id in ("op_7", "op_54"):
             row = rows[op_id]
             assert row.status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
             assert (
                 row.payload_binding_join_mode
                 is PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
             )
+        for op_id in ("op_43", "op_46", "op_47", "op_48"):
+            row = rows[op_id]
+            assert row.status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+            assert row.payload_binding_join_mode is PayloadBindingJoinMode.SOURCE_SCOPE_RECONCILED
+            assert row.payload_binding_join_rule_id == FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID
     finally:
         store.close()
 

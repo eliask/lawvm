@@ -26,14 +26,14 @@ preclears excluded):
 
 HONESTY (the generator's stopping rule)
 =======================================
-This is IMPL-at-frozen-baseline, NOT clean-at-0. The current tree carries 71
-sites of frozen structural debt (per_op_fstring_regex 36, multi_finditer_same_src
-20, clause_boundary_dup 8, span_overlap_dedup 7). FW-08's job is to FENCE that
-debt: it may only fall, never grow. Each category is a STRUCTURAL sensor (a shape),
-not a semantic proof — a near-duplicate clause boundary differing by one char is
-NOT caught (verbatim-repeat only), and the span/dedup sensor is a co-occurrence
-heuristic, not a dataflow proof. The lock is "no NEW frozen-residue shape without
-a conscious baseline bump".
+This is IMPL-at-frozen-baseline, NOT clean-at-0. The current tree carries 412
+occurrences of frozen structural debt (per_op_fstring_regex 280,
+multi_finditer_same_src 115, clause_boundary_dup 14, span_overlap_dedup 3).
+FW-08's job is to FENCE that debt: it may only fall, never grow. Each category
+is a STRUCTURAL sensor (a shape), not a semantic proof — a near-duplicate clause
+boundary differing by one char is NOT caught (verbatim-repeat only), and the
+span/dedup sensor is a co-occurrence heuristic, not a dataflow proof. The lock
+is "no NEW frozen-residue shape without a conscious baseline bump".
 """
 from __future__ import annotations
 
@@ -86,7 +86,13 @@ def _load_baseline() -> dict[str, Any]:
 
 class TestFrozenResidueSensorsRatchet:
     @pytest.mark.xfail(
-        reason="Pre-existing UK red: frozen-residue smells grew in uk_legislation/* + tools/uk_corpus.py (UK lane WIP); not from the bilingual work.",
+        reason=(
+            "Reviewed pre-existing cross-frontend FW-08 frontier: current totals "
+            "are per_op_fstring_regex=280, multi_finditer_same_src=115, "
+            "span_overlap_dedup=3, clause_boundary_dup=14; UK/US/FI owner lanes "
+            "expire 2026-09-30 (see "
+            "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
+        ),
         strict=False,
     )
     def test_no_new_frozen_residue_site(self) -> None:
@@ -146,7 +152,11 @@ class TestFrozenResidueSensorsRatchet:
         assert baseline["grand_total"] == sum(baseline["totals"].values())
 
     @pytest.mark.xfail(
-        reason="Same pre-existing UK red as test_no_new_frozen_residue_site (uk_legislation/*); UK lane owns the fix.",
+        reason=(
+            "Same reviewed FW-08 frontier; current grand total is 412 against a "
+            "baseline of 372, and UK/US/FI owner lanes expire 2026-09-30 (see "
+            "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
+        ),
         strict=False,
     )
     def test_live_tree_at_or_below_baseline(self) -> None:
@@ -221,14 +231,43 @@ class TestFrozenResidueGuardLiveness:
         tree = ast.parse(src)
         assert _INV._fw08_multi_finditer_same_source(tree) == []
 
+    def test_nested_function_scans_are_counted_in_their_own_scope(self) -> None:
+        src = (
+            "def outer(text):\n"
+            "    PAT_RE.finditer(text)\n"
+            "    def inner(text):\n"
+            "        PAT_RE.finditer(text)\n"
+            "        PAT_RE.finditer(text)\n"
+            "    return inner\n"
+        )
+        tree = ast.parse(src)
+        assert _INV._fw08_multi_finditer_same_source(tree) == [4]
+
+    def test_scan_production_path_wires_nested_scope_sensor(self, tmp_path: Path) -> None:
+        source_root = tmp_path / "src" / "lawvm" / "core"
+        source_root.mkdir(parents=True)
+        (source_root / "probe.py").write_text(
+            "def outer(text):\n"
+            "    PAT_RE.finditer(text)\n"
+            "    def inner(text):\n"
+            "        PAT_RE.finditer(text)\n"
+            "        PAT_RE.finditer(text)\n"
+            "    return inner\n",
+            encoding="utf-8",
+        )
+        state = _INV.scan_frozen_residue_sensors(tmp_path)
+        assert state["category_counts"]["multi_finditer_same_src"] == {
+            "src/lawvm/core/probe.py": 1
+        }
+
     # ---- span_overlap_dedup ----
 
     def test_span_plus_seen_set_is_flagged(self) -> None:
         src = (
             "def f(matches):\n"
             "    seen = set()\n"
-            "    for m in matches:\n"
-            "        if m.start in seen:\n"
+            "    for m, previous in matches:\n"
+            "        if m.start < previous.end:\n"
             "            continue\n"
             "        seen.add(m.start)\n"
             "    return seen\n"
@@ -238,6 +277,18 @@ class TestFrozenResidueGuardLiveness:
 
     def test_span_without_dedup_not_flagged(self) -> None:
         src = "def f(m):\n    return m.start, m.end\n"
+        tree = ast.parse(src)
+        assert _INV._fw08_span_overlap_dedup(tree) == []
+
+    def test_span_read_with_exact_dedup_without_overlap_not_flagged(self) -> None:
+        src = (
+            "def f(matches):\n"
+            "    seen = set()\n"
+            "    for m in matches:\n"
+            "        if m.start in seen:\n"
+            "            continue\n"
+            "        seen.add(m.start)\n"
+        )
         tree = ast.parse(src)
         assert _INV._fw08_span_overlap_dedup(tree) == []
 
@@ -256,21 +307,30 @@ class TestFrozenResidueGuardLiveness:
 
     def test_three_repeats_of_boundary_literal_flags_third(self) -> None:
         lit = r'"\\s*§\\s*"'
-        src = f"a = {lit}\nb = {lit}\nc = {lit}\n"
+        src = f"A_RE = {lit}\nB_RE = {lit}\nC_RE = {lit}\n"
         # 3 verbatim repeats of a §-boundary regex literal -> 1 over-threshold.
         assert len(_INV._fw08_clause_boundary_dup(src)) == 1
 
     def test_two_repeats_not_flagged(self) -> None:
         lit = r'"\\s*§\\s*"'
-        src = f"a = {lit}\nb = {lit}\n"
+        src = f"A_RE = {lit}\nB_RE = {lit}\n"
         assert _INV._fw08_clause_boundary_dup(src) == []
 
     def test_distinct_boundary_literals_not_flagged(self) -> None:
-        src = 'a = "§+"\nb = "subsection\\\\d+"\nc = "kohta\\\\s"\n'
+        src = 'A_RE = "§+"\nB_RE = "subsection\\\\d+"\nC_RE = "kohta\\\\s"\n'
         # three DISTINCT literals — no verbatim repeat -> no duplication debt.
         assert _INV._fw08_clause_boundary_dup(src) == []
 
     def test_non_boundary_repeat_not_flagged(self) -> None:
-        src = 'a = "x+y"\nb = "x+y"\nc = "x+y"\n'
+        src = 'A_RE = "x+y"\nB_RE = "x+y"\nC_RE = "x+y"\n'
         # repeated but NOT a clause-boundary literal.
+        assert _INV._fw08_clause_boundary_dup(src) == []
+
+    def test_boundary_text_outside_pattern_context_is_not_flagged(self) -> None:
+        src = (
+            'annotation: "SubsectionSlotAssignmentResult | None"\n'
+            'message = "Parent echo of § 6(2) item 4 [surface only]"\n'
+            'other = "Parent echo of § 6(2) item 4 [surface only]"\n'
+            'third = "Parent echo of § 6(2) item 4 [surface only]"\n'
+        )
         assert _INV._fw08_clause_boundary_dup(src) == []

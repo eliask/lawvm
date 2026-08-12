@@ -24,6 +24,7 @@ error for CI / reproducibility contexts.
 from __future__ import annotations
 
 import os
+import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +36,27 @@ from lawvm.tools.tier2_state import read_state
 # ---------------------------------------------------------------------------
 # Verdict
 # ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class FreshnessFailure:
+    """Bounded witness for an advisory freshness boundary failure."""
+
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_projection_freshness_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +75,7 @@ class FreshnessVerdict:
     freshness_status: str
     recorded_hash: str
     current_hash: str
+    diagnostics: tuple[FreshnessFailure, ...] = ()
 
     @property
     def is_stale(self) -> bool:
@@ -265,10 +288,17 @@ def warn_if_stale(
 
     # Advisory source-age drift warning (independent of staleness): even a fresh
     # projection over a weeks-old farchive cannot know recently published law.
+    diagnostics: list[FreshnessFailure] = []
     try:
         warn_if_source_old(stem, data_dir, jurisdiction=jurisdiction)
-    except Exception:
-        pass
+    except Exception as exc:
+        failure = FreshnessFailure(
+            stage="source_age_warning",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_projection_source_age_check_failed",
+        )
+        diagnostics.append(failure)
+        print(json.dumps(failure.to_dict(), ensure_ascii=False), file=sys.stderr)
 
     try:
         verdict = check_projection_freshness(
@@ -277,9 +307,25 @@ def warn_if_stale(
             jurisdiction=jurisdiction,
             schema_version=schema_version,
         )
-    except Exception:
+    except Exception as exc:
         # Freshness is advisory; never let it break a real query.
-        return FreshnessVerdict(stem, "unknown", "", "")
+        failure = FreshnessFailure(
+            stage="projection_freshness_check",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_projection_freshness_check_failed",
+        )
+        diagnostics.append(failure)
+        print(json.dumps(failure.to_dict(), ensure_ascii=False), file=sys.stderr)
+        return FreshnessVerdict(stem, "unknown", "", "", tuple(diagnostics))
+
+    if diagnostics:
+        verdict = FreshnessVerdict(
+            verdict.projection_name,
+            verdict.freshness_status,
+            verdict.recorded_hash,
+            verdict.current_hash,
+            tuple((*verdict.diagnostics, *diagnostics)),
+        )
 
     if verdict.freshness_status not in ("stale", "no_state"):
         return verdict

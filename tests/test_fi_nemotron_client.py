@@ -17,7 +17,7 @@ from typing import Tuple
 import pytest
 
 from lawvm.core.source_document import ExtractionAssertion, SourceManifestation
-from lawvm.finland.llm_backends.nemotron_client import (
+from lawvm.ingest.llm_backends.nemotron_client import (
     SERVICE_CMD_ENV,
     NemotronParseClient,
     NemotronParseFailure,
@@ -180,7 +180,7 @@ def test_subprojects_dir_is_excluded_from_main_pytest_collection() -> None:
 def test_client_module_imports_nothing_heavy() -> None:
     import ast
 
-    src = (_REPO_ROOT / "src/lawvm/finland/llm_backends/nemotron_client.py").read_text(
+    src = (_REPO_ROOT / "src/lawvm/ingest/llm_backends/nemotron_client.py").read_text(
         encoding="utf-8"
     )
     imported: set[str] = set()

@@ -10,6 +10,11 @@ from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import AmendmentOp, OpType
 
 
+FI_PAYLOAD_FREE_CHAPTER_REPLACE_CHILD_RULE_ID = (
+    "fi.recovery.payload_free_chapter_replace_child.v1"
+)
+
+
 class UncoveredCandidateProcessor(Protocol):
     """The mutation surface needed by candidate iteration."""
 
@@ -32,6 +37,11 @@ class PegOwnedSectionTargets:
     labels: frozenset[str]
     descendant_by_chapter: frozenset[Tuple[Optional[str], str]]
     descendant_labels: frozenset[str]
+    # A whole-chapter REPLACE with no legal payload is only a structural claim:
+    # its exact source-body children still need the uncovered-body recovery lane.
+    # Keep this scope typed so an unrelated same-label section in another
+    # explicitly named chapter cannot suppress those children.
+    payload_free_chapter_replacements: frozenset[Tuple[Optional[str], str]] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +52,7 @@ class UncoveredSectionCandidate:
     amend_chapter_label: Optional[str]
     amend_part_label: Optional[str]
     source_ref: BodyCoveragePayloadRef
+    admission_rule_id: str = ""
 
 
 def _is_payloadless_section_relabel_source(op: AmendmentOp, label: str) -> bool:
@@ -68,8 +79,20 @@ def peg_owned_section_targets(ops: Iterable[AmendmentOp]) -> PegOwnedSectionTarg
     targeted_labels: set[str] = set()
     descendant_sections: set[Tuple[Optional[str], str]] = set()
     descendant_labels: set[str] = set()
+    payload_free_chapter_replacements: set[Tuple[Optional[str], str]] = set()
     for op in ops:
         cols = op.target_cols
+        if (
+            op.op_type == OpType.REPLACE
+            and cols.target_unit_kind == "chapter"
+            and cols.target_section
+            and op.lo is not None
+            and op.lo.payload is None
+            and op.lo.target.special is None
+        ):
+            payload_free_chapter_replacements.add(
+                (cols.target_part or None, _norm_num_token(cols.target_section))
+            )
         if cols.target_unit_kind == "section" and cols.target_section:
             label = _norm_num_token(cols.target_section)
             if _is_payloadless_section_relabel_source(op, label):
@@ -86,6 +109,7 @@ def peg_owned_section_targets(ops: Iterable[AmendmentOp]) -> PegOwnedSectionTarg
         labels=frozenset(targeted_labels),
         descendant_by_chapter=frozenset(descendant_sections),
         descendant_labels=frozenset(descendant_labels),
+        payload_free_chapter_replacements=frozenset(payload_free_chapter_replacements),
     )
 
 
@@ -109,21 +133,27 @@ def run_uncovered_candidate_iteration(
         if not label:
             continue
         chapter = unit.parent_label
+        source_ref = unit.payload_ref
+        if not isinstance(source_ref, BodyCoveragePayloadRef) or source_ref.unit_kind != "section":
+            processor.record_skip("missing_source_payload_ref", label, chapter)
+            continue
         if (chapter, label) in peg_owned_targets.by_chapter:
             processor.record_skip("peg_owned_same_chapter", label, chapter)
             continue
-        if label in peg_owned_targets.labels:
+        chapter_has_payload_free_replace = (
+            (source_ref.part or None, chapter)
+            in peg_owned_targets.payload_free_chapter_replacements
+            or (None, chapter)
+            in peg_owned_targets.payload_free_chapter_replacements
+        )
+        if label in peg_owned_targets.labels and not chapter_has_payload_free_replace:
             processor.record_skip("peg_owned_label_collision", label, chapter)
             continue
         if (chapter, label) in peg_owned_targets.descendant_by_chapter:
             processor.record_skip("peg_owned_descendant_same_chapter", label, chapter)
             continue
-        if label in peg_owned_targets.descendant_labels:
+        if label in peg_owned_targets.descendant_labels and not chapter_has_payload_free_replace:
             processor.record_skip("peg_owned_descendant_label_collision", label, chapter)
-            continue
-        source_ref = unit.payload_ref
-        if not isinstance(source_ref, BodyCoveragePayloadRef) or source_ref.unit_kind != "section":
-            processor.record_skip("missing_source_payload_ref", label, chapter)
             continue
         processor.process_section_candidate(
             UncoveredSectionCandidate(
@@ -131,5 +161,10 @@ def run_uncovered_candidate_iteration(
                 amend_chapter_label=chapter,
                 amend_part_label=source_ref.part,
                 source_ref=source_ref,
+                admission_rule_id=(
+                    FI_PAYLOAD_FREE_CHAPTER_REPLACE_CHILD_RULE_ID
+                    if chapter_has_payload_free_replace
+                    else ""
+                ),
             )
         )

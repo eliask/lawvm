@@ -65,6 +65,7 @@ _FI_RULE_SPECS: Dict[str, str] = {
     "fi_live_chapter_owner_part_scope_for_section_insert": "A whole-section INSERT with an explicit chapter uses the unique live chapter's part when the amendment body wrapper is an editorial cross-part container.",
     "fi_chapter_seed_inserted_from_amendment_body": "Chapter seeding inserts a missing base chapter from the earliest amendment body before replay.",
     "fi.recovery.uncovered_body": "Uncovered-body recovery synthesizes a section INSERT/REPLACE from unclaimed amendment body XML.",
+    "fi.recovery.payload_free_chapter_replace_child.v1": "A payload-free whole-chapter REPLACE leaves exact source-body child sections eligible for typed uncovered-body recovery; unrelated same-label PEG sections do not suppress them.",
     "fi.recovery.uncovered_body.part_insert_subtree_johto_bypass": "When an amendment INSERTs a new part, uncovered-body recovery may materialize sections carried in that part payload even if the johtolause only names other targets; same-wave repeal-placeholder slots under the inserted part may be reinstated.",
     "fi.recovery.uncovered_chapter_scaffold": "Uncovered-body recovery materializes a missing chapter scaffold needed to host recovered or parsed section operations.",
     "fi.recovery.uncovered_kumotaan": "Uncovered kumotaan recovery applies a repeal named in operative text but not emitted as a parsed structural op.",

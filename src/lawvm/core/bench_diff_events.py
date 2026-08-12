@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
-_SCHEMA = "lawvm.semantic_bench_event.v1"
+_SCHEMA = "lawvm.semantic_bench_event.v2"
 _RULE_ID = "bench.semantic_event_export.v1"
 
 
@@ -51,6 +51,8 @@ class BenchSemanticDiffEventRow:
     oracle_diagnosis: str
     comparison_disposition: str
     attribution_causes: tuple[str, ...] = ()
+    candidate_rule_ids: tuple[str, ...] = ()
+    candidate_witness_refs: tuple[str, ...] = ()
     source_pathology_codes: tuple[str, ...] = ()
     terminal_evidence: tuple[tuple[str, str], ...] = ()
     raw_edit_mass: int | None = None
@@ -80,6 +82,12 @@ class BenchSemanticDiffEventRow:
             raise ValueError("raw_edit_mass must be non-negative or None")
         if self.cnf_edit_mass is not None and self.cnf_edit_mass < 0:
             raise ValueError("cnf_edit_mass must be non-negative or None")
+        for field_name in ("candidate_rule_ids", "candidate_witness_refs"):
+            value = getattr(self, field_name)
+            if type(value) is not tuple or any(
+                type(item) is not str or not item.strip() for item in value
+            ):
+                raise TypeError(f"{field_name} must be a tuple of non-empty strings")
         if self.event_multiplicity < 1:
             raise ValueError("event_multiplicity must be positive")
         if self.producer_event_id and not self.producer_event_id.strip():
@@ -116,6 +124,10 @@ class BenchSemanticDiffEventRow:
         payload.update({key: value for key, value in optional_text.items() if value})
         if self.attribution_causes:
             payload["attribution_causes"] = list(self.attribution_causes)
+        if self.candidate_rule_ids:
+            payload["candidate_rule_ids"] = list(self.candidate_rule_ids)
+        if self.candidate_witness_refs:
+            payload["candidate_witness_refs"] = list(self.candidate_witness_refs)
         if self.source_pathology_codes:
             payload["source_pathology_codes"] = list(self.source_pathology_codes)
         if self.terminal_evidence:

@@ -34,7 +34,7 @@ import ast
 import json
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from collections.abc import Iterable
 
@@ -42,14 +42,29 @@ from collections.abc import Iterable
 # ===========================================================================
 # Shared file enumeration (mirrors inventory_parser_smells.iter_scanned_files,
 # but with NO pre-clear map: these are language-level control-flow bans that
-# apply to every non-test core/finland module).
+# apply to every non-test core/finland module). The explicit ``all`` scope is
+# available for a repository-wide observation census; it never owns a baseline.
 # ===========================================================================
 
 _DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[1]
-_SCAN_ROOTS = (
-    Path("src/lawvm/core"),
-    Path("src/lawvm/finland"),
-)
+_SCAN_ROOTS_BY_SCOPE: dict[str, tuple[Path, ...]] = {
+    "core_finland": (
+        Path("src/lawvm/core"),
+        Path("src/lawvm/finland"),
+    ),
+    # ``all`` is an observation-only census scope.  It is intentionally not a
+    # baseline owner: the CLI rejects ``--update-baseline`` for this scope.
+    "all": (Path("src/lawvm"),),
+}
+_DEFAULT_SCOPE: Literal["core_finland"] = "core_finland"
+_SCAN_ROOTS = _SCAN_ROOTS_BY_SCOPE[_DEFAULT_SCOPE]
+
+
+def _scan_roots(scope: str) -> tuple[Path, ...]:
+    roots = _SCAN_ROOTS_BY_SCOPE.get(scope)
+    if roots is None:
+        raise ValueError(f"unknown control-flow inventory scope {scope!r}")
+    return roots
 
 
 def _rel_posix(path: Path, repo_root: Path) -> str:
@@ -59,11 +74,19 @@ def _rel_posix(path: Path, repo_root: Path) -> str:
         return path.as_posix()
 
 
-def iter_scanned_files(repo_root: Path | None = None) -> list[str]:
-    """All ``src/lawvm/{core,finland}`` non-test python files (sorted, rel posix)."""
+def iter_scanned_files(
+    repo_root: Path | None = None,
+    *,
+    scope: str = _DEFAULT_SCOPE,
+) -> list[str]:
+    """Return sorted non-test Python files for a named inventory scope.
+
+    ``core_finland`` is the committed ratchet scope. ``all`` is an explicit
+    repository-wide observation scope and never owns a baseline.
+    """
     root = (repo_root or _DEFAULT_REPO_ROOT).resolve()
     scanned: list[str] = []
-    for scan_root in _SCAN_ROOTS:
+    for scan_root in _scan_roots(scope):
         base = root / scan_root
         if not base.exists():
             continue
@@ -109,6 +132,7 @@ _DIAGNOSTIC_NAME_TOKENS: tuple[str, ...] = (
     "Violation",
     "Warning",
     "Witness",
+    "Skip",
     "Receipt",
     "Rejected",
 )
@@ -227,10 +251,15 @@ def scan_file_fail_loud_sites(rel_path: str, text: str) -> list[dict[str, Any]]:
     return records
 
 
-def scan_fail_loud_ratchet(repo_root: Path | None = None) -> dict[str, Any]:
+def scan_fail_loud_ratchet(
+    repo_root: Path | None = None,
+    *,
+    scope: str = _DEFAULT_SCOPE,
+) -> dict[str, Any]:
     root = (repo_root or _DEFAULT_REPO_ROOT).resolve()
     records: list[dict[str, Any]] = []
-    for rel in iter_scanned_files(root):
+    scanned_files = iter_scanned_files(root, scope=scope)
+    for rel in scanned_files:
         try:
             text = (root / rel).read_text(encoding="utf-8")
         except OSError:
@@ -245,7 +274,8 @@ def scan_fail_loud_ratchet(repo_root: Path | None = None) -> dict[str, Any]:
         "unwaived_counts": dict(sorted(counts.items())),
         "total_unwaived": sum(counts.values()),
         "records": records,
-        "scanned_file_count": len(iter_scanned_files(root)),
+        "scanned_file_count": len(scanned_files),
+        "scope": scope,
     }
 
 
@@ -436,10 +466,13 @@ def scan_file_confidence_control_sites(
 
 def scan_confidence_control_ratchet(
     repo_root: Path | None = None,
+    *,
+    scope: str = _DEFAULT_SCOPE,
 ) -> dict[str, Any]:
     root = (repo_root or _DEFAULT_REPO_ROOT).resolve()
     records: list[dict[str, Any]] = []
-    for rel in iter_scanned_files(root):
+    scanned_files = iter_scanned_files(root, scope=scope)
+    for rel in scanned_files:
         try:
             text = (root / rel).read_text(encoding="utf-8")
         except OSError:
@@ -454,7 +487,8 @@ def scan_confidence_control_ratchet(
         "unwaived_counts": dict(sorted(counts.items())),
         "total_unwaived": sum(counts.values()),
         "records": records,
-        "scanned_file_count": len(iter_scanned_files(root)),
+        "scanned_file_count": len(scanned_files),
+        "scope": scope,
     }
 
 
@@ -556,20 +590,31 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Regenerate the committed baseline JSON for the chosen ratchet.",
     )
+    parser.add_argument(
+        "--scope",
+        choices=tuple(_SCAN_ROOTS_BY_SCOPE),
+        default=_DEFAULT_SCOPE,
+        help=(
+            "Scan scope. 'core_finland' is the committed ratchet scope; "
+            "'all' is observation-only and cannot update a baseline."
+        ),
+    )
     return parser
 
 
 def main(argv: Iterable[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.update_baseline and args.scope != _DEFAULT_SCOPE:
+        parser.error("--update-baseline is only valid with --scope core_finland")
     if args.ratchet == "failloud":
-        state = scan_fail_loud_ratchet()
+        state = scan_fail_loud_ratchet(scope=args.scope)
         if args.update_baseline:
             out = write_fail_loud_baseline()
             print(f"wrote {out} (total_unwaived={state['total_unwaived']})")
             return 0
     else:
-        state = scan_confidence_control_ratchet()
+        state = scan_confidence_control_ratchet(scope=args.scope)
         if args.update_baseline:
             out = write_confidence_control_baseline()
             print(f"wrote {out} (total_unwaived={state['total_unwaived']})")
@@ -578,6 +623,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         json.dumps(
             {
                 "ratchet": args.ratchet,
+                "scope": args.scope,
                 "total_unwaived": state["total_unwaived"],
                 "top_offenders": _top_offenders(state["unwaived_counts"]),
             },

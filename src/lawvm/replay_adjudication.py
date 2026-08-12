@@ -32,6 +32,17 @@ class OracleCheckpointCoverage(StrEnum):
     UNRESOLVED = "unresolved"
 
 
+class OracleCheckpointGap(StrEnum):
+    """Typed reasons an otherwise identified checkpoint is not complete.
+
+    These are evidence-plane facts.  They do not authorize replay or alter
+    amendment selection; they let an adjudicator distinguish a known newer
+    source account from an entirely unproved checkpoint.
+    """
+
+    SELECTED_EFFECT_AFTER_CUTOFF = "selected_effect_after_cutoff"
+
+
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -61,6 +72,7 @@ class OracleCheckpointProof:
     selection_account_digest: str
     coverage: OracleCheckpointCoverage
     evidence_refs: tuple[str, ...] = ()
+    gap_reasons: tuple[OracleCheckpointGap, ...] = ()
     selection_residual_digest: str = ""
     nonblocking_selection_residual_count: int = 0
     blocking_selection_residual_count: int = 0
@@ -108,6 +120,19 @@ class OracleCheckpointProof:
             raise TypeError("evidence_refs must be a tuple of non-empty strings")
         if not self.evidence_refs:
             raise ValueError("checkpoint proof requires at least one evidence reference")
+        if type(self.gap_reasons) is not tuple or any(
+            type(reason) is not OracleCheckpointGap for reason in self.gap_reasons
+        ):
+            raise TypeError("gap_reasons must be a tuple of typed checkpoint gaps")
+        if len(set(self.gap_reasons)) != len(self.gap_reasons):
+            raise ValueError("checkpoint gap reasons must be unique")
+        if (
+            self.gap_reasons
+            and self.coverage is OracleCheckpointCoverage.COMPLETE
+        ):
+            raise ValueError(
+                "a complete checkpoint proof cannot carry gap reasons"
+            )
         if type(self.selection_residual_digest) is not str:
             raise TypeError("selection_residual_digest must be text")
         if self.selection_residual_digest and not _SHA256_RE.fullmatch(
@@ -184,6 +209,7 @@ class OracleCheckpointProof:
             "selection_account_digest": self.selection_account_digest,
             "coverage": self.coverage.value,
             "evidence_refs": list(self.evidence_refs),
+            "gap_reasons": [reason.value for reason in self.gap_reasons],
             "selection_residual_digest": self.selection_residual_digest,
             "nonblocking_selection_residual_count": (
                 self.nonblocking_selection_residual_count
@@ -357,6 +383,7 @@ class CompileAdjudication:
 __all__ = [
     "OracleCommensurabilityStatus",
     "OracleCheckpointCoverage",
+    "OracleCheckpointGap",
     "OracleCheckpointProof",
     "OracleCommensurability",
     "SourceAdjudication",

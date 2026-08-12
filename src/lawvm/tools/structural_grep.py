@@ -90,6 +90,30 @@ class StructuralGrepFilter:
         return bool(self.has_op or self.no_op)
 
 
+@dataclass(frozen=True, slots=True)
+class StructuralGrepFailure:
+    """Bounded witness for a structural-grep boundary failure."""
+
+    statute_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_structural_grep_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "statute_id": self.statute_id,
+            "rule_id": self.rule_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
+
+
 # ---------------------------------------------------------------------------
 # Match result
 # ---------------------------------------------------------------------------
@@ -351,7 +375,11 @@ def _build_match(
 # ---------------------------------------------------------------------------
 
 
-def _extract_section_ops(statute_id: str) -> dict[str, set[str]]:
+def _extract_section_ops(
+    statute_id: str,
+    *,
+    failure_sink: list[StructuralGrepFailure] | None = None,
+) -> dict[str, set[str]]:
     """Extract compiled ops per section for a statute via replay.
 
     Returns a dict mapping section_key -> set of op types (REPEAL, REPLACE, etc.).
@@ -390,7 +418,17 @@ def _extract_section_ops(statute_id: str) -> dict[str, set[str]]:
             if action:
                 ops_by_section.setdefault(sec_key, set()).add(action)
         return ops_by_section
-    except Exception:
+    # lawvm-failloud: an op-extraction failure must not masquerade as an empty
+    # operation set and change a ``--has-op``/``--no-op`` query's meaning.
+    except Exception as exc:
+        failure = StructuralGrepFailure(
+            statute_id=statute_id,
+            stage="extract_section_ops",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_structural_grep_op_extraction_failed",
+        )
+        if failure_sink is not None:
+            failure_sink.append(failure)
         return {}
 
 
@@ -450,7 +488,12 @@ def _grep_one_statute(statute_id: str) -> list[dict[str, Any]]:
         # Extract ops only when needed
         section_ops: dict[str, set[str]] | None = None
         if filt.needs_ops():
-            section_ops = _extract_section_ops(statute_id)
+            op_failures: list[StructuralGrepFailure] = []
+            section_ops = _extract_section_ops(
+                statute_id, failure_sink=op_failures
+            )
+            if op_failures:
+                return [{**op_failures[0].to_dict(), "error": op_failures[0].detail}]
 
         matches: list[dict[str, Any]] = []
         for sec_key, sec_data in sorted(sections.items()):
@@ -459,8 +502,16 @@ def _grep_one_statute(statute_id: str) -> list[dict[str, Any]]:
                 match = _build_match(statute_id, sec_key, sec_data)
                 matches.append(match.to_dict())
         return matches
-    except Exception as e:
-        return [{"error": str(e), "statute_id": statute_id}]
+    # lawvm-failloud: retain the worker boundary exception as a typed result
+    # consumed by both sequential and parallel reporting lanes.
+    except Exception as exc:
+        failure = StructuralGrepFailure(
+            statute_id=statute_id,
+            stage="grep_statute",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_structural_grep_statute_failed",
+        )
+        return [{**failure.to_dict(), "error": failure.detail}]
 
 
 # ---------------------------------------------------------------------------
@@ -502,8 +553,12 @@ def structural_grep(
             for item in raw:
                 if "error" in item:
                     errors += 1
-                    if output_mode == "verbose":
-                        print(f"ERROR {item['statute_id']}: {item['error']}", file=sys.stderr)
+                    print(
+                        f"ERROR {item['statute_id']} "
+                        f"[{item.get('rule_id', 'lawvm_structural_grep_failure')} "
+                        f"stage={item.get('stage', 'unknown')}]: {item['error']}",
+                        file=sys.stderr,
+                    )
                 else:
                     match = GrepMatch(**item)
                     all_matches.append(match)
@@ -536,8 +591,12 @@ def structural_grep(
             for item in raw:
                 if "error" in item:
                     errors += 1
-                    if output_mode == "verbose":
-                        print(f"ERROR {item['statute_id']}: {item['error']}", file=sys.stderr)
+                    print(
+                        f"ERROR {item['statute_id']} "
+                        f"[{item.get('rule_id', 'lawvm_structural_grep_failure')} "
+                        f"stage={item.get('stage', 'unknown')}]: {item['error']}",
+                        file=sys.stderr,
+                    )
                 else:
                     match = GrepMatch(**item)
                     all_matches.append(match)

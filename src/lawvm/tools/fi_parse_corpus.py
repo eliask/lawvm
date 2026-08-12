@@ -236,6 +236,7 @@ def _process_one(
         manifestation = load_manifestation_from_farchive(
             member.pdf_locator, farchive_path=finlex_path, source_role="attachment"
         )
+    # lawvm-failloud: fi_parse_corpus_load_failure is preserved in RowResult.detail.
     except Exception as exc:  # a bad attachment is a typed failure, not a crash
         return RowResult(
             pdf_locator=member.pdf_locator,
@@ -249,6 +250,7 @@ def _process_one(
         # cached, but there is no gold to adjudicate against.
         try:
             _defacsimile_reconstructed_text(manifestation, max_pages)
+        # lawvm-failloud: fi_parse_corpus_coverage_parse_failure is preserved in RowResult.detail.
         except Exception as exc:
             return RowResult(
                 pdf_locator=member.pdf_locator,
@@ -266,6 +268,7 @@ def _process_one(
         span = fa.resolve(member.xml_locator)
         gold_digest = span.digest if span is not None else ""
         xml_bytes = fa.read(span.digest) if span is not None else b""
+    # lawvm-failloud: fi_parse_corpus_xml_gold_failure is preserved in RowResult.detail.
     except Exception as exc:
         return RowResult(
             pdf_locator=member.pdf_locator,
@@ -294,6 +297,7 @@ def _process_one(
             cached_row = _store.get_ab(ab_locator)
         finally:
             _store.close()
+    # lawvm-failloud: fi_parse_corpus_resume_probe_failure is preserved in RowResult.detail.
     except Exception as exc:
         return RowResult(
             pdf_locator=member.pdf_locator,
@@ -316,6 +320,7 @@ def _process_one(
             _store_out.put_ab(ab_locator, _row_to_jsonable(row))
         finally:
             _store_out.close()
+    # lawvm-failloud: fi_parse_corpus_adjudication_failure is preserved in RowResult.detail.
     except Exception as exc:
         return RowResult(
             pdf_locator=member.pdf_locator,

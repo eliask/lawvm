@@ -769,7 +769,7 @@ def lower_uk_text_fragment_rewrite(
                     "target": legal_address_identity_token(target),
                     **source_flattened_child_range,
                     "strict_disposition": "record",
-                    "quirks_disposition": "apply",
+                    "quirks_disposition": QuirksDisposition.APPLY,
                 },
             )
     heading_full_replacement_precheck = (

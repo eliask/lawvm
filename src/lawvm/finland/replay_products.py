@@ -85,6 +85,7 @@ from lawvm.finland.apply_ir_ops import (
 )
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.op_provenance import RecognizerId
+from lawvm.finland.source_model import strip_expression_payload_projection_markers
 from lawvm.finland.source_language import (
     FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID,
 )
@@ -130,6 +131,61 @@ FI_VTS_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID = (
 FI_ITEM_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID = (
     "fi.replay.item_repeal_placeholder_projection.v1"
 )
+
+
+def _strip_expression_projection_from_replay_state(
+    state: "ReplayState",
+) -> "ReplayState":
+    """Publish a fold state without the elaboration-only projection marker.
+
+    The marker is useful while a paired payload crosses source elaboration,
+    apply, and timeline-export proof seams.  It is not legal-state metadata.
+    Keep the replay revision and clear every tree-derived cache when removing
+    it so the returned state remains an honest immutable snapshot.
+    """
+
+    projected_ir = strip_expression_payload_projection_markers(state.ir)
+    if projected_ir is state.ir:
+        return state
+    return dc_replace(
+        state,
+        ir=projected_ir,
+        _index=None,
+        _provision_index=None,
+        _duplicate_section_labels=None,
+        _section_path_cache=None,
+        _resolve_cache=None,
+        _indexed_snapshot=None,
+    )
+
+
+def _strip_expression_projection_from_timelines(
+    timelines: Timelines,
+) -> Timelines:
+    """Remove the elaboration marker from every published timeline version."""
+
+    projected: Timelines = {}
+    for address, timeline in timelines.items():
+        versions: list[ProvisionVersion] = []
+        changed = False
+        for version in timeline.versions:
+            content = version.content
+            projected_content = (
+                strip_expression_payload_projection_markers(content)
+                if content is not None
+                else None
+            )
+            if projected_content is not content:
+                changed = True
+                versions.append(dc_replace(version, content=projected_content))
+            else:
+                versions.append(version)
+        projected[address] = (
+            ProvisionTimeline(address=address, versions=tuple(versions))
+            if changed
+            else timeline
+        )
+    return projected
 
 
 def _timeline_preview_input_digest(
@@ -2990,6 +3046,13 @@ def build_replay_products(
             direct_temporal_events,
         ),
     )
+    # The paired-expression structure marker is proof evidence only.  Enforce
+    # the publication boundary here as well as in the process fold: callers
+    # that assemble products directly must not be able to publish it through a
+    # ReplayState or a reduced (``build_full_products=False``) product.
+    replay_fold_state = _strip_expression_projection_from_replay_state(
+        replay_fold_state
+    )
     if not build_full_products:
         return ReplayProducts(
             replay_fold_state=replay_fold_state,
@@ -3178,6 +3241,8 @@ def build_replay_products(
     _assert_finland_timeline_safe_ops(lo_ops)
     raw_timelines = fold_timeline_authority.raw_timelines
     timelines = fold_timeline_authority.rekeyed_timelines
+    raw_timelines = _strip_expression_projection_from_timelines(raw_timelines)
+    timelines = _strip_expression_projection_from_timelines(timelines)
     bridge_classification = _classify_finland_lineage_bridge(
         raw_timelines,
         migration_events,
@@ -3266,6 +3331,9 @@ def build_replay_products(
         materialized_state = materialized_state.with_ir(
             cast(IRNode, repeal_placeholder_normalizer(materialized_state.ir))
         )
+    materialized_state = _strip_expression_projection_from_replay_state(
+        materialized_state
+    )
 
     return ReplayProducts(
         replay_fold_state=replay_fold_state,

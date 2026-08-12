@@ -45,11 +45,26 @@ _NAMED_TABLE_ROW_SINGLE_ROOT_SCOPE_RULE_ID = (
     "fi.named_table_row_single_live_unique_root_scope.v1"
 )
 
+# A source-declared ``... joka samalla siirretään N lukuun`` rider can arrive
+# after scope lowering has already put the exact section target under ``N``.
+# In that shape the destination is represented by the typed target address;
+# retain the rider as evidence but mark the exact, source-owned proof so the
+# timeline waist does not mistake it for an unowned second migration.
+_SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG = (
+    "same_destination_move_replace_rider"
+)
+_SAME_DESTINATION_MOVE_REPLACE_RIDER_RULE_ID = (
+    "LOWER.SAME_DESTINATION_MOVE_REPLACE_RIDER"
+)
+
 # The parser's token span is the typed owner of an operation's source clause.
 # This rule only projects that already-owned span onto the raw amendment bytes
 # for evidence; it never derives target/action semantics and fails closed when
 # the normalized span is absent, split by markup, or repeated in the artifact.
 FI_PARSE_WITNESS_SOURCE_ANCHOR_RULE_ID = "fi.source_anchor.parse_witness_span.v1"
+FI_PARSE_WITNESS_CONTEXT_ANCHOR_RULE_ID = (
+    "fi.source_anchor.parse_witness_preceding_citation.v1"
+)
 
 # A cited-version sidecar can mention both language manifestations of one
 # section while the operative source expression owns one exact descendant.
@@ -80,13 +95,18 @@ from lawvm.core.ir import (
     OperationSource,
     TargetVersionDependency,
 )
-from lawvm.core.provenance import SourceAnchor, compute_source_anchor
+from lawvm.core.provenance import (
+    SourceAnchor,
+    compute_source_anchor,
+    compute_source_anchor_after_unique_context,
+)
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
+from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.core.target_selector import ScopeStatus, TargetScope
 from lawvm.core.temporal import (
@@ -95,6 +115,7 @@ from lawvm.core.temporal import (
     TemporalEventBindingMode,
     TemporalScope,
 )
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.op_provenance import RecognizerId, has_recognizer
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.ops import FailedOp
@@ -2693,7 +2714,7 @@ def _cited_scope_artifact_projection(
         # and model are never retained by a cited-scope cache.
         from lawvm.finland.source_model import AmendmentSourceModel
 
-        cited_tree = etree.fromstring(source_bytes)
+        cited_tree = parse_corpus_xml(source_bytes)
         cited_source_model = AmendmentSourceModel.from_tree(
             cited_tree,
             source_ref=cited_id,
@@ -2901,7 +2922,7 @@ def _compiled_cited_section_scopes(
         if topology_cache is not None and topology_key is not None:
             topology_cache.put(topology_key, artifact_scopes)
         return artifact_scopes
-    cited_tree = etree.fromstring(xml_bytes)
+    cited_tree = parse_corpus_xml(xml_bytes)
     cited_title = _tree_title(cited_tree)
     # Build the call-local source-model waist before preflight so any typed
     # normalization product it emits is bound to the exact model consumed by
@@ -3237,7 +3258,7 @@ def _retime_ops_from_cited_version_effective_dates(
         if xml_bytes is None:
             _store_cited_effective_date_cache(cited_id, None)
             continue
-        cited_tree = etree.fromstring(xml_bytes)
+        cited_tree = parse_corpus_xml(xml_bytes)
         cited_effective = _amendment_effective_date(cited_tree)
         if cited_effective is not None:
             cited_effective_dates[cited_id] = cited_effective.isoformat()
@@ -5500,7 +5521,12 @@ def _source_anchor_from_parse_witness(
     ``ParseWitness.source_span`` is already owned by the canonical clause
     parser.  This helper merely maps its token coordinates back to the parser's
     normalized character tape and asks :func:`compute_source_anchor` to certify
-    the verbatim bytes.  It deliberately refuses missing/sentinel/interior
+    the verbatim bytes.  When the clause is repeated, the only recovery is a
+    fixed parser-owned citation context immediately before the witness.  That
+    context is projected from the raw parser token (with its closing citation
+    punctuation removed because the XML citation wrapper owns it) and passed to
+    :func:`compute_source_anchor_after_unique_context`; it is not a raw-text
+    search window.  The helper deliberately refuses missing/sentinel/interior
     invalid token offsets, out-of-range spans, and ambiguous or non-contiguous
     source text.  In particular, it must never normalize the raw artifact or
     invent an anchor across XML markup.
@@ -5549,10 +5575,47 @@ def _source_anchor_from_parse_witness(
     clause_text = parser_evidence.parser_text[char_start:char_end]
     if not clause_text:
         return None
-    return compute_source_anchor(
+    anchor = compute_source_anchor(
         source_artifact_id=source_artifact_id,
         raw_bytes=source_bytes,
         clause_text=clause_text,
+    )
+    if anchor is not None:
+        return anchor
+
+    # A repeated operative citation such as ``3 ja 4 §`` can be disambiguated
+    # by the canonical parser's immediately preceding citation token.  The
+    # parser token stream has already typed that token as CITE; this projection
+    # only removes the closing ``)`` that belongs to the source XML wrapper so
+    # the exact citation bytes can be reverified in the raw artifact.  Any
+    # other preceding shape remains fail-closed until its grammar owner can
+    # provide an equally exact context production.
+    preceding = [
+        token
+        for token in parser_evidence.raw_tokens
+        if token.cat == "CITE"
+        and token.char_start >= 0
+        and token.char_end > token.char_start
+        and token.char_end <= char_start
+    ]
+    if not preceding:
+        return None
+    context_token = max(preceding, key=lambda token: token.char_end)
+    if any(
+        token.char_start >= context_token.char_end
+        and token.char_end <= char_start
+        and token.char_end > token.char_start
+        for token in parser_evidence.raw_tokens
+    ):
+        return None
+    preceding_context_text = context_token.text.removesuffix(")")
+    if not preceding_context_text:
+        return None
+    return compute_source_anchor_after_unique_context(
+        source_artifact_id=source_artifact_id,
+        raw_bytes=source_bytes,
+        clause_text=clause_text,
+        preceding_context_text=preceding_context_text,
     )
 
 
@@ -7326,6 +7389,101 @@ def _act_wide_body_section_replace_findings(
     return findings
 
 
+def _normalize_same_destination_move_replace_riders(
+    ops: List[AmendmentOp],
+    *,
+    amendment_id: str,
+) -> tuple[List[AmendmentOp], List[Finding]]:
+    """Bind a redundant typed move rider to its already-resolved destination.
+
+    Some Finnish clauses say that a section is changed ``and at the same time
+    moved`` to a chapter which the parser has already bound onto the section's
+    explicit target scope.  The canonical operation deliberately retains the
+    move destination as source evidence, but the destination is not a second
+    mutation when it is exactly the target's parent.  Admit only the complete
+    typed proof (whole-section REPLACE, container move, explicit scope,
+    parse-witnessed source, exact parent/destination equality).  The proof is
+    carried as a provenance tag for the later timeline binding; no raw clause
+    text is consulted here and a mismatched rider remains untagged/rejected.
+    """
+
+    normalized: List[AmendmentOp] = []
+    findings: List[Finding] = []
+    for op in ops:
+        lo = op.lo
+        scope = projection_scope_confidence(
+            scope_confidence=op.scope_confidence,
+            scope_provenance_tags=op.scope_provenance_tags,
+            resolved_chapter=op.target_cols.target_chapter,
+        )
+        target_path = tuple(lo.target.path) if lo is not None else ()
+        destination_path = (
+            tuple(lo.move_destination.path)
+            if lo is not None and lo.move_destination is not None
+            else ()
+        )
+        candidate = (
+            lo is not None
+            and op.op_type is OpType.REPLACE
+            and op.target_cols.target_unit_kind == "section"
+            and not op.target_cols.target_paragraph
+            and not op.target_cols.target_item
+            and not op.target_cols.target_subitem
+            and not op.target_cols.target_special
+            and lo.action is StructuralAction.REPLACE
+            and lo.destination is None
+            and lo.move_destination is not None
+            and lo.text_patch is None
+            and op.move_clause_target_unit_kind in {"chapter", "part"}
+            and lo.parse_witness is not None
+            and scope is not None
+            and scope.source is ScopeResolutionSource.EXPLICIT_CHUNK
+            and target_path
+            and destination_path
+            and target_path[:-1] == destination_path
+            and destination_path[-1][0] == op.move_clause_target_unit_kind
+        )
+        if not candidate:
+            normalized.append(op)
+            continue
+        tagged_lo = dc_replace(
+            lo,
+            provenance_tags=tuple(
+                dict.fromkeys(
+                    (*lo.provenance_tags, _SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG)
+                )
+            ),
+        )
+        normalized.append(dc_replace(op, lo=tagged_lo))
+        findings.append(
+            Finding(
+                kind=_SAME_DESTINATION_MOVE_REPLACE_RIDER_RULE_ID,
+                role="observation",
+                stage="frontend_compile",
+                detail={
+                    "rule_id": _SAME_DESTINATION_MOVE_REPLACE_RIDER_RULE_ID,
+                    "family": "action_family_recovery",
+                    "reason": (
+                        "typed explicit target parent already represents the "
+                        "source-declared move destination"
+                    ),
+                    "op_id": op.op_id,
+                    "target_path": target_path,
+                    "destination_path": destination_path,
+                    "move_unit_kind": op.move_clause_target_unit_kind,
+                    "scope_rule": scope.tag,
+                    "scope_source": scope.source.value,
+                    "parse_rule": lo.parse_witness.rule_id,
+                    "strict_disposition": "allow",
+                    "quirks_disposition": QuirksDisposition.RECORD,
+                },
+                source_statute=amendment_id,
+                blocking=False,
+            )
+        )
+    return normalized, findings
+
+
 # ---------------------------------------------------------------------------
 # normalize_and_compile_ops — the main frontend extraction orchestrator
 # ---------------------------------------------------------------------------
@@ -7907,6 +8065,11 @@ def normalize_and_compile_ops(
         source_model=source_model,
         parse_totality_policy=resolved_parse_totality_policy,
     )
+    ops, same_destination_move_findings = _normalize_same_destination_move_replace_riders(
+        ops,
+        amendment_id=amendment_id,
+    )
+    frontend_findings_out.extend(same_destination_move_findings)
     ops = _retarget_letter_suffix_inserts_from_same_amendment_stem_scope(
         ops,
         source_model=source_model,

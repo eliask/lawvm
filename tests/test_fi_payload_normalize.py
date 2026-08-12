@@ -3410,6 +3410,69 @@ def test_normalize_group_payload_rewrites_named_row_replace_from_content_only_se
     assert irnode_to_text(paragraphs[0]) == "Iisalmi Iisalmi Iisalmi"
 
 
+def test_named_row_replace_rejects_unproved_pair_when_live_table_has_tombstones() -> None:
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="Tingsrätt Kansli Sammanträde"),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        attrs={"row_anchor": "iisalmi"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="Iisalmi Iisalmi"),),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="2",
+                        attrs={"lawvm_repeal_placeholder": "1"},
+                    ),
+                ),
+            ),
+        ),
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="Tingsrätt Kansli Sammanträde"),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        attrs={"row_anchor": "idensalmi"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="Idensalmi Idensalmi"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _mock_ctx("section", "1", live_node=live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="1",
+        source_statute="test/unproved-row-with-tombstone",
+        named_row_targets=("iisalmen",),
+    )
+
+    got = elaborate_payload_against_live(ctx, [op], muutos_ir, set())
+
+    assert got.group_ops == ()
+    assert [failed.reason_code for failed in got.rejected_ops] == [
+        "UNRESOLVED_NAMED_ROW_REPLACE"
+    ]
+
+
 def test_prepare_group_payload_collapses_intro_list_subsections_inside_section_replace() -> None:
     muutos_ir = IRNode(
         kind=IRNodeKind.SECTION,
@@ -5784,6 +5847,99 @@ def test_assign_item_matched_slot_ops_reuses_same_moment_before_duplicate_item_s
         observation.kind == "ELAB.SAME_TARGET_ITEM_SLOT_SHARING"
         for observation in got.binding_observations
     )
+
+
+def test_elaborate_item_slots_respects_explicit_moment_labels_for_repeated_items() -> None:
+    """Dotted coordinates keep equal leaf labels in separate labelled moments.
+
+    ``4.1`` and ``6.1`` share item label ``1`` but are not ambiguous when the
+    source payload carries subsection labels ``4`` and ``6``.  The duplicate
+    item pathology is reserved for payloads whose containing moment remains
+    unresolved.
+    """
+    live_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="17",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="4",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="old 4.1"),),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="6",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="old 6.1"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _mock_ctx("section", "17", live_node=live_section)
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="17",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="4",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="new 4.1"),),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="6",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="new 6.1"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ops = [
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="17",
+            target_paragraph=4,
+            target_item="1",
+        ),
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="17",
+            target_paragraph=6,
+            target_item="1",
+        ),
+    ]
+
+    got = elaborate_payload_against_live(ctx, ops, payload, set())
+
+    first_binding = got.subsec_map.for_op(ops[0])
+    second_binding = got.subsec_map.for_op(ops[1])
+    assert first_binding is not None
+    assert second_binding is not None
+    assert first_binding.label == "4"
+    assert second_binding.label == "6"
+    assert _pathologies(got) == ()
 
 
 def test_subsection_slot_assignment_result_summary_surfaces_binding_and_leftover_labels() -> None:

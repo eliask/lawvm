@@ -201,6 +201,12 @@ _NO_RULE_SPECS: Dict[str, str] = {
         "heading payload could be extracted; recorded with target evidence, not "
         "silently dropped."
     ),
+    "no_fallback_payload_unmapped_target_kind": (
+        "A Norway fallback payload target carried a leaf kind with no ``IRNodeKind`` "
+        "mapping; lowering rejects the payload at the typed IR boundary with a "
+        "source/parser contract finding instead of smuggling the raw kind into "
+        "replay."
+    ),
     "no_parse_unstructured_renumber_arity_mismatch_skipped": (
         "An unstructured Norway repeal/renumber lead resolved unequal source and "
         "destination target counts; unmatched targets are not compiled and the "

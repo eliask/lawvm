@@ -10,17 +10,20 @@ from __future__ import annotations
 
 import copy
 import re
+from dataclasses import dataclass
 from typing import Optional, Tuple, cast
 
 import lxml.etree as etree
 
 from lawvm.core import tree_ops as _tops
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.payload_surface import TargetUnitKind
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.apply_ir_ops import _relabel_subsection_ir
 from lawvm.finland.constraints import _find_muutos_node
+from lawvm.finland.johtolause.dotted_coordinate import DottedProvisionCoordinate
 from lawvm.finland.helpers import (
     _fi_label_postprocessor,
     _is_omission_ir,
@@ -42,6 +45,128 @@ _WRAPPER_ORPHAN_SUBSECTION_CONTINUATION_RULE_ID = (
 )
 _SUBSECTION_INTRO_NUMERIC_LABEL_RE = re.compile(r"^(\d+)\.\s")
 _PAYLOAD_SUFFIX_SECTION_RE = re.compile(r"(\d+)([a-z])", flags=re.I)
+FLAT_DOTTED_BODY_PAYLOAD_RULE_ID = "fi.finlex.flat_dotted_body_payload.v1"
+_FLAT_HEADING_LABEL_RE = compile_classifier_regex(
+    r"^\s*(?P<label>\d{1,4})\.\s+",
+    flags=re.UNICODE,
+    classifier_id="fi.finlex.flat_dotted_body_payload.heading",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _FlatDottedBodyRow:
+    """One source row in a sectionless dotted payload wrapper."""
+
+    kind: str
+    coordinate: DottedProvisionCoordinate | None = None
+    heading_label: str = ""
+    text: str = ""
+
+
+def _flat_body_text(element: etree._Element) -> str:
+    return " ".join("".join(str(fragment) for fragment in element.itertext()).split())
+
+
+def _flat_dotted_coordinate_prefix(
+    text: str,
+) -> tuple[DottedProvisionCoordinate, int] | None:
+    """Scan one bounded dotted label and return its coordinate and end.
+
+    The flat-body family is source syntax, not a general-purpose regex
+    language.  A bounded scanner keeps the coordinate grammar explicit and
+    avoids introducing a nested-repeat classifier into a hot source path.
+    """
+
+    position = len(text) - len(text.lstrip())
+    parts: list[int] = []
+    while len(parts) < 6:
+        start = position
+        while position < len(text) and "0" <= text[position] <= "9":
+            position += 1
+        if position == start or position - start > 4:
+            return None
+        parts.append(int(text[start:position]))
+        if position >= len(text) or text[position] != ".":
+            return None
+        position += 1
+        if position < len(text) and "0" <= text[position] <= "9":
+            continue
+        if len(parts) < 2 or position >= len(text) or not text[position].isspace():
+            return None
+        try:
+            coordinate = DottedProvisionCoordinate(tuple(parts))
+        except ValueError:
+            return None
+        return coordinate, position
+    return None
+
+
+def _flat_dotted_coordinate(text: str) -> DottedProvisionCoordinate | None:
+    parsed = _flat_dotted_coordinate_prefix(text)
+    return None if parsed is None else parsed[0]
+
+
+def _flat_heading_label(text: str) -> str:
+    match = _FLAT_HEADING_LABEL_RE.match(text)
+    return "" if match is None else match.group("label")
+
+
+def _flat_dotted_rows(wrapper: etree._Element) -> tuple[_FlatDottedBodyRow, ...]:
+    content_children = [child for child in wrapper if _tag(child) == "content"]
+    if len(content_children) != 1:
+        return ()
+    rows: list[_FlatDottedBodyRow] = []
+    for child in content_children[0]:
+        if _tag(child) != "p":
+            continue
+        if child.get("class") == "omission":
+            rows.append(_FlatDottedBodyRow(kind="omission"))
+            continue
+        text = _flat_body_text(child)
+        if not text:
+            continue
+        heading = _flat_heading_label(text)
+        coordinate = _flat_dotted_coordinate(text)
+        if heading and coordinate is None:
+            rows.append(_FlatDottedBodyRow(kind="heading", heading_label=heading, text=text))
+        elif coordinate is not None:
+            parsed = _flat_dotted_coordinate_prefix(text)
+            body_text = text[parsed[1] :].strip() if parsed is not None else text
+            rows.append(
+                _FlatDottedBodyRow(
+                    kind="paragraph",
+                    coordinate=coordinate,
+                    text=body_text,
+                )
+            )
+    return tuple(rows)
+
+
+def _flat_target_coordinate(
+    address: LegalAddress,
+    *,
+    section_label: str,
+) -> DottedProvisionCoordinate | None:
+    section_matches = [
+        index
+        for index, (kind, label) in enumerate(address.path)
+        if kind == "section" and _norm_num_token(label) == _norm_num_token(section_label)
+    ]
+    if len(section_matches) != 1:
+        return None
+    suffix = address.path[section_matches[0] + 1 :]
+    expected_kinds = ("subsection", "item", "subitem")
+    if not suffix or len(suffix) > len(expected_kinds):
+        return None
+    if tuple(kind for kind, _label in suffix) != expected_kinds[: len(suffix)]:
+        return None
+    try:
+        parts = tuple(int(_norm_num_token(label)) for _kind, label in suffix)
+    except ValueError:
+        return None
+    if any(part < 1 for part in parts):
+        return None
+    return DottedProvisionCoordinate(parts)
 
 
 def _tag(el: etree._Element) -> str:
@@ -542,4 +667,148 @@ def _sectionless_body_root_payload_ir(
     return (
         payload_ir,
         cross_heading_ir,
+    )
+
+
+def _flat_dotted_body_payload_ir(
+    muutos_tree: etree._Element,
+    *,
+    target_section: str,
+    target_addresses: tuple[LegalAddress, ...],
+) -> Optional[IRNode]:
+    """Project exact dotted descendants from a flat Finlex body wrapper.
+
+    A small historical source family publishes a partial section as a flat
+    sequence of ``p`` rows (``4.1.``, ``4.2.``, …) with omission markers instead
+    of nested ``section/subsection/paragraph`` XML.  This adapter recovers only
+    the descendants already proved by the FI johtolause/source-IR seam.  It
+    never turns row order into an address, imports unrequested rows, or falls
+    back to a whole-section replacement.
+    """
+
+    body = (
+        muutos_tree
+        if _tag(muutos_tree) == "body"
+        else muutos_tree.find(".//{*}body")
+    )
+    if body is None:
+        return None
+    carriers = [
+        child
+        for child in body
+        if _tag(child) == "hcontainer"
+        and child.get("name") in {"statuteTextWrapper", "statuteProvisionsWrapper"}
+    ]
+    if len(carriers) != 1:
+        return None
+    if body.xpath(
+        ".//*[local-name()='section' or local-name()='chapter' or "
+        "local-name()='part' or local-name()='article']"
+    ):
+        return None
+
+    requested: set[DottedProvisionCoordinate] = set()
+    for address in target_addresses:
+        coordinate = _flat_target_coordinate(
+            address,
+            section_label=target_section,
+        )
+        if coordinate is None or len(coordinate.parts) > 3:
+            return None
+        requested.add(coordinate)
+    if not requested:
+        return None
+
+    rows = _flat_dotted_rows(carriers[0])
+    if not rows:
+        return None
+    seen: dict[DottedProvisionCoordinate, _FlatDottedBodyRow] = {}
+    active_heading = ""
+    for row in rows:
+        if row.kind == "heading":
+            active_heading = row.heading_label
+            continue
+        if row.kind != "paragraph" or row.coordinate is None:
+            continue
+        if active_heading != str(row.coordinate.parts[0]):
+            # A dotted row without its own typed heading is not safely scoped.
+            continue
+        if row.coordinate in requested:
+            if row.coordinate in seen:
+                return None
+            seen[row.coordinate] = row
+    if set(seen) != requested:
+        return None
+
+    # Preserve source order and omission boundaries while admitting only the
+    # exact claimed descendants.  The headings are source body witnesses, not
+    # independently claimed legal operations.
+    subsection_children: dict[str, list[IRNode]] = {}
+    current_subsection = ""
+    for row in rows:
+        if row.kind == "heading":
+            current_subsection = row.heading_label
+            if any(
+                coordinate.parts[0] == int(current_subsection)
+                for coordinate in requested
+            ):
+                subsection_children.setdefault(
+                    current_subsection,
+                    [IRNode(kind=IRNodeKind.INTRO, text=row.text)],
+                )
+            continue
+        if current_subsection not in subsection_children:
+            continue
+        if row.kind == "omission":
+            subsection_children[current_subsection].append(
+                IRNode(kind=IRNodeKind.OMISSION, attrs={"class": "omission"})
+            )
+            continue
+        if row.kind != "paragraph" or row.coordinate not in requested:
+            continue
+        coordinate = row.coordinate
+        assert coordinate is not None
+        content = IRNode(kind=IRNodeKind.CONTENT, text=row.text)
+        if len(coordinate.parts) == 2:
+            subsection_children[current_subsection].append(
+                IRNode(
+                    kind=IRNodeKind.PARAGRAPH,
+                    label=str(coordinate.parts[1]),
+                    children=(content,),
+                )
+            )
+        else:
+            paragraph = IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label=str(coordinate.parts[1]),
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SUBPARAGRAPH,
+                        label=str(coordinate.parts[2]),
+                        children=(content,),
+                    ),
+                ),
+            )
+            subsection_children[current_subsection].append(paragraph)
+
+    subsections = tuple(
+        IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label=label,
+            attrs={"lawvm_source_normalization_rule": FLAT_DOTTED_BODY_PAYLOAD_RULE_ID},
+            children=tuple(children),
+        )
+        for label, children in subsection_children.items()
+        if any(child.kind is IRNodeKind.PARAGRAPH for child in children)
+    )
+    if not subsections:
+        return None
+    return IRNode(
+        kind=IRNodeKind.SECTION,
+        label=_norm_num_token(target_section),
+        attrs={"lawvm_source_normalization_rule": FLAT_DOTTED_BODY_PAYLOAD_RULE_ID},
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text=f"{_norm_num_token(target_section)} §"),
+            *subsections,
+        ),
     )

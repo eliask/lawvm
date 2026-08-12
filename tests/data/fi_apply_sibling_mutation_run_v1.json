@@ -1,0 +1,71 @@
+{
+  "authority": "observation_only",
+  "baseline": {
+    "selectors": [
+      "tests/test_fi_apply.py::test_apply_whole_section_replace_preserves_unstated_live_subsection_tail",
+      "tests/test_fi_apply.py::test_apply_whole_section_op_clean_replace_stays_quiet",
+      "tests/test_fi_apply.py::test_apply_whole_section_op_witnesses_suspicious_partial_replace_decline",
+      "tests/test_fi_apply.py::test_apply_whole_section_replace_relabels_fragmentary_subsections_from_slot_targets"
+    ],
+    "status": "passed"
+  },
+  "designated_status_counts": {
+    "infrastructure_error": 0,
+    "killed": 1,
+    "survived": 0
+  },
+  "kernel": "src/lawvm/finland/apply_structure_ops.py",
+  "kernel_source_sha256": "9d84e0c9a728088e3814f88b39c0c370506385a5ac131d9fed63318c58d14a0c",
+  "manual_frontier_rows": [
+    "fi_apply_precedence_reversal",
+    "fi_apply_receipt_or_coverage_omission"
+  ],
+  "mutant_count": 1,
+  "mutants": [
+    {
+      "designated_kill": true,
+      "designated_selector": "tests/test_fi_apply.py::test_apply_whole_section_replace_preserves_unstated_live_subsection_tail",
+      "killed_by": [
+        "tests/test_fi_apply.py::test_apply_whole_section_replace_preserves_unstated_live_subsection_tail"
+      ],
+      "meaning": "drop an unstated live subsection tail during sparse section replace",
+      "mutant_id": "fi_apply_sibling_drop",
+      "source_sha256": "252c429fc07f3350853e84af71126a7413364426724be2427eb009e9d5f4923a",
+      "uniquely_killed": true,
+      "witnesses": [
+        {
+          "exit_code": 1,
+          "selector": "tests/test_fi_apply.py::test_apply_whole_section_replace_preserves_unstated_live_subsection_tail",
+          "status": "killed",
+          "stderr_tail": "",
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: assert 1 == 3\n     +  where 1 = len([IRNode(kind=<IRNodeKind.SUBSECTION: 'subsection'>, label='', text='', attrs={}, children=(IRNode(kind=<IRNodeKind.CONTENT: 'content'>, label=None, text='new first moment', attrs={}, children=()),))])\n<repo>/tests/test_fi_apply.py:11007: AssertionError: assert 1 == 3\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_apply.py::test_apply_whole_section_replace_preserves_unstated_live_subsection_tail - AssertionError: assert 1 == 3\n1 failed in 1.95s\n"
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_apply.py::test_apply_whole_section_op_clean_replace_stays_quiet",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_apply.py::test_apply_whole_section_op_witnesses_suspicious_partial_replace_decline",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_apply.py::test_apply_whole_section_replace_relabels_fragmentary_subsections_from_slot_targets",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        }
+      ]
+    }
+  ],
+  "schema_id": "lawvm.fi.apply_semantic_mutation_run",
+  "schema_version": 1,
+  "unique_kill_count": 1,
+  "unique_kill_status": "measured"
+}

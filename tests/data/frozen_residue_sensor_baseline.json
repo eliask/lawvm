@@ -4,12 +4,7 @@
     "clause_boundary_dup": {
       "src/lawvm/estonia/grafter.py": 1,
       "src/lawvm/estonia/peg.py": 5,
-      "src/lawvm/estonia/residual_inventory.py": 34,
       "src/lawvm/estonia/target_resolution.py": 6,
-      "src/lawvm/finland/apply_subsection_dispatch.py": 1,
-      "src/lawvm/finland/apply_subsection_ops.py": 2,
-      "src/lawvm/finland/merge.py": 1,
-      "src/lawvm/finland/payload_normalize.py": 1,
       "src/lawvm/norway/grafter.py": 1,
       "src/lawvm/uk_legislation/table_sources.py": 1
     },
@@ -87,22 +82,14 @@
       "src/lawvm/us_federal/dry_run.py": 1
     },
     "span_overlap_dedup": {
-      "src/lawvm/estonia/grafter.py": 1,
-      "src/lawvm/estonia/peg.py": 8,
-      "src/lawvm/finland/delegation.py": 1,
-      "src/lawvm/finland/kumotaan.py": 3,
-      "src/lawvm/finland/metadata.py": 2,
-      "src/lawvm/finland/normalize.py": 1,
-      "src/lawvm/finland/references/defined_terms.py": 1,
-      "src/lawvm/finland/references/eu_transposition.py": 1,
-      "src/lawvm/substrate/locus_links.py": 1
+      "src/lawvm/estonia/peg.py": 2
     }
   },
-  "grand_total": 428,
+  "grand_total": 372,
   "totals": {
-    "clause_boundary_dup": 53,
+    "clause_boundary_dup": 14,
     "multi_finditer_same_src": 108,
     "per_op_fstring_regex": 248,
-    "span_overlap_dedup": 19
+    "span_overlap_dedup": 2
   }
 }

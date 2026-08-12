@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Optional, cast
 
 from lawvm.core.compile_result import SourcePathology
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.core.payload_surface import GroupSurface, build_group_surface as _build_group_surface_factory
@@ -22,7 +22,11 @@ from lawvm.finland.sparse_tail_claims import (
     sparse_tail_claim_for_target,
 )
 from lawvm.finland.source_model import AmendmentSourceModel
-from lawvm.finland.source_normalize import normalize_source_ir
+from lawvm.finland.source_normalize import (
+    SourceNormalizationProfile,
+    normalize_source_ir,
+    source_normalization_fact_finding_kind,
+)
 from lawvm.finland.source_pathology import (
     build_body_section_label_mismatch_payload_pathology,
     build_recodification_omission_only_section_shell_pathology,
@@ -44,6 +48,50 @@ _TYPED_DESCENDANT_PAYLOAD_PROJECTION = (
 _PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES = (
     "ELAB.PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES"
 )
+_PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION = (
+    "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
+)
+_FLAT_DOTTED_BODY_PAYLOAD_SURFACE = "ELAB.FLAT_DOTTED_BODY_PAYLOAD_SURFACE"
+
+
+def _flat_dotted_group_target_addresses(
+    group_ops: list[AmendmentOp],
+    *,
+    target_norm: str,
+    target_chapter: str | None,
+    target_part: str | None,
+) -> tuple[LegalAddress, ...]:
+    """Project only explicit descendant op targets for flat-body lookup."""
+
+    addresses: list[LegalAddress] = []
+    for op in group_ops:
+        cols = op.target_cols
+        if (
+            cols.target_unit_kind != "section"
+            or cols.target_paragraph is None
+            or not cols.target_item
+            or cols.target_special
+            or op.op_type not in {OpType.REPLACE, OpType.INSERT}
+        ):
+            continue
+        path: list[tuple[str, str]] = []
+        if target_part:
+            path.append(("part", _norm_num_token(target_part)))
+        if target_chapter:
+            path.append(("chapter", str(target_chapter)))
+        path.extend(
+            (
+                ("section", _norm_num_token(target_norm)),
+                ("subsection", str(cols.target_paragraph)),
+                ("item", str(cols.target_item)),
+            )
+        )
+        if cols.target_subitem:
+            path.append(("subitem", str(cols.target_subitem)))
+        address = LegalAddress(path=tuple(path))
+        if address not in addresses:
+            addresses.append(address)
+    return tuple(addresses)
 
 
 def _paired_payload_requires_explicit_subsection_boundaries(
@@ -119,6 +167,26 @@ def _paired_payload_requires_explicit_subsection_boundaries(
         _norm_num_token(target) not in slot_labels
         for target in target_paragraphs
     )
+
+
+def _single_plain_subsection_target(
+    group_ops: list[AmendmentOp],
+) -> str | None:
+    """Return one explicit plain-subsection target, or keep the shape unresolved."""
+
+    targets = tuple(
+        str(op.target_cols.target_paragraph or "")
+        for op in group_ops
+        if (
+            op.op_type in {OpType.REPLACE, OpType.INSERT}
+            and op.target_cols.target_paragraph is not None
+            and not op.target_cols.target_item
+            and not op.target_cols.target_special
+        )
+    )
+    if len(targets) != 1 or not targets[0].strip():
+        return None
+    return targets[0]
 
 
 def _project_typed_descendant_item_payload(
@@ -539,7 +607,21 @@ def _is_named_row_sectionless_payload_group(group_ops: list[AmendmentOp]) -> boo
     )
 
 
-def _is_sectionless_body_payload_group(group_ops: list[AmendmentOp]) -> bool:
+def _is_sectionless_body_payload_group(
+    group_ops: list[AmendmentOp],
+    amendment_group_ops: tuple[AmendmentOp, ...] = (),
+) -> bool:
+    """Admit a sectionless wrapper only for the whole amendment shape.
+
+    The payload is one body-level wrapper with no structural section nodes.  A
+    per-target compile group must not project that same wrapper into every
+    target when the amendment names several sections (an omission-only body is
+    especially dangerous: each projected replacement would clear live state).
+    ``amendment_group_ops`` is the typed amendment-wide operation set; callers
+    that do not have it retain the local, synthetic-test behavior.
+    """
+    if amendment_group_ops and len(amendment_group_ops) != len(group_ops):
+        return False
     return _is_single_whole_section_payload_op(group_ops) or _is_named_row_sectionless_payload_group(
         group_ops
     )
@@ -719,10 +801,63 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
                         blocking=False,
                     )
                 )
+    flat_dotted_addresses = _flat_dotted_group_target_addresses(
+        group_ops,
+        target_norm=target_norm,
+        target_chapter=target_chapter,
+        target_part=target_part,
+    )
     if (
         source_payload.payload_ir is None
         and target_unit_kind == "section"
-        and _is_sectionless_body_payload_group(group_ops)
+        and flat_dotted_addresses
+        and len(flat_dotted_addresses)
+        == sum(
+            1
+            for op in group_ops
+            if (
+                op.target_cols.target_unit_kind == "section"
+                and op.target_cols.target_paragraph is not None
+                and op.target_cols.target_item
+                and not op.target_cols.target_special
+                and op.op_type in {OpType.REPLACE, OpType.INSERT}
+            )
+        )
+    ):
+        flat_payload = request.source_model.lookup_flat_dotted_body_payload_ir(
+            target_norm,
+            flat_dotted_addresses,
+        )
+        if flat_payload.payload_ir is not None:
+            source_payload = flat_payload
+            surface_findings.append(
+                Finding(
+                    kind=_FLAT_DOTTED_BODY_PAYLOAD_SURFACE,
+                    role="observation",
+                    stage="_build_group_surface",
+                    detail={
+                        "rule_id": "fi.finlex.flat_dotted_body_payload.v1",
+                        "target_unit_kind": target_unit_kind,
+                        "target_norm": target_norm,
+                        "target_chapter": target_chapter or "",
+                        "target_part": target_part or "",
+                        "target_addresses": [
+                            str(address) for address in flat_dotted_addresses
+                        ],
+                        "payload_basis": flat_payload.payload_basis,
+                        "strict_disposition": "record_exact_typed_descendants",
+                    },
+                    source_statute=source_statute,
+                    blocking=False,
+                )
+            )
+    if (
+        source_payload.payload_ir is None
+        and target_unit_kind == "section"
+        and _is_sectionless_body_payload_group(
+            group_ops,
+            request.amendment_group_ops,
+        )
     ):
         sectionless_payload = request.source_model.lookup_sectionless_body_payload_ir(
             target_norm
@@ -914,6 +1049,71 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
                         blocking=False,
                     )
                 )
+    paired_payload_normalization_facts = ()
+    paired_payload_profile = (
+        request.source_model.payload_tree is not None
+        and request.source_model.payload_language is not None
+        and request.source_model.payload_language.value != "fi"
+    )
+    if muutos_ir is not None and source_statute and paired_payload_profile:
+        # Parse source-language flat marker runs before projection.  The
+        # expression profile keeps source slots separate; FI operation
+        # structure remains the only owner of legal hierarchy and target scope.
+        muutos_ir, paired_payload_normalization_facts = normalize_source_ir(
+            muutos_ir,
+            source_statute,
+            allow_dotted_paragraph_subsection_promotion=False,
+            preserve_explicit_subsection_boundaries=True,
+            profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+        )
+        for normalization_fact in paired_payload_normalization_facts:
+            finding_kind = source_normalization_fact_finding_kind(
+                normalization_fact.kind_value
+            )
+            if finding_kind is None:
+                continue
+            surface_findings.append(
+                Finding(
+                    kind=finding_kind,
+                    role="observation",
+                    stage="_build_group_surface",
+                    detail={
+                        "rule_id": normalization_fact.kind_value,
+                        "basis": str(normalization_fact.basis),
+                        "before": normalization_fact.before,
+                        "after": normalization_fact.after,
+                        "explanation": normalization_fact.explanation,
+                        "path": normalization_fact.path,
+                        "strict_disposition": "record_source_normalization",
+                    },
+                    source_statute=source_statute,
+                    blocking=False,
+                )
+            )
+
+    projection_target_subsection = _single_plain_subsection_target(group_ops)
+    structure_projection = request.source_model.project_expression_payload_operation_structure(
+        target_unit_kind,
+        target_norm,
+        target_chapter,
+        target_part,
+        projection_target_subsection or "",
+        muutos_ir,
+    )
+    if structure_projection.status != "not_applicable":
+        surface_findings.append(
+            Finding(
+                kind=_PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION,
+                role="observation",
+                stage="_build_group_surface",
+                detail=structure_projection.as_detail(),
+                source_statute=source_statute,
+                blocking=False,
+            )
+        )
+    if structure_projection.proved:
+        muutos_ir = structure_projection.payload_ir
+
     muutos_ir, descendant_projection_finding = _project_typed_descendant_item_payload(
         muutos_ir,
         group_ops=group_ops,
@@ -965,13 +1165,18 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
         descendant_projection_finding is not None
         and descendant_projection_finding.detail.get("disposition")
         == "projected_exact_typed_item_slots"
-    ) or paired_boundary_preservation
+    ) or paired_boundary_preservation or structure_projection.proved
     if muutos_ir is not None and source_statute:
         muutos_ir, _ = normalize_source_ir(
             muutos_ir,
             source_statute,
             allow_dotted_paragraph_subsection_promotion=False,
             preserve_explicit_subsection_boundaries=preserve_explicit_subsection_boundaries,
+            profile=(
+                SourceNormalizationProfile.EXPRESSION_PAYLOAD
+                if paired_payload_profile
+                else SourceNormalizationProfile.NATIVE_FINLEX
+            ),
         )
     cross_ir, cross_heading_context_finding = (
         _withhold_unclaimed_preceding_cross_heading(

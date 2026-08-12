@@ -1,0 +1,99 @@
+{
+  "schema_id": "lawvm.fi.f1_whole_section_mutation_matrix",
+  "schema_version": 1,
+  "kernel_family": "fi_whole_section_replace_apply",
+  "current_apply_owner": "src/lawvm/finland/apply_structure_ops.py::_apply_whole_section_op",
+  "typed_intent_owner": "src/lawvm/core/canonical_intent.py::Replace",
+  "authority": "observation_only",
+  "unique_kill_status": "not_measured",
+  "rows": [
+    {
+      "mutant_id": "fi_f1_partial_payload_acceptance_or_sibling_drop",
+      "meaning": "accept a suspicious partial whole-section payload and silently drop unstated live content",
+      "scope": "exact_whole_section_replace_apply",
+      "witness_test_id": "tests/test_fi_apply.py::test_apply_whole_section_op_witnesses_suspicious_partial_replace_decline",
+      "classification": "killed",
+      "kill_signal": "state remains unchanged and PARTIAL_WHOLE_SECTION_PAYLOAD records the decline",
+      "production_entrypoint": "apply_structure_ops._apply_whole_section_op",
+      "independence": "synthetic apply witness with an explicitly constructed live/payload subset",
+      "blocking_reason": ""
+    },
+    {
+      "mutant_id": "fi_f1_complete_payload_declined_as_partial",
+      "meaning": "decline a complete ordinary whole-section replacement as though it were a suspicious fragment",
+      "scope": "exact_whole_section_replace_apply",
+      "witness_test_id": "tests/test_fi_apply.py::test_apply_whole_section_op_clean_replace_stays_quiet",
+      "classification": "killed",
+      "kill_signal": "complete replacement text lands and no suspicious-partial diagnostic is emitted",
+      "production_entrypoint": "apply_structure_ops._apply_whole_section_op",
+      "independence": "synthetic apply witness with a complete section payload",
+      "blocking_reason": ""
+    },
+    {
+      "mutant_id": "fi_f1_historical_replace_order_loss",
+      "meaning": "lose the whole-section replacement before a later historical update in the real replay path",
+      "scope": "exact_whole_section_replace_production_replay",
+      "witness_test_id": "tests/test_fi_compile.py::test_replay_xml_1984_603_applies_2007_473_whole_section_replace_before_2015_update",
+      "classification": "killed",
+      "kill_signal": "materialized section contains the source-backed replacement result and excludes the superseded alternatives",
+      "production_entrypoint": "pinned_replay(1984/603)",
+      "independence": "historical corpus witness through the production compiler/replay entrypoint",
+      "blocking_reason": ""
+    },
+    {
+      "mutant_id": "fi_f1_migration_destination_rewrite",
+      "meaning": "write a same-wave whole-section replacement beside or at the source address instead of its migrated destination",
+      "scope": "neighboring_f6_migration_frontier",
+      "witness_test_id": "tests/test_fi_apply.py::test_typed_whole_section_replace_uses_same_wave_migration_destination",
+      "classification": "killed",
+      "kill_signal": "mutation event replaces exactly the migrated destination and creates no duplicate section",
+      "production_entrypoint": "apply_typed_dispatch._apply_intent_section_level",
+      "independence": "synthetic apply witness with an explicit MigrationLedger",
+      "blocking_reason": ""
+    },
+    {
+      "mutant_id": "fi_f1_receipt_or_coverage_omission",
+      "meaning": "apply the exact replacement without a complete write-receipt and coverage account",
+      "scope": "exact_whole_section_replace_apply_and_totality",
+      "witness_test_id": null,
+      "classification": "manual_frontier",
+      "kill_signal": "not measured by this observation-only matrix",
+      "production_entrypoint": "not_measured",
+      "independence": "not measured",
+      "blocking_reason": "the selected direct helper witnesses do not independently close receipt, observed-write, and coverage totality; schedule with the transition-account/apply-receipt campaign"
+    },
+    {
+      "mutant_id": "fi_f1_same_moment_precedence_reversal",
+      "meaning": "choose a different same-effective-date whole-section replacement by iteration order",
+      "scope": "neighboring_precedence_frontier",
+      "witness_test_id": null,
+      "classification": "manual_frontier",
+      "kill_signal": "not measured by this observation-only matrix",
+      "production_entrypoint": "not_measured",
+      "independence": "not measured",
+      "blocking_reason": "same-moment ordering is owned by the shared precedence/apply seam and requires a separate permutation and ambiguity account"
+    },
+    {
+      "mutant_id": "fi_f1_sparse_payload_tail_widening",
+      "meaning": "treat an omitted or sparse section payload as an exact whole-section replacement",
+      "scope": "neighboring_f8_sparse_payload_frontier",
+      "witness_test_id": null,
+      "classification": "manual_frontier",
+      "kill_signal": "not measured by this exact-population matrix",
+      "production_entrypoint": "not_measured",
+      "independence": "not measured",
+      "blocking_reason": "sparse and omission semantics are deliberately excluded from exact F1; a separate payload-completeness differential must own the decision"
+    },
+    {
+      "mutant_id": "fi_f1_compatibility_writer_semantic_reachback",
+      "meaning": "let the compatibility-shaped ResolvedOp view re-decide typed whole-section action or target meaning",
+      "scope": "exact_whole_section_replace_representation_boundary",
+      "witness_test_id": null,
+      "classification": "manual_frontier",
+      "kill_signal": "not measured by this observation-only matrix",
+      "production_entrypoint": "not_measured",
+      "independence": "not measured",
+      "blocking_reason": "the current structural writer still consumes a compatibility projection; an R4 successor must prove exact typed-waist parity before any reach-back deletion"
+    }
+  ]
+}
