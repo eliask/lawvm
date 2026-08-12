@@ -1374,6 +1374,14 @@ _US_RULE_SPECS: Dict[str, str] = {
         "catchline and rekeys that reference; preserve both source pieces and type "
         "only the complete oracle projection as oracle_suspect."
     ),
+    "us_dry_run_section_catchline_body_projection": (
+        "A flattened whole-section payload may carry its enacted section catchline "
+        "before the first typed statutory child while the annual-edition comparison "
+        "surface begins at that child.  When the target catchline, typed body marker, "
+        "and source clause prove the same boundary, record the projection as "
+        "source-owned comparison evidence; an unproven parenthetical or body cut "
+        "must remain unchanged."
+    ),
     "us_dry_run_residual_oracle_citation_suffix_cleanup": (
         "Contradiction: the OLRC after-edition drops only the courtesy 'United States "
         "Code' suffix from a typed source citation; preserve the enacted citation and "
@@ -2431,6 +2439,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_residual_oracle_cross_reference_rekey": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_act_section_reference_rekey": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_act_section_insert_catchline_rekey": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_section_catchline_body_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_citation_suffix_cleanup": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_subsection_heading_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_retained_source_text_patch": US_CONFIDENCE_HEURISTIC,
