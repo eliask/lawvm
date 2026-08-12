@@ -70,6 +70,14 @@ _SV_XML = b"""
 """
 
 
+def _iter_ir_nodes(root: IRNode):
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        yield node
+        pending.extend(reversed(node.children))
+
+
 @dataclass
 class _ExpressionStore:
     values: dict[tuple[str, str], bytes]
@@ -193,6 +201,86 @@ def test_expression_payload_profile_preserves_unowned_paragraph_peers() -> None:
     assert any(
         fact.kind_value == "base_expression_payload_positional_label_unresolved"
         for fact in ctx.source_normalization_facts
+    )
+
+
+def test_expression_payload_profile_parses_proven_flat_item_marker_run() -> None:
+    """A flat paired-body list becomes typed source structure only as a run."""
+
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="221",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="221 §"),
+            IRNode(kind=IRNodeKind.OMISSION),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="3. Intro."),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="a) first."),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="b) second."),),
+            ),
+        ),
+    )
+
+    normalized, facts = normalize_source_ir(
+        section,
+        "2099/221",
+        allow_dotted_paragraph_subsection_promotion=False,
+        profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+    )
+
+    slots = [child for child in normalized.children if child.kind is IRNodeKind.SUBSECTION]
+    assert [child.children[0].kind for child in slots] == [
+        IRNodeKind.INTRO,
+        IRNodeKind.PARAGRAPH,
+        IRNodeKind.PARAGRAPH,
+    ]
+    assert [slots[index].children[0].label for index in (1, 2)] == ["a", "b"]
+    assert [
+        child.children[1].text
+        for child in (slots[1].children[0], slots[2].children[0])
+    ] == ["first.", "second."]
+    assert sum(
+        fact.kind_value == "base_expression_payload_flat_item_marker"
+        for fact in facts
+    ) == 3
+
+
+def test_expression_payload_profile_does_not_promote_one_item_like_prose_slot() -> None:
+    """A lone ``a)`` sentence remains unresolved source prose."""
+
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="a) ordinary prose."),),
+            ),
+        ),
+    )
+
+    normalized, facts = normalize_source_ir(
+        section,
+        "2099/1",
+        allow_dotted_paragraph_subsection_promotion=False,
+        profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+    )
+
+    subsection = next(child for child in normalized.children if child.kind is IRNodeKind.SUBSECTION)
+    assert subsection.children[0].kind is IRNodeKind.CONTENT
+    assert not any(
+        fact.kind_value == "base_expression_payload_flat_item_marker" for fact in facts
     )
 
 
@@ -1736,6 +1824,105 @@ def test_real_fi_sv_replay_preserves_source_owned_subsection_ordinals() -> None:
         text = irnode_to_text(section)
         assert "1. En påhängsvagn skall kunna vända" in text
         assert "2. På tillverkarens begäran kan kraven" in text
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_replay_uses_fi_structure_for_flat_sv_item_run() -> None:
+    """FI subsection structure owns a flattened Swedish body realization.
+
+    ``1997/671`` §221 is encoded as one FI subsection containing an intro and
+    four lettered paragraphs, while the paired SV payload publishes five
+    sibling subsection slots.  The replay payload must therefore have one
+    subsection:3 with Swedish intro/item text, not five guessed subsection
+    replacements.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "1992/1256")
+            lane.source_pair(store, "1997/671")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 1992/1256 FI/SV expression pair")
+
+        legal_operations = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1992/1256",
+                mode="official_consolidation",
+                as_of="2018-06-27",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(lo_ops_out=legal_operations),
+        )
+
+        section = result.materialized_state.find_section("221", "13")
+        assert section is not None
+        subsections = [
+            child for child in section.children if child.kind is IRNodeKind.SUBSECTION
+        ]
+        assert [subsection.label for subsection in subsections] == [
+            "1",
+            "2",
+            "3",
+        ]
+        subsection_three = subsections[-1]
+        assert irnode_to_text(subsection_three).startswith(
+            "3. Särskilt sidoskydd krävs inte"
+        )
+        assert all(
+            marker in irnode_to_text(subsection_three)
+            for marker in ("a)", "b)", "c)", "d)")
+        )
+        assert "Erityisiä sivusuojia" not in irnode_to_text(subsection_three)
+        assert any(
+            finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
+            and finding.source_statute == "1997/671"
+            and finding.detail.get("status") == "proved"
+            for finding in result.findings
+        )
+        published_roots = (
+            result.products.replay_fold_state.ir,
+            result.products.materialized_state.ir,
+        )
+        assert all(
+            "lawvm_expression_payload_projection" not in node.attrs
+            for root in published_roots
+            for node in _iter_ir_nodes(root)
+        )
+        assert result.products.timelines is not None
+        assert all(
+            "lawvm_expression_payload_projection" not in node.attrs
+            for timeline in result.products.timelines.values()
+            for version in timeline.versions
+            if version.content is not None
+            for node in _iter_ir_nodes(version.content)
+        )
+        projected_operation = next(
+            operation
+            for operation in legal_operations
+            if operation.source is not None
+            and operation.source.statute_id == "1997/671"
+            and str(operation.target).endswith("section:221/subsection:3")
+        )
+        assert (
+            "fi.timeline.expression_payload_projection_marker_strip.v1"
+            in projected_operation.provenance_tags
+        )
     finally:
         store.close()
 

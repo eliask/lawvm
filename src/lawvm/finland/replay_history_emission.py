@@ -97,6 +97,11 @@ from lawvm.finland.source_normalization_kinds import (
     EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
     INTRO_LIST_TAIL_MOMENT_SPLIT_RULE_ATTR,
 )
+from lawvm.finland.source_model import (
+    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR,
+    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID,
+    strip_expression_payload_projection_markers,
+)
 from lawvm.finland.sparse_omission_recovery_projection import (
     sparse_omission_item_merge_projection_failure_reason,
 )
@@ -188,6 +193,12 @@ FI_PAIRED_SOURCE_PAYLOAD_EXACT_TIMELINE_RULE_ID = (
 FI_TIMELINE_SOURCE_POSITIONAL_WITNESS_PROJECTION_RULE_ID = (
     "fi.timeline.source_positional_witness_projection.v1"
 )
+FI_TIMELINE_EXPRESSION_PAYLOAD_PROJECTION_MARKER_STRIP_RULE_ID = (
+    "fi.timeline.expression_payload_projection_marker_strip.v1"
+)
+_EXPRESSION_PAYLOAD_PROJECTION_ATTR = (
+    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR
+)
 
 
 def sanitize_timeline_projection_operation(
@@ -207,19 +218,26 @@ def sanitize_timeline_projection_operation(
     payload = operation.payload
     if payload is None:
         return operation
-    sanitized_payload = strip_native_source_positional_witnesses(payload)
+    native_sanitized_payload = strip_native_source_positional_witnesses(payload)
+    sanitized_payload = strip_expression_payload_projection_markers(
+        native_sanitized_payload
+    )
     if sanitized_payload is payload:
         return operation
+    provenance_tags = list(operation.provenance_tags)
+    if native_sanitized_payload is not payload:
+        provenance_tags.append(
+            FI_TIMELINE_SOURCE_POSITIONAL_WITNESS_PROJECTION_RULE_ID
+        )
+    if sanitized_payload is not native_sanitized_payload:
+        provenance_tags.append(
+            FI_TIMELINE_EXPRESSION_PAYLOAD_PROJECTION_MARKER_STRIP_RULE_ID
+        )
     return dc_replace(
         operation,
         payload=sanitized_payload,
         provenance_tags=tuple(
-            dict.fromkeys(
-                (
-                    *operation.provenance_tags,
-                    FI_TIMELINE_SOURCE_POSITIONAL_WITNESS_PROJECTION_RULE_ID,
-                )
-            )
+            dict.fromkeys(provenance_tags)
         ),
     )
 
@@ -4794,6 +4812,7 @@ def emit_landed_recovery_timeline_ops(
         )
         complete_payload_marker_delta_proved = False
         source_owned_payload_normalization_proved = False
+        expression_payload_projection_proved = False
         if (
             reason is None
             and len(path_states) == 1
@@ -4802,6 +4821,12 @@ def emit_landed_recovery_timeline_ops(
         ):
             complete_payload_marker_delta_proved = (
                 _complete_payload_marker_delta_is_proved(
+                    rop,
+                    path_states[0].after_node,
+                )
+            )
+            expression_payload_projection_proved = (
+                _expression_payload_projection_is_proved(
                     rop,
                     path_states[0].after_node,
                 )
@@ -4847,6 +4872,7 @@ def emit_landed_recovery_timeline_ops(
                 and state.after_node is not None
                 and not complete_payload_marker_delta_proved
                 and not source_owned_payload_normalization_proved
+                and not expression_payload_projection_proved
                 and (
                     _has_unproved_semantic_projection_attrs(state.after_node)
                     or _has_unproved_native_positional_witness(
@@ -9131,6 +9157,10 @@ def _exact_recovery_semantic_failure_reason(
     proved_attrs = frozenset()
     if exact_payload is not None and exact_payload == target_state.after_node:
         proved_attrs = frozenset({"lawvm_payload_normalization_rule"})
+    if _expression_payload_projection_is_proved(rop, target_state.after_node):
+        proved_attrs = proved_attrs | frozenset(
+            {_EXPRESSION_PAYLOAD_PROJECTION_ATTR}
+        )
     # Ordered-list insertion is a typed item-suffix recovery.  The payload
     # normalizer marks an implicitly numbered paragraph so the apply fold can
     # preserve the source's numbering convention while shifting later items.
@@ -9495,6 +9525,39 @@ def _has_unproved_semantic_projection_attrs(
         )
         for child in node.children
     )
+
+
+def _expression_payload_projection_is_proved(
+    rop: ResolvedOp,
+    landed_payload: IRNode | None,
+) -> bool:
+    """Prove the one typed expression-lane marker on a landed payload.
+
+    The paired-expression structure projection is an elaboration-owned
+    carrier, not a generic ``lawvm_*`` escape hatch.  Timeline recovery may
+    admit its marker only when the exact subsection payload carried by the
+    resolved operation is byte-identical to the landed node and every marker
+    occurrence names this one registered rule.  This keeps the semantic
+    projection proof local to the typed waist while leaving unrelated attrs
+    subject to the normal fail-closed predicate.
+    """
+
+    if landed_payload is None:
+        return False
+    canonical = rop.resolved_amend_sub_ir()
+    if canonical is None or canonical != landed_payload:
+        return False
+    seen = False
+    pending = [landed_payload]
+    while pending:
+        node = pending.pop()
+        marker = node.attrs.get(_EXPRESSION_PAYLOAD_PROJECTION_ATTR)
+        if marker is not None:
+            if marker != EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID:
+                return False
+            seen = True
+        pending.extend(node.children)
+    return seen
 
 
 def _has_unproved_native_positional_witness(node: IRNode) -> bool:

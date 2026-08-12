@@ -149,6 +149,7 @@ from lawvm.finland.source_normalization_kinds import (
     BASE_SECTION_ITEM_SUBSECTION_FOLD,
     BASE_TABLE_NOTE_SUBSECTION_FOLD,
     BASE_TAIL_PROSE_ABSORB,
+    BASE_EXPRESSION_PAYLOAD_FLAT_ITEM_MARKER,
     BASE_EXPRESSION_PAYLOAD_POSITIONAL_LABEL_UNRESOLVED,
     EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
     BASE_PENAL_SENTENCING_WRAPUP_FOLD,
@@ -180,6 +181,14 @@ _DUPLICATE_NUM_CONTENT_RE = re.compile(
 )
 _DOTTED_NUM_IN_SUBPARAGRAPH_INTRO_RE = re.compile(
     r"^\s*(?P<parent>\d+)\.(?P<label>\d+)\.\s+(?P<body>.+?)\s*$",
+    re.S,
+)
+_EXPRESSION_FLAT_MARKER_RE = re.compile(
+    r"^\s*(?P<label>[a-z])\)\s+(?P<body>.+?)\s*$",
+    re.S,
+)
+_EXPRESSION_FLAT_INTRO_RE = re.compile(
+    r"^\s*(?P<label>\d+)\.\s+(?P<body>.+?)\s*$",
     re.S,
 )
 
@@ -353,6 +362,160 @@ def _first_text_segment(node: IRNode) -> str:
         if text:
             return text
     return ""
+
+
+def _expression_flat_marker_candidate(
+    subsection: IRNode,
+) -> tuple[str, str, IRNode] | None:
+    """Return one typed candidate from a content-only expression slot.
+
+    The candidate is deliberately only a syntax observation.  A single
+    ``a)``-prefixed prose slot is not enough to authorize a paragraph; the
+    contiguous-run validator below admits the structure before this helper's
+    result can affect replay payload shape.
+    """
+
+    if subsection.kind is not IRNodeKind.SUBSECTION or len(subsection.children) != 1:
+        return None
+    content = subsection.children[0]
+    if content.kind is not IRNodeKind.CONTENT or content.children:
+        return None
+    text = str(content.text or "")
+    item_match = _EXPRESSION_FLAT_MARKER_RE.fullmatch(text)
+    if item_match is not None:
+        return "item", item_match.group("label"), content
+    intro_match = _EXPRESSION_FLAT_INTRO_RE.fullmatch(text)
+    if intro_match is not None:
+        return "intro", intro_match.group("label"), content
+    return None
+
+
+def _normalize_expression_flat_item_slots(
+    children: list[IRNode],
+    statute_id: str,
+    path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
+    """Parse a proven flat expression-language item run into typed children.
+
+    Parallel bodies sometimes serialize an FI-shaped ``INTRO + a) … d)``
+    paragraph list as sibling ``subsection`` slots.  The source profile keeps
+    those slots intact, but once at least two letter markers form one
+    contiguous source-order run, their grammar is proven well enough to expose
+    typed ``PARAGRAPH``/``NUM``/``CONTENT`` children for the paired structural
+    projection.  No legal target is selected here; the FI operation structure
+    still owns that decision downstream.
+    """
+
+    candidates: list[tuple[int, IRNode, tuple[str, str, IRNode]]] = []
+    for index, child in enumerate(children):
+        candidate = _expression_flat_marker_candidate(child)
+        if candidate is not None:
+            candidates.append((index, child, candidate))
+    item_candidates = [entry for entry in candidates if entry[2][0] == "item"]
+    if len(item_candidates) < 2:
+        return children
+    item_indices = [entry[0] for entry in item_candidates]
+    if item_indices != list(range(item_indices[0], item_indices[-1] + 1)):
+        return children
+    item_labels = [entry[2][1] for entry in item_candidates]
+    if any(
+        ord(label) != ord(item_labels[0]) + offset
+        for offset, label in enumerate(item_labels)
+    ):
+        return children
+
+    intro_candidates = [entry for entry in candidates if entry[2][0] == "intro"]
+    intro_entry = next(
+        (
+            entry
+            for entry in intro_candidates
+            if entry[0] == item_indices[0] - 1
+        ),
+        None,
+    )
+    rewritten = list(children)
+    if intro_entry is not None:
+        index, subsection, (_kind, intro_label, content) = intro_entry
+        intro = IRNode(
+            kind=IRNodeKind.INTRO,
+            text=content.text,
+            attrs=dict(content.attrs),
+            children=content.children,
+        )
+        rewritten[index] = IRNode(
+            kind=subsection.kind,
+            label=subsection.label,
+            text=subsection.text,
+            attrs={
+                **dict(subsection.attrs),
+                "lawvm_expression_payload_flat_item_marker": f"{intro_label}.",
+            },
+            children=(intro,),
+        )
+        facts.append(
+            SourceNormalizationFact(
+                statute_id=statute_id,
+                kind=BASE_EXPRESSION_PAYLOAD_FLAT_ITEM_MARKER,
+                basis=SourceNormalizationBasis.PROFILE_INVALID,
+                before=content.text[:400],
+                after=f"typed INTRO marker {intro_label}.",
+                explanation=(
+                    "A paired expression payload exposed one numeric intro immediately "
+                    "before a contiguous letter-marker run; the intro was parsed as a "
+                    "typed source-surface INTRO while FI structural ownership remains "
+                    "the replay authority."
+                ),
+                path=path,
+                confidence=0.96,
+            )
+        )
+
+    for index, subsection, (_kind, label, content) in item_candidates:
+        paragraph = IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label=label,
+            attrs={
+                **dict(subsection.attrs),
+                "lawvm_expression_payload_flat_item_marker": f"{label})",
+            },
+            children=(
+                IRNode(kind=IRNodeKind.NUM, text=f"{label})"),
+                IRNode(
+                    kind=IRNodeKind.CONTENT,
+                    text=content.text[len(label) + 1 :].lstrip(),
+                    attrs=dict(content.attrs),
+                    children=content.children,
+                ),
+            ),
+        )
+        rewritten[index] = IRNode(
+            kind=subsection.kind,
+            label=subsection.label,
+            text=subsection.text,
+            attrs={
+                **dict(subsection.attrs),
+                "lawvm_expression_payload_flat_item_marker": f"{label})",
+            },
+            children=(paragraph,),
+        )
+        facts.append(
+            SourceNormalizationFact(
+                statute_id=statute_id,
+                kind=BASE_EXPRESSION_PAYLOAD_FLAT_ITEM_MARKER,
+                basis=SourceNormalizationBasis.PROFILE_INVALID,
+                before=content.text[:400],
+                after=f"typed PARAGRAPH marker {label})",
+                explanation=(
+                    "A contiguous source-order run proved a flat expression-language "
+                    "item marker; the marker was parsed into typed NUM/CONTENT children "
+                    "without selecting a legal target or reparenting sibling state."
+                ),
+                path=path,
+                confidence=0.96,
+            )
+        )
+    return rewritten
 
 
 def _relabel_subsection_with_source_label(subsection: IRNode, label: int) -> IRNode:
@@ -5737,6 +5900,24 @@ def normalize_source_ir(
             children_changed = True
     if len(initial_children) != len(ir.children) or any(a is not b for a, b in zip(initial_children, ir.children, strict=True)):
         children_changed = True
+
+    # A separately acquired expression body may flatten one FI-shaped
+    # paragraph list into sibling subsection slots.  Parse the source-language
+    # marker run after child normalization, before native section-shape repairs
+    # can mistake the slots for numbered Finnish momentit.
+    if ir.kind is IRNodeKind.SECTION and profile is SourceNormalizationProfile.EXPRESSION_PAYLOAD:
+        expression_children = _normalize_expression_flat_item_slots(
+            new_children,
+            statute_id,
+            current_path,
+            facts,
+        )
+        if any(
+            before is not after
+            for before, after in zip(new_children, expression_children, strict=True)
+        ):
+            children_changed = True
+        new_children = expression_children
 
     # Step 2: strip editorial block children (image, note, footnote, authorialNote).
     stripped_children = _strip_editorial_blocks(new_children, statute_id, current_path, facts)
