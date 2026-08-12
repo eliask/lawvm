@@ -53,6 +53,33 @@ _STATUS_ORDER = (
 _RESOLVED_STATUS = "exact"
 
 
+@dataclass(frozen=True, slots=True)
+class _ScanFailure:
+    """A source-keyed reference-bench residual that remains in the report."""
+
+    rule_id: str
+    reason: str
+
+
+def _record_scan_failure(rule_id: str, exc: Exception) -> _ScanFailure:
+    """Bound an extraction/read exception without turning it into a skip."""
+    return _ScanFailure(
+        rule_id=rule_id,
+        reason=f"{type(exc).__name__}: {str(exc)[:360]}",
+    )
+
+
+class _ReferenceBodyReadError(RuntimeError):
+    """Typed failure for an oracle body read that cannot safely fall back."""
+
+    def __init__(self, sid: str, cause: Exception) -> None:
+        self.failure = _ScanFailure(
+            rule_id="fi_refs_bench_oracle_read_failed",
+            reason=f"{sid}: {type(cause).__name__}: {str(cause)[:360]}",
+        )
+        super().__init__(self.failure.reason)
+
+
 # ---------------------------------------------------------------------------
 # Scorecard (per-family "how to judge success" buckets)
 # ---------------------------------------------------------------------------
@@ -259,6 +286,7 @@ class _RecallResult:
     miss_examples: tuple[tuple[str, str], ...]
     n_anchors: int
     n_misses: int
+    failure: _ScanFailure | None = None
 
 
 def _decode_body(xb: bytes) -> str:
@@ -270,10 +298,7 @@ def _decode_body(xb: bytes) -> str:
     tokens (``\xa7``, ``(711/2022)``, ``artiklan``, …) that do not occur inside
     AKN tag names, so tag noise does not inflate the anchor counts materially.
     """
-    try:
-        return xb.decode("utf-8", errors="replace")
-    except Exception:
-        return xb.decode("latin-1", errors="replace")
+    return xb.decode("utf-8", errors="replace")
 
 
 def _coverage_intervals(text: str, mentions) -> list[tuple[int, int]]:
@@ -364,7 +389,17 @@ def _scan_one_recall(sid: str) -> _RecallResult | None:
     from lawvm.finland.references.ref_mention_extractor import extract_all_reference_mentions
 
     store = TransparentCorpusStore(Farchive(_archive_path(), readonly=True))
-    xb = _read_body(store, sid)
+    try:
+        xb = _read_body(store, sid)
+    except _ReferenceBodyReadError as exc:
+        return _RecallResult(
+            sid=sid,
+            anchor_counts=(),
+            miss_examples=(),
+            n_anchors=0,
+            n_misses=0,
+            failure=exc.failure,
+        )
     if not xb:
         return None
 
@@ -374,8 +409,15 @@ def _scan_one_recall(sid: str) -> _RecallResult | None:
 
     try:
         result = extract_all_reference_mentions(xb, sid)
-    except Exception:
-        return None
+    except Exception as exc:
+        return _RecallResult(
+            sid=sid,
+            anchor_counts=(),
+            miss_examples=(),
+            n_anchors=0,
+            n_misses=0,
+            failure=_record_scan_failure("fi_refs_bench_recall_extraction_failed", exc),
+        )
 
     intervals = _coverage_intervals(text, result.mentions)
 
@@ -432,6 +474,7 @@ class _RefsResult:
     rejected_rule_counts: tuple[tuple[str, int], ...]
     # self-evidencing examples of residue: (status, kind, surface_text)
     examples: tuple[tuple[str, str, str], ...]
+    failure: _ScanFailure | None = None
 
 
 def _archive_path() -> str:
@@ -451,8 +494,8 @@ def _read_body(store, sid: str) -> bytes | None:
     """
     try:
         xb = store.read_oracle(sid)
-    except Exception:
-        xb = None
+    except Exception as exc:
+        raise _ReferenceBodyReadError(sid, exc) from exc
     if xb:
         return xb
     return store.read_source(sid) or store.read_amendment(sid)
@@ -464,14 +507,37 @@ def _scan_one(sid: str) -> _RefsResult | None:
     from lawvm.finland.references.ref_mention_extractor import extract_all_reference_mentions
 
     store = TransparentCorpusStore(Farchive(_archive_path(), readonly=True))
-    xb = _read_body(store, sid)
+    try:
+        xb = _read_body(store, sid)
+    except _ReferenceBodyReadError as exc:
+        return _RefsResult(
+            sid=sid,
+            n_mentions=0,
+            status_counts=(),
+            kind_counts=(),
+            status_kind_counts=(),
+            residue_shapes=(),
+            rejected_rule_counts=(),
+            examples=(),
+            failure=exc.failure,
+        )
     if not xb:
         return None
 
     try:
         result = extract_all_reference_mentions(xb, sid)
-    except Exception:
-        return None
+    except Exception as exc:
+        return _RefsResult(
+            sid=sid,
+            n_mentions=0,
+            status_counts=(),
+            kind_counts=(),
+            status_kind_counts=(),
+            residue_shapes=(),
+            rejected_rule_counts=(),
+            examples=(),
+            failure=_record_scan_failure("fi_refs_bench_precision_extraction_failed", exc),
+        )
 
     if not result.mentions and not result.rejected:
         return None
@@ -562,6 +628,8 @@ def run_fi(args) -> None:
             if i and i % 5000 == 0:
                 print(f"  {i}/{len(ids)}", file=sys.stderr)
 
+    failures = [r for r in results if r.failure is not None]
+    successful = [r for r in results if r.failure is None]
     status_ct: collections.Counter[str] = collections.Counter()
     kind_ct: collections.Counter[str] = collections.Counter()
     shape_ct: collections.Counter[tuple[str, str]] = collections.Counter()
@@ -569,7 +637,7 @@ def run_fi(args) -> None:
     status_ct_by_kind: dict[str, collections.Counter[str]] = collections.defaultdict(
         collections.Counter
     )
-    for r in results:
+    for r in successful:
         for s, n in r.status_counts:
             status_ct[s] += n
         for k, n in r.kind_counts:
@@ -593,6 +661,15 @@ def run_fi(args) -> None:
                 "metric": "reference_resolution_coverage",
                 "unit": "reference_mention",
                 "statutes_with_refs": len(results),
+                "errors": [
+                    {
+                        "sid": r.sid,
+                        "rule_id": r.failure.rule_id,
+                        "reason": r.failure.reason,
+                    }
+                    for r in failures
+                    if r.failure is not None
+                ],
                 "mentions_total": total_mentions,
                 "mentions_exact": exact,
                 "mentions_residue": residue,
@@ -609,7 +686,7 @@ def run_fi(args) -> None:
                 ],
                 "worst_statutes": [
                     {"sid": r.sid, "mentions": r.n_mentions, "residue": len(r.residue_shapes)}
-                    for r in sorted(results, key=lambda r: -len(r.residue_shapes))[:top]
+                    for r in sorted(successful, key=lambda r: -len(r.residue_shapes))[:top]
                 ],
         }
         if show_scorecard:
@@ -631,6 +708,7 @@ def run_fi(args) -> None:
 
     print("\n=== refs-bench (reference resolution coverage, fi) ===")
     print(f"  statutes with references  : {len(results)}")
+    print(f"  scan failures (witnessed) : {len(failures)}")
     print(f"  reference mentions        : {total_mentions}")
     print(f"  EXACT (resolved)          : {exact}")
     print(f"  residue (sub-EXACT)       : {residue}")
@@ -654,11 +732,11 @@ def run_fi(args) -> None:
         for rule, n in rej_ct.most_common(top):
             print(f"    {n:8}  {rule}")
     print(f"\n  top {top} statutes by residue count:")
-    for r in sorted(results, key=lambda r: -len(r.residue_shapes))[:top]:
+    for r in sorted(successful, key=lambda r: -len(r.residue_shapes))[:top]:
         print(f"    {r.sid}: {len(r.residue_shapes)} residue ({r.n_mentions} mentions)")
     print("\n  sample residue (self-evidencing):")
     shown = 0
-    for r in sorted(results, key=lambda r: -len(r.residue_shapes)):
+    for r in sorted(successful, key=lambda r: -len(r.residue_shapes)):
         for st, kd, surface in r.examples:
             print(f"    [{st} / {kd}] {r.sid}: {surface}")
             shown += 1
@@ -695,12 +773,14 @@ def run_fi_recall(args) -> None:
             if i and i % 5000 == 0:
                 print(f"  {i}/{len(ids)}", file=sys.stderr)
 
+    failures = [r for r in results if r.failure is not None]
+    successful = [r for r in results if r.failure is None]
     # anchor_type -> [covered, total]
     agg: dict[str, list[int]] = {t: [0, 0] for t in _ANCHOR_ORDER}
     miss_snips: dict[str, collections.Counter[str]] = {
         t: collections.Counter() for t in _ANCHOR_ORDER
     }
-    for r in results:
+    for r in successful:
         for t, cov, tot in r.anchor_counts:
             agg[t][0] += cov
             agg[t][1] += tot
@@ -727,6 +807,15 @@ def run_fi_recall(args) -> None:
                 "unit": "anchor_occurrence",
                 "caveat": header,
                 "statutes_scanned": len(results),
+                "errors": [
+                    {
+                        "sid": r.sid,
+                        "rule_id": r.failure.rule_id,
+                        "reason": r.failure.reason,
+                    }
+                    for r in failures
+                    if r.failure is not None
+                ],
                 "anchors_total": total_anchors,
                 "anchors_covered": total_covered,
                 "anchors_missed": total_miss,
@@ -760,6 +849,7 @@ def run_fi_recall(args) -> None:
     print("\n=== refs-bench (anchor-driven RECALL proxy, fi) ===")
     print(f"  ! {header}")
     print(f"\n  statutes scanned          : {len(results)}")
+    print(f"  scan failures (witnessed) : {len(failures)}")
     print(f"  anchor occurrences        : {total_anchors}")
     print(f"  covered (overlaps mention): {total_covered}")
     print(f"  MISSED                    : {total_miss}")
@@ -781,7 +871,7 @@ def run_fi_recall(args) -> None:
         for s, n in miss_snips[t].most_common(top):
             print(f"      {n:6}  {s}")
     print(f"\n  top {top} statutes by miss count:")
-    for r in sorted(results, key=lambda r: -r.n_misses)[:top]:
+    for r in sorted(successful, key=lambda r: -r.n_misses)[:top]:
         print(f"    {r.sid}: {r.n_misses} misses ({r.n_anchors} anchors)")
 
 
