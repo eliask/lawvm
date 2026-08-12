@@ -122,6 +122,21 @@ def _load_manifest(path: Path = _MANIFEST_PATH) -> tuple[ApplyGuardEnvelope, ...
             "FI apply guard envelope manifest schema mismatch; "
             "rule_id=fi_apply_guard_envelope_manifest"
         )
+    if fields.get("authority") != "observation_only":
+        raise ValueError(
+            "FI apply guard envelope manifest must be observation_only; "
+            "rule_id=fi_apply_guard_envelope_manifest.authority"
+        )
+    if fields.get("phase") != "apply" or fields.get("family") != "per_op_apply_gate":
+        raise ValueError(
+            "FI apply guard envelope manifest has unsupported phase/family; "
+            "rule_id=fi_apply_guard_envelope_manifest.shape"
+        )
+    if fields.get("production_entrypoint") != PRODUCTION_ENTRYPOINT:
+        raise ValueError(
+            "FI apply guard envelope manifest names a non-canonical production "
+            "entrypoint; rule_id=fi_apply_guard_envelope_manifest.entrypoint"
+        )
     entries = fields.get("entries")
     if not isinstance(entries, list):
         raise ValueError(
