@@ -237,6 +237,24 @@ class UKOperationAccountRow:
                 raise ValueError("a qualified row requires an actual terminal")
             if self.operation_identity.residuals:
                 raise ValueError("a qualified row requires resolved operation identity")
+            if self.binding.op_id != self.op_id or self.terminal.op_id != self.op_id:
+                raise ValueError("a qualified row requires one operation id across all owners")
+            occurrence = self.binding.occurrence
+            identity_occurrence = self.operation_identity.occurrence_body
+            if occurrence is None or identity_occurrence is None:
+                raise ValueError("a qualified row requires a source occurrence identity")
+            if occurrence.source_artifact_id != identity_occurrence.source_artifact_id:
+                raise ValueError("qualified row occurrence artifact differs from identity")
+            anchor = occurrence.source_anchor
+            if anchor is None:
+                raise ValueError("a qualified row requires its verified source anchor")
+            if identity_occurrence.source_span != (
+                anchor.byte_offset,
+                anchor.byte_offset + anchor.byte_len,
+            ):
+                raise ValueError("qualified row occurrence span differs from source anchor")
+            if identity_occurrence.source_quote_hash != anchor.quote_hash:
+                raise ValueError("qualified row occurrence quote differs from source anchor")
 
 
 @dataclass(frozen=True, slots=True)

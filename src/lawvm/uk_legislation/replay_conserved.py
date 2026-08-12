@@ -108,6 +108,8 @@ class UKApplyResult:
         assert_filter_conservation_report_matches_result(
             self.filter_result, self.conservation_report
         )
+        if self.operation_account is not None and type(self.operation_account) is not UKOperationAccountEvidence:
+            raise TypeError("operation_account must be UKOperationAccountEvidence or None")
 
     @property
     def applied_ops(self) -> tuple["LegalOperation", ...]:
