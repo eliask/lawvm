@@ -66,10 +66,12 @@ from lawvm.uk_legislation.text_matching import (
     _rotated_trailing_comma_omission_match,
     _text_patch_pattern,
     _text_match_has_word_punctuation_elision_candidate,
+    _unique_quote_shape_normalized_match,
     _unique_whitespace_elision_match,
 )
 from lawvm.uk_legislation.text_rewrite_fragments import (
     _fragment_substitution,
+    _text_rewrite_rule_ids_for_op,
 )
 from lawvm.uk_legislation.whole_act_text_patch import (
     UK_SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RULE_ID,
@@ -79,6 +81,12 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 
 _UK_REPLAY_TABLE_ENTRY_INLINE_UNRESOLVED_RULE_ID = "uk_replay_table_entry_inline_text_insertion_unresolved"
 _UK_REPLAY_TABLE_ENTRY_INLINE_PREIMAGE_GAP_RULE_ID = "uk_replay_table_entry_inline_text_preimage_gap"
+UK_REPLAY_TEXT_MATCH_QUOTE_SHAPE_NORMALIZED_RULE_ID = (
+    "uk_replay_text_match_quote_shape_normalized"
+)
+_UK_TERMINOLOGY_TABLE_WORD_SUBSTITUTION_RULE_ID = (
+    "uk_effect_schedule_terminology_table_word_substitution"
+)
 
 
 def _text_patch_target_key(target: LegalAddress) -> str:
@@ -1395,6 +1403,64 @@ class UKReplayTextActionApplyMixin:
                                 applied_match=applied_match,
                                 family="text_match_recovery",
                                 source_shape="whitespace_elision_preimage",
+                            ),
+                        )
+            if (
+                not applied
+                and _UK_TERMINOLOGY_TABLE_WORD_SUBSTITUTION_RULE_ID
+                in _text_rewrite_rule_ids_for_op(op)
+                and text_patch.kind in {TextPatchKindEnum.REPLACE, TextPatchKindEnum.DELETE}
+            ):
+                quote_root = heading_carrier if heading_carrier is not None else node
+                quote_candidate = _unique_quote_shape_normalized_match(
+                    quote_root,
+                    text_patch.selector.match_text,
+                    text_patch.selector.occurrence,
+                    text_patch.selector.end_occurrence,
+                )
+                if quote_candidate is not None:
+                    candidate_node = quote_candidate.node
+                    candidate_text = candidate_node.text or ""
+                    rebuilt_candidate = dc_replace(
+                        candidate_node,
+                        text=(
+                            f"{candidate_text[:quote_candidate.match.start()]}"
+                            f"{replacement}"
+                            f"{candidate_text[quote_candidate.match.end():]}"
+                        ),
+                    )
+                    rebuilt_root = self._replace_descendant_at_path(
+                        quote_root,
+                        quote_candidate.path,
+                        rebuilt_candidate,
+                    )
+                    if self._replace_node_in_statute(quote_root, rebuilt_root):
+                        if heading_carrier is not None:
+                            heading_carrier = rebuilt_root
+                        else:
+                            node = rebuilt_root
+                        applied = True
+                        applied_match = quote_candidate.actual_text
+                        applied_rule_id = UK_REPLAY_TEXT_MATCH_QUOTE_SHAPE_NORMALIZED_RULE_ID
+                        _append_uk_replay_adjudication(
+                            self.adjudications_out,
+                            kind=applied_rule_id,
+                            message=(
+                                "UK replay applied a terminology-table text patch "
+                                "after proving a unique source selector whose only "
+                                "surface drift was straight versus curly quotes."
+                            ),
+                            op=op,
+                            detail=_text_patch_detail(
+                                op,
+                                target,
+                                text_patch,
+                                replacement,
+                                blocking=False,
+                                applied_match=applied_match,
+                                family="text_match_recovery",
+                                source_shape="terminology_table_quote_shape_preimage",
+                                strict_disposition="record",
                             ),
                         )
             if (

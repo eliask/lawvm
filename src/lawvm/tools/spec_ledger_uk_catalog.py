@@ -594,6 +594,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A unique source-marked Schedule definition term refines a broad terminology-table target to one typed schedule_entry carrier before replay, preserving the source row boundary.",
     "uk_replay_schedule_partition_transparent_schedule_entry_resolved":
         "A logical Schedule definition-entry target resolves through only the enacted Part/crossheading wrappers that carry its typed source-marked schedule_entry, preserving the exact logical address and recording the physical carrier.",
+    "uk_replay_text_match_quote_shape_normalized":
+        "A terminology-table text patch admits one unique target-local preimage only when source and enacted surfaces differ in straight versus curly quote glyphs and no non-quote text differs.",
     "uk_effect_table_row_column_text_patch":
         "A table-row column patch rewrites the text of the named column in the addressed row.",
     "uk_effect_source_parent_table_column_entry_omission_text_patch":

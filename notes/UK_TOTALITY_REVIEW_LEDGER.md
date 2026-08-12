@@ -2305,4 +2305,32 @@ Evidence and gates:
   observation and no `uk_replay_text_patch_preimage_drift_multi_prior_same_target`
   row for that operation.  The operation remains conservatively blocked by the
   independent `uk_replay_text_match_multi_fragment_selector_gap` residual,
-  which is the next replay-family frontier rather than a target-scope guess.
+which is the next replay-family frontier rather than a target-scope guess.
+
+### v348 UK terminology-table quote-shape replay recovery (2026-08-12)
+
+The remaining PIT residual for the Schedule 1 terminology row was not a
+multi-fragment source ambiguity: the source-owned table selector used curly
+quotation glyphs while the enacted IR text surface used straight quotation
+glyphs.  Replay now has a narrow, rule-gated recovery under
+`uk_replay_text_match_quote_shape_normalized`.  It translates only straight
+and curly quote glyphs for matching, requires one unique target-local
+preimage, preserves all non-quote characters and source whitespace semantics,
+and records the actual matched surface.  The gate is limited to
+`uk_effect_schedule_terminology_table_word_substitution`; unrelated
+multi-fragment selectors and ambiguous duplicate occurrences still fail
+closed.
+
+Evidence and gates:
+
+- full production `UKReplayExecutor.apply_op` synthetic positive and
+  ambiguous/nearby negative witnesses;
+- focused quote-shape, terminology, source-adjudication, and catalog tests
+  pass; targeted Ty/Ruff and `git diff --check` are clean;
+- production PIT replay (`ukpga/1978/30`, as of `2009-12-02`): key
+  `key-7aaed76b0f1d83add86c3d98785e6f58` now emits one
+  `uk_replay_text_match_quote_shape_normalized` observation and no
+  `uk_replay_text_match_multi_fragment_selector_gap`; its target remains the
+  typed `schedule_entry` carrier.  Other statutes' pre-existing
+  multi-prior-drift counts are unchanged, and no oracle-derived mutation was
+  introduced.
