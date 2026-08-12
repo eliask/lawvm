@@ -991,11 +991,13 @@ def receipt_from_diff(
     fallback_rule_ids: tuple[str, ...] = (),
     source_anchor: "SourceAnchor | None" = None,
     observed_paths: TreePaths | None = None,
+    compute_hashes: bool = True,
 ) -> WriteReceipt:
     """Build a WriteReceipt from the ACTUAL before/after diff (landed reality).
 
-    The declared footprint and the pre/post structural hashes are derived from
-    the real identity-pruned tree diff, NEVER from the nominal target. This is
+    The declared footprint and (by default) the pre/post structural hashes are
+    derived from the real identity-pruned tree diff, NEVER from the nominal
+    target. This is
     the by-construction guarantee: the receipt records exactly the paths that
     landed. ``footprint_kind`` only chooses which footprint bucket
     (created/replaced/removed) the observed paths are filed under; the paths
@@ -1005,8 +1007,13 @@ def receipt_from_diff(
     kept for the bound→landed divergence check at lanes that have a real
     resolver binding. ``observed_paths`` lets a caller reuse the exact diff it
     already computed for this before/after pair; when omitted this helper owns
-    the diff computation itself.
+    the diff computation itself. ``compute_hashes=False`` is reserved for an
+    internal receipt-construction seam that immediately finalizes hashes after
+    declared-footprint refinement; the default remains ``True`` so standalone
+    callers receive a complete receipt by construction.
     """
+    if type(compute_hashes) is not bool:
+        raise TypeError("compute_hashes must be bool")
     observed = (
         observed_paths
         if observed_paths is not None
@@ -1024,10 +1031,11 @@ def receipt_from_diff(
         replaced = observed
     pre_hashes: Dict[str, str] = {}
     post_hashes: Dict[str, str] = {}
-    for path in observed:
-        addr = receipt_address_string(path)
-        pre_hashes[addr] = structural_subtree_hash(resolve(before, path))
-        post_hashes[addr] = structural_subtree_hash(resolve(after, path))
+    if compute_hashes:
+        for path in observed:
+            addr = receipt_address_string(path)
+            pre_hashes[addr] = structural_subtree_hash(resolve(before, path))
+            post_hashes[addr] = structural_subtree_hash(resolve(after, path))
     landed = landed_primary_path
     if landed is None:
         landed = observed[0] if observed else bound_target_path
