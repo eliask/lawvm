@@ -1729,6 +1729,19 @@ target-resolution and source-span counts to conserve the node denominator under
 is repaired, dropped, or promoted to replay authority.  Synthetic production-
 path witnesses cover missing child/parent edges and non-conserving coverage.
 
+## F98 — ClauseAST retains typed structural range/list members — RESOLVED (shadow evidence)
+
+The incumbent U.S. lowerer already proves bounded structural child sets for
+explicit-parent lists, contiguous range strikes, mixed structural lists, and
+strike-and-insert ranges/lists.  The source-owned ClauseAST shadow now carries
+those exact child addresses in a separate typed `structural_targets` carrier
+beside the enclosing clause scope.  The parent target is never overwritten, no
+list member is selected, and malformed or unproved ranges remain absent rather
+than being enumerated from labels or source order.  Synthetic positive and
+negative production-path witnesses plus the archive §8101(4) and §845(a)(3)(B)
+fixtures cover the family.  The carrier is residual/shadow evidence only and
+cannot authorize replay.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

@@ -40,6 +40,12 @@ from lawvm.us_federal.amendatory import (
     _quoted_content_node,
     _refine_with_subunit_scope_anchor,
     _shallow_text,
+    _strike_insert_unit_list,
+    _strike_insert_unit_range,
+    _strike_structural_unit_list,
+    _strike_structural_unit_list_with_explicit_parent,
+    _strike_unit_mixed_range_list,
+    _strike_unit_range,
     _text_of,
     _unit_title_only_scope,
     US_EACH_PLACE_STRIKE_EXCEPTION_DIMENSION,
@@ -61,6 +67,9 @@ CLAUSE_AST_IDENTITY_COLLISION_RULE_ID = "us_clause_ast_source_identity_collision
 CLAUSE_AST_SOURCE_TREE_RULE_ID = "us_clause_ast_source_tree_parser"
 CLAUSE_AST_SOURCE_TREE_PARENT_RULE_ID = "us_clause_ast_source_tree_parent_scope"
 CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID = "us_clause_ast_source_tree_target_list"
+CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID = (
+    "us_clause_ast_source_tree_structural_targets"
+)
 CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID = "us_clause_ast_source_tree_invariant"
 CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID = "us_clause_ast_exception_set_unresolved"
 CLAUSE_AST_FANOUT_SCOPE_RESIDUAL_RULE_ID = "us_clause_ast_fanout_scope_projection"
@@ -181,6 +190,43 @@ class ClauseASTTarget:
 
 
 @dataclass(frozen=True, slots=True)
+class ClauseASTStructuralTargetSet:
+    """Typed child targets proved by a bounded source structural grammar.
+
+    These are source-language observations (for example, the members of a
+    ``paragraphs (1) through (3)`` strike).  They are kept separate from the
+    clause's enclosing ``target`` so a child range cannot silently overwrite its
+    parent scope or become an executable operation.
+    """
+
+    targets: tuple[LegalAddress, ...]
+    rule_id: str
+
+    def __post_init__(self) -> None:
+        if len(self.targets) < 2:
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID}: "
+                "structural target set must contain at least two members"
+            )
+        if len(self.targets) != len(set(self.targets)):
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID}: duplicate "
+                "structural target"
+            )
+        if not self.rule_id.strip():
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID}: rule id "
+                "must be non-blank"
+            )
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "targets": [str(target) for target in self.targets],
+            "rule_id": self.rule_id,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class ClauseASTTemporalFrame:
     """Temporal/applicability riders copied from the typed operation source."""
 
@@ -291,6 +337,7 @@ class ClauseASTSourceNode:
     payload: IRNode | None = None
     payload_digest: str = ""
     temporal: ClauseASTTemporalFrame = field(default_factory=ClauseASTTemporalFrame)
+    structural_targets: ClauseASTStructuralTargetSet | None = None
     exception_targets: tuple[LegalAddress, ...] = ()
     exception_keys: tuple[str, ...] = ()
     shared_payload_group: str = ""
@@ -311,6 +358,11 @@ class ClauseASTSourceNode:
             "raw_text": self.raw_text,
             "payload_digest": self.payload_digest,
             "temporal": self.temporal.to_jsonable(),
+            "structural_targets": (
+                self.structural_targets.to_jsonable()
+                if self.structural_targets is not None
+                else None
+            ),
             "exception_targets": [str(target) for target in self.exception_targets],
             "exception_keys": list(self.exception_keys),
             "shared_payload_group": self.shared_payload_group,
@@ -1163,6 +1215,48 @@ def _source_tree_target_list_candidates(
     return tuple(candidates)
 
 
+def _source_tree_structural_targets(
+    raw_text: str,
+    *,
+    base_address: LegalAddress | None,
+) -> ClauseASTStructuralTargetSet | None:
+    """Preserve bounded structural child targets proved by the US parser.
+
+    The source-tree shadow does not lower these members or replace its enclosing
+    clause target.  It only carries the child set already proved by the incumbent
+    structural recognizers, so a later parity/admission stage can compare the
+    source grammar with the operation fan-out without selecting a member here.
+    """
+
+    if base_address is None:
+        return None
+    structural_candidates: tuple[LegalAddress, ...] | None = None
+    structural_rule_id = CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID
+    for parsed in (
+        _strike_structural_unit_list_with_explicit_parent(raw_text, base_address),
+        _strike_structural_unit_list(raw_text, base_address),
+        _strike_unit_range(raw_text, base_address),
+        _strike_unit_mixed_range_list(raw_text, base_address),
+    ):
+        if parsed is not None and len(parsed) >= 2:
+            structural_candidates = parsed
+            break
+    if structural_candidates is None:
+        for parsed in (
+            _strike_insert_unit_range(raw_text, base_address),
+            _strike_insert_unit_list(raw_text, base_address),
+        ):
+            if parsed is not None and len(parsed.targets) >= 2:
+                structural_candidates = parsed.targets
+                break
+    if structural_candidates is None:
+        return None
+    return ClauseASTStructuralTargetSet(
+        targets=tuple(dict.fromkeys(structural_candidates)),
+        rule_id=structural_rule_id,
+    )
+
+
 def _source_tree_exception_addresses(
     entries: Iterable[str],
     *,
@@ -1497,9 +1591,10 @@ def build_clause_ast_source_tree(
                     origin=ClauseASTScopeOrigin.INHERITED,
                     inherited_from=parent_ids[element],
                 )
+        base_address = target.address or declared_address or inherited_address
         target_list_candidates = _source_tree_target_list_candidates(
             source_scope_text,
-            base_address=(target.address or declared_address or inherited_address),
+            base_address=base_address,
         )
         if len(target_list_candidates) > 1:
             # A plural/list grammar proves the candidate set but not one target;
@@ -1510,6 +1605,10 @@ def build_clause_ast_source_tree(
                 origin=ClauseASTScopeOrigin.UNRESOLVED,
                 resolution_rule_id=CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID,
             )
+        structural_targets = _source_tree_structural_targets(
+            source_scope_text,
+            base_address=base_address,
+        )
         if target.address is not None:
             resolved_targets[element] = target.address
         actions = tuple(_amending_actions(element))
@@ -1545,6 +1644,9 @@ def build_clause_ast_source_tree(
         if target_list_candidates:
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID)
+        if structural_targets is not None:
+            node_residuals.append(CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID)
+            residuals.append(CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID)
         if not span.available:
             node_residuals.append(CLAUSE_AST_SOURCE_SPAN_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_SPAN_RULE_ID)
@@ -1585,6 +1687,7 @@ def build_clause_ast_source_tree(
                 payload=payload,
                 payload_digest=payload_digest,
                 temporal=temporal,
+                structural_targets=structural_targets,
                 exception_targets=exception_targets,
                 exception_keys=exception_keys,
                 residual_rule_ids=tuple(dict.fromkeys(node_residuals)),

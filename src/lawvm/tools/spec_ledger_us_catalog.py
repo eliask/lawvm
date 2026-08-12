@@ -2183,6 +2183,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "unresolved ClauseAST residual; no list member is selected by order or promoted "
         "to replay authority."
     ),
+    "us_clause_ast_source_tree_structural_targets": (
+        "Bounded U.S. structural range/list recognizers preserve every proved child "
+        "target beside the enclosing ClauseAST scope; no member is selected, widened, "
+        "or lowered to replay authority in the shadow lane."
+    ),
     "us_clause_ast_source_tree_invariant": (
         "The observation-only U.S. source-tree carrier conserves target/span counts "
         "and validates parent, child, dependency, identity, and source-artifact edges; "
