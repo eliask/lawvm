@@ -235,6 +235,7 @@ reproduction assigns one of these states:
 | UK-TOT-093 | high | closed | legal-state → evidence / timeline projection | Source-facing numeric schedule labels can differ from replay-owned enacted `SCHEDULE N` labels even when the selected supplements root and leaf are exact. Timeline projection now admits only this typed top-level schedule-root presentation alias, emits `uk_replay_timeline_schedule_root_label_alias`, and leaves different schedules, non-schedule labels, and other roots unresolved. Replay state and target lookup are unchanged. | Closed by exact-leaf positive and different-schedule negative production-lane witnesses, the probe observation/guard-liveness test, source-shape catalog registration, focused UK projection tests, the source-first canary, and targeted Ruff/Ty/diff checks. |
 | UK-TOT-094 | high | closed | source → legal-state / schedule-list entry replacement | The affecting source for `uksi/2013/602` explicitly says `for the entry that begins “Police area” substitute— …`, but the typed schedule-list replacement selector did not own that grammar form and left the operation as `uk_effect_overlap_substitution_unlowered`. A narrow quoted `entry that begins` production now records its source-anchor form and reuses the existing unique direct-entry replacement lane; an ambiguous prefix remains a blocking replay finding. | Closed by the synthetic compile/observation witness, ambiguous-prefix negative, archive-backed `ukpga/1978/30` effect `key-cc1865c36ce8243de301c79a33418976` compile → replay witness, `tests/test_uk_schedule_compile.py` (1,470 passed), UK effect/miss/source-adjudication set (644 passed, 3 skipped), targeted Ruff/Ty, and checkpoint v295. |
 | UK-TOT-095 | high | closed | source → legal-state / schedule-list entry nested target resolution | Enacted UK schedules commonly store definition entries below transparent `crossheading`/`p1group`/`pblock` wrappers, while source effects address the schedule list by an entry phrase. Replay previously searched only direct schedule children (and one legacy direct `p1group` shape), so unique source-owned anchors such as `Secretary of State`, `Local land charges register`, and `Person` were blocked even though their physical parent was present. A bounded nested-carrier resolver now traverses only the typed transparent-wrapper family, carries the nearest crossheading as evidence for a qualified source anchor, mutates the matched physical parent by copy-on-write, and rejects ambiguous or cross-wrapper replacement spans. Repeal/replace rows use the same physical-parent carrier; no broad descendant search or oracle fallback is introduced. | Closed by synthetic nested insert/repeal/replace positives, ambiguous nested-anchor negative, heading-qualified selector positive and ordinary-anchor negative, archive-backed `ukpga/1978/30` effect `key-7bb1ab797efc4c472ebf7489e0abf5d7` compile → replay witness, full schedule compiler (1,507 passed), UK source-adjudication ownership suite (366 passed), targeted Ruff/Ty, and the source-first real replay witness (`ops=112`, nested anchors resolved=3). Flat definition-list payloads and absent/ambiguous anchors remain explicit blocking residuals. |
+| UK-TOT-096 | medium | closed | evidence → manual frontier / source-action classification | The typed source-action recognizer correctly rejected contextual action words without a complete amendment production, but the manual-frontier classifier fell through to `uk_manual_frontier_unclassified`. A precedence-safe classifier branch now names those rows as the existing parser/extraction candidate family only after more specific source/pathology families have had priority; no candidate becomes replay authority. | Closed by the synthetic unresolved-source-action classifier/negative controls, the full UK source-adjudication suite (367 passed), frontier/effect-tooling suite (285 passed), targeted Ruff/Ty, and the source-first `ukpga/1978/30` witness: four `uk_manual_frontier_unclassified` rows became four named parser candidates, while the four appropriate-place rows and all five blocking lowering families remained separately classified/conserved. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -2058,3 +2059,32 @@ Evidence and gates:
 This closes the nested schedule-list target-resolution family without claiming
 that flattened definition payloads or source-insufficient appropriate-place
 claims are mechanically executable.
+
+### v341 UK source-action frontier classification (2026-08-12)
+
+The source-action recognizer intentionally rejects contextual mentions such as
+“as if it were a repeal” when they are not complete amendment instructions.  In
+the source-first `ukpga/1978/30` report, four such blocking rows nonetheless fell
+through the manual-frontier classifier as `uk_manual_frontier_unclassified`.
+That was an evidence-accounting defect, not a replay gap: the lowering record
+already carried the typed rejection and no operation was emitted.
+
+The classifier now gives the rejection a narrow, precedence-safe owner,
+`uk_manual_frontier_parser_or_extraction_candidate`, after specific placement,
+payload, and source-pathology branches.  The named candidate remains
+non-authoritative; contextual prose cannot become an action, target, or
+mutation without a future complete source production and validator.
+
+Evidence and gates:
+
+- synthetic unresolved-source-action production-path classifier witness and
+  neighboring appropriate-place precedence controls;
+- source-first `ukpga/1978/30`: four unclassified rows → four named parser
+  candidates, zero operation/rejection-count changes, and four specific
+  appropriate-place candidates retained;
+- UK source-adjudication suite: 367 passed;
+- UK frontier/effect-tooling suite: 285 passed;
+- targeted Ruff and Ty clean.
+
+This closes one total-accounting classification seam without promoting any
+surface predicate or manual candidate into replay authority.

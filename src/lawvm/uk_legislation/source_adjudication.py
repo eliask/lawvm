@@ -4225,6 +4225,18 @@ def classify_uk_manual_compile_frontier(
             "reason": "The available payload is non-substantive shell or dot-leader text and should not become legal content.",
         }
 
+    if "uk_effect_source_action_inference_unresolved_rejected" in blocking_rules:
+        return {
+            "manual_frontier_status": UKManualFrontierStatus.MANUAL_COMPILE_CANDIDATE.value,
+            "rule_id": "uk_manual_frontier_parser_or_extraction_candidate",
+            "reason": (
+                "The canonical source-action recognizer found action-like surface "
+                "text but no complete amendment production. The row remains a "
+                "named parser/extraction frontier; contextual mentions must not "
+                "be promoted to replay action, target, or mutation authority."
+            ),
+        }
+
     if (
         "uk_effect_lowering_no_supported_action_rejected" in blocking_rules
         and not effect_type_norm

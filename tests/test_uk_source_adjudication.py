@@ -4659,6 +4659,32 @@ def test_classify_uk_effect_unhandled_instruction_text_without_ops() -> None:
     assert is_core_uk_effect_source_candidate(pathology) is False
 
 
+def test_classify_unresolved_source_action_as_named_parser_frontier() -> None:
+    result = classify_uk_manual_compile_frontier(
+        effect_type="",
+        source_pathology="unhandled_instruction_text",
+        extracted_tag="P2",
+        extracted_text=(
+            "Section 16(1) shall apply to a disapplication as if it were a "
+            "repeal, by an Act, of an enactment."
+        ),
+        lowering_rejections=(
+            {
+                "rule_id": "uk_effect_source_action_inference_unresolved_rejected",
+                "blocking": True,
+                "reason_code": "source_action_instruction_unresolved",
+            },
+        ),
+        compiled_op_count=0,
+        replay_applicable=True,
+        structural_for_replay=True,
+    )
+
+    assert result["manual_frontier_status"] == "manual_compile_candidate"
+    assert result["rule_id"] == "uk_manual_frontier_parser_or_extraction_candidate"
+    assert "complete amendment production" in result["reason"]
+
+
 def test_classify_uk_effect_appropriate_place_insert_source_pathology() -> None:
     pathology = classify_uk_effect_source_pathology(
         extracted_tag="P4",
