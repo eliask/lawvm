@@ -27,6 +27,9 @@ from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
     PayloadRealizationRelation,
 )
+from lawvm.finland.uncovered_recovery_state import (
+    FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
+)
 
 
 FI_SV_EFFECT_TERMINAL_KIND = "APPLY.SV_EFFECT_TERMINAL"
@@ -45,6 +48,13 @@ FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID = (
 # target or suppresses the bare-leaf residual.
 FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID = (
     "fi.sv.payload_binding.scoped_proof_precedence.v1"
+)
+# A recovered uncovered-body operation has a second, coverage-owned payload
+# witness at the same structural address as the ordinary source-model binding.
+# This rule makes that typed recovery provenance the join discriminator; it is
+# evidence-plane precedence only and never authorizes the recovered write.
+FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID = (
+    "fi.payload_binding.recovery_proof_precedence.v1"
 )
 
 
@@ -422,7 +432,7 @@ def _payload_binding_evidence(
 
     if target_address is None:
         return None
-    candidates: list[tuple[LegalAddress, _PayloadBindingEvidence]] = []
+    candidates: list[tuple[LegalAddress, _PayloadBindingEvidence, str]] = []
     for finding in findings:
         if (
             finding.kind != "SOURCE.EXPRESSION_PAYLOAD_BINDING"
@@ -505,8 +515,43 @@ def _payload_binding_evidence(
                         else ""
                     ),
                 ),
+                str(detail.get("recovery_rule_id") or "").strip(),
             )
         )
+
+    # Uncovered-body recovery emits a second, coverage-owned binding for the
+    # same FI section that the ordinary source-model inventory also exposes.
+    # The recovery recognizer is already a typed carrier on the resolved op,
+    # and the binding finding carries the same named recovery rule.  Restrict
+    # this evidence join to that exact recovery subject; if its witness is
+    # absent or duplicated, preserve the ambiguity instead of falling back to
+    # the ordinary binding or list order.
+    if resolved_operation is not None and resolved_operation.uses_uncovered_body_recovery:
+        recovery_candidates = [
+            evidence
+            for _address, evidence, recovery_rule_id in candidates
+            if recovery_rule_id == FI_RECOVERY_UNCOVERED_BODY_RULE_ID
+        ]
+        if len(recovery_candidates) == 1:
+            selected = recovery_candidates[0]
+            return _PayloadBindingEvidence(
+                status=selected.status,
+                relation=selected.relation,
+                source_address=selected.source_address,
+                binding_ref=selected.binding_ref,
+                join_mode=selected.join_mode,
+                join_rule_id=FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID,
+            )
+        if len(recovery_candidates) > 1:
+            return _PayloadBindingEvidence(
+                status=PayloadRealizationBindingStatus.AMBIGUOUS,
+                relation=PayloadRealizationRelation.AMBIGUOUS,
+                source_address=None,
+                binding_ref="",
+                join_mode=PayloadBindingJoinMode.AMBIGUOUS,
+                join_rule_id=FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID,
+            )
+        return None
 
     # A container binding is valid evidence for a container-only projection
     # (notably a heading operation), but it must not shadow a more specific
@@ -515,7 +560,10 @@ def _payload_binding_evidence(
     # emitted both the containing chapter and section bindings.  This is an
     # evidence-plane join, not a target resolver: exact subject wins, then the
     # nearest typed ancestor/descendant subject wins; ties remain ambiguous.
-    exact = [evidence for address, evidence in candidates if address == target_address]
+    exact = [
+        evidence for address, evidence, _recovery_rule_id in candidates
+        if address == target_address
+    ]
     if len(exact) == 1:
         return exact[0]
     if len(exact) > 1:
@@ -528,7 +576,7 @@ def _payload_binding_evidence(
         )
     reconciled = [
         evidence
-        for _address, evidence in candidates
+        for _address, evidence, _recovery_rule_id in candidates
         if evidence.join_mode is PayloadBindingJoinMode.SOURCE_SCOPE_RECONCILED
     ]
     if len(reconciled) == 1:
@@ -543,7 +591,7 @@ def _payload_binding_evidence(
         )
     unscoped = [
         evidence
-        for _address, evidence in candidates
+        for _address, evidence, _recovery_rule_id in candidates
         if evidence.join_mode is PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
     ]
     # A unique proved bare leaf remains the most specific source subject, as
@@ -563,7 +611,7 @@ def _payload_binding_evidence(
         )
     scoped_proved = [
         (address, evidence)
-        for address, evidence in candidates
+        for address, evidence, _recovery_rule_id in candidates
         if evidence.join_mode is PayloadBindingJoinMode.SCOPED_SOURCE_CONTAINER
         and evidence.status is PayloadRealizationBindingStatus.PROVED
     ]
@@ -599,7 +647,7 @@ def _payload_binding_evidence(
         return unscoped[0]
     prefix = [
         (address, evidence)
-        for address, evidence in candidates
+        for address, evidence, _recovery_rule_id in candidates
         if address != target_address
     ]
     if prefix:
@@ -1698,6 +1746,7 @@ def build_fi_sv_effect_terminal_account(
 __all__ = [
     "FI_SV_EFFECT_TERMINAL_KIND",
     "FI_SV_EFFECT_TERMINAL_RULE_ID",
+    "FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID",
     "FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID",
     "FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID",
     "FiSvEffectTerminal",

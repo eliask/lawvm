@@ -9,6 +9,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.effect_terminal_account import (
     assess_fi_sv_effect_terminal_coverage,
     FiSvEffectTerminalStatus,
+    FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID,
     FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID,
     FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID,
     PayloadBindingJoinMode,
@@ -64,6 +65,7 @@ def _payload_binding_finding(
     relation: str = "IDENTICAL_ADDRESS",
     payload_source_path: tuple[tuple[str, str], ...] | None = None,
     binding_ref: str = "binding-1",
+    recovery_rule_id: str = "",
 ) -> Finding:
     source_path = payload_source_path or target_path
     return Finding(
@@ -78,6 +80,7 @@ def _payload_binding_finding(
             "relation": relation,
             "payload_source_address_path": source_path,
             "binding_ref": binding_ref,
+            "recovery_rule_id": recovery_rule_id,
         },
     )
 
@@ -458,6 +461,9 @@ def test_fi_sv_effect_terminal_account_uses_typed_lo_payload_for_recovery() -> N
         UncoveredRopDraft,
         build_uncovered_rop,
     )
+    from lawvm.finland.uncovered_recovery_state import (
+        FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
+    )
 
     payload = IRNode(kind=IRNodeKind.SECTION, label="7")
     rop = build_uncovered_rop(
@@ -496,11 +502,74 @@ def test_fi_sv_effect_terminal_account_uses_typed_lo_payload_for_recovery() -> N
                 source_statute="2020/3",
                 target_path=(("chapter", "3"), ("section", "7")),
                 binding_ref="binding-chapter-3-section-7",
+                recovery_rule_id=FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
             ),
         ),
     )
 
     assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+
+
+def test_fi_sv_effect_terminal_account_joins_recovery_binding_by_typed_rule() -> None:
+    """Coverage-owned recovery evidence beats the ordinary same-address binding."""
+
+    from lawvm.finland.uncovered_recovery_state import (
+        FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
+    )
+    from lawvm.finland.uncovered_recovery_support import (
+        UncoveredRopDraft,
+        build_uncovered_rop,
+    )
+
+    rop = build_uncovered_rop(
+        UncoveredRopDraft(
+            op_type=OpType.REPLACE,
+            target_label="160",
+            target_chapter=None,
+            target_part=None,
+            muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="160"),
+            op_id="uncovered_replace_160",
+        ),
+        amendment_id="2023/389",
+        op_source=OperationSource(statute_id="2023/389"),
+    )
+    target = (("section", "160"),)
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        resolved_operations=(rop,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2023/389",
+                "detail": {
+                    "op_id": "uncovered_replace_160",
+                    "action_type": "replace",
+                    "target_norm": "160",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(
+            _payload_binding_finding(
+                source_statute="2023/389",
+                target_path=target,
+                binding_ref="ordinary-section-160",
+            ),
+            _payload_binding_finding(
+                source_statute="2023/389",
+                target_path=target,
+                binding_ref="coverage-section_160",
+                recovery_rule_id=FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
+            ),
+        ),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+    assert rows[0].payload_binding_ref == "coverage-section_160"
+    assert (
+        rows[0].payload_binding_join_rule_id
+        == FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID
+    )
 
 
 def test_fi_sv_effect_terminal_account_requires_proved_payload_binding_when_present() -> None:
