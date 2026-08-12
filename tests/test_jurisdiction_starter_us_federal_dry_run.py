@@ -6591,6 +6591,14 @@ def test_real_title10_2365_parent_qualified_plural_scope_replays_only_named_para
     assert "/us/pl/114/92/dA/tII/stB/s215/1#t0" in row.op_id
     assert "/us/pl/114/92/dA/tII/stB/s215/1#t1" in row.op_id
 
+    embedded = {item.section_key: item for item in report.rows}["10:1505"]
+    assert embedded.row_status is USDryRunRowStatus.AGREE
+    assert embedded.disposition == ""
+    assert embedded.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert "/us/pl/114/328/dA/tIX/stF/s953/b#t0" in embedded.op_id
+    assert "/us/pl/114/328/dA/tIX/stF/s953/b#t1" in embedded.op_id
+    assert "/us/pl/114/328/dA/tIX/stF/s953/b#t2" in embedded.op_id
+
 
 @pytest.mark.skipif(
     not _usc_editions_present((2012, 2014), 10),

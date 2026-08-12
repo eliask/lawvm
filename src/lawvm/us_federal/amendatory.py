@@ -5322,12 +5322,25 @@ _EXPLICIT_SUBUNIT_TARGET_LIST_HEAD_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.explicit_subunit_target_list_head",
 )
+_EXPLICIT_SUBUNIT_TARGET_LIST_EMBEDDED_HEAD_RE = compile_classifier_regex(
+    rf"\bin[ \t]{{1,20}}(?P<kind>{_KIND_WORDS})s?[ \t]{{1,20}}",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.explicit_subunit_target_list_embedded_head",
+)
 _EXPLICIT_SUBUNIT_TARGET_LIST_ACTION_RE = compile_classifier_regex(
-    r"^by[ \t]{1,20}"
+    r"^(?:by[ \t]{1,20}|and[ \t]{1,20}by[ \t]{1,20}|and[ \t]{1,20})"
     r"(?:inserting|striking|adding|amending|redesignating|renumbering|"
     r"transferring|substituting|deleting|repealing)\b",
     re.IGNORECASE,
     classifier_id="us.amendatory.explicit_subunit_target_list_action",
+)
+_EXPLICIT_SUBUNIT_TARGET_LIST_STRIKE_PREFIX_RE = compile_classifier_regex(
+    r"\bstriking[ \t]*$",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.explicit_subunit_target_list_strike_prefix",
+)
+_EXPLICIT_SUBUNIT_TARGET_LIST_QUOTED_RE = re.compile(
+    r"“[^”]{0,400}”|\"[^\"]{0,400}\""
 )
 # A bounded parent qualifier in the same chapeau family, for example
 # ``in paragraphs (1) and (2) of subsection (b), by inserting ...``.  This
@@ -5416,8 +5429,16 @@ def _parse_explicit_subunit_target_list(
             while cursor < len(surface) and surface[cursor].isspace():
                 cursor += 1
             if surface[cursor : cursor + 3].casefold() == "and":
+                if _EXPLICIT_SUBUNIT_TARGET_LIST_ACTION_RE.match(
+                    surface[cursor:]
+                ) is not None:
+                    break
                 after_and = cursor + 3
                 if after_and < len(surface) and surface[after_and].isalnum():
+                    if _EXPLICIT_SUBUNIT_TARGET_LIST_ACTION_RE.match(
+                        surface[cursor:]
+                    ) is None:
+                        break
                     break
                 cursor = after_and
                 while cursor < len(surface) and surface[cursor].isspace():
@@ -5429,9 +5450,17 @@ def _parse_explicit_subunit_target_list(
                 continue
             break
         if surface[cursor : cursor + 3].casefold() == "and":
+            if _EXPLICIT_SUBUNIT_TARGET_LIST_ACTION_RE.match(
+                surface[cursor:]
+            ) is not None:
+                break
             after_and = cursor + 3
             if after_and < len(surface) and surface[after_and].isalnum():
-                return None
+                if _EXPLICIT_SUBUNIT_TARGET_LIST_ACTION_RE.match(
+                    surface[cursor:]
+                ) is None:
+                    return None
+                break
             cursor = after_and
             while cursor < len(surface) and surface[cursor].isspace():
                 cursor += 1
@@ -5519,6 +5548,28 @@ def _parse_explicit_subunit_target_list(
             return None
         typed_chains.append(tuple(full_chain))
     return _ExplicitSubunitTargetList(kind=kind, chains=tuple(typed_chains))
+
+
+def _parse_embedded_strike_target_list(
+    raw_text: str,
+) -> _ExplicitSubunitTargetList | None:
+    """Parse ``striking OLD in paragraphs ..., and inserting NEW`` scope.
+
+    The list is embedded after a typed quoted OLD operand rather than at the
+    start of the chapeau.  Only the unquoted prefix is searched, and it must end
+    in the source-owned ``striking`` action; a paragraph list mentioned in a
+    target citation or quoted payload therefore cannot acquire replay authority.
+    """
+    if not raw_text:
+        return None
+    surface = _EXPLICIT_SUBUNIT_TARGET_LIST_QUOTED_RE.sub(" ", raw_text).strip()
+    head = _EXPLICIT_SUBUNIT_TARGET_LIST_EMBEDDED_HEAD_RE.search(surface)
+    if head is None:
+        return None
+    prefix = surface[: head.start()].rstrip()
+    if _EXPLICIT_SUBUNIT_TARGET_LIST_STRIKE_PREFIX_RE.search(prefix) is None:
+        return None
+    return _parse_explicit_subunit_target_list(surface[head.start() :])
 
 
 # A comma/"and"-separated list of parenthesised labels: ``(a), (c), (f), and
@@ -13151,7 +13202,10 @@ def _lower_instruction(
                     )
         elif len(quoted) >= 2:
             old, new = quoted[0], quoted[1]
-            explicit_target_list = _parse_explicit_subunit_target_list(raw_text)
+            explicit_target_list = (
+                _parse_explicit_subunit_target_list(raw_text)
+                or _parse_embedded_strike_target_list(raw_text)
+            )
             if explicit_target_list is not None:
                 # ``in paragraphs (1) and (4), by striking OLD and inserting
                 # NEW`` owns two distinct child scopes. A single subsection-

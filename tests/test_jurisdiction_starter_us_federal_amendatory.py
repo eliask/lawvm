@@ -192,6 +192,7 @@ from lawvm.us_federal.amendatory import (
     _first_usc_ref,
     _join_insert_after,
     _join_insert_before,
+    _parse_embedded_strike_target_list,
     _payload_opens_new_section,
     _resolve_target,
     _shallow_text,
@@ -7007,6 +7008,60 @@ def test_strike_insert_explicit_paragraph_list_fans_typed_targets():
         and op.text_patch is not None
         and op.text_patch.selector.match_text == "old amount"
         for op in ops
+    )
+
+
+def test_embedded_strike_paragraph_list_fans_only_named_children():
+    # PL 114-328 §953(b) places the paragraph list after the quoted OLD operand:
+    # ``striking OLD in paragraphs (1), (2), and (3) and inserting NEW``.  The
+    # list is still source-owned scope; a subsection-wide occurrence patch would
+    # update only paragraph (1) and leave the other two named paragraphs stale.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s1505/c">Section 1505(c) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended'
+        '</amendingAction> by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>designated Agency Director</quotedText>” in paragraphs '
+        '(1), (2), and (3) and <amendingAction type="insert">inserting'
+        '</amendingAction> “<quotedText>Secretary of Defense</quotedText>”.'
+        '</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instruction = report.instructions[0]
+    operations = tuple(
+        operation
+        for operation in (instruction.operation, *instruction.extra_operations)
+        if operation is not None
+    )
+    assert [operation.target for operation in operations] == [
+        LegalAddress(
+            path=(
+                ("title", "10"),
+                ("section", "1505"),
+                ("subsection", "c"),
+                ("paragraph", label),
+            )
+        )
+        for label in ("1", "2", "3")
+    ]
+    assert all(
+        RULE_EXPLICIT_SUBUNIT_TARGET_LIST in operation.provenance_tags
+        and operation.text_patch is not None
+        and operation.text_patch.selector.match_text == "designated Agency Director"
+        and operation.text_patch.selector.occurrence == 0
+        for operation in operations
+    )
+
+
+def test_embedded_strike_paragraph_list_rejects_non_action_suffix():
+    # Nearby prose that mentions a paragraph list but does not prove the
+    # strike/insert action must remain a residual rather than acquire scope.
+    assert (
+        _parse_embedded_strike_target_list(
+            'Section 1505(c) is amended by striking “OLD” in paragraphs '
+            '(1), (2), and (3) and retaining “NEW”'
+        )
+        is None
     )
 
 
