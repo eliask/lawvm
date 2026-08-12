@@ -103,6 +103,17 @@ from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
 
 
+def test_fi_label_norm_fast_path_keeps_trailing_decoration_contract() -> None:
+    from lawvm.finland.replay_products import fi_label_norm
+
+    assert fi_label_norm("9a") == "9a"
+    # Leading whitespace still takes the incumbent strip path.
+    assert fi_label_norm(" 9a") == "9a"
+    assert fi_label_norm("9a ") == "9a"
+    assert fi_label_norm("9a\u00a0") == "9a"
+    assert fi_label_norm("") == ""
+
+
 @dataclass(frozen=True, slots=True)
 class _FiOrdinaryParityRow:
     """Named semantic row for the old/new FI observation crosswalk.
