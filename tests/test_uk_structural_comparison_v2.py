@@ -14,6 +14,7 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     snapshot_from_ir,
 )
 from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurabilityStatus,
     UKCoordinateDimension,
     UKCoordinateDimensionName,
     UKCoordinateDimensionStatus,
@@ -338,4 +339,51 @@ def test_coordinate_guard_blocks_unknown_state_before_text_rows() -> None:
         oracle_coordinate=_coordinate(extent_status=UKCoordinateDimensionStatus.UNKNOWN),
     )
     assert result.comparable is False
+    assert result.rows == ()
+
+
+def test_coordinate_guard_blocks_snapshot_subject_mismatch_before_text_rows() -> None:
+    """An exact coordinate cannot authorize a projection for another statute."""
+
+    replay = snapshot_from_ir(_statute(body_children=(_section("1", "replay"),)))
+    oracle = snapshot_from_ir(_statute(body_children=(_section("1", "oracle"),)))
+    wrong_coordinate = _coordinate(extent_status=UKCoordinateDimensionStatus.RESOLVED)
+    wrong_coordinate = replace(
+        wrong_coordinate,
+        statute_id="ukpga/other/99",
+    )
+
+    result = compare_snapshots_at_coordinate(
+        replay,
+        oracle,
+        replay_coordinate=wrong_coordinate,
+        oracle_coordinate=wrong_coordinate,
+    )
+
+    assert result.commensurability.status is UKCheckpointCommensurabilityStatus.NON_COMMENSURATE
+    assert "replay_snapshot_statute_id" in result.commensurability.mismatched_dimensions
+    assert "oracle_snapshot_statute_id" in result.commensurability.mismatched_dimensions
+    assert result.rows == ()
+
+
+def test_coordinate_guard_blocks_snapshot_subject_disagreement_without_raising() -> None:
+    """The coordinate seam reports a subject disagreement instead of delegating to a raising comparator."""
+
+    replay = snapshot_from_ir(_statute(body_children=(_section("1", "replay"),)))
+    oracle_statute = replace(
+        _statute(body_children=(_section("1", "oracle"),)),
+        statute_id="ukpga/other/99",
+    )
+    oracle = snapshot_from_ir(oracle_statute)
+    coordinate = _coordinate(extent_status=UKCoordinateDimensionStatus.RESOLVED)
+
+    result = compare_snapshots_at_coordinate(
+        replay,
+        oracle,
+        replay_coordinate=coordinate,
+        oracle_coordinate=coordinate,
+    )
+
+    assert result.commensurability.status is UKCheckpointCommensurabilityStatus.NON_COMMENSURATE
+    assert "snapshot_statute_id" in result.commensurability.mismatched_dimensions
     assert result.rows == ()

@@ -27,6 +27,7 @@ from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
+    UKCheckpointCommensurabilityStatus,
     UKLegalStateCoordinate,
     compare_uk_state_coordinates,
 )
@@ -592,6 +593,39 @@ def compare_snapshots_at_coordinate(
         replay_coordinate,
         oracle_coordinate,
     )
+    subject_mismatches: list[str] = []
+    if replay.statute_id != replay_coordinate.statute_id:
+        subject_mismatches.append("replay_snapshot_statute_id")
+    if oracle.statute_id != oracle_coordinate.statute_id:
+        subject_mismatches.append("oracle_snapshot_statute_id")
+    if replay.statute_id != oracle.statute_id:
+        subject_mismatches.append("snapshot_statute_id")
+    if subject_mismatches:
+        # A coordinate is a query for one legal work, not a portable permit
+        # that can be attached to an unrelated projection.  Keep this
+        # mismatch in the evidence plane and refuse comparison before
+        # ``compare_snapshots`` can raise on (or accidentally compare) the
+        # wrong subject.
+        commensurability = UKCheckpointCommensurability(
+            left_digest=commensurability.left_digest,
+            right_digest=commensurability.right_digest,
+            status=UKCheckpointCommensurabilityStatus.NON_COMMENSURATE,
+            mismatched_dimensions=tuple(
+                dict.fromkeys(
+                    (*commensurability.mismatched_dimensions, *subject_mismatches)
+                )
+            ),
+            reason="snapshot statute subject does not match its legal-state coordinate",
+            matched_dimensions=commensurability.matched_dimensions,
+            blocking_findings=tuple(
+                dict.fromkeys(
+                    (
+                        *commensurability.blocking_findings,
+                        "uk_state_coordinate.dimension_mismatch",
+                    )
+                )
+            ),
+        )
     if commensurability.blocking:
         return UKCoordinateComparison(
             commensurability=commensurability,

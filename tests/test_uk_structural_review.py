@@ -48,6 +48,7 @@ from lawvm.uk_legislation.uk_operation_account import (
     UKEffectOperationBinding,
 )
 from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurabilityStatus,
     UKCoordinateDimension,
     UKCoordinateDimensionName,
     UKCoordinateDimensionStatus,
@@ -219,6 +220,37 @@ def test_coordinate_guard_runs_rows_only_for_matching_exact_coordinates() -> Non
     assert result is not None
     assert result.comparable is True
     assert result.rows
+
+
+def test_coordinate_guard_production_path_blocks_wrong_snapshot_subject() -> None:
+    """The structural-review seam keeps an exact coordinate bound to its work."""
+
+    statute = IRStatute(
+        statute_id="ukpga/test/review",
+        title="Review",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="same"),),
+        ),
+    )
+    replay_snapshot = snapshot_from_ir(statute)
+    oracle_snapshot = snapshot_from_ir(
+        replace(statute, statute_id="ukpga/other/99")
+    )
+    coordinate = _review_coordinate()
+
+    result = _coordinate_guarded_comparison(
+        replay_snapshot,
+        oracle_snapshot,
+        replay_coordinate=coordinate,
+        oracle_coordinate=coordinate,
+        commensurability=None,
+    )
+
+    assert result is not None
+    assert result.commensurability.status is UKCheckpointCommensurabilityStatus.NON_COMMENSURATE
+    assert "snapshot_statute_id" in result.commensurability.mismatched_dimensions
+    assert result.rows == ()
 
 
 def test_causal_join_canonicalizes_body_root_and_keeps_terminal_reason() -> None:

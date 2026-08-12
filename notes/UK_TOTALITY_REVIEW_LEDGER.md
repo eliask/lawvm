@@ -2882,3 +2882,28 @@ alongside malformed-store conservation and the exact proof lane.
 This closes the plan's explicit legacy-profile migration/refusal obligation
 without changing replay state, source-first operation selection, or the
 comparison-only semantics of an already validated legacy claim.
+
+### v369 UK coordinate-to-snapshot subject binding (2026-08-12)
+
+The coordinate-gated comparison seam previously checked only the two legal-state
+coordinates.  A caller could therefore attach an otherwise exact coordinate to
+an IR snapshot for another statute, or pass replay and oracle snapshots with
+different statute subjects; the latter delegated to the ordinary comparator and
+could raise instead of producing an accountable comparison residual.  The
+typed comparison now verifies both snapshot subjects against their respective
+coordinates and against each other before any text rows are computed.  A
+subject mismatch is a blocking ``uk_state_coordinate.dimension_mismatch`` with
+named mismatch dimensions and zero comparison rows.  No replay or projection
+authority is granted by the coordinate carrier.
+
+Evidence and gates:
+
+- direct comparison positive/negative witnesses and a structural-review seam
+  guard-liveness witness for wrong snapshot subjects;
+- focused comparison/review set: 37 passed, 4 skipped;
+- targeted Ruff and Ty clean.
+
+This closes the coordinate-to-projection subject-binding seam only.  It does
+not claim that any omitted coordinate dimension, effect checkpoint, or keeper
+manifestation is source-proven; those remain governed by the existing typed
+commensurability gate.
