@@ -61,6 +61,29 @@ class RxAuditPacketError(RuntimeError):
     """A packet could not be generated (missing renderer, unlocatable locus, or a cell mismatch)."""
 
 
+@dataclass(frozen=True, slots=True)
+class RxAuditPacketFailure:
+    """Bounded witness for a best-effort geometry/rendering boundary failure."""
+
+    stage: str
+    detail: str
+    page_index: Optional[int] = None
+    rule_id: str = "lawvm_fi_he_rx_audit_packet_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "rule_id": self.rule_id,
+            "stage": self.stage,
+            "detail": self.detail,
+            "page_index": self.page_index,
+        }
+
+
 def _canon(obj: object) -> bytes:
     """Canonical, deterministic JSON bytes (sorted keys, compact, UTF-8) for content-addressing."""
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -160,7 +183,13 @@ def _robust_anchors(payload: str) -> list[str]:
     return []
 
 
-def _locate_provision(pdf_bytes: bytes, payload: str, dpi: int) -> ProvisionLocation:
+def _locate_provision(
+    pdf_bytes: bytes,
+    payload: str,
+    dpi: int,
+    *,
+    failure_sink: Optional[list[RxAuditPacketFailure]] = None,
+) -> ProvisionLocation:
     """Locate a provision body in the PDF via the pdfium text-layer geometry (derivation only).
 
     Returns the covering page (0-based) and, best-effort, the provision's vertical band as page-top
@@ -191,7 +220,9 @@ def _locate_provision(pdf_bytes: bytes, payload: str, dpi: int) -> ProvisionLoca
         if nxt > 0 and here < len(anchors):
             also_index = page_index + 1
 
-    top_frac, bot_frac, granularity = _band_fractions(pdf_bytes, page_index, anchors)
+    top_frac, bot_frac, granularity = _band_fractions(
+        pdf_bytes, page_index, anchors, failure_sink=failure_sink
+    )
     return ProvisionLocation(
         page_index=page_index,
         granularity=granularity,
@@ -202,7 +233,11 @@ def _locate_provision(pdf_bytes: bytes, payload: str, dpi: int) -> ProvisionLoca
 
 
 def _frozen_source_region(
-    pdf_bytes: bytes, source_occ: Optional[Occurrence], dpi: int
+    pdf_bytes: bytes,
+    source_occ: Optional[Occurrence],
+    dpi: int,
+    *,
+    failure_sink: Optional[list[RxAuditPacketFailure]] = None,
 ) -> ProvisionLocation:
     """Locate the Stage-A crop band from the FROZEN SOURCE occurrence ALONE (task #57).
 
@@ -225,11 +260,17 @@ def _frozen_source_region(
             "Stage-A crop to comparison-derived material (task #57: no fabricated independence)"
         )
     # The located band is derived purely from the SOURCE occurrence's own body text.
-    return _locate_provision(pdf_bytes, source_occ.payload, dpi)
+    return _locate_provision(
+        pdf_bytes, source_occ.payload, dpi, failure_sink=failure_sink
+    )
 
 
 def _select_source_crop_location(
-    unit, pdf_bytes: bytes, dpi: int
+    unit,
+    pdf_bytes: bytes,
+    dpi: int,
+    *,
+    failure_sink: Optional[list[RxAuditPacketFailure]] = None,
 ) -> ProvisionLocation:
     """The Stage-A crop locus for a matched unit — bound to its FROZEN SOURCE occurrence (task #57).
 
@@ -238,11 +279,17 @@ def _select_source_crop_location(
     ``unit.candidate_payload`` (a resolver OUTPUT of the candidate/reference comparison), so the
     crop cannot leak the candidate/reference into the blind source packet.
     """
-    return _frozen_source_region(pdf_bytes, unit.source_occ, dpi)
+    return _frozen_source_region(
+        pdf_bytes, unit.source_occ, dpi, failure_sink=failure_sink
+    )
 
 
 def _band_fractions(
-    pdf_bytes: bytes, page_index: int, anchors: list[str]
+    pdf_bytes: bytes,
+    page_index: int,
+    anchors: list[str],
+    *,
+    failure_sink: Optional[list[RxAuditPacketFailure]] = None,
 ) -> tuple[Optional[float], Optional[float], str]:
     """The provision band's page-top fractions from pdfium char boxes (best-effort geometry).
 
@@ -277,7 +324,16 @@ def _band_fractions(
                     tp.close()
             finally:
                 pdf.close()
-    except Exception:  # pragma: no cover - geometry backend is best-effort
+    except Exception as exc:  # pragma: no cover - geometry backend is best-effort
+        if failure_sink is not None:
+            failure_sink.append(
+                RxAuditPacketFailure(
+                    stage="pdfium_band_geometry",
+                    detail=f"{type(exc).__name__}: {exc}",
+                    page_index=page_index,
+                    rule_id="lawvm_fi_he_rx_band_geometry_failed",
+                )
+            )
         return None, None, "full_page_with_hint"
     if not tops or height <= 0:
         return None, None, "full_page_with_hint"
@@ -324,7 +380,12 @@ def _render_poppler(
         return pngs[0].read_bytes()
 
 
-def _page_size_pts(pdf_bytes: bytes, page_index: int) -> tuple[float, float]:
+def _page_size_pts(
+    pdf_bytes: bytes,
+    page_index: int,
+    *,
+    failure_sink: Optional[list[RxAuditPacketFailure]] = None,
+) -> tuple[float, float]:
     """(width_pts, height_pts) of a page (0.0, 0.0 if the backend is unavailable)."""
     try:
         import pypdfium2 as pdfium
@@ -338,12 +399,26 @@ def _page_size_pts(pdf_bytes: bytes, page_index: int) -> tuple[float, float]:
                 return float(w), float(h)
             finally:
                 pdf.close()
-    except Exception:  # pragma: no cover
+    except Exception as exc:  # pragma: no cover
+        if failure_sink is not None:
+            failure_sink.append(
+                RxAuditPacketFailure(
+                    stage="pdfium_page_geometry",
+                    detail=f"{type(exc).__name__}: {exc}",
+                    page_index=page_index,
+                    rule_id="lawvm_fi_he_rx_page_geometry_failed",
+                )
+            )
         return 0.0, 0.0
 
 
 def _render_cell_images(
-    pdf_bytes: bytes, pdf_path: Path, loc: ProvisionLocation, dpi: int
+    pdf_bytes: bytes,
+    pdf_path: Path,
+    loc: ProvisionLocation,
+    dpi: int,
+    *,
+    failure_sink: Optional[list[RxAuditPacketFailure]] = None,
 ) -> list[RenderedImage]:
     """Render the poppler witness images for one cell: the covering page(s) + a best-effort band crop."""
     images: list[RenderedImage] = []
@@ -373,7 +448,9 @@ def _render_cell_images(
     # Best-effort region-band crop (disambiguates co-page provisions without revealing the candidate).
     top_frac, bot_frac = loc.top_fraction, loc.bottom_fraction
     if loc.granularity == "region_band" and top_frac is not None and bot_frac is not None:
-        w_pts, h_pts = _page_size_pts(pdf_bytes, loc.page_index)
+        w_pts, h_pts = _page_size_pts(
+            pdf_bytes, loc.page_index, failure_sink=failure_sink
+        )
         if w_pts > 0 and h_pts > 0:
             margin_px = int(0.10 * (bot_frac - top_frac) * h_pts * scale) + 12
             y_px = max(0, int(top_frac * h_pts * scale) - margin_px)
@@ -491,6 +568,7 @@ class PacketGenerationResult:
     packet_count: int
     manifest_path: Path
     unit_map_path: Path
+    failures: tuple[RxAuditPacketFailure, ...] = ()
 
 
 def generate_packets(
@@ -534,6 +612,7 @@ def generate_packets(
     from farchive import Farchive
 
     manifest_cells: list[dict] = []
+    failures: list[RxAuditPacketFailure] = []
     unit_map: dict[str, str] = {}
     audit_ids_ordered: list[str] = []
     import tempfile
@@ -586,10 +665,16 @@ def generate_packets(
                 # The blind Stage-A crop is bound to the FROZEN SOURCE occurrence's own region
                 # (task #57), NEVER to the candidate/reference comparison output — so mutating the
                 # candidate op or the reference cannot move the source crop.
-                loc = _select_source_crop_location(unit, pdf_bytes, dpi)
-                images = _render_cell_images(pdf_bytes, pdf_path, loc, dpi)
+                loc = _select_source_crop_location(
+                    unit, pdf_bytes, dpi, failure_sink=failures
+                )
+                images = _render_cell_images(
+                    pdf_bytes, pdf_path, loc, dpi, failure_sink=failures
+                )
 
-                w_pts, h_pts = _page_size_pts(pdf_bytes, loc.page_index)
+                w_pts, h_pts = _page_size_pts(
+                    pdf_bytes, loc.page_index, failure_sink=failures
+                )
                 provenance = {
                     "renderer": "poppler-pdftocairo",
                     "renderer_version": renderer_version,
@@ -728,6 +813,7 @@ def generate_packets(
         "granularity_distribution": _count_by(
             [c["granularity"] for c in manifest_cells]
         ),
+        "failures": [failure.to_dict() for failure in failures],
         "cells": sorted(manifest_cells, key=lambda c: c["audit_id"]),
     }
     manifest_path = out_dir / "manifest.json"
@@ -741,6 +827,7 @@ def generate_packets(
         packet_count=len(manifest_cells),
         manifest_path=manifest_path,
         unit_map_path=unit_map_path,
+        failures=tuple(failures),
     )
 
 
