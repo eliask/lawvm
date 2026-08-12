@@ -6133,7 +6133,9 @@ def test_replay_xml_2023_127_a3b_dossier_sink_is_observation_only_and_guarded(
     ) == 2
 
 
-@pytest.mark.parametrize("mutation", ("omit", "duplicate", "stale_root"))
+@pytest.mark.parametrize(
+    "mutation", ("omit", "duplicate", "swap", "stale_root")
+)
 def test_replay_xml_2023_127_invalid_member_closure_is_typed_and_noninterfering(
     monkeypatch: pytest.MonkeyPatch,
     mutation: str,
@@ -6143,7 +6145,7 @@ def test_replay_xml_2023_127_invalid_member_closure_is_typed_and_noninterfering(
     The dossier itself is the typed negative terminal for this observation
     packet.  The ordinary replay still runs exactly as before, while no
     occurrence or apply-bound crosswalk is manufactured from an omitted,
-    duplicated, or stale-root member population.
+    duplicated, swapped, or stale-root member population.
     """
 
     import lawvm.finland.process_pipeline as process_pipeline
@@ -6159,6 +6161,8 @@ def test_replay_xml_2023_127_invalid_member_closure_is_typed_and_noninterfering(
             return dc_replace(dossier, members=members)
         if mutation == "duplicate":
             return dc_replace(dossier, members=(dossier.members[0], dossier.members[0]))
+        if mutation == "swap":
+            return dc_replace(dossier, members=tuple(reversed(dossier.members)))
         if mutation == "stale_root":
             return dc_replace(
                 dossier,
