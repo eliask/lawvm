@@ -1338,6 +1338,15 @@ def test_test_shard_affected_plan_explains_shared_non_core_shards() -> None:
 def test_test_shard_affected_plan_explains_excluded_all_and_unknown_blocking() -> None:
     module = _load_test_shard_module()
 
+    # Directory selectors are valid for explicit source-support prefixes: a
+    # fixture-only change should select its owning shard without requiring the
+    # caller to enumerate every file below the directory.
+    assert module.affected_shards(["tests/fi_conformance_corpus"]) == [
+        "finland_sources",
+    ]
+    with pytest.raises(ValueError, match="fi_conformance_corpus_old"):
+        module.affected_shards(["tests/fi_conformance_corpus_old"])
+
     assert module.affected_shards(
         [
             "src/lawvm/finland/frontend_compile.py",

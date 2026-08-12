@@ -376,76 +376,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger="Delete or wire after the canonical EU catalog preserves enumeration and gap classification parity.",
     ),
     FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.actors",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding actor fixtures until the FI conformance corpus has a maintained saved population.",
-        banked_artifact="tests/test_fi_actor_mention.py",
-        parity_or_replacement="Actor rows are reviewed conformance evidence and cannot authorize a target or operation.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves actor-case and residual parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.he_projection",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop widening HE projection fixtures until the saved conformance population and reviewer are fixed.",
-        banked_artifact="tests/test_fi_he_projection.py",
-        parity_or_replacement="Projection cases compare typed source/reference rows and do not mint replay authority.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves HE-case and outcome parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.inline",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding inline-citation cases until the saved conformance population is maintained.",
-        banked_artifact="tests/test_fi_inline_citation.py",
-        parity_or_replacement="Inline citation cases remain reviewed surface evidence and cannot select a replay target.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves citation-case and residual parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.pools",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding pool fixtures until the saved conformance population is maintained.",
-        banked_artifact="tests/test_fi_pool_mention.py",
-        parity_or_replacement="Pool cases are reviewed source evidence and cannot authorize a mutation.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves pool-case and residual parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.preparatory",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding preparatory-reference fixtures until the saved conformance population is maintained.",
-        banked_artifact="tests/test_fi_preparatory_reference.py",
-        parity_or_replacement="Preparatory references are reviewed surface evidence and cannot authorize a target.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves reference-case and residual parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.refs",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding reference fixtures until the saved conformance population is maintained.",
-        banked_artifact="tests/test_fi_resolution_conformance.py",
-        parity_or_replacement="Reference cases are reviewed evidence about resolution and cannot grant replay authority.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves resolution-case and residual parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.sections_text",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding section-text fixtures until the saved conformance population is maintained.",
-        banked_artifact="tests/test_fi_sections_text.py",
-        parity_or_replacement="Section-text rows are reviewed conformance evidence and cannot rewrite legal state.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves section-case and residual parity.",
-    ),
-    FrontierOwnership(
         module="lawvm.finland.fi_fi_attribution",
         classification="test_only_live",
         owner="complexity-reduction/fi-fi-evidence",
@@ -1186,6 +1116,14 @@ class TestReplayDimension:
 
 
 class TestStaticAnalysisTraps:
+    def test_fi_conformance_fixtures_are_test_support_only(self) -> None:
+        """The reviewed FI conformance population must not return to ``src``."""
+        assert not any(
+            module.startswith("lawvm.finland.conformance_corpus")
+            for module in _STATE["modules"]
+        )
+        assert (_REPO_ROOT / "tests/fi_conformance_corpus").is_dir()
+
     def test_qwen_local_is_not_dead(self) -> None:
         """Trap #2: env-gated optional backend, 0% coverage EXPECTED, not dead."""
         record = _STATE["modules"]["lawvm.finland.llm_backends.qwen_local"]
@@ -1199,6 +1137,22 @@ class TestStaticAnalysisTraps:
             "lawvm.finland.llm_backends.qwen_local"
             in _INV.OPTIONAL_BACKEND_MODULES
         ), "qwen_local must be in the OPTIONAL_BACKEND_MODULES allowlist."
+
+    def test_generated_resource_package_is_live(self) -> None:
+        """Guard the production ``importlib.resources.files`` package edge.
+
+        ``act_name_registry`` consumes the generated JSON resource package via
+        a module-level package-name constant rather than a Python import.  A
+        role census that ignores that literal resource edge falsely classifies
+        the package marker as dead and invites an unsafe deletion of the
+        generated registry.
+        """
+        record = _STATE["modules"]["lawvm.us_federal.generated"]
+        assert record["classification"] == "live", record
+        graph = _INV.build_import_graph(_REPO_ROOT / "src")
+        assert "lawvm.us_federal.generated" in graph["edges"].get(
+            "lawvm.us_federal.act_name_registry", []
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1265,3 +1219,63 @@ class TestRatchetGuardLiveness:
             "An ambiguous owner leaf must NOT resolve (it is reported as a "
             "residual instead of being bound to an arbitrary module)."
         )
+
+    def test_literal_resource_edge_requires_stable_module_level_binding(
+        self, tmp_path: Path
+    ) -> None:
+        """The resource edge is admitted only for a stable literal package name."""
+        src_root = tmp_path / "src"
+        package = src_root / "lawvm" / "generated"
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text("\n", encoding="utf-8")
+        (src_root / "consumer.py").write_text(
+            "import importlib.resources\n"
+            "_PACKAGE = 'lawvm.generated'\n"
+            "importlib.resources.files(_PACKAGE)\n",
+            encoding="utf-8",
+        )
+        stable = _INV.build_import_graph(src_root)
+        assert "lawvm.generated" in stable["edges"]["consumer"]
+
+        (src_root / "consumer.py").write_text(
+            "import importlib.resources\n"
+            "_PACKAGE = 'lawvm.generated'\n"
+            "_PACKAGE = getenv('LAWVM_PACKAGE')\n"
+            "importlib.resources.files(_PACKAGE)\n",
+            encoding="utf-8",
+        )
+        unstable = _INV.build_import_graph(src_root)
+        assert "lawvm.generated" not in unstable["edges"]["consumer"]
+
+    def test_literal_dynamic_import_edge_requires_stable_module_level_binding(
+        self, tmp_path: Path
+    ) -> None:
+        """Literal ``import_module`` targets remain visible to role census.
+
+        A lazy import is still a production dependency when its target is a
+        stable module-level string.  The scanner must retain that edge, while
+        an unknown/reassigned binding remains a typed unresolved target rather
+        than being guessed into the production graph.
+        """
+        src_root = tmp_path / "src"
+        package = src_root / "lawvm" / "generated"
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text("\n", encoding="utf-8")
+        (src_root / "consumer.py").write_text(
+            "import importlib\n"
+            "_MODULE = 'lawvm.generated'\n"
+            "importlib.import_module(_MODULE)\n",
+            encoding="utf-8",
+        )
+        stable = _INV.build_import_graph(src_root)
+        assert "lawvm.generated" in stable["edges"]["consumer"]
+
+        (src_root / "consumer.py").write_text(
+            "import importlib\n"
+            "_MODULE = 'lawvm.generated'\n"
+            "_MODULE = getenv('LAWVM_MODULE')\n"
+            "importlib.import_module(_MODULE)\n",
+            encoding="utf-8",
+        )
+        unstable = _INV.build_import_graph(src_root)
+        assert "lawvm.generated" not in unstable["edges"]["consumer"]

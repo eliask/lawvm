@@ -16,7 +16,7 @@ Per AGENTS.md §15 test categories:
 Module coverage:
   - lawvm.core.inline_citation
   - lawvm.finland.references.inline_citation_extractor
-  - lawvm.finland.conformance_corpus.inline.fixtures
+  - tests.fi_conformance_corpus.inline.fixtures
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ from lawvm.finland.references.inline_citation_extractor import (
     InlineCitationRecognizer,
     extract_inline_citations,
 )
-from lawvm.finland.conformance_corpus.inline.fixtures import (
+from tests.fi_conformance_corpus.inline.fixtures import (
     ALL_FIXTURES,
     EK_IN_PRELIMINARY_WORK,
     HE_INLINE_CITATION,
