@@ -745,6 +745,7 @@ def _try_write_parquet(
         if schema is not None:
             try:
                 table = pa.Table.from_pylist(rows, schema=schema)
+            # lawvm-failloud: schema conversion fallback keeps the row exportable and visible.
             except Exception:
                 table = pa.Table.from_pylist(rows)
         else:

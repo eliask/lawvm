@@ -2756,6 +2756,7 @@ def plan_se_older_base_rebuild(
             return
         try:
             fetch_se_official_artifacts(sfs_id, archive)
+        # lawvm-failloud: acquisition failure is retained in the typed base-seed failure list.
         except Exception as exc:  # noqa: BLE001 — acquisition boundary; no source clause text available; treat as IO/utility boundary per named_swallow module docstring
             acquisition_failures.append(
                 {

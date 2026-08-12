@@ -1510,5 +1510,6 @@ def _doc_gold_for(pdf_locator: str, finlex_path: str) -> Optional[str]:
         finally:
             fa.close()
         return xml_body_text(xml_bytes) if xml_bytes else None
+    # lawvm-failloud: optional document-gold cross-check is non-authoritative and remains absent on failure.
     except Exception:  # best-effort cross-check; absent gold is not fatal
         return None

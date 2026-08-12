@@ -587,6 +587,7 @@ def _xml_body_payloads(xml_data: bytes) -> "dict[str, str]":
 
     try:
         root = parse_corpus_xml(xml_data)
+    # lawvm-failloud: malformed source XML yields an empty comparison map, so downstream diff rows remain residual.
     except Exception:
         return {}
     out: dict[str, str] = {}
