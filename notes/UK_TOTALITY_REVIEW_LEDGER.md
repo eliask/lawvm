@@ -237,6 +237,8 @@ reproduction assigns one of these states:
 | UK-TOT-095 | high | closed | source → legal-state / schedule-list entry nested target resolution | Enacted UK schedules commonly store definition entries below transparent `crossheading`/`p1group`/`pblock` wrappers, while source effects address the schedule list by an entry phrase. Replay previously searched only direct schedule children (and one legacy direct `p1group` shape), so unique source-owned anchors such as `Secretary of State`, `Local land charges register`, and `Person` were blocked even though their physical parent was present. A bounded nested-carrier resolver now traverses only the typed transparent-wrapper family, carries the nearest crossheading as evidence for a qualified source anchor, mutates the matched physical parent by copy-on-write, and rejects ambiguous or cross-wrapper replacement spans. Repeal/replace rows use the same physical-parent carrier; no broad descendant search or oracle fallback is introduced. | Closed by synthetic nested insert/repeal/replace positives, ambiguous nested-anchor negative, heading-qualified selector positive and ordinary-anchor negative, archive-backed `ukpga/1978/30` effect `key-7bb1ab797efc4c472ebf7489e0abf5d7` compile → replay witness, full schedule compiler (1,507 passed), UK source-adjudication ownership suite (366 passed), targeted Ruff/Ty, and the source-first real replay witness (`ops=112`, nested anchors resolved=3). Flat definition-list payloads and absent/ambiguous anchors remain explicit blocking residuals. |
 | UK-TOT-096 | medium | closed | evidence → manual frontier / source-action classification | The typed source-action recognizer correctly rejected contextual action words without a complete amendment production, but the manual-frontier classifier fell through to `uk_manual_frontier_unclassified`. A precedence-safe classifier branch now names those rows as the existing parser/extraction candidate family only after more specific source/pathology families have had priority; no candidate becomes replay authority. | Closed by the synthetic unresolved-source-action classifier/negative controls, the full UK source-adjudication suite (367 passed), frontier/effect-tooling suite (285 passed), targeted Ruff/Ty, and the source-first `ukpga/1978/30` witness: four `uk_manual_frontier_unclassified` rows became four named parser candidates, while the four appropriate-place rows and all five blocking lowering families remained separately classified/conserved. |
 
+| UK-TOT-097 | high | closed | evidence / adjudication finding identity | Shared adjudication projection used only `op_id` as the finding suffix, so one operation emitting multiple semantically distinct recovery observations collided and crashed the production UK report. Finding identity now combines the stable operation subject with a deterministic digest of kind/message/source/phase/enforcement/detail; byte-identical duplicate records still collide and fail loudly rather than being ordinalized or dropped. | Closed by same-operation distinct/duplicate synthetic witnesses, the full UK replay-adjudication suite (421 passed), targeted Ruff/Ty, and source-first `ukpga/2020/17` production replay: 722 operations, 814 adjudications, report emitted successfully with 812 accepted-non-executable frontier rows and no finding-id crash. |
+
 ## 7. Completed cohesive checkpoints
 
 | Commit | Closure | Evidence |
@@ -2088,3 +2090,28 @@ Evidence and gates:
 
 This closes one total-accounting classification seam without promoting any
 surface predicate or manual candidate into replay authority.
+
+### v342 Shared adjudication finding identity
+
+The shared evidence projection previously used an operation id as a complete
+finding identity.  UK replay can legitimately emit several distinct recovery
+observations for one operation (for example, one per physical carrier), so the
+second row collided with the first and prevented the production report from
+being emitted.  Finding ids now retain the operation as their stable subject
+while adding a deterministic semantic digest over the typed adjudication
+identity (kind, message, source, phase, enforcement, and detail).  Exact
+duplicate records still collide and fail loudly; no ordinal or order-dependent
+fallback is introduced.
+
+Evidence and gates:
+
+- same-operation distinct-detail and exact-duplicate synthetic projection
+  witnesses;
+- full `tests/test_uk_replay_adjudications.py`: 421 passed;
+- source-first `ukpga/2020/17` production replay: 722 operations and 814
+  adjudications, including 812 accepted-non-executable frontier rows, with a
+  successfully emitted report;
+- targeted Ruff/Ty and `git diff --check` clean.
+
+This closes a shared evidence-accounting seam without changing replay state,
+operation authorization, or conservation behavior.
