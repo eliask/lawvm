@@ -666,7 +666,7 @@ class LifecycleCache:
             )
         # lawvm-failloud: source read failure yields known=False and therefore
         # a typed StatuteLifecycleUnverifiable outcome.
-        except Exception:  # lawvm-failloud: typed lifecycle unverifiable path
+        except (KeyError, OSError):
             src = None
         if src:
             saw_any = True
@@ -678,7 +678,7 @@ class LifecycleCache:
             oracle = self._store.read_oracle(statute_id)
         # lawvm-failloud: oracle read failure yields known=False and therefore
         # a typed StatuteLifecycleUnverifiable outcome.
-        except Exception:  # lawvm-failloud: typed lifecycle unverifiable path
+        except (KeyError, OSError):
             oracle = None
         if oracle:
             saw_any = True

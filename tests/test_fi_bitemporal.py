@@ -13,6 +13,8 @@ from __future__ import annotations
 from datetime import date
 from typing import Optional
 
+import pytest
+
 from lawvm.core.ir import IRNode
 from lawvm.core.reference_mention import (
     CiteConfidence,
@@ -862,6 +864,36 @@ def test_lifecycle_cache_unknown_when_no_corpus_xml() -> None:
     lookup = oracle_lifecycle_lookup(_Empty())  # ty: ignore[invalid-argument-type]
     lc = lookup("999/1999")
     assert lc.known is False
+
+
+def test_lifecycle_cache_absence_errors_are_narrow_and_programmer_errors_propagate() -> None:
+    """Archive absence is typed unknown; an unexpected store failure is not."""
+
+    class _OperationalMissing:
+        def read_source(self, sid):
+            raise KeyError(sid)
+
+        def read_amendment(self, sid):
+            return None
+
+        def read_oracle(self, sid):
+            raise OSError(sid)
+
+    missing = oracle_lifecycle_lookup(_OperationalMissing())
+    assert missing("999/1999").known is False
+
+    class _BrokenStore:
+        def read_source(self, sid):
+            raise RuntimeError(f"broken store contract: {sid}")
+
+        def read_amendment(self, sid):
+            return None
+
+        def read_oracle(self, sid):
+            return None
+
+    with pytest.raises(RuntimeError, match="broken store contract"):
+        oracle_lifecycle_lookup(_BrokenStore())("999/1999")
 
 
 def test_lifecycle_cache_in_force_when_no_repeal_block() -> None:
