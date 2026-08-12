@@ -2032,6 +2032,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_ir_contracts",
     ),
     "scripts/inventory_guard_drill_repetitions.py": ("core_discipline_gates",),
+    "scripts/inventory_control_flow_smells.py": ("core_discipline_gates",),
     # A2 rule-restatement inventory is a read-only projection over the existing
     # FINDING_REGISTRY owner; keep its focused tests in the discipline shard.
     "scripts/inventory_rule_restatements.py": ("core_discipline_gates",),
