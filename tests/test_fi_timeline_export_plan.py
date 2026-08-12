@@ -47,6 +47,7 @@ from lawvm.finland.source_language import (
     FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID,
 )
 from lawvm.finland.source_normalization_kinds import (
+    EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
     HEADING_BODY_SUBSECTION_SPLIT_RULE_ATTR,
     INTRO_LIST_TAIL_MOMENT_SPLIT_RULE_ATTR,
 )
@@ -149,7 +150,17 @@ def test_timeline_projection_distinguishes_source_witness_from_semantic_attrs() 
             "lawvm_source_positional_label": "1",
         },
     )
-    assert not _has_unproved_semantic_projection_attrs(positional_witness)
+    # A native parser-order coordinate is not enough to authorize an exact
+    # timeline projection; only the typed paired-expression lane may retain it.
+    assert _has_unproved_semantic_projection_attrs(positional_witness)
+    paired_expression_witness = dc_replace(
+        positional_witness,
+        attrs={
+            **positional_witness.attrs,
+            EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR: True,
+        },
+    )
+    assert not _has_unproved_semantic_projection_attrs(paired_expression_witness)
     assert _has_unproved_semantic_projection_attrs(
         dc_replace(
             source_witness,

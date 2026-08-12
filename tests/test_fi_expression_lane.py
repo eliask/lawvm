@@ -38,6 +38,10 @@ from lawvm.finland.process_findings import ProcessFindingRecorder
 from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+from lawvm.finland.replay_history_emission import (
+    FI_PAIRED_SOURCE_PAYLOAD_EXACT_TIMELINE_RULE_ID,
+    _paired_source_payload_exact_timeline_rule_id,
+)
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef
 from lawvm.finland.source_coordinate_lexer import lex_finlex_source_coordinates
@@ -172,6 +176,13 @@ def test_expression_payload_profile_preserves_unowned_paragraph_peers() -> None:
         paragraph.attrs.get("lawvm_source_positional_label")
         for paragraph in paragraphs
         if paragraph.label is None
+    )
+    assert all(
+        paragraph.attrs.get(
+            "lawvm_expression_payload_source_positional_witness"
+        ) is True
+        for paragraph in paragraphs
+        if paragraph.attrs.get("lawvm_source_positional_label")
     )
     text = irnode_to_text(section)
     assert all(marker in text for marker in ("source peer one", "explicit item", "source tail peer"))
@@ -404,6 +415,65 @@ def test_coverage_payload_lookup_emits_exact_binding_for_recovery() -> None:
     assert str(lookup.payload_binding.legal_target) == "section:1"
     assert "coverage_payload_ref_unique" in lookup.payload_binding.proof_refs
     assert lookup.payload_binding.payload_subtree_digest is not None
+
+
+def test_paired_source_payload_timeline_proof_requires_exact_bound_payload() -> None:
+    """The timeline seam admits only a typed exact paired-expression subtree."""
+
+    fi = """
+    <akomaNtoso><act><preamble><p>muutetaan 1 § seuraavasti:</p></preamble>
+      <body><section><num>1 §</num><content><p>finsk</p></content></section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    sv = """
+    <akomaNtoso><act><preamble><p>1 § ändras enligt följande:</p></preamble>
+      <body><section><num>1 §</num><content><p>svenskt payload</p></content></section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2099/1300",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    payload = model.lookup_payload_ir("section", "1").payload_ir
+    assert payload is not None
+    target_path = (("section", "1"),)
+
+    assert (
+        _paired_source_payload_exact_timeline_rule_id(
+            model,
+            target_path=target_path,
+            landed_payload=payload,
+        )
+        == FI_PAIRED_SOURCE_PAYLOAD_EXACT_TIMELINE_RULE_ID
+    )
+    assert (
+        _paired_source_payload_exact_timeline_rule_id(
+            model,
+            target_path=target_path,
+            landed_payload=replace(payload, children=()),
+        )
+        is None
+    )
+    native_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2099/1300",
+        source_bytes=fi,
+    )
+    assert (
+        _paired_source_payload_exact_timeline_rule_id(
+            native_model,
+            target_path=target_path,
+            landed_payload=payload,
+        )
+        is None
+    )
 
 
 def test_swedish_source_reference_parser_expands_ranges_and_coordinate_lists() -> None:
@@ -1616,6 +1686,83 @@ def test_real_fi_sv_replay_materializes_expression_child_rows() -> None:
             pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
             and pathology.source_statute == "2025/572"
             and pathology.target_label.startswith("chapter:3/")
+            for pathology in pathologies
+        )
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_complete_section_payload_replaces_old_expression_shape() -> None:
+    """A complete SV section payload must not inherit the prior FI/SV shape.
+
+    2018/1159 replaces section 3 of the 2005/654 parent.  Its Swedish source
+    expresses the first list unit as an intro-only subsection and the remaining
+    units as separate subsections.  The typed completeness witness means that
+    shape is the whole replacement; the sparse/intro merge lane must not graft
+    the earlier section's first subsection back into it.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "2013/223")
+            lane.source_pair(store, "2018/1159")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2005/654 expression pairs")
+
+        pathologies = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2005/654",
+                mode="official_consolidation",
+                as_of="2026-08-10",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=pathologies),
+        )
+
+        section = result.materialized_state.find_section("3")
+        assert section is not None
+        section_text = irnode_to_text(section)
+        assert "Gränsbevakningsdräkten omfattar följande helheter" in section_text
+        assert "blus, dam- och herrmodell" in section_text
+        assert "vit skjortblus" not in section_text
+
+        timelines = result.timelines
+        assert timelines is not None
+        timeline = timelines.get(LegalAddress(path=(("section", "3"),)))
+        assert timeline is not None
+        replacement_versions = [
+            version
+            for version in timeline.versions
+            if version.effective == "2019-01-01"
+            and version.source is not None
+            and version.source.statute_id == "2018/1159"
+        ]
+        assert len(replacement_versions) == 1
+        assert replacement_versions[0].content is not None
+        assert "blus, dam- och herrmodell" in irnode_to_text(
+            replacement_versions[0].content
+        )
+        assert not any(
+            pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and pathology.source_statute in {"2013/223", "2018/1159"}
+            and pathology.target_label == "section:3"
+            and pathology.detail.get("reason_code")
+            == "landed_exact_payload_not_canonical_source"
             for pathology in pathologies
         )
     finally:
