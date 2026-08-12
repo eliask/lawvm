@@ -206,7 +206,7 @@ class UKOperationAccountRow:
     operation_identity: OperationIdentityProjection
     binding: UKEffectOperationBinding
     terminal: UKApplyTerminal | None
-    status: UKOperationAccountRowStatus
+    row_status: UKOperationAccountRowStatus
     reason_codes: tuple[str, ...] = ()
 
     replay_authorized: ClassVar[bool] = False
@@ -222,15 +222,15 @@ class UKOperationAccountRow:
             raise TypeError("binding must be UKEffectOperationBinding")
         if self.terminal is not None and type(self.terminal) is not UKApplyTerminal:
             raise TypeError("terminal must be UKApplyTerminal or None")
-        if type(self.status) is not UKOperationAccountRowStatus:
-            raise TypeError("status must be UKOperationAccountRowStatus")
+        if type(self.row_status) is not UKOperationAccountRowStatus:
+            raise TypeError("row_status must be UKOperationAccountRowStatus")
         if type(self.reason_codes) is not tuple or any(
             type(code) is not str or not code.strip() for code in self.reason_codes
         ):
             raise TypeError("reason_codes must be a tuple of non-empty strings")
-        if self.status is UKOperationAccountRowStatus.QUALIFIED and self.reason_codes:
+        if self.row_status is UKOperationAccountRowStatus.QUALIFIED and self.reason_codes:
             raise ValueError("a qualified row cannot carry residual reason codes")
-        if self.status is UKOperationAccountRowStatus.QUALIFIED:
+        if self.row_status is UKOperationAccountRowStatus.QUALIFIED:
             if self.binding.status is not UKEffectBindingStatus.BOUND:
                 raise ValueError("a qualified row requires a bound effect relation")
             if self.terminal is None:
@@ -292,7 +292,7 @@ class UKOperationAccountEvidence:
             self.complete
             and self.terminal_account.complete
             and not self.violations
-            and all(row.status is UKOperationAccountRowStatus.QUALIFIED for row in self.rows)
+            and all(row.row_status is UKOperationAccountRowStatus.QUALIFIED for row in self.rows)
         )
 
     def to_projection(self) -> dict[str, JsonValue]:
@@ -426,7 +426,7 @@ def _operation_account_row_projection(row: UKOperationAccountRow) -> JsonValue:
             "terminal": (
                 _terminal_projection(row.terminal) if row.terminal is not None else None
             ),
-            "status": row.status.value,
+            "row_status": row.row_status.value,
             "reason_codes": list(row.reason_codes),
         },
     )
@@ -536,7 +536,7 @@ def build_uk_operation_account_evidence(
             operation_identity=identity,
             binding=binding,
             terminal=terminal,
-            status=row_status,
+            row_status=row_status,
             reason_codes=reason_tuple,
         )
         rows.append(row)

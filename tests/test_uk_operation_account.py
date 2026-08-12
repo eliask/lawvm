@@ -134,7 +134,7 @@ def test_composed_operation_account_qualifies_real_terminal_and_identity_rows() 
     assert account.complete
     assert account.qualified
     assert account.violations == ()
-    assert [row.status for row in account.rows] == [
+    assert [row.row_status for row in account.rows] == [
         UKOperationAccountRowStatus.QUALIFIED,
         UKOperationAccountRowStatus.QUALIFIED,
     ]
@@ -172,8 +172,8 @@ def test_composed_operation_account_retains_anchor_and_terminal_residuals() -> N
     )
     assert account.complete
     assert not account.qualified
-    assert account.rows[0].status is UKOperationAccountRowStatus.RESIDUAL
-    assert account.rows[1].status is UKOperationAccountRowStatus.RESIDUAL
+    assert account.rows[0].row_status is UKOperationAccountRowStatus.RESIDUAL
+    assert account.rows[1].row_status is UKOperationAccountRowStatus.RESIDUAL
     assert any("source_anchor_quote_mismatch" in code for code in account.violations)
     assert any("terminal" in code for code in account.violations)
     assert account.rows[0].terminal is not None
