@@ -6180,6 +6180,38 @@ def test_replay_xml_2023_127_crosswalk_builder_failure_is_typed_and_noninterferi
     """A failing observation builder cannot abort or alter ordinary apply."""
 
     import lawvm.finland.apply_resolved_op as apply_resolved_op
+    import lawvm.finland.apply_intent_facade as apply_intent_facade
+    import lawvm.finland.apply_typed_dispatch as apply_typed_dispatch
+
+    original_prepare = apply_typed_dispatch.prepare_section_resolution
+    original_dispatch = apply_typed_dispatch._apply_canonical_intent
+    prepared_by_op: dict[str, list[Any]] = {}
+    dispatched_by_op: dict[str, list[Any]] = {}
+
+    def recording_prepare(*args: Any, **kwargs: Any) -> Any:
+        rop = args[1]
+        preparation = original_prepare(*args, **kwargs)
+        if preparation.attempt is not None:
+            prepared_by_op.setdefault(rop.op_id, []).append(preparation.attempt)
+        return preparation
+
+    def recording_dispatch(*args: Any, **kwargs: Any) -> Any:
+        rop = args[1]
+        attempt = kwargs.get("section_attempt_prepared")
+        if attempt is not None:
+            dispatched_by_op.setdefault(rop.op_id, []).append(attempt)
+        return original_dispatch(*args, **kwargs)
+
+    monkeypatch.setattr(
+        apply_typed_dispatch,
+        "prepare_section_resolution",
+        recording_prepare,
+    )
+    monkeypatch.setattr(
+        apply_intent_facade,
+        "_apply_canonical_intent",
+        recording_dispatch,
+    )
 
     def failing_builder(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("synthetic crosswalk projection failure")
@@ -6196,14 +6228,25 @@ def test_replay_xml_2023_127_crosswalk_builder_failure_is_typed_and_noninterferi
         quiet=True,
         ordinary_apply_subject_crosswalk_rejections_out=rejections,
     )
-    baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
-
     assert len(rejections) == 2
     assert all(
         rejection.code.value
         == "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID"
         for rejection in rejections
     )
+    assert {key: len(value) for key, value in prepared_by_op.items()} == {
+        "op_0": 1,
+        "op_1": 1,
+    }
+    assert {key: len(value) for key, value in dispatched_by_op.items()} == {
+        "op_0": 1,
+        "op_1": 1,
+    }
+    assert all(
+        dispatched_by_op[op_id][0] is prepared_by_op[op_id][0]
+        for op_id in ("op_0", "op_1")
+    )
+    baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
     assert attacked.serialize_text() == baseline.serialize_text()
     assert attacked.write_receipts == baseline.write_receipts
     assert attacked.migration_events == baseline.migration_events

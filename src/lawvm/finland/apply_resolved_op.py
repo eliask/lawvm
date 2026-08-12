@@ -538,6 +538,7 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
     ordinary_member = matching_members[0]
     if type(ordinary_member) is not FiOrdinaryCandidateMember:
         raise TypeError("ordinary A3 member has the wrong exact type")
+    prepared_attempt: FiSectionResolverAttempt | None = None
 
     def reject(code: FiOrdinaryApplySubjectCrosswalkCode, detail: str) -> tuple[
         ApplyResolvedOpRequest, FiSectionResolverAttempt | None
@@ -563,7 +564,7 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
                 promotion_preapply_occupancy_input=None,
                 promotion_expected_preapply_occupancy_assessment=None,
             ),
-            None,
+            prepared_attempt,
         )
 
     if request.rop.intent is None:
@@ -603,6 +604,7 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
             FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
             "apply-owned resolver did not emit an exact typed attempt",
         )
+    prepared_attempt = attempt
 
     if attempt.binding is None:
         return reject(
