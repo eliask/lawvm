@@ -122,6 +122,7 @@ class TestFailLoudRatchet:
             "src/lawvm/tools/evidence.py": 11,
             "src/lawvm/tools/build_index_db.py": 5,
             "src/lawvm/tools/fi_he_ir_compare.py": 5,
+            "src/lawvm/tools/audit.py": 3,
         }
         for rel_path, waived_count in expected.items():
             source = (_REPO_ROOT / rel_path).read_text(encoding="utf-8")

@@ -322,11 +322,13 @@ class FormatAuditResult:
     orig_sections: int = 0
     orig_eids: List[str] = field(default_factory=list)
     orig_date: str = ""
+    orig_error: str = ""
 
     # Consolidated XML (consolidated corpus)
     cons_sections: int = 0
     cons_eids: List[str] = field(default_factory=list)
     cons_date: str = ""
+    cons_error: str = ""
 
     # API XML
     api_sections: int = 0
@@ -363,8 +365,9 @@ def _audit_formats(sid: str, skip_api: bool = False, skip_html: bool = False) ->
             r.orig_date = _get_date_issued(data) or ""
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
-    except Exception:
-        pass
+    # lawvm-failloud: typed original-source error field preserves the failure.
+    except Exception as exc:
+        r.orig_error = f"{type(exc).__name__}: {str(exc)[:360]}"
 
     # --- Consolidated XML (consolidated corpus) ---
     try:
@@ -375,8 +378,9 @@ def _audit_formats(sid: str, skip_api: bool = False, skip_html: bool = False) ->
             r.cons_date = _get_date_consolidated(data) or ""
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
-    except Exception:
-        pass
+    # lawvm-failloud: typed consolidated-source error field preserves the failure.
+    except Exception as exc:
+        r.cons_error = f"{type(exc).__name__}: {str(exc)[:360]}"
 
     # --- API XML ---
     if not skip_api:
@@ -445,7 +449,11 @@ def _print_formats_report(r: FormatAuditResult, skip_api: bool = False, skip_htm
         print(f"  {label:<{col1-2}}  {n_str:>{col2}}  {date_str:<{col3}}{note_str}")
 
     row("Original XML (source corpus)", r.orig_sections, r.orig_date, "enacted")
+    if r.orig_error:
+        print(f"    ERROR original XML: {r.orig_error}")
     row("Consolidated XML (cons.zip)", r.cons_sections, r.cons_date)
+    if r.cons_error:
+        print(f"    ERROR consolidated XML: {r.cons_error}")
     if skip_api:
         row("Consolidated XML (API)", -1, "", "skipped (--no-api)")
     elif r.api_error:
@@ -791,6 +799,7 @@ class HtmlAuditResult:
     html_sections: int
     html_labels: List[str]
     html_error: str = ""
+    cons_error: str = ""
     missing_from_xml: List[str] = field(default_factory=list)  # in HTML, not in XML
     extra_in_xml: List[str] = field(default_factory=list)      # in XML, not in HTML
     noncommensurable_reason: str = ""
@@ -799,6 +808,7 @@ def _audit_html_one(sid: str) -> HtmlAuditResult:
     cons_eids: List[str] = []
     cons_n = 0
     cons_data: bytes | None = None
+    cons_error = ""
     try:
         from lawvm.finland.corpus import get_corpus
         cs = get_corpus()
@@ -808,8 +818,9 @@ def _audit_html_one(sid: str) -> HtmlAuditResult:
             cons_n = len(cons_eids)
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
-    except Exception:
-        pass
+    # lawvm-failloud: typed consolidated-source error field preserves the failure.
+    except Exception as exc:
+        cons_error = f"{type(exc).__name__}: {str(exc)[:360]}"
 
     html_labels: List[str] = []
     html_n = 0
@@ -835,6 +846,7 @@ def _audit_html_one(sid: str) -> HtmlAuditResult:
         html_sections=html_n,
         html_labels=html_labels,
         html_error=html_error,
+        cons_error=cons_error,
         missing_from_xml=missing_from_xml,
         extra_in_xml=extra_in_xml,
         noncommensurable_reason=noncommensurable_reason,
@@ -852,6 +864,8 @@ def _print_html_result(r: HtmlAuditResult) -> None:
           f"extra_in_xml={len(r.extra_in_xml):>3}  [{status}]")
     if r.html_error:
         print(f"    ERROR: {r.html_error}")
+    if r.cons_error:
+        print(f"    ERROR consolidated XML: {r.cons_error}")
     if r.missing_from_xml:
         print(f"    Missing from XML: {', '.join(r.missing_from_xml)}")
     if r.extra_in_xml:
