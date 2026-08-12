@@ -450,7 +450,7 @@ def scan_one_statute(
 
     try:
         xb = _resolved_body(store, sid)
-    except Exception as exc:  # noqa: BLE001 — fail-loud into the errored bucket
+    except Exception as exc:  # lawvm-failloud: typed StatuteScanResult.error carrier
         return StatuteScanResult(
             sid=sid,
             mentions_checked=0,
@@ -465,7 +465,7 @@ def scan_one_statute(
 
     try:
         extraction = extract_all_reference_mentions(xb, sid)
-    except Exception as exc:  # noqa: BLE001 — fail-loud into the errored bucket
+    except Exception as exc:  # lawvm-failloud: typed StatuteScanResult.error carrier
         return StatuteScanResult(
             sid=sid,
             mentions_checked=0,
@@ -1155,7 +1155,7 @@ def scan_one_statute_current_state(
     # CITER SCOPE GATE — fail-loud out-of-scope, never silently dropped.
     try:
         citer_in_scope = in_scope(sid)
-    except Exception as exc:  # noqa: BLE001 — scope read failure → record, don't crash
+    except Exception as exc:  # lawvm-failloud: typed CurrentStateScanResult.error carrier
         return CurrentStateScanResult(
             sid=sid,
             mentions_checked=0,
@@ -1182,7 +1182,7 @@ def scan_one_statute_current_state(
 
     try:
         xb = _resolved_body(store, sid)
-    except Exception as exc:  # noqa: BLE001 — fail-loud into the errored bucket
+    except Exception as exc:  # lawvm-failloud: typed CurrentStateScanResult.error carrier
         return CurrentStateScanResult(
             sid=sid,
             mentions_checked=0,
@@ -1197,7 +1197,7 @@ def scan_one_statute_current_state(
 
     try:
         extraction = extract_all_reference_mentions(xb, sid)
-    except Exception as exc:  # noqa: BLE001 — fail-loud into the errored bucket
+    except Exception as exc:  # lawvm-failloud: typed CurrentStateScanResult.error carrier
         return CurrentStateScanResult(
             sid=sid,
             mentions_checked=0,
