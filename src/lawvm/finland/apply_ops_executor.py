@@ -104,6 +104,7 @@ from lawvm.finland.no_write_observation import (
     FiNormalNoWriteObservation,
     prior_repeal_operation_ids,
 )
+from lawvm.substrate.canonical_json import nfc
 
 if TYPE_CHECKING:
     from lawvm.core.tree_ops import Path
@@ -162,12 +163,22 @@ def _build_ordinary_apply_subject_crosswalk_for_op(
     if len(matching_members) != 1:
         return None
     ordinary_member = matching_members[0]
-    if rop.intent is None:
+
+    def rejection(
+        code: FiOrdinaryApplySubjectCrosswalkCode,
+        detail: str,
+    ) -> FiOrdinaryApplySubjectCrosswalkRejection:
         return FiOrdinaryApplySubjectCrosswalkRejection(
             dossier_id=dossier.dossier_id,
             member_id=ordinary_member.member_id,
-            code=FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
-            detail="ordinary A5 operation has no canonical typed intent",
+            code=code,
+            detail=nfc(detail.strip())[:400] or code.value,
+        )
+
+    if rop.intent is None:
+        return rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
+            "ordinary A5 operation has no canonical typed intent",
         )
     try:
         preparation = prepare_section_resolution(
@@ -179,37 +190,29 @@ def _build_ordinary_apply_subject_crosswalk_for_op(
             migration_ledger=migration_ledger,
         )
     except Exception as error:
-        return FiOrdinaryApplySubjectCrosswalkRejection(
-            dossier_id=dossier.dossier_id,
-            member_id=ordinary_member.member_id,
-            code=FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
-            detail=(
+        return rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
+            (
                 "ordinary A5 apply-owned resolver preparation failed: "
                 f"{type(error).__name__}: {str(error).strip()}"
-            )[:400],
+            ),
         )
     attempt = preparation.attempt
     if type(attempt) is not FiSectionResolverAttempt:
-        return FiOrdinaryApplySubjectCrosswalkRejection(
-            dossier_id=dossier.dossier_id,
-            member_id=ordinary_member.member_id,
-            code=FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
-            detail="ordinary A5 resolver did not emit an exact typed attempt",
+        return rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
+            "ordinary A5 resolver did not emit an exact typed attempt",
         )
     if attempt.binding is None:
-        return FiOrdinaryApplySubjectCrosswalkRejection(
-            dossier_id=dossier.dossier_id,
-            member_id=ordinary_member.member_id,
-            code=FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
-            detail=attempt.rejection_diagnostic,
+        return rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
+            attempt.rejection_diagnostic,
         )
     binding = attempt.binding
     if binding.target_path is None or rop.resolved_target_address is None:
-        return FiOrdinaryApplySubjectCrosswalkRejection(
-            dossier_id=dossier.dossier_id,
-            member_id=ordinary_member.member_id,
-            code=FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
-            detail="ordinary A5 resolver binding has no exact target path",
+        return rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
+            "ordinary A5 resolver binding has no exact target path",
         )
     try:
         apply_member = ExecutionSubjectMember(
@@ -239,21 +242,17 @@ def _build_ordinary_apply_subject_crosswalk_for_op(
             tuple(rop.resolved_target_address.path),
         )
     except Exception as error:
-        return FiOrdinaryApplySubjectCrosswalkRejection(
-            dossier_id=dossier.dossier_id,
-            member_id=ordinary_member.member_id,
-            code=FiOrdinaryApplySubjectCrosswalkCode.APPLY_SUBJECT_INVALID,
-            detail=(
+        return rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.APPLY_SUBJECT_INVALID,
+            (
                 "ordinary A5 apply subject projection failed: "
                 f"{type(error).__name__}: {str(error).strip()}"
-            )[:400],
+            ),
         )
     if target_equivalence is None:
-        return FiOrdinaryApplySubjectCrosswalkRejection(
-            dossier_id=dossier.dossier_id,
-            member_id=ordinary_member.member_id,
-            code=FiOrdinaryApplySubjectCrosswalkCode.TARGET_EQUIVALENCE_MISMATCH,
-            detail="ordinary A5 resolver target is not equivalent to the live legal target",
+        return rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.TARGET_EQUIVALENCE_MISMATCH,
+            "ordinary A5 resolver target is not equivalent to the live legal target",
         )
     try:
         result = build_fi_ordinary_apply_subject_crosswalk(
@@ -267,14 +266,12 @@ def _build_ordinary_apply_subject_crosswalk_for_op(
             before_state=_ImmutableIRStateSnapshot(exclusively_owned_root=state.ir),
         )
     except Exception as error:
-        return FiOrdinaryApplySubjectCrosswalkRejection(
-            dossier_id=dossier.dossier_id,
-            member_id=ordinary_member.member_id,
-            code=FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
-            detail=(
+        return rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
+            (
                 "ordinary A5 operation projection failed: "
                 f"{type(error).__name__}: {str(error).strip()}"
-            )[:400],
+            ),
         )
     if type(result) is FiOrdinaryApplySubjectCrosswalk:
         return result
