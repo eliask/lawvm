@@ -6172,6 +6172,41 @@ def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
     assert attacked.migration_events == baseline.migration_events
 
 
+def test_replay_xml_2023_127_crosswalk_builder_failure_is_typed_and_noninterfering(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failing observation builder cannot abort or alter ordinary apply."""
+
+    import lawvm.finland.apply_ops_executor as apply_ops_executor
+
+    def failing_builder(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("synthetic crosswalk projection failure")
+
+    monkeypatch.setattr(
+        apply_ops_executor,
+        "build_fi_ordinary_apply_subject_crosswalk",
+        failing_builder,
+    )
+    rejections: list[Any] = []
+    attacked = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+    baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+
+    assert len(rejections) == 2
+    assert all(
+        rejection.code.value
+        == "FI_ORDINARY_A5_CROSSWALK_RESOLVED_OPERATION_MISMATCH"
+        for rejection in rejections
+    )
+    assert attacked.serialize_text() == baseline.serialize_text()
+    assert attacked.write_receipts == baseline.write_receipts
+    assert attacked.migration_events == baseline.migration_events
+
+
 def test_replay_xml_2021_978_ordinary_ops_keep_move_fields_empty() -> None:
     """Ordinary 2022/526 scope qualifiers are not move destinations."""
 

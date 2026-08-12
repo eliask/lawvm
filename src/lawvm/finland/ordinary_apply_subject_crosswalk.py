@@ -41,7 +41,7 @@ from lawvm.finland.apply_policy import FiSectionResolverAttempt
 from lawvm.finland.execution_subject_adapter import (
     extract_closed_executable_operation,
 )
-from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.ops import AmendmentOp, ResolvedOp
 from lawvm.finland.ordinary_candidate_population import (
     FI_ORDINARY_UNBOUND_RESOLVER_RULE_ID,
     FiOrdinaryCandidateDossier,
@@ -145,6 +145,8 @@ def project_fi_ordinary_apply_resolved_operation(
 
     if type(resolved_op) is not ResolvedOp:
         raise TypeError("resolved_op must be exactly ResolvedOp")
+    if type(resolved_op.op) is not AmendmentOp:
+        raise TypeError("resolved_op.op must be exactly AmendmentOp")
     operation = resolved_op.op.lo
     if type(operation) is not LegalOperation:
         raise ValueError("resolved op has no exact LegalOperation owner")
