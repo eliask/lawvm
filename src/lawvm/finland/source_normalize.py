@@ -150,6 +150,7 @@ from lawvm.finland.source_normalization_kinds import (
     BASE_TABLE_NOTE_SUBSECTION_FOLD,
     BASE_TAIL_PROSE_ABSORB,
     BASE_EXPRESSION_PAYLOAD_POSITIONAL_LABEL_UNRESOLVED,
+    EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
     BASE_PENAL_SENTENCING_WRAPUP_FOLD,
     BASE_TABLE_CONTINUATION_SUBSECTION_MERGE,
     BASE_TABLE_CONTINUATION_HEADER_REPAIR,
@@ -5459,6 +5460,41 @@ class SourceNormalizationProfile(StrEnum):
     EXPRESSION_PAYLOAD = "expression_payload"
 
 
+def strip_native_source_positional_witnesses(node: IRNode) -> IRNode:
+    """Project parser-order labels out of native legal-state IR.
+
+    The raw source and source-model payload retain ``lawvm_source_positional_label``
+    as evidence.  A paired-expression payload carries the explicit profile
+    discriminator and keeps the witness for exact child-row projection; a
+    native marker is source metadata only and must not become legal-state
+    identity or replay-history payload.
+    """
+
+    stripped_children = tuple(
+        strip_native_source_positional_witnesses(child)
+        for child in node.children
+    )
+    attrs = dict(node.attrs)
+    if (
+        "lawvm_source_positional_label" in attrs
+        and attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+        is not True
+    ):
+        attrs.pop("lawvm_source_positional_label", None)
+    if attrs == dict(node.attrs) and all(
+        child is original
+        for child, original in zip(stripped_children, node.children, strict=True)
+    ):
+        return node
+    return IRNode(
+        kind=node.kind,
+        label=node.label,
+        text=node.text,
+        attrs=attrs,
+        children=stripped_children,
+    )
+
+
 def _clear_parallel_payload_label_collisions(
     children: list[IRNode],
     statute_id: str,
@@ -6043,11 +6079,36 @@ def normalize_source_ir(
                 children=tuple(deduped_children),
             )
 
+    # Keep the source-order provenance of parser-assigned labels explicit at
+    # the expression-payload seam.  A generic ``lawvm_source_positional_label``
+    # is not sufficient evidence for timeline projection: native FI payloads
+    # carry the same parser marker, and admitting it globally would promote a
+    # lossy coordinate into replay history.  Only nodes that actually carry
+    # that witness receive the paired-expression discriminator.
+    if (
+        profile is SourceNormalizationProfile.EXPRESSION_PAYLOAD
+        and "lawvm_source_positional_label" in working.attrs
+        and working.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+        is not True
+    ):
+        working = IRNode(
+            kind=working.kind,
+            label=working.label,
+            text=working.text,
+            attrs={
+                **dict(working.attrs),
+                EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR: True,
+            },
+            children=working.children,
+        )
+
     return working, facts
 
 
 __all__ = [
     "SourceNormalizationProfile",
     "normalize_source_ir",
+    "EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR",
+    "strip_native_source_positional_witnesses",
     "source_normalization_fact_finding_kind",
 ]

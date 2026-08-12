@@ -62,6 +62,9 @@ from lawvm.finland.source_language import (
     SourceExpressionLanguageWitness,
     source_expression_language_witness,
 )
+from lawvm.finland.source_normalization_kinds import (
+    EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
+)
 from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBinding,
     PayloadRealizationBindingStatus,
@@ -266,6 +269,7 @@ class _SourcePayloadIrEntry:
     kind: str
     label: str
     el: etree._Element
+    expression_payload: bool = False
     _payload: tuple[IRNode | None, IRNode | None] | None = None
 
     def resolve(self) -> tuple[IRNode | None, IRNode | None]:
@@ -313,7 +317,49 @@ class _SourcePayloadIrEntry:
                     target_unit_kind=self.kind,
                     target_norm=self.label,
                 )
+            if self.expression_payload:
+                payload, cross_heading = self._payload
+                self._payload = (
+                    _mark_expression_payload_positional_witness(payload),
+                    _mark_expression_payload_positional_witness(cross_heading),
+                )
         return self._payload
+
+
+def _mark_expression_payload_positional_witness(node: IRNode | None) -> IRNode | None:
+    """Discriminate paired-expression positional labels from native guesses.
+
+    ``fi_xml_to_ir_node`` uses the same source-order marker for native and
+    separately acquired expression bodies.  The marker below is source-plane
+    metadata only; replay projection may admit the generic label as a witness
+    only when this explicit expression-payload discriminator is present.
+    """
+
+    if node is None:
+        return None
+    return _mark_expression_payload_positional_witness_node(node)
+
+
+def _mark_expression_payload_positional_witness_node(node: IRNode) -> IRNode:
+    marked_children = tuple(
+        _mark_expression_payload_positional_witness_node(child)
+        for child in node.children
+    )
+    attrs = dict(node.attrs)
+    if "lawvm_source_positional_label" in attrs:
+        attrs[EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR] = True
+    if attrs == dict(node.attrs) and all(
+        child is original
+        for child, original in zip(marked_children, node.children, strict=True)
+    ):
+        return node
+    return IRNode(
+        kind=node.kind,
+        label=node.label,
+        text=node.text,
+        attrs=attrs,
+        children=marked_children,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -681,7 +727,11 @@ def _source_body_section_wrapper_index(
     )
 
 
-def _source_payload_ir_index(muutos_tree: etree._Element) -> SourcePayloadIrIndex:
+def _source_payload_ir_index(
+    muutos_tree: etree._Element,
+    *,
+    expression_payload: bool = False,
+) -> SourcePayloadIrIndex:
     """Return converted payload IR keyed by observed and coverage unit ids."""
     body = muutos_tree if _xml_localname(muutos_tree) == "body" else muutos_tree.find(".//{*}body")
     if body is None:
@@ -730,6 +780,7 @@ def _source_payload_ir_index(muutos_tree: etree._Element) -> SourcePayloadIrInde
             kind=kind,
             label=label,
             el=el,
+            expression_payload=expression_payload,
         )
         if include_observed:
             observed_payloads[next_observed_id(kind, label, chapter_label)] = payload
@@ -1485,7 +1536,8 @@ class AmendmentSourceModel:
     def _source_payload_ir_index(self) -> SourcePayloadIrIndex:
         if self._source_payload_ir_index_cache is None:
             self._source_payload_ir_index_cache = _source_payload_ir_index(
-                self._payload_muutos_tree
+                self._payload_muutos_tree,
+                expression_payload=self.payload_tree is not None,
             )
         return self._source_payload_ir_index_cache
 

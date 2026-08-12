@@ -7435,6 +7435,74 @@ def test_apply_whole_section_op_clean_replace_stays_quiet() -> None:
     )
 
 
+def test_complete_section_replace_does_not_merge_old_intro_only_subsection() -> None:
+    """A complete payload owns its whole list shape, including an intro-only first unit."""
+
+    master = _sec(
+        "5",
+        _sub(
+            "1",
+            _intro("Old list intro:"),
+            _para("1", "old item one"),
+            _para("2", "old item two"),
+        ),
+        _sub("2", _content("old second unit")),
+    )
+    amend = _sec(
+        "5",
+        _sub("1", _intro("New list intro:")),
+        _sub("2", _content("new second unit")),
+    )
+    state = _make_state(_body(master))
+    op = ResolvedOp.from_amendment_op(
+        _op(op_type=OpType.REPLACE, target_section="5"),
+        muutos_ir=amend,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="5",
+        target_chapter=None,
+        op_source=OperationSource(
+            statute_id="2099/3",
+            enacted="2099-01-01",
+            effective="2099-01-01",
+            expires="",
+        ),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("synthetic_complete_expression_payload",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+    )
+    pathologies: list[SourcePathology] = []
+
+    result = _apply_whole_section_op(
+        state,
+        op,
+        (("section", "5"),),
+        amend,
+        None,
+        _LEGAL_PIT,
+        "5 §",
+        base_ir=_body(master),
+        source_pathologies_out=pathologies,
+    )
+
+    applied = _modified(state, result)
+    section = applied.find_section("5")
+    assert section is not None
+    assert "old item one" not in irnode_to_text(section)
+    assert "old item two" not in irnode_to_text(section)
+    assert "New list intro:" in irnode_to_text(section)
+    assert "new second unit" in irnode_to_text(section)
+    assert [child.label for child in section.children if child.kind is IRNodeKind.SUBSECTION] == [
+        "1",
+        "2",
+    ]
+    first = next(child for child in section.children if child.kind is IRNodeKind.SUBSECTION)
+    assert not any(child.kind is IRNodeKind.PARAGRAPH for child in first.children)
+    assert pathologies == []
+
+
 def test_apply_whole_section_op_crossheading_carrier_does_not_carry_old_heading() -> None:
     """A source crossHeading before a section replacement blocks stale heading carry."""
     master = _sec(

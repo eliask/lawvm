@@ -4081,6 +4081,15 @@ def test_replay_xml_projects_proved_1987_990_section_73_omission_merge_history(
     ) == ("2002-09-01", "2002-05-24", 4)
     assert version.content is not None
     assert current_intro in irnode_to_text(version.content)
+    assert "lawvm_source_positional_label" not in version.content.attrs
+
+    def contains_native_positional_witness(node: IRNode) -> bool:
+        return (
+            "lawvm_source_positional_label" in node.attrs
+            or any(contains_native_positional_witness(child) for child in node.children)
+        )
+
+    assert not contains_native_positional_witness(version.content)
     assert version.content_hash == (
         "4f45f965ed86c619eda6b7b0f4f634a04f81bfd3a5bfe6c3e0de27b6559f8b11"
     )

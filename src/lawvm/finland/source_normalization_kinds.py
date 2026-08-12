@@ -13,6 +13,13 @@ BASE_TAIL_PROSE_ABSORB: Final[str] = "base_tail_prose_absorb"
 BASE_EXPRESSION_PAYLOAD_POSITIONAL_LABEL_UNRESOLVED: Final[str] = (
     "base_expression_payload_positional_label_unresolved"
 )
+# A parser-assigned positional label remains a source-order witness in a
+# separately acquired expression payload.  The marker is deliberately
+# distinct from ``lawvm_source_positional_label`` so replay-history projection
+# cannot admit native-FI positional guesses by accident.
+EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR: Final[str] = (
+    "lawvm_expression_payload_source_positional_witness"
+)
 BASE_DASH_BULLET_ITEM_CONTINUATION: Final[str] = "base_dash_bullet_item_continuation"
 BASE_PENAL_SENTENCING_WRAPUP_FOLD: Final[str] = "base_penal_sentencing_wrapup_fold"
 BASE_NUM_IN_INTRO_RECOVERED: Final[str] = "base_num_in_intro_recovered"

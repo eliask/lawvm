@@ -968,6 +968,7 @@ def _apply_ops_to_tree_typed(
                     amendment_issue_date=amendment_issue_date,
                     amendment_effective_date=amendment_effective_date,
                     migration_ledger=migration_ledger,
+                    source_model=source_model,
                 ),
                 _ApplyGroupSnapshotSinks(
                     lo_ops_out=lo_ops_out,
@@ -1403,6 +1404,7 @@ def _apply_ops_to_tree_typed(
             amendment_issue_date=amendment_issue_date,
             amendment_effective_date=amendment_effective_date,
             migration_ledger=migration_ledger,
+            source_model=source_model,
         ),
         _ApplyGroupSnapshotSinks(
             lo_ops_out=lo_ops_out,

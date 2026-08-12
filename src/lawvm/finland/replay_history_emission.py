@@ -87,7 +87,14 @@ from lawvm.finland.source_pathology import (
     FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
     build_timeline_export_authority_unresolved_pathology,
 )
+from lawvm.finland.payload_realization_binding import (
+    PayloadRealizationBindingStatus,
+)
+from lawvm.finland.source_normalize import (
+    strip_native_source_positional_witnesses,
+)
 from lawvm.finland.source_normalization_kinds import (
+    EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
     INTRO_LIST_TAIL_MOMENT_SPLIT_RULE_ATTR,
 )
 from lawvm.finland.sparse_omission_recovery_projection import (
@@ -98,6 +105,7 @@ from lawvm.finland.timeline_export_plan import resolve_exact_descendant_target
 if TYPE_CHECKING:
     from lawvm.core.compile_result import SourcePathology
     from lawvm.finland.migration_ledger import MigrationLedger
+    from lawvm.finland.source_model import AmendmentSourceModel
     from lawvm.finland.statute import ReplayState
 
 
@@ -174,6 +182,121 @@ FI_FRAGMENTARY_SECTION_FACET_NOOP_ACCOUNT_RULE_ID = (
 FI_COMPLETE_SECTION_CARRIED_HEADING_RULE_ID = (
     "fi.timeline.complete_section_carried_heading.v1"
 )
+FI_PAIRED_SOURCE_PAYLOAD_EXACT_TIMELINE_RULE_ID = (
+    "fi.timeline.paired_source_payload_exact.v1"
+)
+FI_TIMELINE_SOURCE_POSITIONAL_WITNESS_PROJECTION_RULE_ID = (
+    "fi.timeline.source_positional_witness_projection.v1"
+)
+
+
+def sanitize_timeline_projection_operation(
+    operation: _LegalOperation,
+) -> _LegalOperation:
+    """Remove native parser-order labels before replay-history publication.
+
+    ``lawvm_source_positional_label`` is source evidence attached by the XML
+    parser.  It may be carried through an exact paired-expression payload only
+    when that payload has the explicit expression-lane witness; a native FI
+    payload must not let the lossy parser coordinate become legal-state
+    metadata.  The sanitizer is deliberately placed at the operation/state
+    seam so source evidence remains available to extraction and receipts while
+    the replay fold consumes only the projected payload.
+    """
+
+    payload = operation.payload
+    if payload is None:
+        return operation
+    sanitized_payload = strip_native_source_positional_witnesses(payload)
+    if sanitized_payload is payload:
+        return operation
+    return dc_replace(
+        operation,
+        payload=sanitized_payload,
+        provenance_tags=tuple(
+            dict.fromkeys(
+                (
+                    *operation.provenance_tags,
+                    FI_TIMELINE_SOURCE_POSITIONAL_WITNESS_PROJECTION_RULE_ID,
+                )
+            )
+        ),
+    )
+
+
+def _paired_source_payload_exact_timeline_rule_id(
+    source_model: "AmendmentSourceModel | None",
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    landed_payload: IRNode | None,
+) -> str | None:
+    """Return the proof rule for one exact paired-source payload landing.
+
+    The ordinary exact exporter compares a landed subtree with the canonical
+    operation payload.  In an explicit expression lane those are deliberately
+    different carriers: the Finnish source owns the operation while the
+    selected payload expression owns body text.  This helper admits the
+    difference only when the typed source model resolves the exact target to a
+    unique, binding-proved payload IR and that IR is byte-for-structure equal to
+    the landed subtree.  No rendered text, language name, or similarity score
+    participates in the proof.
+    """
+
+    if (
+        source_model is None
+        or source_model.payload_tree is None
+        or source_model.payload_language is None
+        or landed_payload is None
+    ):
+        return None
+    leaf_index = max(
+        (
+            index
+            for index, (kind, _label) in enumerate(target_path)
+            if kind in {"part", "chapter", "section"}
+        ),
+        default=-1,
+    )
+    if leaf_index < 0:
+        return None
+    target_kind, target_label = target_path[leaf_index]
+    target_chapter = next(
+        (
+            label
+            for kind, label in target_path[: leaf_index + 1]
+            if kind == "chapter"
+        ),
+        None,
+    )
+    target_part = next(
+        (
+            label
+            for kind, label in target_path[: leaf_index + 1]
+            if kind == "part"
+        ),
+        None,
+    )
+    if target_kind == "chapter":
+        target_chapter = None
+    elif target_kind == "part":
+        target_part = None
+        target_chapter = None
+    lookup = source_model.lookup_payload_ir(
+        target_kind,
+        target_label,
+        target_chapter=target_chapter,
+        target_part=target_part,
+    )
+    binding = lookup.payload_binding
+    if (
+        lookup.lookup_status != "unique"
+        or lookup.payload_ir is None
+        or lookup.payload_ir != landed_payload
+        or binding is None
+        or binding.binding_status is not PayloadRealizationBindingStatus.PROVED
+    ):
+        return None
+    return FI_PAIRED_SOURCE_PAYLOAD_EXACT_TIMELINE_RULE_ID
 
 
 def _timeline_bound_target_matches(
@@ -7191,6 +7314,7 @@ def emit_landed_exact_timeline_ops(
     *,
     path_hint: tuple[tuple[str, str], ...] | None = None,
     skip_op_ids: frozenset[str] = frozenset(),
+    source_model: "AmendmentSourceModel | None" = None,
 ) -> frozenset[str]:
     """Project exact landed writes whose receipt path is their whole mutation."""
 
@@ -7843,6 +7967,7 @@ def emit_landed_exact_timeline_ops(
         permanent_reinsert_proof: _PermanentSectionReinsertProof | None = None
         carried_heading_proof = False
         fragmentary_tail_proof = False
+        paired_source_payload_rule_id: str | None = None
         declared_move_replace_authorized = (
             _declared_move_replace_payload(rop) is not None
         )
@@ -7888,6 +8013,18 @@ def emit_landed_exact_timeline_ops(
                 address is not None and address.special is FacetKind.HEADING
             ):
                 canonical_payload = _canonical_exact_heading_payload(rop)
+            if (
+                action in {StructuralAction.INSERT, StructuralAction.REPLACE}
+                and path_state.after_node is not None
+                and canonical_payload != path_state.after_node
+            ):
+                paired_source_payload_rule_id = (
+                    _paired_source_payload_exact_timeline_rule_id(
+                        source_model,
+                        target_path=target_path,
+                        landed_payload=path_state.after_node,
+                    )
+                )
             if (
                 action is StructuralAction.REPLACE
                 and path_state.after_node is not None
@@ -7994,6 +8131,7 @@ def emit_landed_exact_timeline_ops(
                 and not carried_heading_proof
                 and not fragmentary_tail_proof
                 and not heading_facet_insert
+                and paired_source_payload_rule_id is None
             ):
                 reason = "landed_exact_payload_not_canonical_source"
         if reason is not None:
@@ -8076,6 +8214,11 @@ def emit_landed_exact_timeline_ops(
                             *(
                                 (FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID,)
                                 if fragmentary_tail_proof
+                                else ()
+                            ),
+                            *(
+                                (paired_source_payload_rule_id,)
+                                if paired_source_payload_rule_id is not None
                                 else ()
                             ),
                             *paired_facet_rules_by_parent.get(op_id, ()),
@@ -9209,13 +9352,9 @@ _NON_SEMANTIC_SOURCE_WITNESS_ATTRS = frozenset(
         # normalization.  Carrying this already-landed witness into a timeline
         # row does not grant it semantic or replay authority.
         "lawvm_source_inline_tags",
-        # Paired expression bodies may retain a parser-assigned source-order
-        # label on an otherwise unnumbered paragraph.  The expression-payload
-        # normalizer explicitly treats this coordinate as witness-only (and
-        # clears it when a numbering collision is proved); carrying the
-        # surviving witness through an exact child timeline row must not turn
-        # it into an unproved semantic projection marker.
-        "lawvm_source_positional_label",
+        # The discriminator itself is source-plane metadata and is retained
+        # only for paired-expression payloads.
+        EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
     }
 )
 _COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS = frozenset(
@@ -9231,17 +9370,41 @@ _COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS = frozenset(
 )
 
 
+def _is_unproved_projection_attr(
+    node: IRNode,
+    key: object,
+    *,
+    proved_attrs: frozenset[str],
+) -> bool:
+    """Classify one carried ``lawvm_*`` attr without widening native FI.
+
+    Native FI and paired expression payloads share the parser's positional
+    source-order marker.  Only the latter has a typed lane discriminator;
+    generic marker admission therefore remains scoped to that exact witness.
+    """
+
+    key_text = str(key)
+    if key_text == "lawvm_source_positional_label":
+        # A native parser-order coordinate is not a semantic projection.  The
+        # paired-expression lane may carry the same witness only when the
+        # typed lane discriminator is present on that exact node.
+        return node.attrs.get(
+            EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR
+        ) is not True
+    return (
+        key_text.startswith("lawvm_")
+        and key_text not in _NON_SEMANTIC_SOURCE_WITNESS_ATTRS
+        and key_text not in proved_attrs
+    )
+
+
 def _has_unproved_semantic_projection_attrs(
     node: IRNode,
     *,
     proved_attrs: frozenset[str] = frozenset(),
 ) -> bool:
     if any(
-        (
-            str(key).startswith("lawvm_")
-            and str(key) not in _NON_SEMANTIC_SOURCE_WITNESS_ATTRS
-            and str(key) not in proved_attrs
-        )
+        _is_unproved_projection_attr(node, key, proved_attrs=proved_attrs)
         or str(key) == "__tail_subsection__"
         for key in node.attrs
     ):
