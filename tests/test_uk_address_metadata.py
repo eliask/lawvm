@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from lxml import etree as ET
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.timeline_addresses import legal_address_identity_token
 import lawvm.uk_legislation.effect_compiler as effect_compiler_mod
+import lawvm.uk_legislation.effect_replace_prelude as effect_replace_prelude_mod
+import lawvm.uk_legislation.source_action_inference as source_action_inference_mod
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.metadata_rewrites import UKUnsupportedMetadataRenumber
 from lawvm.uk_legislation.effect_table_lowering import _uk_definition_pseudo_parent_target
 from lawvm.uk_legislation.effect_special_lowering import _address_from_serialized_path
 from lawvm.uk_legislation.effect_target_prelude import (
@@ -25,6 +30,8 @@ from lawvm.uk_legislation.source_structural_sibling import (
     _structural_sibling_insert_from_source,
     lower_source_structural_sibling_insert,
 )
+from lawvm.uk_legislation.substitution_metadata import UKSourceLabelChangingSubstitution
+from lawvm.uk_legislation.effect_replace_prelude import plan_replace_effect_prelude
 from lawvm.uk_legislation.source_text_reclassifications import _word_level_structural_child_substitution
 from lawvm.uk_legislation.table_sources import (
     _uk_repeal_table_explicit_child_structural_targets,
@@ -57,6 +64,127 @@ def test_serialized_address_identity_token_rejects_malformed_ordinals() -> None:
     ):
         with pytest.raises(ValueError):
             _address_from_serialized_path(token)
+
+
+def test_replace_prelude_projection_preserves_sparse_identity(monkeypatch) -> None:
+    source_target = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "4"), ("item", "b")),
+        root="supplements",
+        ordinals=((0, 2), (2, 3)),
+    )
+    replacement_target = LegalAddress(
+        path=(("schedule", "1"), ("paragraph", "4"), ("item", "c")),
+        root="supplements",
+        ordinals=((0, 2), (2, 1)),
+    )
+    substitution = UKSourceLabelChangingSubstitution(
+        source_ref="Sch. 1 para. 4(b)",
+        source_target=source_target,
+        replacement_ref="Sch. 1 para. 4(c)",
+        replacement_target=replacement_target,
+    )
+    monkeypatch.setattr(
+        effect_replace_prelude_mod,
+        "_source_label_changing_substitution_series",
+        lambda _effect_type, _target_refs: (substitution,),
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_replace_prelude_identity",
+        effect_type="substituted for Sch. 1 para. 4(b)",
+        applied=True,
+        requires_applied=True,
+        modified="2025-01-01",
+        affected_uri="/id/ukpga/2020/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="1",
+        affected_provisions="Sch. 1 para. 4(c)",
+        affecting_uri="/id/uksi/2025/1",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2025",
+        affecting_number="1",
+        affecting_provisions="reg. 1",
+        affecting_title="Test Regulations",
+    )
+    records: list[dict[str, Any]] = []
+
+    plan_replace_effect_prelude(
+        effect=effect,
+        original_targets_str=["Sch. 1 para. 4(c)"],
+        extracted_el=None,
+        extracted_text=None,
+        source_parent_substitution_range_payload=None,
+        lowering_rejections_out=records,
+    )
+
+    substitutions = records[0]["substitutions"]
+    assert isinstance(substitutions, list)
+    assert substitutions[0]["source_target"] == (
+        "@supplements schedule:1/paragraph:4/item:b[ordinals:0=2,2=3]"
+    )
+    assert substitutions[0]["replacement_target"] == (
+        "@supplements schedule:1/paragraph:4/item:c[ordinals:0=2,2=1]"
+    )
+
+
+def test_missing_action_renumber_rejection_projection_preserves_sparse_identity(
+    monkeypatch,
+) -> None:
+    source_target = LegalAddress(
+        path=(("section", "1"), ("subsection", "1"), ("paragraph", "a")),
+        root="body",
+        ordinals=((0, 2), (2, 3)),
+    )
+    destination = LegalAddress(
+        path=(("section", "1"), ("subsection", "1"), ("paragraph", "b")),
+        root="body",
+        ordinals=((0, 2), (2, 1)),
+    )
+    monkeypatch.setattr(
+        source_action_inference_mod,
+        "_uk_unsupported_metadata_renumber_rejection",
+        lambda _effect: UKUnsupportedMetadataRenumber(
+            source_target=source_target,
+            destination=destination,
+            rule_id="uk_effect_metadata_unsupported_renumber_rejected",
+            reason_code="explicit_effect_metadata_unsupported_renumber_shape",
+            reason="test witness",
+        ),
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_unsupported_renumber_identity",
+        effect_type="renumbered as something unsupported",
+        applied=True,
+        requires_applied=True,
+        modified="2025-01-01",
+        affected_uri="/id/ukpga/2020/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="1",
+        affected_provisions="s. 1(1)(a)",
+        affecting_uri="/id/uksi/2025/1",
+        affecting_class="UnitedKingdomStatutoryInstrument",
+        affecting_year="2025",
+        affecting_number="1",
+        affecting_provisions="reg. 1",
+        affecting_title="Test Regulations",
+    )
+    records: list[dict[str, Any]] = []
+
+    source_action_inference_mod.append_no_supported_action_rejection(
+        effect=effect,
+        effect_type="",
+        extracted_el=None,
+        extracted_text=None,
+        lowering_rejections_out=records,
+    )
+
+    assert records[0]["source_target"] == (
+        "@body section:1/subsection:1/paragraph:a[ordinals:0=2,2=3]"
+    )
+    assert records[0]["destination"] == (
+        "@body section:1/subsection:1/paragraph:b[ordinals:0=2,2=1]"
+    )
 
 
 def test_source_definition_projection_preserves_target_identity_token() -> None:

@@ -1934,3 +1934,28 @@ partition.  It does not promote comparison rows to replay authority, close
 the legal-state coordinate dimensions, or turn the s.379 table “appropriate
 place” row into an automatic insertion; that source-insufficient item remains
 the owned ``uk_manual_frontier_table_appropriate_place_candidate`` frontier.
+
+### v337 UK source-action identity projections (2026-08-12)
+
+Three source/lowering evidence producers still rendered typed target carriers
+through ``str(LegalAddress)``: label-changing substitution prelude records,
+lowered operation provenance notes, and unsupported metadata-renumber
+rejections.  Those strings are evidence-plane projections, not resolver input,
+but they omitted sparse duplicate-occurrence ordinals and could collapse two
+source-bearing occurrences in a persisted causal record.  The producers now
+use ``legal_address_identity_token`` while retaining the legacy byte shape for
+ordinary rootless addresses.  No source predicate, target lookup, operation,
+or replay mutation changed.
+
+Evidence and gates:
+
+- rooted/ordinal replacement-prelude and missing-action rejection witnesses
+  preserve compartment and sparse occurrence identity;
+- label-changing substitution and unsupported-renumber production regressions
+  pass, with the UK address-metadata family at 21 passed;
+- targeted Ruff/Ty and the 571-site inventory check are clean;
+- committed with the source-action identity changes as ``pending``.
+
+This closes one remaining W0B lowering/evidence projection family.  Raw source
+references and semantic predicates remain separately owned; no serialized
+identity token grants replay authority.

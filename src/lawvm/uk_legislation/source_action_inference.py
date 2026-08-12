@@ -5,6 +5,7 @@ from lxml import etree as ET
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_actions import (
     is_uk_benign_application_overlay_effect_type,
@@ -259,8 +260,12 @@ def append_no_supported_action_rejection(
             extracted_text=extracted_text,
             detail={
                 "effect_type_normalized": effect_type,
-                "source_target": str(unsupported_renumber.source_target),
-                "destination": str(unsupported_renumber.destination),
+                "source_target": legal_address_identity_token(
+                    unsupported_renumber.source_target
+                ),
+                "destination": legal_address_identity_token(
+                    unsupported_renumber.destination
+                ),
             },
         )
         return

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from lxml import etree as ET
 from typing import Any, Optional
 
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_leaf_kind, _addr_leaf_label
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import _append_uk_effect_lowering_observation
@@ -72,9 +73,13 @@ def plan_replace_effect_prelude(
                 "substitutions": [
                     {
                         "source_ref": substitution.source_ref,
-                        "source_target": str(substitution.source_target),
+                        "source_target": legal_address_identity_token(
+                            substitution.source_target
+                        ),
                         "replacement_ref": substitution.replacement_ref,
-                        "replacement_target": str(substitution.replacement_target),
+                        "replacement_target": legal_address_identity_token(
+                            substitution.replacement_target
+                        ),
                     }
                     for substitution in label_changing_substitutions
                 ],

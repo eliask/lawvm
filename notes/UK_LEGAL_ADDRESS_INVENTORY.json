@@ -1,6 +1,6 @@
 {
   "schema": "lawvm.uk_legal_address_inventory.v3",
-  "site_count": 571,
+  "site_count": 577,
   "sites": [
     {
       "classification": "projection_only",
@@ -270,6 +270,34 @@
     },
     {
       "classification": "projection_only",
+      "column": 29,
+      "function": "build_lowered_operation_provenance",
+      "line": 91,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_operation_builder.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "948f8f8e33e847116423",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 34,
+      "function": "build_lowered_operation_provenance",
+      "line": 94,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_operation_builder.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "34b6bc7f5fcfde8e7e31",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
       "column": 22,
       "function": "_normalize_inserted_schedule_part_p1group_wrapping",
       "line": 242,
@@ -434,6 +462,34 @@
       "review_reason": "typed identity-token projection preserves root and sparse ordinals",
       "root_shape": "serialized_root_field",
       "site_id": "5e659cbc687397e3f7d9",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 41,
+      "function": "plan_replace_effect_prelude",
+      "line": 76,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_replace_prelude.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "c80c8d515c9a8609c76d",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 46,
+      "function": "plan_replace_effect_prelude",
+      "line": 80,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_replace_prelude.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "b6d7811f1171a3d9b64d",
       "site_kind": "projection"
     },
     {
@@ -3948,6 +4004,34 @@
       "review_reason": "typed identity-token projection preserves root and sparse ordinals",
       "root_shape": "serialized_root_field",
       "site_id": "65cdaa61e27db2fb5723",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 33,
+      "function": "append_no_supported_action_rejection",
+      "line": 263,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/source_action_inference.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "a8b4f1a96d59c32a7b0f",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 31,
+      "function": "append_no_supported_action_rejection",
+      "line": 266,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/source_action_inference.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "89ee1834c1f6161e5601",
       "site_kind": "projection"
     },
     {
