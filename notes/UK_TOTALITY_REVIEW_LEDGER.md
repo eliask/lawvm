@@ -1893,3 +1893,44 @@ Evidence and gates:
 This closes the remaining replay-lineage and attribution projection family in
 the W0B identity inventory.  Raw source witnesses and semantic table-name
 prefilters remain intentionally separate and non-authoritative.
+
+### v336 UK modern source-first causal baseline ratchet (2026-08-12)
+
+The source-first causal baseline was regenerated after the W0B identity and
+replay-lineage checkpoints against the clean ``99fd2bb3f`` tree.  The run uses
+the production structural-review v2 seam, the source-text-only regime, and an
+exact comparison profile; it does not backfill metadata, align to the keeper,
+or select an implicit date/extent.  The archive resource is recorded by its
+resolved path, byte size, and modification witness in the run manifest; the
+46-MB JSON output remains an ignored local evidence artifact and is not
+treated as a checked-in authority surface.
+
+Modern canary witness (``ukpga/2020/17``; command run under a 16-GiB
+systemd scope) produced 24,024 accounted rooted rows from a replay universe of
+15,651 and keeper universe of 15,364: 8,660 only-replay, 8,373 only-keeper,
+1,405 exact-profile text differences, and 5,586 same.  There are no duplicate
+row keys, identity collisions, or conservation violations.  Every row is
+terminally ``coordinate_noncommensurate`` because no exact legal-state
+coordinate was supplied; the run is therefore correctly assurance-blocked by
+``coordinate_noncommensurate``, ``effect_account_incomplete``, and
+``effect_coordinate_incomplete``.  It must not be read as a replay/oracle
+score or as evidence that the keeper is authoritative.
+
+Run witnesses:
+
+- run root ``sha256:ff779892ee7705b76195bcafa17f836b6e392334b3460e497f2d17f1e70c49e0``;
+- divergence account root
+  ``d69298b05bdeeb81972c527d89087695032b33ac5ca04f4230f32da0b3b0bafb``;
+- effect-account root
+  ``46a07145fd2c966c528a2832baeccf719d784df49ca5f66a67254fd346a58e59``;
+- source manifestation ``https://www.legislation.gov.uk/ukpga/2020/17/data.xml``
+  (structured XML, body digest
+  ``9c2ef67992ea22cafc8c3a82384d723cac1767d9e03403c3f87f66ccf571ad``);
+- source roots: body 5,310 structural/live nodes; supplements 6,986
+  structural and 6,981 live nodes.
+
+This closes the W3 modern measurement rerun and banks its conservation
+partition.  It does not promote comparison rows to replay authority, close
+the legal-state coordinate dimensions, or turn the s.379 table “appropriate
+place” row into an automatic insertion; that source-insufficient item remains
+the owned ``uk_manual_frontier_table_appropriate_place_candidate`` frontier.
