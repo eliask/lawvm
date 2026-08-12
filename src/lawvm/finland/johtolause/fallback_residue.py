@@ -8,7 +8,9 @@ with a *generalized reason*, and the caller falls back to the legacy
 project tracks under "total accounting, not total ownership" (Pro P0 #2).
 
 This module turns the open-ended decline set into a NAMED, COUNTED, CLOSED
-classification:
+classification. Source and parser failures before the legacy denominator are
+retained as typed :class:`ResidueAuditResidual` rows, so the audit never turns
+an unavailable unit into an apparently clean absence:
 
   * :data:`FI_JOHTOLAUSE_FALLBACK_RESIDUE_CLASSES_V0` — the closed set of residue
     classes. Every generalized ``OutOfScope`` reason the parser can surface to
