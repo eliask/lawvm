@@ -537,6 +537,12 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
             FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
             f"apply-owned resolver preparation failed: {error}",
         )
+    except Exception as error:
+        return reject(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
+            "apply-owned resolver preparation raised an unexpected "
+            f"{type(error).__name__}: {error}",
+        )
     attempt = preparation.attempt
     if type(attempt) is not FiSectionResolverAttempt:
         return reject(
