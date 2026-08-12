@@ -42,6 +42,13 @@ _SHARD_PYTEST_WORKER_DEFAULTS: dict[str, str] = {
     "tools_cli_debug": "8",
 }
 
+# The canonical runner keeps pytest's assertion rewriting by default.  A local
+# developer may opt into the measured fast collection control with
+# ``LAWVM_PYTEST_ASSERT_MODE=plain``; it changes only failure-reporting detail,
+# never test selection or execution semantics.  Keep this explicit rather than
+# silently weakening diagnostics in CI.
+_PYTEST_ASSERT_MODES = frozenset({"rewrite", "plain"})
+
 # LawVM's deterministic compiler does not use BLAS-style numeric kernels.  A
 # transitive optional dependency (for example NumPy imported by a test helper)
 # can nevertheless initialize a large native thread pool in every xdist
@@ -127,6 +134,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ee_source_anchor.py",
         "test_ee_tool_promotions.py",
         "test_ee_op_provenance_totality.py",
+        # Fail-loud guard-liveness companions for the EE source/tool lanes.
+        "test_ee_anchor_manifest_fail_loud.py",
+        "test_ee_bench_fail_loud.py",
+        "test_ee_corpus_fail_loud.py",
+        "test_ee_frontier_fail_loud.py",
+        "test_ee_self_consistency_fail_loud.py",
     ),
     "estonia_replay_semantics": (
         "test_ee_apply_conserved.py",
@@ -538,6 +551,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_formula.py",
         "test_fi_source_text_quality.py",
         "test_fi_vts.py",
+        
+        "test_fi_r4a_selection_owner_audit.py",
+        "test_fi_r6b_archive_history_census.py",
     ),
     "finland_parse_payload": (
         "test_fi_attachment_ir.py",
@@ -819,6 +835,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_evidence_kernel.py",
         # build-consumption recorder + retraction-taint projection
         "test_fi_build_consumption.py",
+        # R7A public-claim decision carrier and its fail-closed witness.
+        "test_r7a_public_claim_decision.py",
     ),
     "evidence_core": (
         "test_adjudication_evidence.py",
@@ -1653,6 +1671,15 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_replay_all_cli.py",
         "test_verify_facade_execution.py",
         "test_verify_observations.py",
+        # General tool guard-liveness tests.  They stay with the existing
+        # general tools owner rather than falling into an implicit misc lane.
+        "test_bilingual.py",
+        "test_bisect_support_fail_loud.py",
+        "test_coverage_totality_report.py",
+        "test_disagreement_fail_loud.py",
+        "test_drift_fail_loud.py",
+        "test_fi_reconcile_sweep_fail_loud.py",
+        "test_fi_replay_all_fail_loud.py",
     ),
     "tools_ctsf_gate": (
         # CTSF residual-set-diff gate surface. Split out of tools_cli_debug so
@@ -1808,6 +1835,19 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # false-graduation rate (fold non-masking, Gate-B correlated false-corroboration,
         # the omitted-cell census blind-spot). Stub witnesses, hermetic (no :8080/subprocess).
         "test_fi_verification_canary.py",
+        # Runtime-I/O/export tool guard-liveness tests.
+        "test_export_fi_actors_fail_loud.py",
+        "test_export_fi_he_branch_ops_fail_loud.py",
+        "test_export_fi_pools_fail_loud.py",
+        "test_export_fi_sections_text_fail_loud.py",
+        "test_fi_he_branch_fail_loud.py",
+        "test_fi_he_payload_adjudicate_fail_loud.py",
+        "test_fi_he_rx_audit_packet_fail_loud.py",
+        "test_fi_producer_compare_fail_loud.py",
+        "test_parallel_lint_fail_loud.py",
+        "test_projection_freshness_fail_loud.py",
+        "test_sql_query_fail_loud.py",
+        "test_corpus_sweep.py",
     ),
     "tools_audit_restructure": (
         "test_fi_restructure_plan.py",
@@ -1833,6 +1873,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_invariant_harvest.py",
         "test_fi_recall_audit.py",
         "test_fi_uncovered_recovery_audit.py",
+        "test_audit_staleness_fail_loud.py",
     ),
     "tools_bench_inventory": (
         "test_bench_report.py",
@@ -1866,6 +1907,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_report_query.py",
         "test_residual_ledger.py",
         "test_seeded_fault_study.py",
+        "test_bench_failures.py",
+        "test_frontier_fail_loud.py",
+        "test_parse_characterize_fail_loud.py",
     ),
 }
 
@@ -3441,6 +3485,19 @@ def _pytest_workers_for_shard(shard: str) -> str:
     return _SHARD_PYTEST_WORKER_DEFAULTS.get(shard, _DEFAULT_PYTEST_WORKERS)
 
 
+def _pytest_assert_args() -> list[str]:
+    """Return the explicit pytest assertion-mode args for one shard run."""
+
+    mode = os.environ.get("LAWVM_PYTEST_ASSERT_MODE", "rewrite").strip().lower()
+    if mode not in _PYTEST_ASSERT_MODES:
+        choices = ", ".join(sorted(_PYTEST_ASSERT_MODES))
+        raise ValueError(
+            "LAWVM_PYTEST_ASSERT_MODE must be one of "
+            f"{choices}; got {mode!r}"
+        )
+    return ["--assert=plain"] if mode == "plain" else []
+
+
 def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = None) -> int:
     assignments = shard_assignments()
     if shard == "all":
@@ -3475,6 +3532,11 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
 
     workers = _pytest_workers_for_shard(shard)
     xdist_args = ["-p", "no:xdist"] if workers == "0" else ["-n", workers]
+    try:
+        assert_args = _pytest_assert_args()
+    except ValueError as exc:
+        print(f"Invalid pytest assertion mode: {exc}", file=sys.stderr)
+        return 2
     cmd = [
         "uv",
         "run",
@@ -3482,6 +3544,7 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         "-m",
         "pytest",
         "--override-ini=addopts=",
+        *assert_args,
         "-x",
         "-q",
         *xdist_args,

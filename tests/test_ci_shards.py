@@ -529,6 +529,22 @@ def test_test_shard_global_worker_override_wins_over_shard_budget(
     assert module._pytest_workers_for_shard("finland_sources") == "0"
 
 
+def test_test_shard_assertion_mode_is_opt_in_and_explicit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+
+    monkeypatch.delenv("LAWVM_PYTEST_ASSERT_MODE", raising=False)
+    assert module._pytest_assert_args() == []
+
+    monkeypatch.setenv("LAWVM_PYTEST_ASSERT_MODE", "plain")
+    assert module._pytest_assert_args() == ["--assert=plain"]
+
+    monkeypatch.setenv("LAWVM_PYTEST_ASSERT_MODE", "invalid")
+    with pytest.raises(ValueError, match="LAWVM_PYTEST_ASSERT_MODE"):
+        module._pytest_assert_args()
+
+
 def test_test_shard_caps_native_math_threads_without_touching_process_workers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
