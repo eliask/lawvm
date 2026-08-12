@@ -28,10 +28,16 @@ from lawvm.core.semantic_types import (
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
 from lawvm.finland.helpers import _fi_label_postprocessor, _norm_num_token
 from lawvm.finland.source_normalize import (
+    FIProjectionMarkerStripResult,
     SourceNormalizationProfile,
     normalize_source_ir,
     source_normalization_fact_finding_kind,
+    strip_fi_projection_markers,
     strip_native_source_positional_witnesses,
+)
+from lawvm.finland.source_model import (
+    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR,
+    strip_expression_payload_projection_markers,
 )
 from lawvm.finland.source_normalization_kinds import (
     BASE_DIGIT_RESET_SPLIT,
@@ -52,6 +58,7 @@ from lawvm.finland.source_normalization_kinds import (
     BASE_TAIL_PROSE_ABSORB,
     BASE_UNNUMBERED_SUBPARAGRAPH_MOMENT_SPLIT,
     TRAILING_CHAPTER_REPARENT,
+    FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
 )
 
 
@@ -161,6 +168,61 @@ def test_strip_native_source_positional_witnesses_shares_untouched_subtrees() ->
     assert projected.children[1].attrs.get("lawvm_source_positional_label") is None
     assert projected.children[2] is expression_marker
     assert strip_native_source_positional_witnesses(untouched) is untouched
+
+
+def test_combined_fi_projection_marker_strip_matches_two_owned_passes() -> None:
+    """The fused publication walk preserves both marker ownership rules."""
+
+    untouched = IRNode(kind=IRNodeKind.CONTENT, text="keep")
+    native_marker = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="7",
+        attrs={"lawvm_source_positional_label": "7"},
+    )
+    expression_marker = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label=None,
+        attrs={
+            "lawvm_source_positional_label": "8",
+            "lawvm_expression_payload_source_positional_witness": True,
+            EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR: "rule",
+        },
+    )
+    split_marker = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="9",
+        attrs={
+            "lawvm_source_positional_label": "9",
+            FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR: ("9",),
+        },
+    )
+    root = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(untouched, native_marker, expression_marker, split_marker),
+    )
+
+    legacy = strip_expression_payload_projection_markers(
+        strip_native_source_positional_witnesses(root)
+    )
+    fused = strip_fi_projection_markers(root)
+
+    assert isinstance(fused, FIProjectionMarkerStripResult)
+    assert fused.node == legacy
+    assert fused.native_changed is True
+    assert fused.expression_changed is True
+    assert fused.node.children[0] is untouched
+    assert "lawvm_source_positional_label" not in fused.node.children[1].attrs
+    assert (
+        "lawvm_source_positional_label"
+        in fused.node.children[2].attrs
+    )
+    assert (
+        EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR
+        not in fused.node.children[2].attrs
+    )
+    assert FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR not in fused.node.children[3].attrs
+    assert strip_fi_projection_markers(untouched).node is untouched
 
 
 # ---------------------------------------------------------------------------

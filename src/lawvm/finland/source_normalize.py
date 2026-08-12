@@ -6104,6 +6104,108 @@ def _strip_native_source_positional_witnesses(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class FIProjectionMarkerStripResult:
+    """One publication projection plus the marker classes it removed.
+
+    Native positional witnesses and paired-expression structure markers are
+    independent source/elaboration carriers.  The result keeps their
+    dispositions distinct so timeline evidence can retain the existing rule
+    ids, while allowing a publication caller to traverse one immutable IR
+    tree once instead of applying two equivalent structural projections.
+    """
+
+    node: IRNode
+    native_changed: bool
+    expression_changed: bool
+
+
+def strip_fi_projection_markers(node: IRNode) -> FIProjectionMarkerStripResult:
+    """Strip both non-legal publication marker classes in one tree walk.
+
+    This is a mechanical composition of the existing native and expression
+    projections.  It does not alter either marker's ownership rule:
+
+    * ``lawvm_source_positional_label`` is removed only when the explicit
+      expression-payload witness does not protect it;
+    * the FI embedded-split witness is removed at the same native projection
+      rebuild boundary as the incumbent pass;
+    * ``lawvm_expression_payload_projection`` is removed by the expression
+      projection.
+
+    The helper returns per-class change bits for callers that must emit the
+    same typed projection provenance as the two historical passes.  Untouched
+    subtrees remain identity-shared.
+    """
+
+    # Import locally to keep the source-normalization module independent from
+    # the source-model adapter at import time.  The constant is a registered
+    # projection marker, not semantic input.
+    from lawvm.finland.source_model import (
+        EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR,
+    )
+
+    def walk(current: IRNode) -> FIProjectionMarkerStripResult:
+        native_local = (
+            "lawvm_source_positional_label" in current.attrs
+            and current.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+            is not True
+        )
+        expression_local = (
+            EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR in current.attrs
+        )
+
+        projected_children: list[IRNode] | None = None
+        native_changed = native_local
+        expression_changed = expression_local
+        for index, child in enumerate(current.children):
+            child_result = walk(child)
+            native_changed = native_changed or child_result.native_changed
+            expression_changed = expression_changed or child_result.expression_changed
+            if child_result.node is not child:
+                if projected_children is None:
+                    projected_children = list(current.children)
+                projected_children[index] = child_result.node
+
+        if not native_changed and not expression_changed:
+            return FIProjectionMarkerStripResult(
+                node=current,
+                native_changed=False,
+                expression_changed=False,
+            )
+
+        attrs = current.attrs
+        if native_changed or expression_local:
+            attrs = dict(current.attrs)
+            if native_changed:
+                if (
+                    attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+                    is not True
+                ):
+                    attrs.pop("lawvm_source_positional_label", None)
+                attrs.pop(FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR, None)
+            if expression_local:
+                attrs.pop(EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR, None)
+        children = (
+            tuple(projected_children)
+            if projected_children is not None
+            else current.children
+        )
+        return FIProjectionMarkerStripResult(
+            node=IRNode(
+                kind=current.kind,
+                label=current.label,
+                text=current.text,
+                attrs=attrs,
+                children=children,
+            ),
+            native_changed=native_changed,
+            expression_changed=expression_changed,
+        )
+
+    return walk(node)
+
+
 def _clear_parallel_payload_label_collisions(
     children: list[IRNode],
     statute_id: str,
@@ -6743,5 +6845,7 @@ __all__ = [
     "normalize_source_ir",
     "EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR",
     "strip_native_source_positional_witnesses",
+    "FIProjectionMarkerStripResult",
+    "strip_fi_projection_markers",
     "source_normalization_fact_finding_kind",
 ]
