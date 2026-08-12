@@ -6759,6 +6759,42 @@ def _refresh_sibling_overrides(
                 del node_overrides[key]
 
 
+def _refresh_subsection_text_patch_index(
+    node_overrides: NodeOverrides,
+    target_segments: tuple[tuple[str, str], ...],
+    *,
+    old_text: str,
+    new_text: str,
+    running: str,
+) -> None:
+    """Record one live subsection patch without reparsing its surface text.
+
+    ``node_overrides`` is seeded from the typed USC source split.  A normal
+    subsection ``TEXT_PATCH`` changes the text of an already-owned node; it does
+    not introduce a new structural payload.  Re-running the generic marker
+    scanner over the patched prose would therefore make parenthetical
+    cross-references such as ``(b)(2)`` or ``(d)(6)`` look like newly-created
+    paragraph children.  That representation regression can hijack a later
+    child target (the Title 38 §320 witness).
+
+    Keep the typed descendants exactly as they were, update only the named node,
+    and propagate the witnessed text change through existing typed ancestors and
+    siblings.  Source-owned structural payloads have dedicated typed indexers
+    (``_index_typed_payload_nodes`` / ``_index_node_text`` at their INSERT and
+    whole-node REPLACE seams); this helper is deliberately not a second parser.
+    """
+    target_key = _node_override_key(node_overrides, target_segments) or target_segments
+    node_overrides[target_key] = new_text
+    _refresh_ancestor_overrides(
+        node_overrides,
+        target_key,
+        old_text=old_text,
+        new_text=new_text,
+        running=running,
+    )
+    _refresh_sibling_overrides(node_overrides, target_key, running=running)
+
+
 def _running_structural_boundary(
     before_section: UscSection | None,
     target_segments: tuple[tuple[str, str], ...],
@@ -8469,38 +8505,11 @@ def _materialize_one(
                 new_node_text = f"{node_text}{append_text}"
                 materialized = before_text.replace(node_text, new_node_text, 1)
                 if node_overrides is not None:
-                    target_segments = _subsection_segments(operation.target)
-                    target_index_segments = (
-                        _node_override_key(node_overrides, target_segments)
-                        or target_segments
-                    )
-                    indexed_root = _index_node_text(
-                        new_node_text,
-                        target_index_segments,
+                    _refresh_subsection_text_patch_index(
                         node_overrides,
-                        as_root=True,
-                    )
-                    refreshed_key = indexed_root or target_index_segments
-                    # The section-text surface preserves the patch's literal
-                    # whitespace (a deleted terminal word can leave a doubled
-                    # separator), while the typed index normalizes node text.
-                    # Propagate the raw composed node when it is the witness that
-                    # actually occurs in the running section; otherwise the
-                    # ancestor would remain stale and a later same-wave anchor
-                    # could widen into an identically worded sibling.
-                    ancestor_new_text = node_overrides[refreshed_key]
-                    if new_node_text in materialized:
-                        ancestor_new_text = new_node_text
-                    _refresh_ancestor_overrides(
-                        node_overrides,
-                        refreshed_key,
+                        _subsection_segments(operation.target),
                         old_text=node_text,
-                        new_text=ancestor_new_text,
-                        running=materialized,
-                    )
-                    _refresh_sibling_overrides(
-                        node_overrides,
-                        refreshed_key,
+                        new_text=new_node_text,
                         running=materialized,
                     )
                 return (materialized, "", "")
@@ -8813,38 +8822,16 @@ def _materialize_one(
                 # (first occurrence — the node text is unique enough to anchor on).
                 materialized = before_text.replace(node_text, new_node_text, 1)
                 if node_overrides is not None:
-                    # Re-index the patched node and any children it carries so later
-                    # ops can still locate descendants of the mutated node.
-                    target_segments = _subsection_segments(operation.target)
-                    target_index_segments = (
-                        _node_override_key(node_overrides, target_segments)
-                        or target_segments
-                    )
-                    indexed_root = _index_node_text(
-                        new_node_text,
-                        target_index_segments,
+                    # The target and its descendants are already typed source
+                    # nodes. A normal phrase patch must not re-scan the flattened
+                    # result: prose cross-references such as ``(b)(2)`` would be
+                    # mistaken for newly-created children. Structural payloads
+                    # use the dedicated typed indexers at their own seams.
+                    _refresh_subsection_text_patch_index(
                         node_overrides,
-                        as_root=True,
-                    )
-                    refreshed_key = indexed_root or target_index_segments
-                    # Preserve the literal composed whitespace for ancestor
-                    # propagation. The typed index normalizes node text, but a
-                    # terminal-word strike can leave a doubled separator in the
-                    # running surface; propagating the normalized value alone
-                    # would leave the parent stale for the next same-wave edit.
-                    ancestor_new_text = node_overrides[refreshed_key]
-                    if new_node_text in materialized:
-                        ancestor_new_text = new_node_text
-                    _refresh_ancestor_overrides(
-                        node_overrides,
-                        refreshed_key,
+                        _subsection_segments(operation.target),
                         old_text=node_text,
-                        new_text=ancestor_new_text,
-                        running=materialized,
-                    )
-                    _refresh_sibling_overrides(
-                        node_overrides,
-                        refreshed_key,
+                        new_text=new_node_text,
                         running=materialized,
                     )
                 return (materialized, "", "")

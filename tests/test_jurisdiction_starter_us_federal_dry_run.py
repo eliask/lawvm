@@ -4524,6 +4524,67 @@ def _usc_editions_present(years: tuple[int, ...], title: int) -> bool:
         archive.close()
 
 
+def test_real_title38_320_parent_patch_keeps_typed_paragraph_and_editorial_residual() -> None:
+    """PL 118-31 §1805(4) must compose both §320(e) paragraph patches.
+
+    The parent patch cites ``(b)(2)`` and ``(d)(6)`` in prose.  Re-indexing that
+    surface used to overwrite the typed paragraph-(2) span, so the later source
+    patch was refused and §320 became ``lawvm_wrong``.  The remaining difference
+    is the source-faithful curly-vs-straight apostrophe projection in the OLRC
+    edition, not a replay failure.
+    """
+    from lawvm.tools.us_anchor_manifest import _repo_root
+    from lawvm.us_federal.bench import (
+        DEFAULT_CORPUS_PATH,
+        derive_window_law_locators,
+        load_corpus,
+    )
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        resolve_us_federal_farchive_path,
+    )
+
+    archive_path, _rule = resolve_us_federal_farchive_path()
+    if not archive_path.exists():
+        pytest.skip("canonical USC archive unavailable")
+
+    window = next(
+        item
+        for item in load_corpus(_repo_root() / DEFAULT_CORPUS_PATH)
+        if item.title == 38 and item.before_year == 2022 and item.after_year == 2023
+    )
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive,
+            title=38,
+            before_year=2022,
+            after_year=2023,
+        )
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=38,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators=locators or {},
+            prior_edition_years=window.prior_edition_years,
+        )
+    finally:
+        archive.close()
+
+    row = next(item for item in report.rows if item.section_key == "38:320")
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.disposition != DISPOSITION_LAWVM_WRONG
+    assert len(row.materialized_text) == len(row.oracle_text)
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "transition from life in the Armed Forces to civilian life" in row.materialized_text
+    assert not any(
+        refusal.target_address == "title:38/section:320/paragraph:2"
+        for refusal in report.refusals
+    )
+
+
 @pytest.mark.skipif(
     not _usc_editions_present((2010, 2012), 42),
     reason="canonical USC 2010/2012 Title 42 editions not present in the archive",
@@ -9751,6 +9812,94 @@ def test_subsection_text_replace_is_scoped_to_the_target_node() -> None:
     assert "first subsection mentions a 15-year" in materialized
     assert "the first paragraph mentions a 17-year window" in materialized
     assert materialized.count("15-year") == 1
+
+
+def test_subsection_text_patch_preserves_typed_children_through_cross_references() -> None:
+    """A parent phrase patch must not reparse prose ``(b)(2)`` as a child.
+
+    The Title 38 §320 source shape has a subsection chapeau that cites other
+    provisions before its own typed paragraph children.  Re-indexing that
+    flattened chapeau after a normal phrase patch used to overwrite the live
+    paragraph-(2) override with the cross-reference span and manufacture a
+    paragraph-(6) sibling.  The next typed paragraph patch then refused its
+    real target.  This drives the production ``_materialize_one`` composition
+    path and asserts the source-owned child index remains intact.
+    """
+    before_htm = (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        "<title>T38</title><!-- AUTHORITIES-USC-TITLE-ENUM:38 --></head><body><div>"
+        "<!-- expcite:TITLE 38!@!CHAPTER 1-PROVISIONS!@!Sec. 320 -->"
+        '<!-- field-start:head --><h3 class="section-head">&sect;320</h3>'
+        "<!-- field-end:head --><!-- field-start:statute -->"
+        '<p class="statutory-body">(e) A service under subsection (b)(2) and '
+        'subsection (d)(6) shall.</p>'
+        '<p class="statutory-body-1em">(1) first activity;</p>'
+        '<p class="statutory-body-1em">(2) identify job training and placement.</p>'
+        "<!-- field-end:statute --></div></body></html>"
+    ).encode("utf-8")
+    section = parse_usc_title_document(before_htm, title=38, year="2022").sections[0]
+    nodes, _findings = split_statutory_subsections(section)
+    node_overrides = {_subsection_segments(node.address): node.text for node in nodes}
+    parent_target = LegalAddress(
+        path=(("title", "38"), ("section", "320"), ("subsection", "e"))
+    )
+    child_target = LegalAddress(
+        path=(
+            ("title", "38"),
+            ("section", "320"),
+            ("subsection", "e"),
+            ("paragraph", "2"),
+        )
+    )
+    parent_patch = LegalOperation(
+        op_id="synthetic-38-320-parent-patch",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=parent_target,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="shall"),
+            replacement="shall, in addition to subsection (d)(6)",
+        ),
+    )
+    child_patch = LegalOperation(
+        op_id="synthetic-38-320-child-patch",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=child_target,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="job training"),
+            replacement="civilian transition training",
+        ),
+    )
+
+    first = _materialize_one(
+        parent_patch,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(first, USDryRunRefusal), first
+    running, rule_id, disposition = first
+    assert rule_id == ""
+    assert disposition == ""
+    child_key = (("subsection", "e"), ("paragraph", "2"))
+    assert node_overrides[child_key].startswith("(2) identify job training")
+    assert (("subsection", "e"), ("paragraph", "6")) not in node_overrides
+
+    second = _materialize_one(
+        child_patch,
+        running,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(second, USDryRunRefusal), second
+    materialized, rule_id, disposition = second
+    assert rule_id == ""
+    assert disposition == ""
+    assert "(2) identify civilian transition training and placement." in materialized
+    assert "(2) identify job training and placement." not in materialized
 
 
 def test_subsection_replace_op_materializes_at_the_target_node() -> None:
