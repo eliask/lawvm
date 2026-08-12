@@ -16133,12 +16133,18 @@ def _first_usc_ref(
     resolving an intermediate ancestor's own target) so their refs do not leak into
     the ancestor's target scan.
     """
+    cache = _US_FIRST_USC_REF_CACHE_CTX.get()
     if exclude is None:
         exclude_set: set[ET.Element] = set()
     elif isinstance(exclude, ET.Element):
         exclude_set = {exclude}
     else:
         exclude_set = set(exclude)
+    cache_key = (id(content), tuple(sorted(id(excluded) for excluded in exclude_set)))
+    if cache is not None:
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
 
     for ref, in_non_target in _iter_with_non_target_depth(content, exclude=exclude_set):
         if in_non_target or _localname(ref.tag) != "ref":
@@ -16150,8 +16156,14 @@ def _first_usc_ref(
         # Skip pure "note" citations (editorial cross-refs), not amendment targets.
         if phrase.lower().endswith("note"):
             continue
-        return phrase, href
-    return "", ""
+        result = (phrase, href)
+        if cache is not None:
+            cache[cache_key] = result
+        return result
+    result = ("", "")
+    if cache is not None:
+        cache[cache_key] = result
+    return result
 
 
 def _collect_act_section_reference_mappings(
@@ -17515,6 +17527,9 @@ _US_ITER_TEXT_CACHE_CTX: "contextvars.ContextVar[dict[tuple[int, bool], str] | N
 _US_SHALLOW_TEXT_CACHE_CTX: "contextvars.ContextVar[dict[tuple[int, tuple[int, ...]], str] | None]" = (
     contextvars.ContextVar("lawvm_shallow_text_cache_ctx", default=None)
 )
+_US_FIRST_USC_REF_CACHE_CTX: "contextvars.ContextVar[dict[tuple[int, tuple[int, ...]], tuple[str, str]] | None]" = (
+    contextvars.ContextVar("lawvm_first_usc_ref_cache_ctx", default=None)
+)
 _US_AMENDATORY_UNIT_CHILDREN_CACHE_CTX: "contextvars.ContextVar[dict[int, frozenset[ET.Element]] | None]" = (
     contextvars.ContextVar("lawvm_amendatory_unit_children_cache_ctx", default=None)
 )
@@ -17875,6 +17890,7 @@ def lower_plaw_amendatory(
     _text_cache_token = _US_TEXT_OF_CACHE_CTX.set({})
     _iter_text_cache_token = _US_ITER_TEXT_CACHE_CTX.set({})
     _shallow_text_cache_token = _US_SHALLOW_TEXT_CACHE_CTX.set({})
+    _first_usc_ref_cache_token = _US_FIRST_USC_REF_CACHE_CTX.set({})
     _unit_children_cache_token = _US_AMENDATORY_UNIT_CHILDREN_CACHE_CTX.set({})
     try:
         return _lower_plaw_amendatory_body(
@@ -17887,6 +17903,7 @@ def lower_plaw_amendatory(
         )
     finally:
         _US_AMENDATORY_UNIT_CHILDREN_CACHE_CTX.reset(_unit_children_cache_token)
+        _US_FIRST_USC_REF_CACHE_CTX.reset(_first_usc_ref_cache_token)
         _US_SHALLOW_TEXT_CACHE_CTX.reset(_shallow_text_cache_token)
         _US_ITER_TEXT_CACHE_CTX.reset(_iter_text_cache_token)
         _US_TEXT_OF_CACHE_CTX.reset(_text_cache_token)
