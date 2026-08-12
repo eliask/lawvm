@@ -58,6 +58,7 @@ from lawvm.us_federal.amendatory import (
     RULE_AMEND_TO_READ,
     RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
     RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX,
+    RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE,
     RULE_ACT_SECTION_REFERENCE_MAPPING,
     RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
@@ -2841,6 +2842,58 @@ def test_amend_to_read_without_sunset_language_lowers_immediately():
     instr = report.instructions[0]
     assert instr.operation is not None
     assert instr.operation.action is StructuralAction.REPLACE
+
+
+def test_amend_to_read_refines_typed_child_scope_when_href_stops_at_subsection():
+    # PL 117-104 §2 names paragraph (1) in the chapeau while its USC ref stops at
+    # subsection (h).  The typed quotedContent paragraph is the second witness;
+    # the surface phrase alone must not deepen the target.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t42/s285t/h">Paragraph (1) of section 285t(h) '
+        '(42 U.S.C. 285t(h))</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> to read as follows:'
+        '<quotedContent><paragraph><num value="1">“(1) </num>'
+        '<content>New paragraph text.</content></paragraph></quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.operation is not None
+    assert instr.action == "amend_to_read"
+    assert instr.operation.action is StructuralAction.REPLACE
+    assert instr.operation.target == LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "285t"),
+            ("subsection", "h"),
+            ("paragraph", "1"),
+        )
+    )
+    assert instr.witness_rule_id == RULE_AMEND_TO_READ
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE
+    assert RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE in instr.operation.provenance_tags
+
+
+def test_amend_to_read_does_not_refine_surface_child_without_typed_payload():
+    # NEGATIVE: an unquoted paragraph mention with a flat/absent payload child is
+    # not enough authority to mutate a paragraph target.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t42/s285t/h">Paragraph (1) of section 285t(h) '
+        '(42 U.S.C. 285t(h))</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> to read as follows:'
+        '<quotedContent>“(1) New paragraph text.”</quotedContent>.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "42"), ("section", "285t"), ("subsection", "h"))
+    )
+    assert RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE not in instr.operation.provenance_tags
 
 
 def test_amend_to_read_recovers_chapeau_after_quoted_act_title():

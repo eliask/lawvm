@@ -86,6 +86,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_BEFORE,
     RULE_INSERT_NODE_BEFORE_PREFIX,
     RULE_INSERT_NODE_AFTER,
+    RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE,
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_TAIL_PUNCT_WORD,
@@ -337,6 +338,13 @@ US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID = (
 # replay keeps both source-faithful pieces intact.
 US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID = (
     "us_dry_run_residual_oracle_act_section_insert_catchline_rekey"
+)
+# A typed paragraph replacement may carry Act-relative section references that
+# the annual-edition oracle projects to their codified USC labels (and omits the
+# paragraph's source catchline).  Keep the enacted payload; classify only the
+# exact, source-witnessed comparison projection.
+US_DRY_RUN_RESIDUAL_ORACLE_TYPED_CHILD_CODIFIED_REFERENCE_PROJECTION_RULE_ID = (
+    "us_dry_run_residual_oracle_typed_child_codified_reference_projection"
 )
 # A typed inserted/replacement payload may carry the full prose citation
 # ``section N of title T, United States Code`` while the OLRC surface drops the
@@ -619,6 +627,21 @@ US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID = (
 US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID = (
     "us_dry_run_recovered_subsection_target_via_intervening_source_container"
 )
+# Some annual-edition publishers carry a subsection/paragraph identity only on
+# the typed ``subsection-head`` parent path; the body paragraphs then begin with
+# a child marker (or no marker at all).  Recover only a unique contiguous span
+# whose typed ``source_parent_path`` proves the requested path.  This is source
+# shape evidence, not a raw-prose target resolver.
+US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_SOURCE_PARENT_PATH_RULE_ID = (
+    "us_dry_run_recovered_subsection_target_via_source_parent_path"
+)
+# A subsection-head parent path can carry an omitted paragraph body before its
+# numbered child markers.  Recover only the first uniquely typed child span when
+# the target label agrees with the first nested marker; this is a source-shape
+# recovery, not an ordinal search through rendered prose.
+US_DRY_RUN_RECOVERED_PARAGRAPH_TARGET_VIA_SOURCE_PARENT_PATH_RULE_ID = (
+    "us_dry_run_recovered_paragraph_target_via_source_parent_path"
+)
 # The running-node and running-subtree helpers can inspect the same typed
 # recovery twice while composing one operation (for example, a case-normalized
 # child followed by an each-place subtree pass).  The duplicate is one witness,
@@ -665,6 +688,19 @@ US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID = (
 # observation is audit evidence for the surface projection.
 US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID = (
     "us_dry_run_renumber_run_in_marker_projection"
+)
+# A source-parent path can own a node identity even when the publisher omitted
+# that node's leading marker from the statutory body.  A RENUMBER in this shape
+# is an identity-only rekey: preserve the body surface, carry the typed
+# migration/crosswalk, and never invent a marker by scanning prose.
+US_DRY_RUN_RENUMBER_SOURCE_PARENT_PATH_IDENTITY_REKEY_RULE_ID = (
+    "us_dry_run_renumber_source_parent_path_identity_rekey"
+)
+# A typed subsection payload may repeat a publisher-owned parent marker that is
+# absent from the before-edition body span.  Strip only that root transport
+# marker, retaining the typed payload and emitting a projection observation.
+US_DRY_RUN_SOURCE_PARENT_PATH_BODY_PROJECTION_RULE_ID = (
+    "us_dry_run_source_parent_path_body_projection"
 )
 
 
@@ -1220,8 +1256,10 @@ _SECTION_REFERENCE_REKEY_RE = re.compile(
 # equality proof below are required before a comparison residual is classified.
 _ACT_SECTION_REFERENCE_SURFACE_RE = compile_classifier_regex(
     r"\bsection\s{1,3}(?P<section>"
-    r"(?:[0-9]{1,5}[A-Za-z]{0,4}|"
-    r"[0-9]{1,5}[A-Za-z]{0,4}[-‐‑‒–][0-9]{1,5}[A-Za-z]{0,4})"
+    # Try the dashed label before the bare prefix so ``464z–4`` is one typed
+    # citation rather than ``464z`` followed by an unowned tail.
+    r"(?:[0-9]{1,5}[A-Za-z]{0,4}[-‐‑‒–][0-9]{1,5}[A-Za-z]{0,4}|"
+    r"[0-9]{1,5}[A-Za-z]{0,4})"
     r")"
     r"(?![A-Za-z0-9])",
     re.IGNORECASE,
@@ -2330,10 +2368,25 @@ def _source_tree_resolution_state(
         _normalized_subsection_segments(_subsection_segments(node.address))
         for node in nodes
     }
+    # A publisher-owned heading path is a typed source-tree level even when the
+    # flat splitter could not emit a standalone node for that indentation shape
+    # (for example a subsection heading followed only by paragraph-depth bodies).
+    # Count it for source-footing diagnostics, but do not use it to authorize a
+    # mutation; resolution still requires the contiguous-span witness above.
+    source_parent_segment_sets = {
+        _normalized_subsection_segments(paragraph.source_parent_path)
+        for paragraph in section.paragraphs
+        if paragraph.source_parent_path
+    }
+    node_segment_sets.update(source_parent_segment_sets)
     normalized_target_segments = _normalized_subsection_segments(target_segments)
     has_target_level = any(
         _subsection_segments(node.address)[-1][0] == target_level
         for node in nodes
+    ) or any(
+        source_path[-1][0] == target_level
+        for source_path in source_parent_segment_sets
+        if source_path
     )
     # A missing ancestor prefix is diagnosed before a missing node: even if the
     # target level exists elsewhere, the specific address anchor is absent.
@@ -2593,6 +2646,107 @@ def _has_source_truncated_headingless_subsection_payload(
     return False
 
 
+_ORACLE_THIS_TITLE_SUFFIX_RE = re.compile(
+    r"\s+of\s+this\s+title\b", re.IGNORECASE
+)
+
+
+def _oracle_section_reference_surface(
+    text: str, match: _ActSectionReferenceSurfaceMatch
+) -> str:
+    """Include the oracle's typed ``of this title`` citation suffix when present."""
+    suffix = _ORACLE_THIS_TITLE_SUFFIX_RE.match(text, match.end)
+    end = suffix.end() if suffix is not None else match.end
+    return text[match.start : end]
+
+
+def _has_oracle_typed_child_codified_reference_projection(
+    *,
+    materialized: str,
+    oracle: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove an oracle-only codification projection for one typed paragraph.
+
+    A paragraph-level ``amend-to-read`` payload can intentionally carry the
+    Public Health Service Act's section labels while the annual USC body renders
+    the equivalent positive-law labels (and drops the source paragraph's
+    ``(1) In general.—`` catchline).  This comparison-only classifier admits the
+    residual only when the typed payload child supplies the source labels, those
+    labels occur once in the materialization, their ordinal oracle counterparts
+    are unique, and one exact projection closes the complete text difference.
+    No label is inferred for replay and the oracle remains a fallible witness.
+    """
+    if not materialized or not oracle or len(operations) != 1:
+        return False
+    operation = operations[0]
+    if (
+        operation.action is not StructuralAction.REPLACE
+        or operation.target.leaf_kind() != "paragraph"
+        or RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE
+        not in operation.provenance_tags
+        or operation.payload is None
+        or len(operation.payload.children) != 1
+        or operation.source is None
+        or "amended to read as follows" not in operation.source.raw_text.casefold()
+    ):
+        return False
+    child = operation.payload.children[0]
+    if child.kind is not IRNodeKind.PARAGRAPH or not child.text:
+        return False
+    source_refs = _act_section_reference_surface_matches(child.text)
+    if not source_refs:
+        return False
+    material_refs = _act_section_reference_surface_matches(materialized)
+    oracle_refs = _act_section_reference_surface_matches(oracle)
+    if len(material_refs) != len(oracle_refs):
+        return False
+
+    # Each source-owned payload citation must occur exactly once in the composed
+    # text.  Duplicate labels are an ambiguity, not an invitation to choose by
+    # occurrence order.
+    selected: list[tuple[_ActSectionReferenceSurfaceMatch, int]] = []
+    for source_ref in source_refs:
+        hits = tuple(
+            (index, candidate)
+            for index, candidate in enumerate(material_refs)
+            if candidate.surface.casefold() == source_ref.surface.casefold()
+        )
+        if len(hits) != 1:
+            return False
+        index, candidate = hits[0]
+        if any(existing_index == index for _existing, existing_index in selected):
+            return False
+        selected.append((candidate, index))
+
+    projected = materialized
+    # Replace only the exact source citation spans, from right to left so the
+    # typed offsets remain valid.  The oracle counterpart must actually differ;
+    # otherwise this is not a codification projection.
+    replacements: list[tuple[int, int, str]] = []
+    for material_ref, index in selected:
+        oracle_ref = oracle_refs[index]
+        oracle_surface = _oracle_section_reference_surface(oracle, oracle_ref)
+        if oracle_surface.casefold() == material_ref.surface.casefold():
+            return False
+        replacements.append((material_ref.start, material_ref.end, oracle_surface))
+    for start, end, replacement in sorted(replacements, reverse=True):
+        projected = projected[:start] + replacement + projected[end:]
+
+    # The source child owns the leading catchline.  Annual section text may
+    # project that paragraph into the body without it, but only when the exact
+    # typed prefix is the sole remaining difference.
+    child_text = child.text.strip()
+    dash = child_text.find("—")
+    if dash <= 0 or dash > 180 or not child_text.startswith("("):
+        return False
+    catchline = child_text[: dash + 1]
+    if projected.count(catchline) != 1 or oracle.count(catchline) != 0:
+        return False
+    projected = projected.replace(catchline, "", 1)
+    return _norm_editorial(projected) == _norm_editorial(oracle)
+
+
 def _locate_subsection_text(
     section: UscSection | None, address: LegalAddress
 ) -> str | None:
@@ -2635,6 +2789,177 @@ class _ResolvedSubsectionNode:
     recovery_rule_id: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class _SourceParentPathResolution:
+    """A unique contiguous span witnessed by ``source_parent_path`` metadata.
+
+    The annual-edition parser keeps publisher-owned subsection headings on each
+    body paragraph even when the heading marker is not repeated in the body text.
+    This carrier lets the dry-run locate that span without treating a raw marker
+    or an oracle string as a semantic target.  ``resolved_segments`` preserves
+    the source spelling of the path prefix; ``marker_visible`` records whether
+    the requested leaf marker is actually present at the span's leading edge.
+    """
+
+    text: str
+    resolved_segments: tuple[tuple[str, str], ...]
+    source_parent_path: tuple[tuple[str, str], ...]
+    marker_visible: bool
+    # Source-node keys whose spans are proven to lie inside this recovered span.
+    # A publisher may expose an omitted parent body plus numbered child markers
+    # as sibling nodes; replacing the recovered child must retire those stale
+    # keys together with the owned span.
+    covered_segments: tuple[tuple[tuple[str, str], ...], ...] = ()
+
+
+def _source_parent_path_resolution(
+    section: UscSection | None,
+    target_segments: tuple[tuple[str, str], ...],
+) -> _SourceParentPathResolution | None:
+    """Resolve a target from one unique typed ``source_parent_path`` span.
+
+    A parent path is usable only when its matching paragraphs form one contiguous
+    source span and every paragraph in that interval carries the same target as a
+    prefix.  This rejects interleaved/ambiguous publisher structure rather than
+    joining distant prose.  The final normalized span must occur exactly once in
+    the parsed section body; that check is a span-integrity witness, not a target
+    resolver from text.
+    """
+
+    if section is None or not target_segments:
+        return None
+    normalized_target = _normalized_subsection_segments(target_segments)
+    matching_indices: list[int] = []
+    for index, paragraph in enumerate(section.paragraphs):
+        parent_path = paragraph.source_parent_path
+        if len(parent_path) < len(target_segments):
+            continue
+        if _normalized_subsection_segments(parent_path[: len(target_segments)]) == normalized_target:
+            matching_indices.append(index)
+    if not matching_indices:
+        return None
+    first = matching_indices[0]
+    last = matching_indices[-1]
+    span_paragraphs = section.paragraphs[first : last + 1]
+    if len(span_paragraphs) != len(matching_indices):
+        return None
+    if any(
+        not paragraph.source_parent_path
+        or len(paragraph.source_parent_path) < len(target_segments)
+        or _normalized_subsection_segments(
+            paragraph.source_parent_path[: len(target_segments)]
+        )
+        != normalized_target
+        for paragraph in span_paragraphs
+    ):
+        return None
+    text = _normalize_text(" ".join(paragraph.text for paragraph in span_paragraphs))
+    if not text or section.statutory_text.count(text) != 1:
+        return None
+    source_parent_path = span_paragraphs[0].source_parent_path
+    resolved_segments = source_parent_path[: len(target_segments)]
+    leading_marker = _leading_structural_marker_label(text)
+    marker_visible = (
+        leading_marker is not None
+        and _normalized_label_key(leading_marker)
+        == _normalized_label_key(resolved_segments[-1][1])
+    )
+    return _SourceParentPathResolution(
+        text=text,
+        resolved_segments=resolved_segments,
+        source_parent_path=source_parent_path,
+        marker_visible=marker_visible,
+    )
+
+
+def _source_parent_path_implicit_paragraph_resolution(
+    section: UscSection | None,
+    target_segments: tuple[tuple[str, str], ...],
+) -> _SourceParentPathResolution | None:
+    """Recover one omitted paragraph body under a typed subsection heading.
+
+    One annual-edition shape renders a paragraph's introductory body at
+    paragraph depth without its ``(1)`` marker, then renders numbered child
+    markers as if they were siblings.  The first nested marker and the typed
+    target label jointly prove the bounded span: it starts at the unique
+    unmarked direct body and ends before the next unmarked direct body under
+    the same ``source_parent_path``.  Only paragraph ``(1)`` is admitted;
+    later implicit ordinals remain residual until a source-owned marker exists.
+    """
+
+    if (
+        section is None
+        or len(target_segments) < 2
+        or target_segments[-1][0] != "paragraph"
+        or _normalized_label_key(target_segments[-1][1]) != "1"
+    ):
+        return None
+    parent_segments = target_segments[:-1]
+    normalized_parent = _normalized_subsection_segments(parent_segments)
+    matching = [
+        (index, paragraph)
+        for index, paragraph in enumerate(section.paragraphs)
+        if paragraph.source_parent_path
+        and _normalized_subsection_segments(paragraph.source_parent_path)
+        == normalized_parent
+    ]
+    if not matching:
+        return None
+    direct = [
+        (index, paragraph)
+        for index, paragraph in matching
+        if paragraph.indent_depth == len(parent_segments)
+        and _leading_structural_marker_label(paragraph.text) is None
+    ]
+    if not direct or not direct[0][1].text.strip():
+        return None
+    first_index = direct[0][0]
+    next_direct_index = next(
+        (index for index, _paragraph in direct[1:]),
+        len(section.paragraphs),
+    )
+    span_paragraphs = section.paragraphs[first_index:next_direct_index]
+    if not span_paragraphs or any(
+        _normalized_subsection_segments(paragraph.source_parent_path)
+        != normalized_parent
+        for paragraph in span_paragraphs
+    ):
+        return None
+    nested_markers = tuple(
+        marker
+        for paragraph in span_paragraphs[1:]
+        if (marker := _leading_structural_marker_label(paragraph.text)) is not None
+    )
+    if not nested_markers or _normalized_label_key(nested_markers[0]) != "1":
+        return None
+    text = _normalize_text(" ".join(paragraph.text for paragraph in span_paragraphs))
+    if not text or section.statutory_text.count(text) != 1:
+        return None
+    span_start = section.statutory_text.find(text)
+    span_end = span_start + len(text)
+    covered: list[tuple[tuple[str, str], ...]] = []
+    for node in split_statutory_subsections(section)[0]:
+        node_segments = _subsection_segments(node.address)
+        if not _subsection_segments_prefix(node_segments, parent_segments):
+            continue
+        if len(node_segments) <= len(parent_segments):
+            continue
+        node_start = section.statutory_text.find(
+            node.text[: min(60, len(node.text))], span_start, span_end
+        )
+        if node_start >= span_start and node_start < span_end:
+            covered.append(node_segments)
+    return _SourceParentPathResolution(
+        text=text,
+        resolved_segments=target_segments,
+        source_parent_path=span_paragraphs[0].source_parent_path,
+        # The paragraph marker is the legal target's own payload marker, not a
+        # transport wrapper for the omitted subsection heading.
+        marker_visible=True,
+        covered_segments=tuple(dict.fromkeys(covered)),
+    )
+
+
 def _locate_subsection_text_resolved(
     section: UscSection | None, address: LegalAddress
 ) -> _ResolvedSubsectionNode | None:
@@ -2651,10 +2976,30 @@ def _locate_subsection_text_resolved(
     if not target_segments:
         return None
     nodes, _findings = split_statutory_subsections(section)
+    implicit_paragraph = _source_parent_path_implicit_paragraph_resolution(
+        section, target_segments
+    )
+    if implicit_paragraph is not None:
+        return _ResolvedSubsectionNode(
+            text=implicit_paragraph.text,
+            resolved_segments=implicit_paragraph.resolved_segments,
+            recovery_rule_id=(
+                US_DRY_RUN_RECOVERED_PARAGRAPH_TARGET_VIA_SOURCE_PARENT_PATH_RULE_ID
+            ),
+        )
     for node in nodes:
         node_segments = _subsection_segments(node.address)
         if node_segments == target_segments:
             return _ResolvedSubsectionNode(text=node.text, resolved_segments=node_segments)
+    source_parent = _source_parent_path_resolution(section, target_segments)
+    if source_parent is not None:
+        return _ResolvedSubsectionNode(
+            text=source_parent.text,
+            resolved_segments=source_parent.resolved_segments,
+            recovery_rule_id=(
+                US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_SOURCE_PARENT_PATH_RULE_ID
+            ),
+        )
     # The lowerer canonicalizes labels, while the source tree preserves the
     # publisher's marker case.  Admit one exact structural path whose labels
     # differ only under the shared identity normalizer; duplicate normalized
@@ -3722,6 +4067,8 @@ class USDryRunStructuralProjection:
     target_address: str
     preserved_prefix: str
     payload_marker: str
+    mode: str = "run_in_parent_marker"
+    source_parent_path: tuple[tuple[str, str], ...] = ()
     family: str = "structural_projection"
     rule_id: str = US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID
 
@@ -3732,6 +4079,8 @@ class USDryRunStructuralProjection:
             "target_address": self.target_address,
             "preserved_prefix": self.preserved_prefix,
             "payload_marker": self.payload_marker,
+            "mode": self.mode,
+            "source_parent_path": [[k, v] for k, v in self.source_parent_path],
             "family": self.family,
         }
 
@@ -4764,6 +5113,74 @@ def _leading_structural_marker_label(text: str) -> str | None:
     return match.group("label") if match is not None else None
 
 
+@dataclass(frozen=True, slots=True)
+class _SourceParentPayloadProjection:
+    """Typed root-marker projection for an unmarked source-parent span."""
+
+    text: str
+    payload_marker: str
+    source_parent_path: tuple[tuple[str, str], ...]
+
+
+def _project_source_parent_payload_marker(
+    payload: IRNode,
+    payload_text: str,
+    *,
+    source_section: UscSection | None,
+    target_segments: tuple[tuple[str, str], ...],
+) -> _SourceParentPayloadProjection | None:
+    """Strip one typed parent marker absent from a publisher-owned body span.
+
+    The target path and payload root kind/label are typed witnesses.  The marker
+    regex only identifies the payload's already-owned leading transport token; it
+    never chooses a target or infers a legal action from prose.  A visible source
+    marker, an unmatched payload root, an empty body, or an ambiguous source span
+    leaves the payload unchanged.
+    """
+
+    if not target_segments or payload is None:
+        return None
+    source_parent = _source_parent_path_resolution(source_section, target_segments)
+    if source_parent is None or source_parent.marker_visible:
+        return None
+    expected_kind = next(
+        (
+            candidate
+            for candidate in _TYPED_PAYLOAD_INDEX_KINDS
+            if candidate.value == target_segments[-1][0]
+        ),
+        None,
+    )
+    # USLM ``quotedContent`` is sometimes lowered as a typed ``content`` carrier
+    # with no root label; the operation's typed target supplies the missing root
+    # identity, while the marker below remains a bounded payload witness.  Do not
+    # admit any other unlabelled/dynamic carrier.
+    content_wrapper = payload.kind is IRNodeKind.CONTENT and not payload.label
+    if expected_kind is None or (payload.kind is not expected_kind and not content_wrapper):
+        return None
+    target_label = target_segments[-1][1]
+    if payload.label and _normalized_label_key(payload.label) != _normalized_label_key(
+        target_label
+    ):
+        return None
+    leading = payload_text.lstrip()
+    marker_match = _LEADING_STRUCTURAL_MARKER_RE.match(leading)
+    if marker_match is None:
+        return None
+    if _normalized_label_key(marker_match.group("label")) != _normalized_label_key(
+        target_label
+    ):
+        return None
+    projected = leading[marker_match.end() :].lstrip()
+    if not projected:
+        return None
+    return _SourceParentPayloadProjection(
+        text=projected,
+        payload_marker=marker_match.group(0).strip(),
+        source_parent_path=source_parent.source_parent_path,
+    )
+
+
 def _preserve_run_in_parent_marker(
     node_text: str,
     payload_text: str,
@@ -5711,9 +6128,19 @@ def _running_node_text(
     emission, family ``target_resolution_recovery``).
     """
     segments = _subsection_segments(address)
+    implicit_resolution = _source_parent_path_implicit_paragraph_resolution(
+        before_section, segments
+    )
     case_recovery_emitted = False
     if node_overrides is not None:
-        override_key = _node_override_key(node_overrides, segments)
+        # A publisher's omitted paragraph body may have a stale exact-key
+        # override for only its numbered child marker. Prefer the typed
+        # source-parent span before consulting that partial key.
+        override_key = (
+            None
+            if implicit_resolution is not None
+            else _node_override_key(node_overrides, segments)
+        )
     else:
         override_key = None
     if node_overrides is not None and override_key is not None:
@@ -5773,11 +6200,11 @@ def _running_node_text(
         # path may have seeded the override under the resolved (full) segments
         # key. Use that live text when present (the pristine before-edition span
         # would be stale in the running composition).
-        if (
-            node_overrides is not None
-        ):
-            resolved_key = _node_override_key(
-                node_overrides, resolved.resolved_segments
+        if node_overrides is not None:
+            resolved_key = (
+                None
+                if implicit_resolution is not None
+                else _node_override_key(node_overrides, resolved.resolved_segments)
             )
             candidate = (
                 node_overrides[resolved_key] if resolved_key is not None else None
@@ -5806,6 +6233,9 @@ def _running_subtree_text(
     currently indexed under it.
     """
     segments = _subsection_segments(address)
+    implicit_resolution = _source_parent_path_implicit_paragraph_resolution(
+        before_section, segments
+    )
     if not segments:
         return _running_node_text(
             before_section,
@@ -5819,7 +6249,13 @@ def _running_subtree_text(
     own_segments = segments
     case_recovery_emitted = False
     if node_overrides is not None:
-        own_key = _node_override_key(node_overrides, segments)
+        # Do not let a partial exact-key child override hide the broader,
+        # typed source-parent span recovered for an omitted paragraph body.
+        own_key = (
+            None
+            if implicit_resolution is not None
+            else _node_override_key(node_overrides, segments)
+        )
         if own_key is not None:
             own = node_overrides[own_key]
             own_segments = own_key
@@ -5857,8 +6293,12 @@ def _running_subtree_text(
                 if (
                     node_overrides is not None
                 ):
-                    resolved_key = _node_override_key(
-                        node_overrides, resolved.resolved_segments
+                    resolved_key = (
+                        None
+                        if implicit_resolution is not None
+                        else _node_override_key(
+                            node_overrides, resolved.resolved_segments
+                        )
                     )
                     candidate = (
                         node_overrides[resolved_key]
@@ -7802,14 +8242,35 @@ def _materialize_one(
         # anchor (not the target) names the node to position against. Gated on the
         # anchor being a SUB-SECTION node so an add-at-end op (anchored at the whole
         # section) still takes the append-at-section-end path below.
-        payload_text = operation.payload.text if operation.payload is not None else ""
-        if not payload_text:
+        payload = operation.payload
+        payload_text = payload.text if payload is not None else ""
+        if payload is None or not payload_text:
             return USDryRunRefusal(
                 op_id=op_id,
                 rule_id=US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
                 message=f"insert-node-after op ({str(operation.anchor)}) has no payload",
                 target_address=str(operation.anchor),
             )
+        source_parent_projection = _project_source_parent_payload_marker(
+            payload,
+            payload_text,
+            source_section=before_section,
+            target_segments=_subsection_segments(operation.target),
+        )
+        if source_parent_projection is not None:
+            payload_text = source_parent_projection.text
+            if structural_projections is not None:
+                structural_projections.append(
+                    USDryRunStructuralProjection(
+                        op_id=op_id,
+                        target_address=str(operation.target),
+                        preserved_prefix="",
+                        payload_marker=source_parent_projection.payload_marker,
+                        mode="source_parent_path_body_projection",
+                        source_parent_path=source_parent_projection.source_parent_path,
+                        rule_id=US_DRY_RUN_SOURCE_PARENT_PATH_BODY_PROJECTION_RULE_ID,
+                    )
+                )
         # Resolve against the RUNNING anchor subtree (via node_overrides) so an append
         # that follows an earlier text patch on the SAME node splices onto the text
         # that patch produced.  We use the full subtree (parent + descendants) because
@@ -7968,19 +8429,41 @@ def _materialize_one(
                     # the newly appended payload under the anchor's known level.
                     # This keeps later renumber/repeal targets bound to the source
                     # tree rather than to a lossy re-parse of the mutated text.
-                    _index_node_text(
-                        payload_text,
-                        anchor_index_segments,
-                        node_overrides,
-                        as_root=False,
-                    )
+                    if source_parent_projection is not None:
+                        projected_payload = _dc_replace(
+                            payload,
+                            text=payload_text,
+                        )
+                        _index_typed_payload_nodes(
+                            projected_payload,
+                            anchor_index_segments,
+                            node_overrides,
+                        )
+                    else:
+                        _index_node_text(
+                            payload_text,
+                            anchor_index_segments,
+                            node_overrides,
+                            as_root=False,
+                        )
                 else:
-                    _index_node_text(
-                        payload_text,
-                        anchor_index_segments[:-1],
-                        node_overrides,
-                        as_root=False,
-                    )
+                    if source_parent_projection is not None:
+                        projected_payload = _dc_replace(
+                            payload,
+                            text=payload_text,
+                        )
+                        _index_typed_payload_nodes(
+                            projected_payload,
+                            _subsection_segments(operation.target),
+                            node_overrides,
+                        )
+                    else:
+                        _index_node_text(
+                            payload_text,
+                            anchor_index_segments[:-1],
+                            node_overrides,
+                            as_root=False,
+                        )
             _refresh_ancestor_overrides(
                 node_overrides,
                 anchor_index_segments,
@@ -8149,6 +8632,7 @@ def _materialize_one(
                     target_address=str(operation.target),
                 )
             payload_text = payload.text
+            source_parent_projection: _SourceParentPayloadProjection | None = None
             # Resolve against the RUNNING target. A structural REPLACE owns the
             # complete named unit, including its descendants: ``striking subsection
             # (b) and inserting the following`` replaces the old ``(b)`` subtree,
@@ -8164,11 +8648,18 @@ def _materialize_one(
                     operation.target,
                     before_text,
                     node_overrides,
+                    op_id=op_id,
+                    recoveries=recoveries,
                     include_unlabeled_tail_descendants=True,
                 )
             else:
                 node_text = _running_node_text(
-                    before_section, operation.target, before_text, node_overrides
+                    before_section,
+                    operation.target,
+                    before_text,
+                    node_overrides,
+                    op_id=op_id,
+                    recoveries=recoveries,
                 )
             if node_text is None:
                 # We could not locate the targeted node in the running section (the
@@ -8194,6 +8685,30 @@ def _materialize_one(
                 # stale descendant overrides before indexing the new payload so a
                 # later sibling op cannot re-admit children from the before edition.
                 new_node_text = payload_text
+                source_parent_projection = _project_source_parent_payload_marker(
+                    payload,
+                    new_node_text,
+                    source_section=before_section,
+                    target_segments=_subsection_segments(operation.target),
+                )
+                if source_parent_projection is not None:
+                    new_node_text = source_parent_projection.text
+                    if structural_projections is not None:
+                        structural_projections.append(
+                            USDryRunStructuralProjection(
+                                op_id=op_id,
+                                target_address=str(operation.target),
+                                preserved_prefix="",
+                                payload_marker=source_parent_projection.payload_marker,
+                                mode="source_parent_path_body_projection",
+                                source_parent_path=(
+                                    source_parent_projection.source_parent_path
+                                ),
+                                rule_id=(
+                                    US_DRY_RUN_SOURCE_PARENT_PATH_BODY_PROJECTION_RULE_ID
+                                ),
+                            )
+                        )
                 preserved = _preserve_run_in_parent_marker(
                     node_text,
                     new_node_text,
@@ -8223,13 +8738,34 @@ def _materialize_one(
                     or target_segments
                 )
                 if action is StructuralAction.REPLACE:
+                    implicit_resolution = _source_parent_path_implicit_paragraph_resolution(
+                        before_section,
+                        target_segments,
+                    )
+                    if implicit_resolution is not None:
+                        # The publisher split the recovered paragraph's body and
+                        # its numbered children into sibling keys.  The typed
+                        # recovered span owns those exact keys; retire only them
+                        # before indexing the replacement, never adjacent nodes.
+                        for covered_segments in implicit_resolution.covered_segments:
+                            covered_key = _node_override_key(
+                                node_overrides, covered_segments
+                            )
+                            if covered_key is not None:
+                                del node_overrides[covered_key]
                     for key in list(node_overrides):
                         if _subsection_segments_prefix(key, target_index_segments):
                             del node_overrides[key]
                 indexed_root = None
                 if action is StructuralAction.REPLACE:
+                    payload_for_index = payload
+                    if source_parent_projection is not None:
+                        payload_for_index = _dc_replace(
+                            payload,
+                            text=new_node_text,
+                        )
                     indexed_root = _index_typed_payload_nodes(
-                        payload,
+                        payload_for_index,
                         target_index_segments,
                         node_overrides,
                     )
@@ -8563,6 +9099,104 @@ def _materialize_one(
             return _refuse_absent_text_target(
                 operation, absent_kind="redesignate-from node", absent_text=f"({from_label})"
             )
+        source_parent = _source_parent_path_resolution(
+            before_section,
+            target_segments,
+        )
+        if source_parent is not None and not source_parent.marker_visible:
+            # The source heading path owns the node identity, but the annual
+            # publisher omitted the parent's leading marker from the statutory
+            # body.  There is no safe surface token to relabel: preserve the
+            # source-faithful text and carry only the typed identity migration.
+            materialized = before_text
+            if node_overrides is None:
+                if migration_observations is not None:
+                    migration_observations.append(
+                        USDryRunMigrationObservation(
+                            op_id=op_id,
+                            from_address=str(operation.target),
+                            to_address=str(operation.destination),
+                            state="materialized",
+                            rule_id=(
+                                US_DRY_RUN_RENUMBER_SOURCE_PARENT_PATH_IDENTITY_REKEY_RULE_ID
+                            ),
+                        )
+                    )
+                return (materialized, "", "")
+
+            target_index_segments = (
+                resolved.resolved_segments
+                if resolved is not None
+                else (_node_override_key(node_overrides, target_segments) or target_segments)
+            )
+            source_subtree_overrides = {
+                key[len(target_index_segments) :]: value
+                for key, value in node_overrides.items()
+                if _subsection_segments_prefix(key, target_index_segments)
+            }
+            destination_occupied = any(
+                _subsection_segments_prefix(key, destination_segments)
+                and not _subsection_segments_prefix(key, target_index_segments)
+                for key in node_overrides
+            )
+            if destination_occupied and pending_rekeys is not None:
+                pending_rekeys.append(
+                    _PendingNodeRekey(
+                        op_id=op_id,
+                        from_address=str(operation.target),
+                        to_address=str(operation.destination),
+                        destination_segments=destination_segments,
+                        node_text=node_text,
+                    )
+                )
+                if migration_observations is not None:
+                    migration_observations.append(
+                        USDryRunMigrationObservation(
+                            op_id=op_id,
+                            from_address=str(operation.target),
+                            to_address=str(operation.destination),
+                            state="pending",
+                            rule_id=(
+                                US_DRY_RUN_RENUMBER_SOURCE_PARENT_PATH_IDENTITY_REKEY_RULE_ID
+                            ),
+                        )
+                    )
+            for key in tuple(node_overrides):
+                if _subsection_segments_prefix(key, target_index_segments):
+                    del node_overrides[key]
+            if rekey_destination and not destination_occupied:
+                node_overrides[destination_segments] = _normalize_text(node_text)
+                for relative, value in source_subtree_overrides.items():
+                    if relative:
+                        node_overrides[destination_segments + relative] = value
+                _refresh_sibling_overrides(
+                    node_overrides,
+                    destination_segments,
+                    running=materialized,
+                )
+            if (
+                not destination_occupied
+                and migration_observations is not None
+            ):
+                migration_observations.append(
+                    USDryRunMigrationObservation(
+                        op_id=op_id,
+                        from_address=str(operation.target),
+                        to_address=str(operation.destination),
+                        state="materialized",
+                        rule_id=(
+                            US_DRY_RUN_RENUMBER_SOURCE_PARENT_PATH_IDENTITY_REKEY_RULE_ID
+                        ),
+                    )
+                )
+            if pending_rekeys is not None:
+                _activate_pending_node_rekeys(
+                    node_overrides,
+                    pending_rekeys,
+                    running=materialized,
+                    observations=migration_observations,
+                )
+            return (materialized, "", "")
         source_label = _leading_structural_marker_label(node_text)
         projected = _project_renumbered_node_markers(
             node_text,
@@ -9828,6 +10462,35 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_typed_child_codified_reference_projection(
+            materialized=materialized,
+            oracle=oracle_text,
+            operations=operations,
+        ):
+            # The typed paragraph payload carries enacted Act-relative section
+            # labels and its source catchline; the annual-edition body projects
+            # those labels to codified USC references and omits the catchline.
+            # Preserve the source-faithful materialization and classify only this
+            # exact oracle-side projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=(
+                        US_DRY_RUN_RESIDUAL_ORACLE_TYPED_CHILD_CODIFIED_REFERENCE_PROJECTION_RULE_ID
+                    ),
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,

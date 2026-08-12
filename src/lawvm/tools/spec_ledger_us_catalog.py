@@ -141,6 +141,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "token prepended by LawVM during lowering so the replacement is a complete "
         "structural unit."
     ),
+    "us_amend_to_read_typed_child_scope": (
+        "When an amend-to-read chapeau names Paragraph (N) under a subsection but "
+        "its USC reference stops at that subsection, a single matching typed "
+        "quotedContent paragraph child refines the operation target to paragraph N; "
+        "unmatched surface labels remain unresolved."
+    ),
     "us_amend_strike_insert_tail": (
         "An open-ended 'striking <anchor> and all that follows and inserting <text>' "
         "instruction deletes from the anchor through the end of the target node and "
@@ -1211,6 +1217,19 @@ _US_RULE_SPECS: Dict[str, str] = {
         "marker path is projected by rebuilding only that typed marker run; the "
         "migration remains explicit and no surrounding prose is reinterpreted."
     ),
+    "us_dry_run_renumber_source_parent_path_identity_rekey": (
+        "When a typed source_parent_path owns a redesignated node whose leading "
+        "marker is absent from the statutory body, RENUMBER preserves the body "
+        "surface and carries a typed identity rekey (pending when the destination "
+        "is occupied) instead of inventing or globally replacing a marker."
+    ),
+    "us_dry_run_source_parent_path_body_projection": (
+        "When a typed subsection payload repeats a parent marker that the witnessed "
+        "source_parent_path span omits, the materializer strips only that root marker "
+        "from the section-text projection, retains the typed payload and children, "
+        "and emits a projection observation; visible or ambiguous markers are left "
+        "unchanged."
+    ),
     "us_dry_run_residual_heading_not_section_representable": (
         "A heading-only source mutation is not representable by the section-body "
         "materializer; the dry-run preserves the body and emits a typed residual "
@@ -1307,6 +1326,19 @@ _US_RULE_SPECS: Dict[str, str] = {
         " Resolve only the unique ordered same-parent source path; duplicate children"
         " remain unresolved rather than widening the citation scope."
     ),
+    "us_dry_run_recovered_subsection_target_via_source_parent_path": (
+        "A publisher-owned subsection or paragraph heading may be carried only on"
+        " typed source_parent_path metadata while its body paragraphs omit the parent"
+        " marker. Resolve the requested path only when those metadata-bearing paragraphs"
+        " form one unique contiguous source span; otherwise retain the source-footing"
+        " residual rather than joining or guessing from prose."
+    ),
+    "us_dry_run_recovered_paragraph_target_via_source_parent_path": (
+        "When a typed subsection parent carries an unmarked paragraph body followed"
+        " by numbered child markers, only the uniquely witnessed first paragraph"
+        " span may be recovered for a typed paragraph (1) target; adjacent source"
+        " units remain untouched."
+    ),
     "us_dry_run_recovered_text_anchor_article_variant": (
         "A text op whose exact quoted match_text is absent from the located target node "
         "may recover only the witnessed 'a State'/'the State' article variant when the "
@@ -1373,6 +1405,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "and an Act-relative reference, while the OLRC after-edition drops the "
         "catchline and rekeys that reference; preserve both source pieces and type "
         "only the complete oracle projection as oracle_suspect."
+    ),
+    "us_dry_run_residual_oracle_typed_child_codified_reference_projection": (
+        "Contradiction: a typed paragraph amend-to-read payload carries enacted "
+        "Act-relative section labels and its source catchline, while the annual "
+        "USC body projects the same ordinal references to codified labels and "
+        "omits that catchline.  Admit only the exact full-text projection as "
+        "oracle_suspect; preserve the enacted payload in replay."
     ),
     "us_dry_run_section_catchline_body_projection": (
         "A flattened whole-section payload may carry its enacted section catchline "
@@ -2288,6 +2327,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert_unquoted_reference": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_contextual_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_reconstituted_target_label": US_CONFIDENCE_HEURISTIC,
+    "us_amend_to_read_typed_child_scope": US_CONFIDENCE_CERTAIN,
     "us_amend_strike_insert_tail": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_tail_punctuation_word": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_through_tail": US_CONFIDENCE_HEURISTIC,
@@ -2391,6 +2431,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_section_renumber_vacated_destination": US_CONFIDENCE_CERTAIN,
     "us_dry_run_preserved_run_in_parent_marker": US_CONFIDENCE_CERTAIN,
     "us_dry_run_renumber_run_in_marker_projection": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_renumber_source_parent_path_identity_rekey": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_source_parent_path_body_projection": US_CONFIDENCE_CERTAIN,
     "us_dry_run_residual_heading_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_duplicate_section_label": US_CONFIDENCE_CERTAIN,
     "us_amend_insert_punct_word_anchor": US_CONFIDENCE_HEURISTIC,
@@ -2439,6 +2481,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_residual_oracle_cross_reference_rekey": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_act_section_reference_rekey": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_act_section_insert_catchline_rekey": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_typed_child_codified_reference_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_section_catchline_body_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_citation_suffix_cleanup": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_subsection_heading_projection": US_CONFIDENCE_HEURISTIC,
@@ -2450,6 +2493,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_target_recovery_duplicate_observation": US_CONFIDENCE_CERTAIN,
     "us_dry_run_recovered_subsection_target_via_case_normalized_label": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_subsection_target_via_intervening_source_container": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_recovered_subsection_target_via_source_parent_path": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_recovered_paragraph_target_via_source_parent_path": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_text_anchor_article_variant": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_deferred_amend_to_read": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_unrecognized_redesignate_shape": US_CONFIDENCE_HEURISTIC,

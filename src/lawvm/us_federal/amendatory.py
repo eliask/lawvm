@@ -180,6 +180,14 @@ RULE_AMEND_TO_READ_SOURCE_CATCHLINE = "us_amend_to_read_source_catchline_project
 RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX = (
     "us_amend_to_read_quoted_target_prefix"
 )
+# A chapeau may name a paragraph by its Act-relative structural description
+# (``Paragraph (1) ... of section 464z-3(h) ... is amended``) while the USC ref
+# stops at the enclosing subsection.  When the quotedContent carrier exposes
+# exactly that paragraph as a typed child, refine the target before lowering;
+# the payload child and the unquoted chapeau are the proof, never a marker scan.
+RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE = (
+    "us_amend_to_read_typed_child_scope"
+)
 # A source chapeau may identify a codified section by its Act-relative label
 # (``Section 6 of such Act (50 U.S.C. 98e)``).  The mapping is evidence for a
 # comparison-only codification projection; it never rewrites an inserted payload
@@ -4239,6 +4247,90 @@ def _quoted_content_node(elem: ET.Element) -> IRNode | None:
                 )
             return IRNode(kind=IRNodeKind.CONTENT, text=text, children=children)
     return None
+
+
+_AMEND_TO_READ_TYPED_CHILD_SCOPE_RE = compile_classifier_regex(
+    r"\bparagraph\s+\((?P<child>[0-9A-Za-z]{1,20})\)"
+    # Parenthetical source descriptors (for example ``(beginning with ... )``)
+    # may contain nested enumerators.  The bounded gap is routing only; the
+    # typed payload child and the resolved USC parent below provide authority.
+    r"[^;]{0,260}?\bof\s+section\s+"
+    r"(?P<act_section>[0-9A-Za-z\-‐‑–]{1,40})"
+    r"(?P<parent>\s*\([0-9A-Za-z]{1,20}\))"
+    # A codified citation may follow the parent marker before the operative
+    # ``is amended`` verb; keep that bounded routing gap outside the capture.
+    r"(?=[^;]{0,180}\bis\s+amended\b)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.amend_to_read_typed_child_scope",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _AmendToReadTypedChildScope:
+    """Typed child scope proved by an amend-to-read chapeau and payload."""
+
+    child_kind: str
+    child_label: str
+    parent_label: str
+    act_section: str
+
+
+def _amend_to_read_typed_child_scope(
+    address: LegalAddress,
+    *,
+    source_unit: ET.Element | None,
+    raw_text: str,
+    payload_node: IRNode | None,
+) -> tuple[LegalAddress, _AmendToReadTypedChildScope | None]:
+    """Refine a subsection target to one typed paragraph child when proved.
+
+    Some Public Law XML names a paragraph in the operative chapeau but exposes
+    only the enclosing subsection in its USC ``ref`` (PL 117-104 §2 is the
+    witness).  The refinement is admitted only when all three owned carriers
+    agree: the unquoted chapeau has the bounded ``Paragraph (N) ... of section
+    X(P)`` grammar, the resolved address ends at that same subsection ``P``, and
+    ``quotedContent`` exposes one labelled paragraph ``N`` whose own marker
+    agrees.  A surface ``(N)`` without the typed payload remains untouched.
+    """
+
+    if (
+        source_unit is None
+        or payload_node is None
+        or len(payload_node.children) != 1
+        or not address.path
+    ):
+        return address, None
+    # This helper is called before the family dispatch, so exclude any quoted
+    # operand text from the routing grammar.  The source boundary is typed by
+    # the parsed XML container, not by a later scan of the replacement body.
+    unquoted = _unquoted_instruction_text(source_unit, raw_text)
+    match = _AMEND_TO_READ_TYPED_CHILD_SCOPE_RE.search(unquoted)
+    if match is None or re.search(r"\bis\s+amended\b", unquoted[match.end() :], re.IGNORECASE) is None:
+        return address, None
+    child = payload_node.children[0]
+    if (
+        child.kind is not IRNodeKind.PARAGRAPH
+        or not child.label
+        or child.label.casefold() != match.group("child").casefold()
+        or _leading_payload_label(child.text or "")
+        != child.label
+    ):
+        return address, None
+    parent_labels = _SEGMENT_RE.findall(match.group("parent"))
+    if len(parent_labels) != 1:
+        return address, None
+    parent_label = parent_labels[0]
+    if address.path[-1] != ("subsection", parent_label):
+        return address, None
+    refined = LegalAddress(
+        path=(*address.path, ("paragraph", child.label))
+    )
+    return refined, _AmendToReadTypedChildScope(
+        child_kind="paragraph",
+        child_label=child.label,
+        parent_label=parent_label,
+        act_section=match.group("act_section"),
+    )
 
 
 def _structural_amend_as_follows_witness(
@@ -11380,6 +11472,7 @@ def _lower_instruction(
         instruction_id=instruction_id,
         statute_id=statute_id,
     )
+    amend_to_read_typed_child_scope: _AmendToReadTypedChildScope | None = None
     if address is not None:
         # A nested leaf may inherit the enclosing section from a sibling/ref
         # lane while the intermediate chapeau owns the child scope (for example,
@@ -11394,6 +11487,15 @@ def _lower_instruction(
                 address, _ = _refine_with_explicit_subunit_scope(
                     address, scope_candidate
                 )
+        if set(actions) == {"amend"}:
+            address, amend_to_read_typed_child_scope = (
+                _amend_to_read_typed_child_scope(
+                    address,
+                    source_unit=source_unit,
+                    raw_text=raw_text,
+                    payload_node=payload_node,
+                )
+            )
     raw_scope_prefix = (
         re.split(r'["“]', target_scope_text, maxsplit=1)[0]
         if target_scope_text
@@ -15384,6 +15486,11 @@ def _lower_instruction(
                 extra_provenance_tags=(
                     *amend_to_read_classifier_provenance,
                     *(
+                        (RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE,)
+                        if amend_to_read_typed_child_scope is not None
+                        else ()
+                    ),
+                    *(
                         (RULE_AMEND_TO_READ_SOURCE_CATCHLINE,)
                         if projected_source_catchline
                         else ()
@@ -15396,6 +15503,13 @@ def _lower_instruction(
                 ),
             )
             witness_rule_id = replacement_rule_id
+            if amend_to_read_typed_child_scope is not None and finding is None:
+                finding = _finding(
+                    RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE,
+                    "refined the enclosing subsection target to the one typed "
+                    "paragraph named by the unquoted chapeau and carried by "
+                    "quotedContent",
+                )
             if normalized_structural_quotes and finding is None:
                 finding = _finding(
                     STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID,

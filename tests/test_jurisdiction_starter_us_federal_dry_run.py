@@ -94,6 +94,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_TYPED_CHILD_CODIFIED_REFERENCE_PROJECTION_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
@@ -117,12 +118,16 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_SECTION_CATCHLINE_BODY_PROJECTION_RULE_ID,
     US_DRY_RUN_PRESERVED_RUN_IN_PARENT_MARKER_RULE_ID,
     US_DRY_RUN_RENUMBER_RUN_IN_MARKER_PROJECTION_RULE_ID,
+    US_DRY_RUN_RENUMBER_SOURCE_PARENT_PATH_IDENTITY_REKEY_RULE_ID,
+    US_DRY_RUN_SOURCE_PARENT_PATH_BODY_PROJECTION_RULE_ID,
+    US_DRY_RUN_RENUMBER_PENDING_DESTINATION_ACTIVATED_RULE_ID,
     US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID,
     US_DRY_RUN_SECTION_AGREES_RULE_ID,
     US_DRY_RUN_TARGET_RECOVERY_DUPLICATE_OBSERVATION_RULE_ID,
     US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID,
     US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID,
     US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID,
+    US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_SOURCE_PARENT_PATH_RULE_ID,
     US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID,
     US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID,
     US_DRY_RUN_IDEMPOTENT_TEXT_INSERT_ALREADY_PRESENT_RULE_ID,
@@ -1774,6 +1779,338 @@ def _intervening_source_container_section(*, duplicate_child: bool = False) -> U
         repealed=False,
         paragraphs=tuple(paragraphs),
     )
+
+
+def _source_parent_path_section() -> UscSection:
+    """Publisher-heading witness with unmarked ``h/j/k/m`` body carriers."""
+    paragraphs = (
+        UscStatutoryParagraph(
+            1,
+            "statutory-body-1em",
+            "(1) old h child.",
+            source_parent_path=(("subsection", "h"),),
+        ),
+        UscStatutoryParagraph(
+            1,
+            "statutory-body-1em",
+            "(2) old h second.",
+            source_parent_path=(("subsection", "h"),),
+        ),
+        UscStatutoryParagraph(
+            1,
+            "statutory-body-1em",
+            "(1) old j child.",
+            source_parent_path=(("subsection", "j"),),
+        ),
+        UscStatutoryParagraph(
+            0,
+            "statutory-body",
+            "For purposes of this subsection, old k body.",
+            source_parent_path=(("subsection", "k"),),
+        ),
+        UscStatutoryParagraph(
+            0,
+            "statutory-body",
+            "For purposes of this subsection, old m body.",
+            source_parent_path=(("subsection", "m"),),
+        ),
+    )
+    return UscSection(
+        title=42,
+        section="247d-test",
+        heading="",
+        address=LegalAddress(
+            path=(("title", "42"), ("section", "247d-test"))
+        ),
+        statutory_text=" ".join(paragraph.text for paragraph in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+
+
+def test_source_parent_path_recovers_unmarked_subsection_replace_and_projects_root_marker() -> None:
+    section = _source_parent_path_section()
+    recoveries: list[USDryRunTargetRecovery] = []
+    projections = []
+    operation = LegalOperation(
+        op_id="source-parent-h-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("title", "42"),
+                ("section", "247d-test"),
+                ("subsection", "h"),
+            )
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="h",
+            text="(h) (1) new h child. (2) new h second.",
+        ),
+    )
+    outcome = _materialize_one(
+        operation,
+        section.statutory_text,
+        before_section=section,
+        recoveries=recoveries,
+        structural_projections=projections,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "(h)" not in materialized
+    assert "(1) new h child. (2) new h second." in materialized
+    assert {
+        recovery.rule_id for recovery in recoveries
+    } == {US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_SOURCE_PARENT_PATH_RULE_ID}
+    assert len(projections) == 1
+    assert projections[0].rule_id == US_DRY_RUN_SOURCE_PARENT_PATH_BODY_PROJECTION_RULE_ID
+    assert projections[0].mode == "source_parent_path_body_projection"
+    assert projections[0].source_parent_path == (("subsection", "h"),)
+
+
+def test_source_parent_path_identity_renumber_carries_occupied_crosswalk_then_inserts_new_markerless_body() -> None:
+    section = _source_parent_path_section()
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    pending_rekeys = []
+    migrations = []
+
+    def subsection_address(label: str) -> LegalAddress:
+        return LegalAddress(
+            path=(
+                ("title", "42"),
+                ("section", "247d-test"),
+                ("subsection", label),
+            )
+        )
+
+    def renumber(op_id: str, source: str, destination: str) -> None:
+        nonlocal node_overrides
+        outcome = _materialize_one(
+            LegalOperation(
+                op_id=op_id,
+                sequence=len(migrations) + 1,
+                action=StructuralAction.RENUMBER,
+                target=subsection_address(source),
+                destination=subsection_address(destination),
+            ),
+            section.statutory_text,
+            before_section=section,
+            node_overrides=node_overrides,
+            pending_rekeys=pending_rekeys,
+            migration_observations=migrations,
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        running, signal_rule_id, disposition = outcome
+        assert running == section.statutory_text
+        assert signal_rule_id == ""
+        assert disposition == ""
+
+    # k -> m is identity-only and m is occupied; m -> o frees the destination,
+    # after which the pending k identity activates without changing body text.
+    renumber("source-parent-k-to-m", "k", "m")
+    renumber("source-parent-m-to-o", "m", "o")
+    assert not pending_rekeys
+    assert [observation.state for observation in migrations] == [
+        "pending",
+        "materialized",
+        "activated",
+    ]
+    assert {
+        observation.rule_id for observation in migrations
+    } == {
+        US_DRY_RUN_RENUMBER_SOURCE_PARENT_PATH_IDENTITY_REKEY_RULE_ID,
+        US_DRY_RUN_RENUMBER_PENDING_DESTINATION_ACTIVATED_RULE_ID,
+    }
+
+    insert = LegalOperation(
+        op_id="source-parent-new-k-after-j",
+        sequence=3,
+        action=StructuralAction.INSERT,
+        target=subsection_address("k"),
+        anchor=subsection_address("j"),
+        witness_rule_id=RULE_INSERT_NODE_AFTER,
+        payload=IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="k",
+            text="(k) (1) newly inserted k body.",
+        ),
+    )
+    projections = []
+    outcome = _materialize_one(
+        insert,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+        structural_projections=projections,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert "(k) (1) newly inserted k body." not in materialized
+    assert "(1) newly inserted k body." in materialized
+    assert materialized.index("(1) newly inserted k body.") > materialized.index(
+        "(1) old j child."
+    )
+    assert projections[0].rule_id == US_DRY_RUN_SOURCE_PARENT_PATH_BODY_PROJECTION_RULE_ID
+
+
+def test_source_parent_path_recovery_refuses_noncontiguous_metadata_span() -> None:
+    paragraphs = (
+        UscStatutoryParagraph(
+            1,
+            "statutory-body-1em",
+            "first h body",
+            source_parent_path=(("subsection", "h"),),
+        ),
+        UscStatutoryParagraph(
+            1,
+            "statutory-body-1em",
+            "j body",
+            source_parent_path=(("subsection", "j"),),
+        ),
+        UscStatutoryParagraph(
+            1,
+            "statutory-body-1em",
+            "second h body",
+            source_parent_path=(("subsection", "h"),),
+        ),
+    )
+    section = UscSection(
+        title=42,
+        section="source-parent-negative",
+        heading="",
+        address=LegalAddress(
+            path=(("title", "42"), ("section", "source-parent-negative"))
+        ),
+        statutory_text=" ".join(paragraph.text for paragraph in paragraphs),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+    target = LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "source-parent-negative"),
+            ("subsection", "h"),
+        )
+    )
+    assert _locate_subsection_text_resolved(section, target) is None
+
+
+def test_typed_child_codification_projection_is_classified_on_full_dry_run_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A source-faithful paragraph payload may use Act labels the oracle codifies."""
+
+    def edition(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            '<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>'
+            '<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 77 -->'
+            '<!-- field-start:head --><h3 class="section-head">&sect;77. Demo</h3>'
+            f'<!-- field-end:head --><!-- field-start:statute --><p class="statutory-body">'
+            f"{body}</p><!-- field-end:statute --></div></body></html>"
+        ).encode()
+
+    source_child = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="1",
+        text=(
+            "(1) In general.—The Director may provide research endowments— "
+            "(A) under section 736; and (B) under section 464z–4."
+        ),
+    )
+    operation = LegalOperation(
+        op_id="PL 99-77/s1",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("title", "99"), ("section", "77"), ("paragraph", "1"))
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text=source_child.text,
+            children=(source_child,),
+        ),
+        source=OperationSource(
+            statute_id="PL 99-77",
+            enacted="2024-01-01",
+            raw_text=(
+                "Paragraph (1) of section 77 of the Act is amended to read as follows:"
+            ),
+        ),
+        provenance_tags=("us_amend_to_read_typed_child_scope",),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        findings = ()
+        title_targets = ("title 99",)
+
+        @staticmethod
+        def operations() -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *_args, **_kwargs: _Report(),
+    )
+    before = edition(
+        "(1) In general.—The Director may provide research endowments— "
+        "(A) under section 293; and (B) under section 285t–1."
+    )
+    after = edition(
+        "The Director may provide research endowments&mdash; "
+        "(A) under section 293 of this title; and (B) under section 285t&ndash;1 of this title."
+    )
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs={"PL 99-77": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = next(item for item in report.rows if item.section_key == "99:77")
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert (
+        row.rule_id
+        == US_DRY_RUN_RESIDUAL_ORACLE_TYPED_CHILD_CODIFIED_REFERENCE_PROJECTION_RULE_ID
+    )
+    assert "section 736" in row.materialized_text
+    assert "section 293 of this title" in row.oracle_text
+
+    # Nearby valid shape: remove the typed child-scope provenance.  The same
+    # text mismatch remains billable rather than acquiring oracle authority.
+    unowned = replace(operation, provenance_tags=())
+
+    class _UnownedReport(_Report):
+        @staticmethod
+        def operations() -> tuple[LegalOperation, ...]:
+            return (unowned,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *_args, **_kwargs: _UnownedReport(),
+    )
+    negative = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs={"PL 99-77": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    negative_row = next(item for item in negative.rows if item.section_key == "99:77")
+    assert negative_row.disposition == DISPOSITION_LAWVM_WRONG
 
 
 def test_target_recovery_preserves_explicit_parent_through_source_container() -> None:
