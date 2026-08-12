@@ -686,6 +686,14 @@ def inventory_us_classifier_rules() -> tuple[USClassifierRule, ...]:
             "never invent or remove a heading in legal state",
         ),
         _inventory_rule(
+            "us_dry_run_residual_oracle_redesignated_subsection_catchline_projection",
+            "oracle_redesignated_subsection_catchline",
+            "An annual-edition surface may copy a phrase from the updated section catchline into a source-renumbered subsection.",
+            "typed subsection RENUMBER, unique source catchline, and typed before/after section headings",
+            "remove only the bounded copied catchline phrase for comparison",
+            "never add an oracle-only catchline expansion to source-faithful replay",
+        ),
+        _inventory_rule(
             "us_dry_run_residual_oracle_retained_source_text_patch",
             "oracle_retained_source_patch",
             "A uniquely witnessed source text patch may be absent from the after-edition surface.",

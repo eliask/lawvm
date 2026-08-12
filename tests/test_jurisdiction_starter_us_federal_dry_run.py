@@ -100,6 +100,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_QUOTE_WRAPPER_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_TYPED_SUBSECTION_CATCHLINE_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_REDESIGNATED_SUBSECTION_CATCHLINE_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID,
@@ -153,6 +154,7 @@ from lawvm.us_federal.dry_run import (
     _has_source_truncated_section_insert_payload,
     _has_source_truncated_headingless_subsection_payload,
     _has_oracle_typed_insert_quote_wrapper_projection,
+    _has_oracle_redesignated_subsection_catchline_projection,
     _index_node_text,
     _locate_subsection_text,
     _locate_subsection_text_resolved,
@@ -8179,16 +8181,23 @@ def test_real_title10_482_sequential_redesignations_follow_the_running_chain() -
 
     # Real-corpus heading-placement witnesses from PL 117-81 §716(a)(2) and
     # §215(a): §1110 receives the new subsection at the body start, while §4121 is
-    # seeded from the statutory subchapter-heading payload.  Their structure is
-    # source-faithful; the remaining residual is only the publisher's quote-mark
-    # projection, so it is classified oracle_suspect rather than repaired.
+    # seeded from the statutory subchapter-heading payload.  The source-renumbered
+    # exemption subsection remains faithful; the annual edition additionally
+    # copies a phrase from the updated section catchline into that renamed
+    # subsection, so the residual is an owned oracle-side projection.
     heading_insert_row = {item.section_key: item for item in report.rows}["10:1110"]
     assert heading_insert_row.row_status == USDryRunRowStatus.RESIDUAL
     assert heading_insert_row.disposition == DISPOSITION_ORACLE_SUSPECT
-    assert heading_insert_row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert (
+        heading_insert_row.rule_id
+        == US_DRY_RUN_RESIDUAL_ORACLE_REDESIGNATED_SUBSECTION_CATCHLINE_RULE_ID
+    )
     assert "/us/pl/117/81/dA/tVII/stB/s716/a/2" in heading_insert_row.op_id
+    oracle_without_copied_catchline = heading_insert_row.oracle_text.replace(
+        " From Anthrax Vaccine Immunization Program", "", 1
+    )
     assert _norm_editorial(heading_insert_row.materialized_text) == _norm_editorial(
-        heading_insert_row.oracle_text
+        oracle_without_copied_catchline
     )
     section_1079b = {item.section_key: item for item in report.rows}["10:1079b"]
     assert section_1079b.disposition == DISPOSITION_ORACLE_SUSPECT
@@ -12432,6 +12441,87 @@ def test_typed_heading_projection_is_exact_and_not_a_generic_text_fallback() -> 
         "(a) New Heading.—A different body.",
         (projection,),
     )
+
+
+def test_redesignated_subsection_catchline_projection_requires_typed_chain() -> None:
+    before_text = "(a) Procedures for Medical and Administrative Exemptions.—(1) Existing body."
+    materialized = "(b) Procedures for Medical and Administrative Exemptions.—(1) Existing body."
+    oracle = (
+        "(b) Procedures for Medical and Administrative Exemptions From "
+        "Anthrax Vaccine Immunization Program.—(1) Existing body."
+    )
+    before_section = synthetic_usc_section(
+        title=10,
+        section="1110",
+        heading="Old heading",
+        text=before_text,
+    )
+    after_section = synthetic_usc_section(
+        title=10,
+        section="1110",
+        heading="New heading; anthrax vaccine immunization program",
+        text=oracle,
+    )
+    target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "1110"),
+            ("subsection", "a"),
+        )
+    )
+    destination = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "1110"),
+            ("subsection", "b"),
+        )
+    )
+    operation = LegalOperation(
+        op_id="synthetic-renumber-a-b",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=target,
+        destination=destination,
+        source=OperationSource(
+            statute_id="PL 117-81",
+            enacted="2021-12-27",
+            raw_text="by redesignating subsection (a) as subsection (b)",
+        ),
+    )
+    assert _has_oracle_redesignated_subsection_catchline_projection(
+        before_text=before_text,
+        materialized=materialized,
+        oracle_text=oracle,
+        before_section=before_section,
+        after_section=after_section,
+        operations=(operation,),
+    )
+    # A changed body is not an oracle-only catchline projection.
+    assert not _has_oracle_redesignated_subsection_catchline_projection(
+        before_text=before_text,
+        materialized=materialized,
+        oracle_text=oracle.replace("Existing body", "Different body"),
+        before_section=before_section,
+        after_section=after_section,
+        operations=(operation,),
+    )
+    # A surface-identical phrase without a typed RENUMBER chain cannot acquire
+    # comparison authority from the heading text alone.
+    assert not _has_oracle_redesignated_subsection_catchline_projection(
+        before_text=before_text,
+        materialized=materialized,
+        oracle_text=oracle,
+        before_section=before_section,
+        after_section=after_section,
+        operations=(
+            replace(
+                operation,
+                action=StructuralAction.TEXT_PATCH,
+                destination=None,
+            ),
+        ),
+    )
+    assert "From Anthrax Vaccine Immunization Program" not in materialized
 
 
 def test_quoted_block_insert_residual_is_typed_oracle_suspect_not_lawvm_wrong(

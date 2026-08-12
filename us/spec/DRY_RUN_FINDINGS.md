@@ -1574,6 +1574,28 @@ replay retains every source quote and `effect_execution_authorization` remains
 false. The archive-backed Title 11 2016→2018 regression and synthetic
 production-path positives/negatives pin the rule.
 
+## F89 — renamed-subsection catchline expansion — RESOLVED (comparison classification)
+
+PL 117-81 §716(a)(1) renumbers 10 U.S.C. §1110's former subsection (a) as
+subsection (b), while §716(a)(2) inserts the new subsection (a). The 2020 source
+body carries `(a) Procedures for Medical and Administrative Exemptions.—`; the
+2022 annual-edition body carries the renamed `(b)` catchline as `Procedures for
+Medical and Administrative Exemptions From Anthrax Vaccine Immunization
+Program.—` even though no typed amendatory body operation inserts that phrase.
+The source-faithful replay therefore retains the enacted shorter catchline and
+the residual is an oracle-side publisher projection, alongside the existing
+quote-glyph normalization.
+
+The named comparison-only rule
+`us_dry_run_residual_oracle_redesignated_subsection_catchline_projection` admits
+only a uniquely resolved typed subsection `RENUMBER`, a source catchline whose
+terminal punctuation is preserved, a typed after-section heading carrying the
+copied phrase, and complete closure after removing that bounded phrase. A body
+change, missing RENUMBER, or unrelated heading remains `lawvm_wrong`; no oracle
+phrase can authorize a replay mutation. The exact archive-backed Title 10
+§482 chain plus synthetic positive/body-change/no-renumber witnesses pin the
+rule and keep the materialized text free of the oracle-only phrase.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

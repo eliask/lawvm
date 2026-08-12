@@ -1458,6 +1458,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "the section-text oracle starts at the first paragraph; preserve the heading "
         "and classify only the complete heading projection as oracle_suspect."
     ),
+    "us_dry_run_residual_oracle_redesignated_subsection_catchline_projection": (
+        "Contradiction: a typed subsection RENUMBER preserves the source catchline "
+        "while the annual-edition surface copies a phrase from the updated section "
+        "heading into the renamed subsection; preserve the source-faithful catchline "
+        "and classify only the complete bounded projection as oracle_suspect."
+    ),
     "us_dry_run_residual_oracle_retained_source_text_patch": (
         "Contradiction: an explicit source-backed, unique text replacement lands in "
         "the materialized section while the OLRC after-edition retains the exact "
@@ -2526,6 +2532,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_section_catchline_body_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_citation_suffix_cleanup": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_subsection_heading_projection": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_redesignated_subsection_catchline_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_retained_source_text_patch": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_punctuation_after_source_patch": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_probable_intent_substitution": US_CONFIDENCE_HEURISTIC,

@@ -383,6 +383,14 @@ US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID = (
     "us_dry_run_residual_oracle_subsection_heading_projection"
 )
+# A source-owned subsection RENUMBER can expose an oracle-only catchline
+# expansion on the renamed node.  The annual edition may copy a phrase from the
+# updated section catchline into the surviving subsection heading even though no
+# amendatory operation owns that body-text insertion.  Keep the source-faithful
+# renamed node and classify only the exact typed comparison projection.
+US_DRY_RUN_RESIDUAL_ORACLE_REDESIGNATED_SUBSECTION_CATCHLINE_RULE_ID = (
+    "us_dry_run_residual_oracle_redesignated_subsection_catchline_projection"
+)
 # A compound typed subsection replacement can carry a subsection catchline and
 # paragraph catchlines that the section-body oracle omits.  Admit only the
 # exact typed heading spans whose removal closes the complete comparison; the
@@ -1694,6 +1702,129 @@ def _has_oracle_subsection_heading_projection(
         projected = materialized[:prefix_start] + materialized[body_position:]
         if _norm_editorial(projected) == _norm_editorial(oracle_text):
             return True
+    return False
+
+
+def _has_oracle_redesignated_subsection_catchline_projection(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    before_section: UscSection | None,
+    after_section: UscSection | None,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove an oracle-only catchline expansion on a renamed subsection.
+
+    Some annual-edition surfaces copy a phrase from the updated section
+    catchline into an existing subsection when a Public Law renumbers that
+    subsection.  The source operation owns only the identity migration (and any
+    separately typed body edits); it does *not* authorize adding the copied
+    phrase to the legal-state text.  Admit this comparison lane only when:
+
+    * a typed subsection ``RENUMBER`` resolves uniquely in the before source;
+    * the renamed node's source catchline is present exactly once in the
+      materialization;
+    * the oracle inserts one bounded ``From <section-heading tail>`` phrase
+      before that same catchline's em dash; and
+    * removing only that typed oracle span closes the complete comparison after
+      the existing editorial normalizer.
+
+    The after-section heading is a typed annual-edition witness for the
+    publisher's projection.  It is never used to create an operation or mutate
+    replay text.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+    if before_section is None or after_section is None:
+        return False
+    heading = after_section.heading.strip()
+    if ";" not in heading:
+        return False
+    heading_tail = heading.split(";", 1)[1].strip()
+    if len(heading_tail) < 12:
+        return False
+    heading_tail_folded = heading_tail.casefold()
+
+    for operation in operations:
+        if (
+            operation.action is not StructuralAction.RENUMBER
+            or operation.destination is None
+            or operation.source is None
+            or operation.target.leaf_kind() != "subsection"
+            or operation.destination.leaf_kind() != "subsection"
+        ):
+            continue
+        resolved = _locate_subsection_text_resolved(before_section, operation.target)
+        if resolved is None:
+            continue
+        source_text = resolved.text.lstrip()
+        source_marker = f"({operation.target.leaf_label()})"
+        if not source_text.startswith(source_marker):
+            continue
+        source_body = source_text[len(source_marker) :].lstrip()
+        dash = source_body.find("—", 0, 280)
+        if dash <= 0:
+            continue
+        source_catchline = source_body[:dash].rstrip()
+        terminal_start = len(source_catchline)
+        while (
+            terminal_start > 0
+            and source_catchline[terminal_start - 1] in ".?!:;"
+        ):
+            terminal_start -= 1
+        if terminal_start == len(source_catchline):
+            continue
+        source_catchline_prefix = source_catchline[:terminal_start].rstrip()
+        source_catchline_terminal = source_catchline[terminal_start:]
+        destination_prefix = (
+            f"({operation.destination.leaf_label()}) {source_catchline_prefix}"
+        )
+        prefix_folded = destination_prefix.casefold()
+        materialized_folded = materialized.casefold()
+        oracle_folded = oracle_text.casefold()
+        if materialized_folded.count(prefix_folded) != 1:
+            continue
+        if oracle_folded.count(prefix_folded) != 1:
+            continue
+        materialized_prefix_start = materialized_folded.index(prefix_folded)
+        materialized_prefix_end = materialized_prefix_start + len(destination_prefix)
+        materialized_dash = materialized.find("—", materialized_prefix_end, materialized_prefix_end + 280)
+        if materialized_dash < 0:
+            continue
+        materialized_catchline_tail = materialized[
+            materialized_prefix_end:materialized_dash
+        ]
+        if _norm(materialized_catchline_tail) != _norm(source_catchline_terminal):
+            continue
+        oracle_prefix_start = oracle_folded.index(prefix_folded)
+        oracle_prefix_end = oracle_prefix_start + len(destination_prefix)
+        oracle_dash = oracle_text.find("—", oracle_prefix_end, oracle_prefix_end + 280)
+        if oracle_dash < 0:
+            continue
+        oracle_catchline_tail = oracle_text[oracle_prefix_end:oracle_dash]
+        terminal_folded = source_catchline_terminal.casefold()
+        if not oracle_catchline_tail.casefold().endswith(terminal_folded):
+            continue
+        oracle_added = oracle_catchline_tail[: -len(source_catchline_terminal)]
+        added_folded = oracle_added.casefold()
+        if not oracle_added.strip() or f"from {heading_tail_folded}" not in added_folded:
+            continue
+        # The source heading phrase must be absent from the renamed materialized
+        # catchline; otherwise this would merely reclassify an unrelated body
+        # mismatch that happens to mention the same words.
+        if heading_tail_folded in materialized_catchline_tail.casefold():
+            continue
+        projected = (
+            oracle_text[:oracle_prefix_end]
+            + materialized_catchline_tail
+            + oracle_text[oracle_dash:]
+        )
+        if _norm_editorial(projected) != _norm_editorial(materialized):
+            continue
+        if _norm(materialized) == _norm(oracle_text):
+            continue
+        return True
     return False
 
 
@@ -11460,6 +11591,38 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_redesignated_subsection_catchline_projection(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            before_section=before_section,
+            after_section=after_section_by_number.get(section),
+            operations=operations,
+        ):
+            # A source-owned subsection RENUMBER carried the node identity and
+            # separately typed body edits, while the annual edition copied a
+            # phrase from the updated section catchline into that renamed
+            # subsection.  Keep the enacted materialization and classify only
+            # the exact oracle-side catchline expansion.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=(
+                        US_DRY_RUN_RESIDUAL_ORACLE_REDESIGNATED_SUBSECTION_CATCHLINE_RULE_ID
+                    ),
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,
