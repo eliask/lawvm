@@ -123,12 +123,30 @@ class TestFailLoudRatchet:
             "src/lawvm/tools/build_index_db.py": 5,
             "src/lawvm/tools/fi_he_ir_compare.py": 5,
             "src/lawvm/tools/audit.py": 3,
+            "src/lawvm/tools/fi_parse_corpus.py": 5,
         }
         for rel_path, waived_count in expected.items():
             source = (_REPO_ROOT / rel_path).read_text(encoding="utf-8")
             records = _INV.scan_file_fail_loud_sites(rel_path, source)
             assert records
             assert sum(1 for record in records if record["waived"]) == waived_count
+
+    def test_fi_parse_corpus_row_failure_rules_are_live(self) -> None:
+        source_path = _REPO_ROOT / "src/lawvm/tools/fi_parse_corpus.py"
+        source = source_path.read_text(encoding="utf-8")
+        records = _INV.scan_file_fail_loud_sites(
+            "src/lawvm/tools/fi_parse_corpus.py", source
+        )
+        for rule_id in (
+            "fi_parse_corpus_load_failure",
+            "fi_parse_corpus_coverage_parse_failure",
+            "fi_parse_corpus_xml_gold_failure",
+            "fi_parse_corpus_resume_probe_failure",
+            "fi_parse_corpus_adjudication_failure",
+        ):
+            assert rule_id in source
+        assert len(records) == 5
+        assert sum(1 for record in records if record["waived"]) == 5
 
     def test_no_new_silent_broad_except(self) -> None:
         baseline = _load_baseline()
