@@ -18,6 +18,7 @@ from lawvm.core.timeline_lineage import (
     replace_address_prefix,
     rekey_timelines_with_migration_events,
 )
+from lawvm.core.timeline_addresses import _address_prefix_matches
 
 
 def _address(label: str = "1") -> LegalAddress:
@@ -132,6 +133,69 @@ def test_rekey_timelines_uses_precomputed_prefix_migration_signatures() -> None:
 
     assert signature_calls == 1
     assert tuple(str(address) for address in rekeyed) == ("section:2",)
+
+
+def test_rekey_source_path_index_matches_full_prefix_scan() -> None:
+    source = LegalAddress(
+        path=(("chapter", "1"), ("section", "5")),
+    )
+    destination = LegalAddress(
+        path=(("chapter", "2"), ("section", "5")),
+    )
+    event = MigrationEvent(
+        event_id="mig:test:indexed-prefix",
+        kind="renumber",
+        from_address=LegalAddress(path=(("chapter", "1"),)),
+        to_address=LegalAddress(path=(("chapter", "2"),)),
+        effective="2020-01-01",
+    )
+    timeline = ProvisionTimeline(
+        address=source,
+        versions=(
+            ProvisionVersion(
+                effective="2000-01-01",
+                enacted="2000-01-01",
+                content=IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="5",
+                    text="five",
+                ),
+            ),
+        ),
+    )
+
+    def resolve(
+        address: LegalAddress,
+        events: tuple[MigrationEvent, ...],
+        as_of_date: str,
+    ) -> LegalAddress:
+        return current_address_from_migration_events(
+            address,
+            events,
+            as_of_date=as_of_date,
+            address_prefix_matches=_address_prefix_matches,
+        )
+
+    indexed = rekey_timelines_with_migration_events(
+        {source: timeline},
+        (event,),
+        as_of_date="2021-01-01",
+        current_address_with_prefix_migrations_fn=resolve,
+        address_prefix_matches=_address_prefix_matches,
+    )
+    full_scan = rekey_timelines_with_migration_events(
+        {source: timeline},
+        (event,),
+        as_of_date="2021-01-01",
+        current_address_with_prefix_migrations_fn=resolve,
+        address_prefix_matches=lambda address, prefix: _address_prefix_matches(
+            address,
+            prefix,
+        ),
+    )
+
+    assert indexed == full_scan
+    assert tuple(indexed) == (destination,)
 
 
 def test_replace_address_prefix_preserves_full_suffix_identity() -> None:
