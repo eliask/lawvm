@@ -2268,21 +2268,13 @@ def _attach_target_version_selectors(
             op.lo,
             dependency,
         )
-        if op.target_version_statute_id == cited_id and bound_lo is op.lo:
-            # The binding pass may run again after enrichment.  Preserve the
-            # historical fresh-shell contract without re-entering AmendmentOp's
-            # constructor when neither requested field changes.  ``copy.copy``
-            # keeps the shell distinct for later local mutation while retaining
-            # the already-valid typed selector/cache and provenance carriers.
-            patched.append(copy.copy(op))
-        else:
-            patched.append(
-                dc_replace(
-                    op,
-                    target_version_statute_id=cited_id,
-                    lo=bound_lo,
-                )
+        patched.append(
+            _with_target_version_binding_if_derived_state_unchanged(
+                op,
+                cited_id=cited_id,
+                bound_lo=bound_lo,
             )
+        )
     return patched, findings
 
 
@@ -2295,6 +2287,42 @@ def _with_target_version_dependency_if_changed(
     if operation.target_version_dependency == dependency:
         return operation
     return dc_replace(operation, target_version_dependency=dependency)
+
+
+def _with_target_version_binding_if_derived_state_unchanged(
+    operation: AmendmentOp,
+    *,
+    cited_id: str,
+    bound_lo: LegalOperation,
+) -> AmendmentOp:
+    """Bind target-version fields without rebuilding a stable FI shell.
+
+    The binder changes only ``target_version_statute_id`` and the typed
+    target-version dependency carried by ``bound_lo``.  ``AmendmentOp`` still
+    derives its selector, move facet, scope side channels, and durable
+    provenance in the constructor, so every one of those inputs is guarded
+    explicitly.  Stale provenance carriers deliberately take the constructor
+    path so its repair remains authoritative.
+    """
+
+    original_lo = operation.lo
+    if (
+        original_lo is None
+        or original_lo.target != bound_lo.target
+        or original_lo.move_destination != bound_lo.move_destination
+        or original_lo.scope_confidence != bound_lo.scope_confidence
+        or tuple(original_lo.provenance_tags) != tuple(bound_lo.provenance_tags)
+        or operation.provenance != operation._derive_provenance_from_markers()
+    ):
+        return dc_replace(
+            operation,
+            target_version_statute_id=cited_id,
+            lo=bound_lo,
+        )
+    cloned = copy.copy(operation)
+    cloned.target_version_statute_id = cited_id
+    cloned.lo = bound_lo
+    return cloned
 
 
 def _with_retimed_lo_if_derived_state_unchanged(
