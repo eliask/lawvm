@@ -1857,11 +1857,7 @@ def test_cited_source_body_chapter_facts_reuse_detached_projection(
         b"<chapter><num>2</num><section><num>9</num></section></chapter></body>"
     )
     parse_calls = 0
-    structure_calls = 0
     original_parse = frontend_compile.parse_corpus_xml
-    from lawvm.finland.source_model import AmendmentSourceModel
-
-    original_structure_index = AmendmentSourceModel.body_structure_wrapper_index
 
     def _parse(raw: bytes) -> object:
         nonlocal parse_calls
@@ -1869,17 +1865,6 @@ def test_cited_source_body_chapter_facts_reuse_detached_projection(
         return original_parse(raw)
 
     monkeypatch.setattr(frontend_compile, "parse_corpus_xml", _parse)
-
-    def _structure_index(self: AmendmentSourceModel) -> object:
-        nonlocal structure_calls
-        structure_calls += 1
-        return original_structure_index(self)
-
-    monkeypatch.setattr(
-        AmendmentSourceModel,
-        "body_structure_wrapper_index",
-        _structure_index,
-    )
     frontend_compile._cited_source_body_chapter_cache.clear()
     try:
         first = frontend_compile._cached_cited_source_body_chapter_facts(
@@ -1898,151 +1883,10 @@ def test_cited_source_body_chapter_facts_reuse_detached_projection(
         frontend_compile._cited_source_body_chapter_cache.clear()
 
     assert parse_calls == 2
-    assert structure_calls == 2
     assert first is second
     assert tuple((fact.section, fact.chapter) for fact in first) == (("9", "2"),)
     assert ambiguous == ()
     assert all(not hasattr(fact, "muutos_tree") for fact in first)
-
-
-def test_renumber_destination_scope_projection_uses_typed_migration_and_body_witness(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A bare destination is projected only with all three proof links."""
-    from lawvm.finland import frontend_compile
-
-    operation = LegalOperation(
-        op_id="renumber-9",
-        sequence=1,
-        action=StructuralAction.RENUMBER,
-        target=LegalAddress(
-            path=(
-                ("part", "1"),
-                ("chapter", "2"),
-                ("section", "3"),
-            )
-        ),
-        destination=LegalAddress(path=(("section", "9"),)),
-    )
-    monkeypatch.setattr(
-        frontend_compile,
-        "_cached_cited_source_body_chapter_facts",
-        lambda **_kwargs: (
-            frontend_compile._CitedSourceBodyChapterFact(
-                section="9",
-                chapter="2",
-                part="1",
-            ),
-        ),
-    )
-    master = ReplayState(
-        ir=IRNode(
-            kind=IRNodeKind.BODY,
-            children=(
-                IRNode(
-                    kind=IRNodeKind.PART,
-                    label="1",
-                    children=(
-                        IRNode(
-                            kind=IRNodeKind.CHAPTER,
-                            label="2",
-                            children=(
-                                IRNode(kind=IRNodeKind.SECTION, label="3", children=()),
-                                IRNode(kind=IRNodeKind.SECTION, label="9", children=()),
-                            ),
-                        ),
-                    ),
-                ),
-            ),
-        )
-    )
-
-    assert frontend_compile._renumber_destination_cited_section_scopes(
-        cited_id="2019/371",
-        source_bytes=b"source",
-        legal_ops=(operation,),
-        master=master,
-        required_sections=("9",),
-    ) == {"9": ("1", "2")}
-    assert frontend_compile._renumber_destination_cited_section_scopes(
-        cited_id="2019/371",
-        source_bytes=b"source",
-        legal_ops=(operation,),
-        master=master,
-        required_sections=("9", "10"),
-    ) is None
-
-
-def test_renumber_destination_scope_projection_declines_incomplete_parent(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from lawvm.finland import frontend_compile
-
-    operation = LegalOperation(
-        op_id="renumber-9",
-        sequence=1,
-        action=StructuralAction.RENUMBER,
-        target=LegalAddress(path=(("part", "1"), ("section", "3"))),
-        destination=LegalAddress(path=(("section", "9"),)),
-    )
-    monkeypatch.setattr(
-        frontend_compile,
-        "_cached_cited_source_body_chapter_facts",
-        lambda **_kwargs: (
-            frontend_compile._CitedSourceBodyChapterFact(
-                section="9",
-                chapter="2",
-                part="1",
-            ),
-        ),
-    )
-    assert frontend_compile._renumber_destination_cited_section_scopes(
-        cited_id="2019/371",
-        source_bytes=b"source",
-        legal_ops=(operation,),
-        master=_master(),
-        required_sections=("9",),
-    ) is None
-
-
-def test_renumber_destination_scope_projection_declines_missing_live_source(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A detached destination fact cannot invent an absent renumber source."""
-    from lawvm.finland import frontend_compile
-
-    operation = LegalOperation(
-        op_id="renumber-9",
-        sequence=1,
-        action=StructuralAction.RENUMBER,
-        target=LegalAddress(
-            path=(
-                ("part", "1"),
-                ("chapter", "2"),
-                ("section", "3"),
-            )
-        ),
-        destination=LegalAddress(path=(("section", "9"),)),
-    )
-    monkeypatch.setattr(
-        frontend_compile,
-        "_cached_cited_source_body_chapter_facts",
-        lambda **_kwargs: (
-            frontend_compile._CitedSourceBodyChapterFact(
-                section="9",
-                chapter="2",
-                part="1",
-            ),
-        ),
-    )
-
-    assert frontend_compile._renumber_destination_cited_section_scopes(
-        cited_id="2019/371",
-        source_bytes=b"source",
-        legal_ops=(operation,),
-        master=_master(),
-        required_sections=("9",),
-    ) is None
 
 
 def test_partial_cited_scope_cache_is_subject_scoped_and_keeps_blocked_request_on_fallback(

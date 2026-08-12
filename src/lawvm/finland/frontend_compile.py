@@ -3883,6 +3883,56 @@ def _cached_cited_source_body_chapter_facts(
     return facts
 
 
+def _cached_cited_source_body_chapter_facts(
+    *,
+    cited_id: str,
+    source_bytes: bytes,
+) -> tuple[_CitedSourceBodyChapterFact, ...]:
+    """Return detached unique body-chapter facts for one cited source.
+
+    Whole-section inserts are the one cited-scope shape that needs source-body
+    wrapper ancestry.  The old path rebuilt an XML tree and source model for
+    every exact-state query even when the cited bytes were unchanged.  Cache
+    only the resulting typed facts by content digest; no XML root or source
+    model crosses the cache boundary.  The caller still treats these facts as
+    evidence and routes them through the existing typed artifact and live
+    topology projection.
+    """
+
+    if type(source_bytes) is not bytes:
+        raise TypeError("cited source body facts require source bytes")
+    key = _CitedSourceBodyChapterCacheKey(
+        cited_id=cited_id,
+        source_sha256=hashlib.sha256(source_bytes).hexdigest(),
+    )
+    cached = _cited_source_body_chapter_cache.get(key)
+    if cached is not None:
+        _cited_source_body_chapter_cache.move_to_end(key)
+        return cached
+
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    cited_tree = parse_corpus_xml(source_bytes)
+    cited_source_model = AmendmentSourceModel.from_tree(
+        cited_tree,
+        source_ref=cited_id,
+        source_bytes=source_bytes,
+    )
+    wrapper_index = cited_source_model._body_section_wrapper_index()
+    facts = tuple(
+        _CitedSourceBodyChapterFact(section=section, chapter=next(iter(chapters)))
+        for section, chapters in sorted(
+            wrapper_index.section_chapters_by_label.items()
+        )
+        if len(chapters) == 1 and next(iter(chapters))
+    )
+    _cited_source_body_chapter_cache[key] = facts
+    _cited_source_body_chapter_cache.move_to_end(key)
+    while len(_cited_source_body_chapter_cache) > _CITED_SCOPE_CACHE_MAX:
+        _cited_source_body_chapter_cache.popitem(last=False)
+    return facts
+
+
 def _cited_scope_artifact_projection(
     *,
     cited_id: str,
