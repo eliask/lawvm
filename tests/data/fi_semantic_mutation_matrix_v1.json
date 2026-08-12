@@ -109,12 +109,12 @@
       "mutant_id": "fi_he_missing_receipt_or_coverage",
       "meaning": "emit a successful lowering result without the downstream receipt or coverage account",
       "scope": "apply_and_coverage",
-      "witness_test_id": null,
-      "classification": "manual_frontier",
-      "kill_signal": "not measured in this lowering-family campaign",
-      "production_entrypoint": "not_measured",
-      "independence": "not measured",
-      "blocking_reason": "receipt and coverage owners are downstream apply/totality seams; require a separate production-path campaign"
+      "witness_test_id": "tests/test_fi_receipt_coverage_mutation_witness.py::test_staged_apply_receipt_and_coverage_are_both_total",
+      "classification": "killed",
+      "kill_signal": "receipt omission raises WriteReceiptTotalityError and coverage omission breaks the staged path partition",
+      "production_entrypoint": "apply_resolved_op.apply_resolved_op_staged",
+      "independence": "synthetic production-path staged apply witness with typed receipt, audit, and coverage carriers",
+      "blocking_reason": ""
     }
   ]
 }

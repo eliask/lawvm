@@ -87,8 +87,8 @@ def test_matrix_is_versioned_bounded_and_conservative() -> None:
     assert fields["authority"] == "observation_only"
     assert len(rows) == 10
     assert len({row.mutant_id for row in rows}) == len(rows)
-    assert sum(row.classification == "killed" for row in rows) == 9
-    assert sum(row.classification == "manual_frontier" for row in rows) == 1
+    assert sum(row.classification == "killed" for row in rows) == 10
+    assert sum(row.classification == "manual_frontier" for row in rows) == 0
     assert all("replay_authorized" not in row.meaning for row in rows)
 
     for row in rows:
@@ -110,7 +110,7 @@ def test_killed_rows_name_real_fi_production_tests() -> None:
     declaration_ids = {record.test_id for record in records}
 
     witness_ids = [row.witness_test_id for row in rows if row.witness_test_id is not None]
-    assert len(witness_ids) == 9
+    assert len(witness_ids) == 10
     assert len(set(witness_ids)) == len(witness_ids)
     assert all(witness_id in declaration_ids for witness_id in witness_ids)
     assert all(
