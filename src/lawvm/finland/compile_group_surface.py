@@ -24,6 +24,7 @@ from lawvm.finland.sparse_tail_claims import (
 )
 from lawvm.finland.source_model import (
     FI_PRECEDING_CROSS_HEADING_PAYLOAD_RULE_ID,
+    FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID,
     AmendmentSourceModel,
 )
 from lawvm.finland.source_normalize import (
@@ -764,6 +765,38 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
         target_part,
     )
     preceding_cross_heading_recovered = False
+    if (
+        source_payload.payload_binding is not None
+        and source_payload.payload_binding.binding_status
+        is PayloadRealizationBindingStatus.PROVED
+        and FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID
+        in source_payload.payload_binding.proof_refs
+    ):
+        surface_findings.append(
+            Finding(
+                kind="ELAB.SOURCE_PATHOLOGY",
+                role="observation",
+                stage="_build_group_surface",
+                detail={
+                    "code": FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID,
+                    "rule_id": FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID,
+                    "target_unit_kind": target_unit_kind,
+                    "target_norm": target_norm,
+                    "target_chapter": target_chapter or "",
+                    "target_part": target_part or "",
+                    "payload_source_address": str(
+                        source_payload.payload_binding.payload_source_address
+                    ),
+                    "message": (
+                        "A uniquely bound root-level payload leaf was selected "
+                        "for the explicit Finnish structural scope."
+                    ),
+                    "strict_disposition": "record_exact_typed_scope_reconciliation",
+                },
+                source_statute=source_statute,
+                blocking=False,
+            )
+        )
     if (
         source_payload.payload_ir is None
         and target_unit_kind == "section"

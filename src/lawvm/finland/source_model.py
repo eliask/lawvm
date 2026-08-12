@@ -88,6 +88,9 @@ from lawvm.finland.structural_source import finlex_part_label_from_cross_heading
 FI_PAYLOAD_BINDING_CONTAINER_CONTEXT_RULE_ID = (
     "fi.payload_binding.container_context.v1"
 )
+FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID = (
+    "fi.payload_binding.unscoped_scope_reconciled.v1"
+)
 EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID = (
     "fi.expression_payload.operation_structure_projection.v1"
 )
@@ -2730,6 +2733,57 @@ class AmendmentSourceModel:
                 blocking_residual=residual[:400],
             )
 
+        fi_target_proof = self._fi_effect_target_proof(legal_target)
+
+        def unscoped_payload_scope_binding() -> PayloadRealizationBinding | None:
+            """Prove a unique payload leaf when its wrapper omits FI scope.
+
+            A recurring Finlex pair shape carries Swedish amendment sections at
+            the body root while the Finnish operation expression places those
+            same sections under explicit chapters.  The payload leaf identity
+            is still exact: admit the pair only when the scoped lookup misses,
+            the unscoped payload inventory has exactly one leaf with no own
+            scope, and the FI ClauseAST already proves the full scoped target.
+            A second same-label payload unit, a scoped payload unit, or an
+            unproved FI target remains unresolved.
+            """
+
+            if (
+                self.payload_tree is None
+                or key.unit_kind != "section"
+                or not (key.chapter or key.part)
+                or requested_body.lookup_status != "missing"
+                or not fi_target_proof.proved
+            ):
+                return None
+            unscoped = self.lookup_body_unit(key.unit_kind, key.label)
+            if unscoped.lookup_status != "unique" or unscoped.unique_unit is None:
+                return None
+            source_unit = unscoped.unique_unit
+            if source_unit.chapter_label or source_unit.part_label:
+                return None
+            payload_ir, _cross_heading_ir = self._source_payload_ir_index().observed_payload(
+                source_unit.unit_id
+            )
+            digest = self._payload_subtree_digest(source_unit.unit_id)
+            if payload_ir is None or digest is None:
+                return None
+            source_address = LegalAddress(
+                path=((key.unit_kind, key.label),)
+            )
+            return make_binding(
+                binding_status_value=PayloadRealizationBindingStatus.PROVED,
+                relation=PayloadRealizationRelation.IDENTICAL_ADDRESS,
+                source_address=source_address,
+                source_unit_id=source_unit.unit_id,
+                digest=digest,
+                proof_refs=(
+                    *fi_target_proof.proof_refs,
+                    FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID,
+                    "sv_payload_inventory_exact_target",
+                ),
+            )
+
         from lawvm.finland.metadata import get_johtolause_from_tree
 
         payload_johto = get_johtolause_from_tree(self._payload_muutos_tree).strip()
@@ -2756,6 +2810,10 @@ class AmendmentSourceModel:
         # identical source coordinate from the exact inventory.  This is not a
         # cross-coordinate fallback and cannot produce an alias.
         if not payload_johto:
+            reconciled = unscoped_payload_scope_binding()
+            if reconciled is not None:
+                self._payload_binding_cache[key] = reconciled
+                return reconciled
             if requested_body.lookup_status == "unique" and requested_body.unique_unit is not None:
                 source_address = legal_target
                 binding = make_binding(
@@ -2788,6 +2846,10 @@ class AmendmentSourceModel:
             return binding
 
         if not references:
+            reconciled = unscoped_payload_scope_binding()
+            if reconciled is not None:
+                self._payload_binding_cache[key] = reconciled
+                return reconciled
             # A payload formula may use a construction outside its registered
             # binding recognizer.  That does not invalidate an independently
             # exact source coordinate: when the paired payload inventory has a
@@ -2842,7 +2904,6 @@ class AmendmentSourceModel:
             for candidate in candidates
             if candidate.base_address == legal_target
         )
-        fi_target_proof = self._fi_effect_target_proof(legal_target)
         fi_target_proved = fi_target_proof.proved
 
         selected: tuple[_PayloadBindingCandidate, ...]
@@ -2880,6 +2941,10 @@ class AmendmentSourceModel:
             # address invention is allowed.  If conversion cannot produce a
             # payload IR, retain the normal source-reference path and its
             # residual rather than minting a binding.
+            reconciled = unscoped_payload_scope_binding()
+            if reconciled is not None:
+                self._payload_binding_cache[key] = reconciled
+                return reconciled
             if requested_body.lookup_status == "unique" and requested_body.unique_unit is not None:
                 payload_ir, _cross_heading_ir = self._source_payload_ir_index().observed_payload(
                     requested_body.unique_unit.unit_id
@@ -6246,4 +6311,38 @@ class AmendmentSourceModel:
             target_chapter=target_chapter,
             target_part=target_part,
             group_ops=group_ops,
+        )
+
+    def has_proved_unscoped_payload_scope_reconciliation(
+        self,
+        target_norm: str,
+        *,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
+    ) -> bool:
+        """Return whether a typed FI scope can select a root payload leaf.
+
+        The source-facing scope resolver normally follows the observed payload
+        wrapper.  A paired expression may instead publish one uniquely
+        labelled section at the body root while the Finnish ClauseAST places
+        that section under an explicit chapter/part.  Only the payload-binding
+        validator may bridge that distinction; this helper exposes that proof
+        to scope recovery without re-scanning XML or treating a root-level
+        lookup as authority.
+        """
+        if self.payload_tree is None or not (target_chapter or target_part):
+            return False
+        binding = self.payload_realization_binding(
+            "section",
+            target_norm,
+            target_chapter=target_chapter,
+            target_part=target_part,
+        )
+        return (
+            binding.binding_status is PayloadRealizationBindingStatus.PROVED
+            and FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID in binding.proof_refs
+            and all(
+                kind not in {"chapter", "part"}
+                for kind, _label in binding.payload_source_address.path
+            )
         )

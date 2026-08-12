@@ -50,6 +50,7 @@ from lawvm.finland.source_model import (
     EXPRESSION_PAYLOAD_SUBSECTION_BOUNDARY_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID,
 )
+from lawvm.finland.lowering_scope_recovery import resolve_group_surface_scope
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef
 from lawvm.finland.effect_terminal_account import FiSvEffectTerminalStatus
 from lawvm.finland.source_coordinate_lexer import lex_finlex_source_coordinates
@@ -1407,6 +1408,65 @@ def test_chapter_scoped_payload_reconciles_unscoped_fi_clause_leaf() -> None:
     assert binding.replay_authorized is False
 
 
+def test_scoped_fi_target_reconciles_unique_unscoped_payload_section() -> None:
+    """A payload root may omit FI chapter wrappers without losing identity."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = """
+    <akomaNtoso><act><preamble><formula>
+      <p>lisätään 5 lukuun uusi 27 §, seuraavasti:</p>
+    </formula></preamble><body>
+      <chapter><num>5 luku</num><section><num>27 §</num>
+        <heading>FI otsikko</heading><subsection><content><p>FI rakenne</p></content></subsection>
+      </section></chapter>
+    </body></act></akomaNtoso>
+    """.encode()
+    sv = """
+    <akomaNtoso><act><preamble><formula name="enactingClause"><p>
+      en ny 27 § fogas till 5 kap. som följer:
+    </p></formula></preamble><body>
+      <section><num>27 §</num><heading>SV rubrik</heading>
+        <subsection><content><p>svensk struktur</p></content></subsection>
+      </section>
+    </body></act></akomaNtoso>
+    """.encode()
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="1998/703",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+
+    binding = model.payload_realization_binding(
+        "section",
+        "27",
+        target_chapter="5",
+    )
+
+    assert binding.binding_status is PayloadRealizationBindingStatus.PROVED
+    assert binding.relation is PayloadRealizationRelation.IDENTICAL_ADDRESS
+    assert binding.payload_source_unit_id == "section:27"
+    assert str(binding.payload_source_address) == "section:27"
+    assert "fi.payload_binding.unscoped_scope_reconciled.v1" in binding.proof_refs
+    lookup = model.lookup_payload_ir("section", "27", target_chapter="5")
+    assert lookup.lookup_status == "unique"
+    assert lookup.payload_ir is not None
+    assert "svensk struktur" in irnode_to_text(lookup.payload_ir)
+    assert model.has_proved_unscoped_payload_scope_reconciliation(
+        "27", target_chapter="5"
+    )
+    assert resolve_group_surface_scope(
+        source_model=model,
+        target_unit_kind="section",
+        target_norm="27",
+        target_chapter="5",
+        target_part=None,
+        group_ops=(),
+    ) == ("5", None)
+
+
 def test_chapter_scoped_payload_does_not_cross_reconcile_explicit_fi_scope() -> None:
     """An explicit FI chapter remains authoritative over a same-label body."""
 
@@ -1563,6 +1623,42 @@ def test_real_1971_525_binds_fi_section_three_to_sv_section_eight() -> None:
         assert str(binding.legal_target) == "section:3"
         assert str(binding.payload_source_address).startswith("section:8")
         assert model.lookup_payload_ir("section", "3").lookup_status == "unique"
+    finally:
+        store.close()
+
+
+def test_real_1998_703_reconciles_root_payload_sections_to_fi_chapters() -> None:
+    """The real FI/SV pair omits chapter wrappers in the Swedish body."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            pair = lane.source_pair(store, "1998/703")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1998/703 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="1998/703",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        for label, chapter in (("35c", "5"), ("103a", "6"), ("103b", "6"), ("104b", "6")):
+            binding = model.payload_realization_binding(
+                "section", label, target_chapter=chapter
+            )
+            assert binding.binding_status is PayloadRealizationBindingStatus.PROVED
+            assert binding.payload_source_unit_id == f"section:{label}"
+            assert "fi.payload_binding.unscoped_scope_reconciled.v1" in binding.proof_refs
+            lookup = model.lookup_payload_ir("section", label, target_chapter=chapter)
+            assert lookup.lookup_status == "unique"
+            assert lookup.payload_ir is not None
     finally:
         store.close()
 
@@ -2948,6 +3044,67 @@ def test_real_fi_sv_replay_uses_fi_structure_for_flat_sv_item_run() -> None:
             "fi.timeline.expression_payload_projection_marker_strip.v1"
             in projected_operation.provenance_tags
         )
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_root_payload_scope_reaches_replay_without_rejection() -> None:
+    """A root-level SV section leaf is consumed at its proved FI chapter.
+
+    Amendment 1998/703 carries sections 35c, 103a, 103b, and 104b at the
+    Swedish body root even though the Finnish johtolause targets chapters 5/6.
+    The source-binding proof must therefore survive scope recovery and the
+    production constraint path; a direct source-model lookup alone is not
+    enough to guard this seam.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "1998/703")
+            lane.source_pair(store, "1992/1256")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 1992/1256 FI/SV expression pair")
+
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1992/1256",
+                mode="official_consolidation",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
+        )
+        target_sections = {"35c", "103a", "103b", "104b"}
+        rejected = [
+            finding
+            for finding in result.findings
+            if finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+            and finding.source_statute == "1998/703"
+            and str(finding.detail.get("target_section", "")) in target_sections
+        ]
+        assert rejected == []
+        reconciled = [
+            finding
+            for finding in result.findings
+            if finding.kind == "ELAB.SOURCE_PATHOLOGY"
+            and finding.source_statute == "1998/703"
+            and finding.detail.get(
+                "code"
+            ) == "fi.payload_binding.unscoped_scope_reconciled.v1"
+        ]
+        assert len(reconciled) >= 4
     finally:
         store.close()
 
