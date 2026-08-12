@@ -322,6 +322,7 @@ def emit_apply_group_snapshot_if_allowed(
                 amendment_effective_date,
                 source_pathologies_out,
                 path_hint=group.group_path_hint,
+                defer_failed_exact_descendant=True,
             )
         )
         remaining_members = tuple(
@@ -478,6 +479,7 @@ def emit_apply_group_snapshot_if_allowed(
                 amendment_effective_date,
                 source_pathologies_out,
                 path_hint=group.group_path_hint,
+                defer_failed_exact_descendant=True,
             )
             if parent_recovery_members
             else frozenset()
@@ -551,6 +553,7 @@ def emit_apply_group_snapshot_if_allowed(
             amendment_effective_date,
             source_pathologies_out,
             path_hint=group.group_path_hint,
+            defer_failed_exact_descendant=True,
         )
     )
     owned_op_ids.update(_proved_no_apply_pass_op_ids(group))

@@ -103,6 +103,7 @@ from lawvm.finland.apply_policy import (
 )
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
+from lawvm.finland.source_normalize import strip_native_source_positional_witnesses
 from lawvm.finland.relabel_identity import (
     FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID,
     AtomicSubsectionRelabelAuthorization,
@@ -1768,7 +1769,10 @@ def _apply_required_resolved_op(
     # footprint once and use its emptiness as the landed-write discriminator.
     observed_paths: TreePaths | None = None
     if state.ir is not prev_state.ir:
-        observed_paths = diff_ir_paths_identity_pruned(prev_state.ir, state.ir)
+        observed_paths = _source_witness_projected_observed_paths(
+            prev_state.ir,
+            state.ir,
+        )
     if not observed_paths:
         # A governed skip or byte/structure-identical application is an
         # explicit no-write pass, not an APPLIED mutation.  Keeping APPLIED
@@ -2169,6 +2173,27 @@ def cross_check_observed_vs_declared(
     if result is not None and observed_touch_results_out is not None:
         observed_touch_results_out.append(result)
     return result
+
+
+def _source_witness_projected_observed_paths(
+    before_ir: IRNode,
+    after_ir: IRNode,
+) -> TreePaths:
+    """Diff legal-state structure after removing native source-order metadata.
+
+    ``fi_xml_to_ir_node`` retains a parser-order label as a source witness on
+    native payload nodes.  That witness is useful to extraction and remains
+    available on the raw/source-model carrier, but it is not a legal mutation.
+    Receipt accounting therefore compares the source-witness projection of the
+    before/after roots.  The projection is deliberately confined to this
+    evidence seam; the apply event still declares the original typed target and
+    the published replay state is sanitized at the process boundary.
+    """
+
+    return diff_ir_paths_identity_pruned(
+        strip_native_source_positional_witnesses(before_ir),
+        strip_native_source_positional_witnesses(after_ir),
+    )
 
 
 # ---------------------------------------------------------------------------

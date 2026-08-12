@@ -111,7 +111,11 @@ from lawvm.finland.payload_realization_audit import payload_realization_findings
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.replay_cache_scope import fi_amendment_cache_scope
+from lawvm.finland.replay_history_emission import (
+    sanitize_timeline_projection_operation,
+)
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.source_normalize import strip_native_source_positional_witnesses
 from lawvm.finland.statute_id import engine_statute_id
 from lawvm.finland.source_group_binding import (
     FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID,
@@ -2529,8 +2533,9 @@ def process_muutoslaki_resolved(
             )
         else:
             process_findings.extend(final_candidate_admission.findings)
-        amendment_timeline_candidates[:] = (
-            final_candidate_admission.accepted_items
+        amendment_timeline_candidates[:] = tuple(
+            sanitize_timeline_projection_operation(operation)
+            for operation in final_candidate_admission.accepted_items
         )
         if lo_ops_out is not None:
             # Final same-slot admission is deliberately banked until core
@@ -2650,6 +2655,21 @@ def process_muutoslaki_resolved(
                     "FI_PILOT_PUBLICATION_RESULT_UNKNOWN: production "
                     "publication returned an unregistered terminal type"
                 )
+        projected_ir = strip_native_source_positional_witnesses(final_state.ir)
+        if projected_ir is not final_state.ir:
+            # Source-order labels are source evidence, not legal-state
+            # identity.  Publish the pilot fold first, then clear the native
+            # witness before this state becomes the next amendment's base.
+            final_state = replace(
+                final_state,
+                ir=projected_ir,
+                _index=None,
+                _provision_index=None,
+                _duplicate_section_labels=None,
+                _section_path_cache=None,
+                _resolve_cache=None,
+                _indexed_snapshot=None,
+            )
         process_findings.extend(
             payload_realization_findings(
                 resolved_ops=tuple(resolved),
