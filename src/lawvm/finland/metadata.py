@@ -380,6 +380,31 @@ _COMMENCEMENT_SUBSECTION_REF_RE = re.compile(
 _COMMENCEMENT_SUBSECTION_LIST_SPLIT_RE = re.compile(r"\s*(?:,|ja|sekä)\s*")
 _COMMENCEMENT_SUBSECTION_RANGE_RE = re.compile(r"(\d+)\s*(?:\u2013|-)\s*(\d+)")
 _COMMENCEMENT_SUBSECTION_LABEL_RE = re.compile(r"\d+")
+_CHAPTER_EXPIRY_RE = re.compile(
+    r"(?:Lain|Asetuksen)\s+(\d+)\s+luku\s+(?:on|ovat)\s+voimassa\s+"
+    r"(\d{1,2})\s+päivään\s+([a-zäöå]+)\s+(\d{4})",
+    re.IGNORECASE | re.DOTALL,
+)
+_EFFECTIVE_DATE_RE = re.compile(
+    r"Tämä\s+(?:laki|asetus|päätös)\s+tulee\s+voimaan\s+"
+    r"(\d{1,2})\s+päivänä\s+([a-zäöå]+)\s+(\d{4})",
+    re.IGNORECASE,
+)
+_APPLICATION_DATE_RE = re.compile(
+    r"Tätä\s+(?:lakia|asetusta|päätöstä)\s+sovelletaan\s+"
+    r"(\d{1,2})\s+päivästä\s+([a-zäöå]+)\s+(\d{4})\s+lukien",
+    re.IGNORECASE,
+)
+_DECREE_SET_COMMENCEMENT_RE = re.compile(
+    r"Tämä\s+(?:laki|asetus|päätös)\s+tulee\s+voimaan\s+"
+    r"(?:valtioneuvoston\s+)?asetuksella\s+säädettävänä\s+ajankohtana",
+    re.IGNORECASE,
+)
+_SIGNATURE_DATE_RE = re.compile(
+    r"Helsingissä\s+(\d{1,2})\s+päivänä\s+([a-zäöå]+)\s+(\d{4})",
+    re.IGNORECASE,
+)
+_DOC_NUMBER_YEAR_RE = re.compile(r"/(\d{4})\b")
 _WHITESPACE_RE = re.compile(r"\s+")
 _COMMENCEMENT_HEADING_REF_RE = re.compile(
     r"(?P<section>\d+\s*[a-z]?)\s*§\s*:\s*n"
@@ -3501,11 +3526,7 @@ def _commencement_expiry_override(
 
     full_text = _normalized_tree_text(tree)
     # lawvm-regex: owning_parser C-commence cited-voimaantulosäännös target-id redirection; id parse delegated to _normalize_textual_statute_id, no date minted here
-    cited = re.search(
-        r'\(\s*(\d{1,4}/\d{4}|\d{4}/\d+)\s*\)\s+voimaantulosäänn',
-        full_text,
-        flags=re.IGNORECASE,
-    )
+    cited = _TEMPORARY_CITED_COMMENCEMENT_RE.search(full_text)
     if not cited:
         return None
     target_mid = _normalize_textual_statute_id(cited.group(1))
@@ -3538,11 +3559,7 @@ def _chapter_expiry_from_base(
     """
     full_text = _normalized_tree_text(tree)
     # lawvm-regex: owning_parser V-expiry chapter-scoped base-statute expiry clause LOCATOR; date lexed by parse_fi_day_month_year below — anchor only
-    m = re.search(
-        r'(?:Lain|Asetuksen)\s+(\d+)\s+luku\s+(?:on|ovat)\s+voimassa\s+(\d{1,2})\s+päivään\s+([a-zäöå]+)\s+(\d{4})',
-        full_text,
-        flags=re.IGNORECASE | re.DOTALL,
-    )
+    m = _CHAPTER_EXPIRY_RE.search(full_text)
     if not m:
         return None
     expiry = parse_fi_day_month_year(m.group(2), m.group(3), m.group(4))
@@ -3590,22 +3607,14 @@ def _amendment_effective_date_with_step(
     #    AMENDED statute's voimaantulo text (context in the amendment XML), not
     #    from the amendment itself.  Fall through to issuance date.
     # lawvm-regex: owning_parser E-effective effective-date sentence LOCATOR; date lexed by parse_fi_day_month_year below — anchor only
-    m = re.search(
-        r'Tämä\s+(?:laki|asetus|päätös)\s+tulee\s+voimaan\s+(\d{1,2})\s+päivänä\s+([a-zäöå]+)\s+(\d{4})',
-        full_text,
-        flags=re.IGNORECASE
-    )
+    m = _EFFECTIVE_DATE_RE.search(full_text)
     if m:
         text_date = parse_fi_day_month_year(m.group(1), m.group(2), m.group(3))
         # Sanity: effective date must be >= issuance date
         if text_date is not None and (issued is None or text_date >= issued):
             return text_date, 'text_regex'
     # lawvm-regex: owning_parser E-effective application-date sentence LOCATOR; date lexed by parse_fi_day_month_year below — anchor only
-    m = re.search(
-        r'Tätä\s+(?:lakia|asetusta|päätöstä)\s+sovelletaan\s+(\d{1,2})\s+päivästä\s+([a-zäöå]+)\s+(\d{4})\s+lukien',
-        full_text,
-        flags=re.IGNORECASE,
-    )
+    m = _APPLICATION_DATE_RE.search(full_text)
     if m:
         text_date = parse_fi_day_month_year(m.group(1), m.group(2), m.group(3))
         if text_date is not None and (issued is None or text_date >= issued):
@@ -3613,11 +3622,7 @@ def _amendment_effective_date_with_step(
     # 2b. Decree-set or otherwise contingent commencement: we know the law was
     # not in force at issuance, but we do not know the actual force date yet.
     # lawvm-regex: owning_parser E-effective decree-set contingent-commencement discriminator (no date present)
-    if re.search(
-        r'Tämä\s+(?:laki|asetus|päätös)\s+tulee\s+voimaan\s+(?:valtioneuvoston\s+)?asetuksella\s+säädettävänä\s+ajankohtana',
-        full_text,
-        flags=re.IGNORECASE,
-    ):
+    if _DECREE_SET_COMMENCEMENT_RE.search(full_text) is not None:
         return None, 'contingent_text'
     # lawvm-regex: owning_parser E-effective separate-commencement contingent discriminator (no date present)
     if _SEPARATE_COMMENCEMENT_CLAUSE_RE.search(full_text) is not None:
@@ -3665,7 +3670,7 @@ def _statute_issue_date(tree: "etree._Element") -> Optional[dt.date]:
     if doc_number_el is not None:
         doc_number_text = etree.tostring(doc_number_el, method="text", encoding="unicode").strip()
         # lawvm-regex: owning_parser ID docNumber year lexer over the docNumber element text
-        m = re.search(r'/(\d{4})\b', doc_number_text)
+        m = _DOC_NUMBER_YEAR_RE.search(doc_number_text)
         if m:
             try:
                 doc_number_year = int(m.group(1))
@@ -3681,11 +3686,7 @@ def _statute_issue_date(tree: "etree._Element") -> Optional[dt.date]:
         if not signatures_text:
             return None
         # lawvm-regex: owning_parser E-effective signature-date sentence LOCATOR; date lexed by parse_fi_day_month_year below — anchor only
-        m = re.search(
-            r'Helsingissä\s+(\d{1,2})\s+päivänä\s+([a-zäöå]+)\s+(\d{4})',
-            signatures_text,
-            flags=re.IGNORECASE,
-        )
+        m = _SIGNATURE_DATE_RE.search(signatures_text)
         if not m:
             return None
         return parse_fi_day_month_year(m.group(1), m.group(2), m.group(3))
