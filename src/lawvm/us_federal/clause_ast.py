@@ -31,6 +31,7 @@ from lawvm.us_federal.amendatory import (
     _amendatory_unit_children,
     _amending_actions,
     _collect_each_place_strike_exceptions,
+    _first_usc_ref,
     _iter_instruction_units,
     _is_each_place_instruction,
     _following_section_list_items,
@@ -52,11 +53,12 @@ from lawvm.us_federal.amendatory import (
     _UniqueByteRunBody,
     _unique_byte_run_body_records,
     _unit_own_target,
+    _resolve_target,
     _parse_uslm_xml,
     parse_usc_target_phrase,
     lower_plaw_amendatory,
 )
-from lawvm.us_federal.nonpositive import parse_named_act_citation
+from lawvm.us_federal.nonpositive import parse_named_act_citation, parse_usc_paren_cite
 
 
 CLAUSE_AST_SHADOW_CONVERSION_RULE_ID = "us_clause_ast_shadow_conversion"
@@ -1340,6 +1342,52 @@ def _source_tree_has_named_act_target(
     return _source_tree_has_owned_action(element)
 
 
+def _source_tree_resolve_typed_own_target(
+    element: ET.Element,
+    *,
+    source_scope_text: str,
+    statute_id: str,
+) -> LegalAddress | None:
+    """Reuse the incumbent typed resolver for a source-owned unresolved target.
+
+    ``_unit_own_target`` deliberately handles ordinary positive-law prose and
+    hrefs.  The incumbent ``_resolve_target`` additionally owns the
+    non-positive Act-section → USC lane.  This bridge calls it only with the
+    exact source unit's own ref/prose, with classification and inherited-title
+    fallbacks disabled; a missing/ambiguous Act row therefore remains unresolved
+    instead of becoming a first-match or Public-Law-classification guess.
+    """
+
+    exclusions = _amendatory_unit_children(element)
+    target_phrase, target_href = _first_usc_ref(element, exclude=exclusions)
+    named_act = parse_named_act_citation(source_scope_text) is not None
+    if not target_phrase and not target_href and not named_act:
+        return None
+    instruction_id = (element.get("identifier") or element.get("id") or "").strip()
+    address, _status = _resolve_target(
+        target_phrase,
+        target_href,
+        raw_text=source_scope_text if named_act else "",
+        instruction_id=instruction_id,
+        statute_id=statute_id,
+    )
+    if address is None or not named_act:
+        return address
+    # The named-Act Table III join may prove only the section while the same
+    # source formula carries a typed ``(N U.S.C. M(subunit))`` parenthetical.
+    # Refine only when both channels prove the same title/section prefix; a
+    # disagreement remains on the conservative Table III section address.
+    parenthetical = parse_usc_paren_cite(source_scope_text)
+    if (
+        parenthetical is not None
+        and len(address.path) >= 2
+        and len(parenthetical.path) >= 2
+        and parenthetical.path[:2] == address.path[:2]
+    ):
+        return parenthetical
+    return address
+
+
 def _source_tree_target(
     address: LegalAddress | None,
     *,
@@ -1726,6 +1774,14 @@ def build_clause_ast_source_tree(
             element,
             exclude=_amendatory_unit_children(element),
         )
+        if own_target is None:
+            typed_own_target = _source_tree_resolve_typed_own_target(
+                element,
+                source_scope_text=source_scope_text,
+                statute_id=statute_id,
+            )
+            if typed_own_target is not None:
+                own_target = typed_own_target
         named_act_target = _source_tree_has_named_act_target(
             source_scope_text,
             element=element,
