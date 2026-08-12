@@ -1631,15 +1631,15 @@ deleted, and replay authorization remains false.
 ## F92 — child text patches synchronize the typed section aggregate — RESOLVED (structured execution)
 
 The annual USC parser carries both a source-owned section `statutory_text` and
-typed subsection/paragraph descendants.  A bounded child `TEXT_PATCH` therefore
-must update the section aggregate as a derived projection; otherwise structured
-parity compares a stale parent string even when the targeted descendants are
-correct.  The structured materializer now composes the exact normalized
-descendant surface, replaces it only when the old surface occurs uniquely in the
-section text, and declares the section path through a typed
-`recovery_path` allowance.  The universal apply seam validates that allowance
-against the exact operation and before/candidate trees, so the parent change is
-inside the mutation boundary and remains receipt/accounted.
+typed subsection/paragraph descendants.  A child `TEXT_PATCH`, `REPLACE`,
+`INSERT`, `REPEAL`, or `MOVE` therefore must update the section aggregate as a
+derived projection; otherwise structured parity compares a stale parent string
+even when the targeted descendants are correct.  The structured materializer
+now composes the exact normalized descendant surface, replaces it only when the
+old surface occurs uniquely in the section text, and declares the section path
+through a typed `recovery_path` allowance.  The universal apply seam validates
+that allowance against the exact operation and before/candidate trees, so the
+parent change is inside the mutation boundary and remains receipt/accounted.
 
 The archive-backed PL 115-72 §1005(b)(1)(A)(i) / 11 U.S.C. §1222(a)(2) witness
 now carries `unless the holder` in both the paragraph and its section aggregate,
@@ -1649,9 +1649,8 @@ duplicate aggregate that must remain a typed
 `us_structured_state_parent_text_composition_unresolved` refusal.  A source
 section whose text is only a typed partial witness emits
 `us_structured_state_parent_text_composition_partial_source` and does not guess
-an ancestor rewrite.  This slice is limited to child `TEXT_PATCH` operations;
-aggregate composition for structural insert/replace/repeal/move remains an
-explicit held-out seam rather than an implicit fallback.
+an ancestor rewrite.  Section-level operations and structurally non-composable
+source aggregates remain explicit residuals rather than implicit fallbacks.
 
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,

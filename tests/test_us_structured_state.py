@@ -674,10 +674,13 @@ def test_structured_replace_projects_typed_child_without_escalating_granularity(
     assert result.status is StructuredApplyStatus.APPLIED
     assert result.receipt is not None
     assert result.receipt.replaced_paths == (
-        (("section", "1"), ("subsection", "a")),
+        (("section", "1"),),
     )
     assert result.state.children[0].children[0].text == "(a) Replaced text."
+    assert "(a) Replaced text." in result.state.children[0].text
     assert [child.label for child in result.state.children[0].children] == ["a", "b"]
+    assert result.invariant_account is not None
+    assert result.invariant_account.recovery_declaration_status == "validated"
 
     malformed = replace(
         operation,
@@ -867,6 +870,76 @@ def test_real_title11_1222_bounded_through_selector_applies() -> None:
     assert "unless—" not in section.text
     assert result.invariant_account is not None
     assert result.invariant_account.recovery_declaration_status == "validated"
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_title11_1228_1229_structured_operations_stay_typed() -> None:
+    """PL 115-72 §1005(b)(1)(B)/(C) stays total through the structured seam."""
+
+    from lawvm.core.tree_ops import resolve
+    from lawvm.us_federal.amendatory import lower_plaw_amendatory
+    from lawvm.us_federal.source_tree import parse_usc_title_document
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw, read_usc_annual
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        before = read_usc_annual(archive, 2016, 11)
+        plaw = read_plaw(archive, 115, 72)
+    finally:
+        archive.close()
+    assert before is not None
+    assert plaw is not None
+
+    state = source_document_to_ir(
+        parse_usc_title_document(
+            before,
+            title=11,
+            year="2016",
+            locator="us://usc/2016/title11.htm",
+        )
+    ).root
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 115-72",
+        enacted="2017-10-26",
+        proof_title="11",
+    )
+    instructions = tuple(
+        item.operation
+        for item in lowered.instructions
+        if item.operation is not None
+        and item.operation.target.path[:2]
+        in {
+            (("title", "11"), ("section", "1228")),
+            (("title", "11"), ("section", "1229")),
+        }
+    )
+    assert instructions
+    current = state
+    results = []
+    for operation in instructions:
+        result = apply_us_structured_operation(current, operation)
+        assert result.applied, result.finding
+        assert result.receipt is not None
+        current = result.state
+        results.append(result)
+    assert resolve(
+        current,
+        (("section", "1228"), ("subsection", "c"), ("paragraph", "2")),
+    ) is not None
+    assert resolve(
+        current,
+        (("section", "1229"), ("subsection", "a"), ("paragraph", "4")),
+    ) is not None
+    assert any(
+        result.finding is not None
+        and result.finding.rule_id
+        == "us_structured_state_parent_text_composition_partial_source"
+        for result in results
+    )
 
 
 def test_structured_renumber_and_move_emit_migration_receipts() -> None:

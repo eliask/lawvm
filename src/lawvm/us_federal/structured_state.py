@@ -101,6 +101,15 @@ STRUCTURED_PARENT_TEXT_COMPOSITION_UNRESOLVED_RULE_ID = (
 STRUCTURED_PARENT_TEXT_COMPOSITION_PARTIAL_RULE_ID = (
     "us_structured_state_parent_text_composition_partial_source"
 )
+_STRUCTURED_PARENT_COMPOSITION_ACTIONS = frozenset(
+    {
+        StructuralAction.TEXT_PATCH,
+        StructuralAction.REPLACE,
+        StructuralAction.INSERT,
+        StructuralAction.REPEAL,
+        StructuralAction.MOVE,
+    }
+)
 STRUCTURED_PARITY_RULE_ID = "us_structured_state_parity"
 STRUCTURED_PARITY_BLOCKED_RULE_ID = "us_structured_state_parity_blocked"
 STRUCTURED_PARITY_PROJECTION_RULE_ID = "us_structured_state_parity_source_footing_projection"
@@ -1305,7 +1314,7 @@ def _synchronize_parent_section_text(
     finding, never a first-match repair.
     """
 
-    if operation.action is not StructuralAction.TEXT_PATCH:
+    if operation.action not in _STRUCTURED_PARENT_COMPOSITION_ACTIONS:
         return _StructuredParentComposition(state=candidate)
     current = candidate
     allowances: list[DeclaredMutationAllowance] = []
@@ -1340,11 +1349,9 @@ def _synchronize_parent_section_text(
                 ),
             )
         occurrences = before_section.text.count(old_surface)
-        if occurrences == 0 and before_section.text.strip() and old_surface.startswith(
-            before_section.text.strip()
-        ):
+        if occurrences == 0:
             return _StructuredParentComposition(
-                state=current,
+                state=candidate,
                 observations=(
                     StructuredFinding(
                         rule_id=STRUCTURED_PARENT_TEXT_COMPOSITION_PARTIAL_RULE_ID,
@@ -1357,6 +1364,7 @@ def _synchronize_parent_section_text(
                         detail={
                             "section_text_length": str(len(before_section.text)),
                             "composed_surface_length": str(len(old_surface)),
+                            "composition_witness": "absent",
                         },
                     ),
                 ),
