@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Literal, Sequence, assert_never
 
 from lawvm.core.frontend_contract import (
@@ -174,6 +175,7 @@ _PREVERBAL_REPLACE_ENUM_CATS = frozenset(
 )
 
 
+@lru_cache(maxsize=2048)
 def _normalize_transport_glued_verb_numeric_target(
     text: str,
 ) -> tuple[str, tuple[str, ...]]:

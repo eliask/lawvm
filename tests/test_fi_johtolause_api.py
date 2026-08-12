@@ -7,7 +7,7 @@ from lawvm.core.frontend_contract import (
 )
 from lawvm.core.frontend_phase_surface import frontend_phase_surface_evidence_report
 from lawvm.core.proof_surfaces import proof_surface_from_evidence_report
-from lawvm.finland.johtolause import parse_clause
+from lawvm.finland.johtolause import api, parse_clause
 from lawvm.finland.johtolause.api import FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY
 
 
@@ -895,3 +895,22 @@ def test_grammar_owned_clause_has_no_legacy_fallback_finding() -> None:
         for f in result.findings
         if f.detail.get("diagnostic_id") == "fi-johtolause-legacy-reference-fallback-used"
     ]
+
+
+def test_transport_normalization_memo_is_bounded_and_exact() -> None:
+    normalize = api._normalize_transport_glued_verb_numeric_target
+    normalize.cache_clear()
+    try:
+        source = "muutetaan1 §"
+        expected = (
+            "muutetaan 1 §",
+            ("fi.johtolause.transport_glued_verb_numeric_target_space.v1",),
+        )
+        assert normalize(source) == expected
+        assert normalize(source) == expected
+        info = normalize.cache_info()
+        assert info.hits == 1
+        assert info.misses == 1
+        assert info.maxsize == 2048
+    finally:
+        normalize.cache_clear()
