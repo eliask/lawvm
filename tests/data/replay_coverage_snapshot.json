@@ -27,6 +27,11 @@
         "reason": "Added after the pinned full replay artifact as a phase-local A5 apply-evidence crosswalk; it is not covered by the full replay census and grants no mutation authority.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-12"
+      },
+      "lawvm.finland.fi_s2_member_account": {
+        "reason": "Added after the pinned full replay artifact as an evidence-only S2 member/slot/scope account; its replay sink is opt-in and its output grants no mutation authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-12"
       }
     },
     "post_snapshot_targeted_additions": {
