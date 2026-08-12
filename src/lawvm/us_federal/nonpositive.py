@@ -49,6 +49,7 @@ from enum import StrEnum
 from typing import Any, Iterable
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.us_federal.amendatory import (
     _amending_actions,
     _first_usc_ref,
@@ -388,18 +389,25 @@ def _href_title(href: str) -> int | None:
     return int(match.group("title"))
 
 
-# A NAMED-act citation in the amendment target prose: "Section 5 of the
-# Securities Act of 1933", "section 1902(a) of the Social Security Act". Captures
-# the cited act-section and the act's popular name (up to the closing "Act"/"Code",
-# optionally with a trailing "of YYYY"). The act name is what the
-# :class:`PopularNameRegistry` keys on; the section is the act-section Table III
-# expects (NOT the amending PL's section — that is the structural miss this lane
-# closes). A trailing "(N U.S.C. M)" / "[...]" parenthetical is excluded from the
-# name by stopping the name at the first "Act"/"Code" head plus optional year.
-_NAMED_ACT_CITE_RE = re.compile(
-    r"\b[Ss]ection\s+(?P<section>\d+[A-Za-z]*(?:\([0-9A-Za-z]+\))*)\s+of\s+the\s+"
-    r"(?P<name>[A-Z][A-Za-z0-9 ,.&'’-]*?(?:Act|Code)(?:\s+of\s+\d{4})?)"
-    r"(?=[\s,.;:)\[]|$)"
+# A NAMED-act citation in amendment target prose: ``Section 5 of the
+# Securities Act of 1933`` or ``section 1256 of the William M. (Mac) Thornberry
+# National Defense Authorization Act for Fiscal Year 2021``.  The head regex is
+# deliberately bounded: source text is untrusted and an unbounded lazy name run
+# would make every near-miss rescan a whole clause.  Fiscal-year/alias tails are
+# consumed by the small deterministic suffix scanner below, so this remains one
+# canonical recognizer rather than a family of competing regexes.  The parser
+# owns the section grammar after the bounded surface match; malformed labels stay
+# unresolved instead of being widened into a target.
+_NAMED_ACT_CITE_RE = compile_classifier_regex(
+    r"\b[Ss]ection\s+(?P<section>[0-9A-Za-z()]{1,80})\s+of\s+the\s+"
+    r"(?P<name>[A-Z][A-Za-z0-9 ,.&'’‘()—–/-]{0,300}?(?:Act|Code))"
+    r"(?=[\s,.;:)\[]|$)",
+    classifier_id="us_nonpositive_named_act_citation",
+)
+_NAMED_ACT_OF_YEAR_RE = re.compile(r"\s+of\s+\d{4}\b", re.IGNORECASE)
+_NAMED_ACT_FISCAL_PREFIX_RE = re.compile(
+    r"(?:\s+for\s+Fiscal\s+Years?|\s*,\s*Fiscal\s+Years?)\s+",
+    re.IGNORECASE,
 )
 # A named-act target may carry the originating Public Law explicitly even when
 # the grounded popular-name registry has no short-title row (older acts and
@@ -428,6 +436,111 @@ class NamedActCitation:
     origin_act_key: str = ""
 
 
+def _valid_named_act_section(value: str) -> bool:
+    """Validate the bounded section token owned by the named-Act grammar."""
+
+    if not value or len(value) > 80:
+        return False
+    index = 0
+    digit_start = index
+    while index < len(value) and value[index].isdigit():
+        index += 1
+    if index == digit_start or index - digit_start > 8:
+        return False
+    alpha_start = index
+    while index < len(value) and value[index].isalpha():
+        index += 1
+    if index - alpha_start > 3:
+        return False
+    while index < len(value):
+        if value[index] != "(":
+            return False
+        index += 1
+        segment_start = index
+        while index < len(value) and value[index].isalnum():
+            index += 1
+        if index == segment_start or index - segment_start > 8:
+            return False
+        if index >= len(value) or value[index] != ")":
+            return False
+        index += 1
+    return True
+
+
+def _consume_four_digit_year(text: str, start: int) -> int | None:
+    """Consume one four-digit year at ``start`` with a word boundary."""
+
+    end = start + 4
+    if end > len(text) or not text[start:end].isdigit():
+        return None
+    if end < len(text) and text[end].isalnum():
+        return None
+    return end
+
+
+def _consume_fiscal_year_list(text: str, start: int) -> int | None:
+    """Consume ``2021[, 2022][, and 2023]`` after a fiscal-year prefix."""
+
+    end = _consume_four_digit_year(text, start)
+    if end is None:
+        return None
+    while True:
+        cursor = end
+        while cursor < len(text) and text[cursor].isspace():
+            cursor += 1
+        if cursor < len(text) and text[cursor] == ",":
+            cursor += 1
+            while cursor < len(text) and text[cursor].isspace():
+                cursor += 1
+            if text[cursor : cursor + 3].casefold() == "and":
+                cursor += 3
+                while cursor < len(text) and text[cursor].isspace():
+                    cursor += 1
+            next_end = _consume_four_digit_year(text, cursor)
+            if next_end is None:
+                return end
+            end = next_end
+            continue
+        if text[cursor : cursor + 3].casefold() == "and":
+            cursor += 3
+            while cursor < len(text) and text[cursor].isspace():
+                cursor += 1
+            next_end = _consume_four_digit_year(text, cursor)
+            if next_end is None:
+                return end
+            end = next_end
+            continue
+        return end
+
+
+def _named_act_suffix_end(text: str, start: int) -> int | None:
+    """Return the end of a supported Act-name year tail, or reject a false head."""
+
+    of_year = _NAMED_ACT_OF_YEAR_RE.match(text, start)
+    if of_year is not None:
+        return of_year.end()
+    fiscal = _NAMED_ACT_FISCAL_PREFIX_RE.match(text, start)
+    if fiscal is not None:
+        return _consume_fiscal_year_list(text, fiscal.end())
+    cursor = start
+    while cursor < len(text) and text[cursor].isspace():
+        cursor += 1
+    # Do not stop at the first ``Act`` in a historical phrase such as
+    # ``Act of August 18, 1941 (commonly known as the 'Flood Control Act')``.
+    # That surface is not a popular-name production; preserving it as a typed
+    # residual is safer than handing the inner alias to the registry.
+    if text[cursor : cursor + 3].casefold() == "of ":
+        # A historical ``Act of <date> (commonly known as ...)`` is a generic
+        # act reference, not a popular-name production.  Reject that one shape
+        # explicitly; other unrecognised tails retain the old base-name parse
+        # (and therefore remain an auditable unresolved carrier when Table III
+        # cannot prove a destination).
+        preview = text[cursor : cursor + 240].casefold()
+        if "commonly known as" in preview:
+            return None
+    return start
+
+
 def parse_named_act_citation(text: str) -> NamedActCitation | None:
     """Parse the first ``Section <sec> of the <Act Name>`` citation in ``text``.
 
@@ -436,23 +549,32 @@ def parse_named_act_citation(text: str) -> NamedActCitation | None:
     the ACT's own section (the join key Table III expects), distinct from the
     amending Public Law's section.
     """
-    m = _NAMED_ACT_CITE_RE.search(text or "")
+    source = text or ""
+    m = _NAMED_ACT_CITE_RE.search(source)
     if m is None:
         return None
+    section = m.group("section").strip()
+    if not _valid_named_act_section(section):
+        return None
+    if "commonly known as" in m.group("name").casefold():
+        return None
+    suffix_end = _named_act_suffix_end(source, m.end("name"))
+    if suffix_end is None:
+        return None
+    act_name = source[m.start("name") : suffix_end].strip()
     # Keep the public-law scan on the same source surface as the named citation.
     # The amendatory caller normally supplies the unquoted target prefix; the
     # explicit end bound also protects direct callers that pass the full clause
     # from letting a Public Law mention inside a quoted replacement become target
     # authority.
-    source = text or ""
     quote_ends = [
         position
         for marker in ('"', "“", "‘")
-        for position in (source.find(marker, m.end()),)
+        for position in (source.find(marker, suffix_end),)
         if position >= 0
     ]
     source_end = min(quote_ends, default=len(source))
-    public_law = _PUBLIC_LAW_CITE_RE.search(source, m.end(), source_end)
+    public_law = _PUBLIC_LAW_CITE_RE.search(source, suffix_end, source_end)
     origin_act_key = ""
     if public_law is not None:
         origin_act_key = (
@@ -460,8 +582,8 @@ def parse_named_act_citation(text: str) -> NamedActCitation | None:
             f"{int(public_law.group('number'))}"
         )
     return NamedActCitation(
-        act_name=m.group("name").strip(),
-        act_section=m.group("section").strip(),
+        act_name=act_name,
+        act_section=section,
         origin_act_key=origin_act_key,
     )
 
