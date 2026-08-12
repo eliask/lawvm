@@ -17540,11 +17540,52 @@ def _prior_sibling_title_resolution(
     # A later branch is not evidence against an already-proven prior title across
     # those families.  Conflict detection remains active in the nearest direct
     # sibling set above, where the source actually places competing witnesses.
-    return _resolution_for_siblings(
+    outer_resolution = _resolution_for_siblings(
         branches,
         branch_index,
         include_later_conflicts=False,
     )
+    if outer_resolution.title is not None or outer_resolution.ambiguous:
+        return outer_resolution
+
+    # A nested relative head may sit below an amendatory group whose earlier
+    # sibling carries the only explicit title witness (for example, paragraph
+    # ``(3)(A)`` saying ``of such title`` after paragraph ``(1)`` names title
+    # 38).  The direct sibling set above then has no target-bearing member, and
+    # the outermost-branch set can collapse the whole group into one branch.
+    # Walk the exact ancestor chain and inspect each ancestor's prior unit
+    # siblings.  This remains source-local and ambiguity-safe: no live-tree
+    # lookup, source-order winner, or bare title is admitted without one unique
+    # typed title witness.
+    for scope_branch in scope_units:
+        current: ET.Element | None = scope_branch
+        while current is not None and current is not section:
+            parent = parent_of.get(current)
+            if parent is None:
+                break
+            siblings = [
+                child
+                for child in parent
+                if _localname(child.tag) in _UNIT_TAGS
+                and _amending_actions(child)
+            ]
+            try:
+                branch_index = siblings.index(current)
+            except ValueError:
+                branch_index = -1
+            if branch_index > 0:
+                ancestor_resolution = _resolution_for_siblings(
+                    siblings,
+                    branch_index,
+                    include_later_conflicts=True,
+                )
+                if (
+                    ancestor_resolution.title is not None
+                    or ancestor_resolution.ambiguous
+                ):
+                    return ancestor_resolution
+            current = parent
+    return outer_resolution
 
 
 # A unit head "Section X(...) is amended" / "Section X(...) of such title is
