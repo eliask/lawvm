@@ -304,21 +304,21 @@ def _preceding_cross_heading_section_payload(
 class _FIEffectTargetProof:
     """Typed proof that the FI ClauseAST owns one payload lookup target."""
 
-    status: Literal["exact", "scope_reconciled", "missing"]
+    target_proof_status: Literal["exact", "scope_reconciled", "missing"]
     matched_targets: tuple[LegalAddress, ...] = ()
     body_scope_reconciled: bool = False
     witness_refs: tuple[str, ...] = ()
 
     @property
     def proved(self) -> bool:
-        return self.status != "missing"
+        return self.target_proof_status != "missing"
 
     @property
     def proof_refs(self) -> tuple[str, ...]:
         base_refs = self.witness_refs or ("fi_clause_ast_target",)
-        if self.status == "exact":
+        if self.target_proof_status == "exact":
             return base_refs
-        if self.status == "scope_reconciled":
+        if self.target_proof_status == "scope_reconciled":
             refs = list(base_refs)
             refs.append(
                 "fi_clause_ast_target_scope_reconciled"
@@ -374,7 +374,7 @@ class ExpressionPayloadStructureProjection:
     state; only ``proved`` carries a projected IR node.
     """
 
-    status: Literal["not_applicable", "proved", "unresolved"]
+    projection_status: Literal["not_applicable", "proved", "unresolved"]
     projection_rule_id: str = EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID
     payload_ir: IRNode | None = None
     target_subsection: str = ""
@@ -386,13 +386,18 @@ class ExpressionPayloadStructureProjection:
     residual: str = ""
 
     @property
+    def status(self) -> str:
+        """Compatibility view for consumers predating the namespaced field."""
+        return self.projection_status
+
+    @property
     def proved(self) -> bool:
-        return self.status == "proved" and self.payload_ir is not None
+        return self.projection_status == "proved" and self.payload_ir is not None
 
     def as_detail(self) -> dict[str, object]:
         return {
             "rule_id": self.projection_rule_id,
-            "status": self.status,
+            "projection_status": self.projection_status,
             "target_subsection": self.target_subsection,
             "operation_source_address": (
                 str(self.operation_source_address)
@@ -412,7 +417,7 @@ class ExpressionPayloadStructureProjection:
                 "record_exact_typed_structure"
                 if self.proved
                 else "record_and_require_adjudication"
-                if self.status == "unresolved"
+                if self.projection_status == "unresolved"
                 else "record"
             ),
         }
@@ -2176,13 +2181,13 @@ class AmendmentSourceModel:
             for target in fi_targets
         ):
             return _FIEffectTargetProof(
-                status="exact",
+                target_proof_status="exact",
                 matched_targets=fi_targets,
                 witness_refs=witness_refs,
             )
 
         if not any(kind in {"part", "chapter"} for kind, _label in legal_target.path):
-            return _FIEffectTargetProof(status="missing")
+            return _FIEffectTargetProof(target_proof_status="missing")
 
         leaf = legal_target.path[-1]
         unscoped: dict[LegalAddress, None] = {}
@@ -2192,7 +2197,7 @@ class AmendmentSourceModel:
                 unscoped[candidate] = None
         if len(unscoped) == 1:
             return _FIEffectTargetProof(
-                status="scope_reconciled",
+                target_proof_status="scope_reconciled",
                 matched_targets=tuple(unscoped),
                 witness_refs=witness_refs,
             )
@@ -2216,12 +2221,12 @@ class AmendmentSourceModel:
             raw_leaf_targets.discard(None)
             if len(raw_leaf_targets) == 1:
                 return _FIEffectTargetProof(
-                    status="scope_reconciled",
+                    target_proof_status="scope_reconciled",
                     matched_targets=(legal_target,),
                     body_scope_reconciled=True,
                     witness_refs=witness_refs,
                 )
-        return _FIEffectTargetProof(status="missing")
+        return _FIEffectTargetProof(target_proof_status="missing")
 
     def payload_realization_bindings(
         self,
@@ -2682,7 +2687,7 @@ class AmendmentSourceModel:
             return binding
         def make_binding(
             *,
-            status: PayloadRealizationBindingStatus,
+            binding_status_value: PayloadRealizationBindingStatus,
             relation: PayloadRealizationRelation,
             source_address: LegalAddress,
             source_unit_id: str,
@@ -2690,8 +2695,8 @@ class AmendmentSourceModel:
             proof_refs: tuple[str, ...] = (),
             residual: str = "",
         ) -> PayloadRealizationBinding:
-            if status is PayloadRealizationBindingStatus.PROVED and digest is None:
-                status = PayloadRealizationBindingStatus.UNRESOLVED
+            if binding_status_value is PayloadRealizationBindingStatus.PROVED and digest is None:
+                binding_status_value = PayloadRealizationBindingStatus.UNRESOLVED
                 relation = PayloadRealizationRelation.AMBIGUOUS
                 proof_refs = ()
                 residual = (
@@ -2708,7 +2713,7 @@ class AmendmentSourceModel:
                 payload_source_address=source_address,
                 payload_source_unit_id=source_unit_id,
                 relation=relation,
-                binding_status=status,
+                binding_status=binding_status_value,
                 payload_subtree_digest=digest,
                 proof_refs=proof_refs,
                 blocking_residual=residual[:400],
@@ -2743,7 +2748,7 @@ class AmendmentSourceModel:
             if requested_body.lookup_status == "unique" and requested_body.unique_unit is not None:
                 source_address = legal_target
                 binding = make_binding(
-                    status=PayloadRealizationBindingStatus.PROVED,
+                    binding_status_value=PayloadRealizationBindingStatus.PROVED,
                     relation=PayloadRealizationRelation.IDENTICAL_ADDRESS,
                     source_address=source_address,
                     source_unit_id=requested_body.unique_unit.unit_id,
@@ -2752,7 +2757,7 @@ class AmendmentSourceModel:
                 )
             elif requested_body.lookup_status == "ambiguous":
                 binding = make_binding(
-                    status=PayloadRealizationBindingStatus.AMBIGUOUS,
+                    binding_status_value=PayloadRealizationBindingStatus.AMBIGUOUS,
                     relation=PayloadRealizationRelation.AMBIGUOUS,
                     source_address=legal_target,
                     source_unit_id="<ambiguous-source-unit>",
@@ -2761,7 +2766,7 @@ class AmendmentSourceModel:
                 )
             else:
                 binding = make_binding(
-                    status=PayloadRealizationBindingStatus.MISSING,
+                    binding_status_value=PayloadRealizationBindingStatus.MISSING,
                     relation=PayloadRealizationRelation.AMBIGUOUS,
                     source_address=legal_target,
                     source_unit_id="<missing-source-unit>",
@@ -2792,7 +2797,7 @@ class AmendmentSourceModel:
                         "exact inventory identity remains the only admitted proof"
                     )
                 binding = make_binding(
-                    status=PayloadRealizationBindingStatus.PROVED,
+                    binding_status_value=PayloadRealizationBindingStatus.PROVED,
                     relation=PayloadRealizationRelation.IDENTICAL_ADDRESS,
                     source_address=legal_target,
                     source_unit_id=requested_body.unique_unit.unit_id,
@@ -2811,7 +2816,7 @@ class AmendmentSourceModel:
                     )
                 )
                 binding = make_binding(
-                    status=PayloadRealizationBindingStatus.UNRESOLVED,
+                    binding_status_value=PayloadRealizationBindingStatus.UNRESOLVED,
                     relation=PayloadRealizationRelation.AMBIGUOUS,
                     source_address=legal_target,
                     source_unit_id="<unresolved-source-unit>",
@@ -2840,7 +2845,7 @@ class AmendmentSourceModel:
             )
         elif not fi_target_proved:
             binding = make_binding(
-                status=PayloadRealizationBindingStatus.CONTRADICTION,
+                binding_status_value=PayloadRealizationBindingStatus.CONTRADICTION,
                 relation=PayloadRealizationRelation.AMBIGUOUS,
                 source_address=legal_target,
                 source_unit_id="<contradictory-source-unit>",
@@ -2873,7 +2878,7 @@ class AmendmentSourceModel:
                 )
                 if payload_ir is not None and exact_digest is not None:
                     binding = make_binding(
-                        status=PayloadRealizationBindingStatus.PROVED,
+                        binding_status_value=PayloadRealizationBindingStatus.PROVED,
                         relation=PayloadRealizationRelation.IDENTICAL_ADDRESS,
                         source_address=legal_target,
                         source_unit_id=requested_body.unique_unit.unit_id,
@@ -2909,7 +2914,7 @@ class AmendmentSourceModel:
             )
             if conflicting_references:
                 binding = make_binding(
-                    status=PayloadRealizationBindingStatus.CONTRADICTION,
+                binding_status_value=PayloadRealizationBindingStatus.CONTRADICTION,
                     relation=PayloadRealizationRelation.AMBIGUOUS,
                     source_address=legal_target,
                     source_unit_id="<conflicting-source-unit>",
@@ -2938,7 +2943,7 @@ class AmendmentSourceModel:
                 selected = matching_candidates
                 if len(selected) < len(matching_references):
                     binding = make_binding(
-                        status=PayloadRealizationBindingStatus.AMBIGUOUS,
+                        binding_status_value=PayloadRealizationBindingStatus.AMBIGUOUS,
                         relation=PayloadRealizationRelation.AMBIGUOUS,
                         source_address=legal_target,
                         source_unit_id="<ambiguous-source-unit>",
@@ -2955,7 +2960,7 @@ class AmendmentSourceModel:
 
             if not matching_references and len(selected) == 0:
                 binding = make_binding(
-                    status=PayloadRealizationBindingStatus.UNRESOLVED,
+                    binding_status_value=PayloadRealizationBindingStatus.UNRESOLVED,
                     relation=PayloadRealizationRelation.AMBIGUOUS,
                     source_address=legal_target,
                     source_unit_id="<ambiguous-source-unit>",
@@ -2971,7 +2976,7 @@ class AmendmentSourceModel:
         distinct_units = {candidate.source_unit.unit_id for candidate in selected}
         if len(distinct_units) != 1:
             binding = make_binding(
-                status=(
+                binding_status_value=(
                     PayloadRealizationBindingStatus.MISSING
                     if not selected
                     else PayloadRealizationBindingStatus.AMBIGUOUS
@@ -2998,7 +3003,7 @@ class AmendmentSourceModel:
             else candidate.base_address
         )
         binding = make_binding(
-            status=PayloadRealizationBindingStatus.PROVED,
+            binding_status_value=PayloadRealizationBindingStatus.PROVED,
             relation=relation,
             source_address=source_address,
             source_unit_id=candidate.source_unit.unit_id,
@@ -3207,13 +3212,13 @@ class AmendmentSourceModel:
         )
 
         if len(pairs) != 1:
-            status: Literal["unique", "missing", "ambiguous"] = (
+            lookup_status_value: Literal["unique", "missing", "ambiguous"] = (
                 "missing"
                 if not operation_candidates or not payload_candidates or not pairs
                 else "ambiguous"
             )
             result = SourcePayloadLookupResult(
-                lookup_status=status,
+                lookup_status=lookup_status_value,
                 query=query,
                 body_lookup_status=body_lookup.lookup_status,
                 body_candidates=body_lookup.candidates,
@@ -3229,10 +3234,34 @@ class AmendmentSourceModel:
             copy.deepcopy(payload_candidate.cross_heading),
             _fi_label_postprocessor,
         )
+        if cross_heading_ir is None:
+            result = SourcePayloadLookupResult(
+                lookup_status="missing",
+                query=query,
+                body_lookup_status=body_lookup.lookup_status,
+                body_candidates=body_lookup.candidates,
+                payload_basis="none",
+                payload_ir=None,
+                cross_heading_ir=None,
+            )
+            self._preceding_cross_heading_payload_cache[key] = result
+            return result
         if self.payload_tree is not None:
             cross_heading_ir = _mark_expression_payload_positional_witness(
                 cross_heading_ir
             )
+        if cross_heading_ir is None:
+            result = SourcePayloadLookupResult(
+                lookup_status="missing",
+                query=query,
+                body_lookup_status=body_lookup.lookup_status,
+                body_candidates=body_lookup.candidates,
+                payload_basis="none",
+                payload_ir=None,
+                cross_heading_ir=None,
+            )
+            self._preceding_cross_heading_payload_cache[key] = result
+            return result
         payload_ir = _preceding_cross_heading_section_payload(
             target_label=key.label,
             cross_heading=cross_heading_ir,
@@ -3437,7 +3466,7 @@ class AmendmentSourceModel:
         """
 
         def result(
-            status: Literal["not_applicable", "proved", "unresolved"],
+            projection_status: Literal["not_applicable", "proved", "unresolved"],
             *,
             projected: IRNode | None = None,
             payload_address: LegalAddress | None = None,
@@ -3447,7 +3476,7 @@ class AmendmentSourceModel:
             residual: str = "",
         ) -> ExpressionPayloadStructureProjection:
             return ExpressionPayloadStructureProjection(
-                status=status,
+                projection_status=projection_status,
                 projection_rule_id=EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID,
                 payload_ir=projected,
                 target_subsection=str(target_subsection or ""),
@@ -3486,7 +3515,7 @@ class AmendmentSourceModel:
         expected_target = LegalAddress(
             path=(*operation_address.path, ("subsection", normalized_target_subsection))
         )
-        scope_reconciled = operation_scope_reconciled or fi_target_proof.status == "scope_reconciled"
+        scope_reconciled = operation_scope_reconciled or fi_target_proof.target_proof_status == "scope_reconciled"
         target_matches = tuple(
             target
             for target in self._fi_effect_targets()
@@ -3740,7 +3769,7 @@ class AmendmentSourceModel:
         """
 
         def result(
-            status: Literal["not_applicable", "proved", "unresolved"],
+            projection_status: Literal["not_applicable", "proved", "unresolved"],
             *,
             projected: IRNode | None = None,
             payload_address: LegalAddress | None = None,
@@ -3750,7 +3779,7 @@ class AmendmentSourceModel:
             residual: str = "",
         ) -> ExpressionPayloadStructureProjection:
             return ExpressionPayloadStructureProjection(
-                status=status,
+                projection_status=projection_status,
                 projection_rule_id=EXPRESSION_PAYLOAD_SUBSECTION_BOUNDARY_PROJECTION_RULE_ID,
                 payload_ir=projected,
                 operation_source_address=operation_address,
@@ -4010,7 +4039,7 @@ class AmendmentSourceModel:
         """
 
         def result(
-            status: Literal["not_applicable", "proved", "unresolved"],
+            projection_status: Literal["not_applicable", "proved", "unresolved"],
             *,
             projected: IRNode | None = None,
             payload_address: LegalAddress | None = None,
@@ -4020,7 +4049,7 @@ class AmendmentSourceModel:
             residual: str = "",
         ) -> ExpressionPayloadStructureProjection:
             return ExpressionPayloadStructureProjection(
-                status=status,
+                projection_status=projection_status,
                 projection_rule_id=EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID,
                 payload_ir=projected,
                 target_subsection=str(target_subsection or ""),
@@ -4298,7 +4327,7 @@ class AmendmentSourceModel:
         """
 
         def result(
-            status: Literal["not_applicable", "proved", "unresolved"],
+            projection_status: Literal["not_applicable", "proved", "unresolved"],
             *,
             projected: IRNode | None = None,
             payload_address: LegalAddress | None = None,
@@ -4308,7 +4337,7 @@ class AmendmentSourceModel:
             residual: str = "",
         ) -> ExpressionPayloadStructureProjection:
             return ExpressionPayloadStructureProjection(
-                status=status,
+                projection_status=projection_status,
                 projection_rule_id=EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_PROJECTION_RULE_ID,
                 payload_ir=projected,
                 operation_source_address=operation_address,
@@ -4520,7 +4549,7 @@ class AmendmentSourceModel:
         """
 
         def result(
-            status: Literal["not_applicable", "proved", "unresolved"],
+            projection_status: Literal["not_applicable", "proved", "unresolved"],
             *,
             projection_rule_id: str = EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID,
             projected: IRNode | None = None,
@@ -4532,7 +4561,7 @@ class AmendmentSourceModel:
             residual: str = "",
         ) -> ExpressionPayloadStructureProjection:
             return ExpressionPayloadStructureProjection(
-                status=status,
+                projection_status=projection_status,
                 projection_rule_id=projection_rule_id,
                 payload_ir=projected,
                 target_subsection=str(target_subsection or ""),
@@ -4614,7 +4643,7 @@ class AmendmentSourceModel:
                 payload_ir=payload_ir,
             )
         )
-        if unlabelled_subsection_projection.status != "not_applicable":
+        if unlabelled_subsection_projection.projection_status != "not_applicable":
             return unlabelled_subsection_projection
 
         nested_numeric_projection = self._project_expression_payload_nested_numeric_subsections(
@@ -4627,7 +4656,7 @@ class AmendmentSourceModel:
             operation_scope_reconciled=operation_scope_reconciled,
             payload_ir=payload_ir,
         )
-        if nested_numeric_projection.status != "not_applicable":
+        if nested_numeric_projection.projection_status != "not_applicable":
             return nested_numeric_projection
 
         embedded_numeric_projection = self._project_expression_payload_embedded_numeric_items(
@@ -4641,7 +4670,7 @@ class AmendmentSourceModel:
             operation_scope_reconciled=operation_scope_reconciled,
             payload_ir=payload_ir,
         )
-        if embedded_numeric_projection.status != "not_applicable":
+        if embedded_numeric_projection.projection_status != "not_applicable":
             return embedded_numeric_projection
 
         boundary_projection = self._project_expression_payload_subsection_boundary(
@@ -4654,7 +4683,7 @@ class AmendmentSourceModel:
             operation_scope_reconciled=operation_scope_reconciled,
             payload_ir=payload_ir,
         )
-        if boundary_projection.status != "not_applicable":
+        if boundary_projection.projection_status != "not_applicable":
             return boundary_projection
 
         payload_slots = tuple(

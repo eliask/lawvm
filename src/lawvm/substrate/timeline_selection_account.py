@@ -470,20 +470,25 @@ class TimelineSelectionCellAccount:
     profile_id: str
     population_root: str
     candidates: tuple[TimelineSelectionCandidateRow, ...]
-    status: TimelineSelectionCellStatus
+    cell_status: TimelineSelectionCellStatus
     selected_candidate_id: str | None = None
     selected_state_root: str | None = None
     required_scope_dimensions: tuple[str, ...] = ()
     residuals: tuple[TimelineSelectionResidual, ...] = ()
 
+    @property
+    def status(self) -> TimelineSelectionCellStatus:
+        """Compatibility view; the serialized field is cell-scoped."""
+        return self.cell_status
+
     def __post_init__(self) -> None:
-        if type(self.address) is not LegalAddress or type(self.status) is not TimelineSelectionCellStatus:
+        if type(self.address) is not LegalAddress or type(self.cell_status) is not TimelineSelectionCellStatus:
             raise TypeError("cell address/status carriers are malformed")
         if type(self.candidates) is not tuple or any(
             type(item) is not TimelineSelectionCandidateRow for item in self.candidates
         ):
             raise TypeError("cell candidates need exact rows")
-        if self.status is TimelineSelectionCellStatus.SELECTED:
+        if self.cell_status is TimelineSelectionCellStatus.SELECTED:
             if not self.selected_candidate_id or not self.selected_state_root:
                 raise TimelineSelectionQualificationError("selected cell needs selected state")
         elif self.selected_candidate_id is not None or self.selected_state_root is not None:
@@ -510,7 +515,7 @@ class TimelineSelectionCellAccount:
             "as_of": self.as_of,
             "population_root": self.population_root,
             "candidates": [item.to_canonical_dict() for item in self.candidates],
-            "status": self.status.value,
+            "cell_status": self.cell_status.value,
             "selected_candidate_id": self.selected_candidate_id,
             "selected_state_root": self.selected_state_root,
             "required_scope_dimensions": list(self.required_scope_dimensions),
@@ -528,9 +533,14 @@ class TimelineSelectionAccount:
     population: TimelineSelectionPopulation
     boundary_witnesses: tuple[TimelineSelectionBoundaryWitness, ...]
     cells: tuple[TimelineSelectionCellAccount, ...]
-    status: TimelineSelectionAccountStatus
+    account_status: TimelineSelectionAccountStatus
     residuals: tuple[TimelineSelectionResidual, ...] = ()
     findings: tuple[TimelineSelectionFinding, ...] = ()
+
+    @property
+    def status(self) -> TimelineSelectionAccountStatus:
+        """Compatibility view; the serialized field is account-scoped."""
+        return self.account_status
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -546,7 +556,7 @@ class TimelineSelectionAccount:
             raise TypeError("account boundaries need exact carriers")
         if type(self.cells) is not tuple or any(type(item) is not TimelineSelectionCellAccount for item in self.cells):
             raise TypeError("account cells need exact carriers")
-        if type(self.status) is not TimelineSelectionAccountStatus:
+        if type(self.account_status) is not TimelineSelectionAccountStatus:
             raise TypeError("account status is not closed")
         if any(type(item) is not TimelineSelectionResidual for item in self.residuals):
             raise TypeError("account residuals need exact carriers")
@@ -559,7 +569,7 @@ class TimelineSelectionAccount:
 
     @property
     def qualified(self) -> bool:
-        return self.status is TimelineSelectionAccountStatus.QUALIFIED and not self.residuals and self.valid
+        return self.account_status is TimelineSelectionAccountStatus.QUALIFIED and not self.residuals and self.valid
 
     @property
     def valid(self) -> bool:
@@ -635,7 +645,7 @@ class TimelineSelectionAccount:
                 )
                 if expected_cell != cell:
                     return False
-                expected_statuses.append(expected_cell.status)
+                expected_statuses.append(expected_cell.cell_status)
             expected_status = (
                 TimelineSelectionAccountStatus.BLOCKED
                 if expected_population_residuals
@@ -650,7 +660,7 @@ class TimelineSelectionAccount:
                 )
                 else TimelineSelectionAccountStatus.QUALIFIED
             )
-            if self.status is not expected_status:
+            if self.account_status is not expected_status:
                 return False
             return True
         except (StopIteration, TypeError, ValueError):
@@ -670,7 +680,7 @@ class TimelineSelectionAccount:
             "migration_context_root": self.population.migration_context_root,
             "boundary_witnesses": [item.to_canonical_dict() for item in self.boundary_witnesses],
             "cells": [item.to_canonical_dict() for item in self.cells],
-            "status": self.status.value,
+            "account_status": self.account_status.value,
             "residuals": [item.to_canonical_dict() for item in self.residuals],
             "findings": [item.to_canonical_dict() for item in self.findings],
             "source_currentness_not_computed": True,
@@ -1047,7 +1057,22 @@ def _cell(
     inherited: tuple[TimelineSelectionResidual, ...],
 ) -> TimelineSelectionCellAccount:
     if entry is None:
-        return TimelineSelectionCellAccount(address, as_of, profile.profile_id, population.population_root, (), TimelineSelectionCellStatus.BLOCKED, residuals=(*inherited, TimelineSelectionResidual(TimelineSelectionResidualCode.MISSING_TIMELINE, str(address), "declared cell has no timeline")))
+        return TimelineSelectionCellAccount(
+            address=address,
+            as_of=as_of,
+            profile_id=profile.profile_id,
+            population_root=population.population_root,
+            candidates=(),
+            cell_status=TimelineSelectionCellStatus.BLOCKED,
+            residuals=(
+                *inherited,
+                TimelineSelectionResidual(
+                    TimelineSelectionResidualCode.MISSING_TIMELINE,
+                    str(address),
+                    "declared cell has no timeline",
+                ),
+            ),
+        )
     rows, residuals, winner_id = _candidate_rows(
         entry,
         profile,
@@ -1073,7 +1098,18 @@ def _cell(
             population.timeline_context_root,
         )
         status = TimelineSelectionCellStatus.SELECTED
-    return TimelineSelectionCellAccount(entry.address, as_of, profile.profile_id, population.population_root, rows, status, selected_id, selected_root, missing, (*inherited, *residuals))
+    return TimelineSelectionCellAccount(
+        address=entry.address,
+        as_of=as_of,
+        profile_id=profile.profile_id,
+        population_root=population.population_root,
+        candidates=rows,
+        cell_status=status,
+        selected_candidate_id=selected_id,
+        selected_state_root=selected_root,
+        required_scope_dimensions=missing,
+        residuals=(*inherited, *residuals),
+    )
 
 
 def build_timeline_selection_account(population: TimelineSelectionPopulation, profile: TimelineSelectionProfile, boundary_witnesses: tuple[TimelineSelectionBoundaryWitness, ...]) -> TimelineSelectionAccount:
@@ -1102,8 +1138,16 @@ def build_timeline_selection_account(population: TimelineSelectionPopulation, pr
         TimelineSelectionFinding("source_currentness_not_computed", "selection is relative to the supplied population; keeper currentness is outside this waist"),
         TimelineSelectionFinding("portable_version_identity_not_computed", "candidate IDs are account-local projections, not durable provision entity IDs"),
     )
-    status = TimelineSelectionAccountStatus.BLOCKED if residuals or any(cell.status in {TimelineSelectionCellStatus.BLOCKED, TimelineSelectionCellStatus.AMBIGUOUS_SCOPE, TimelineSelectionCellStatus.AMBIGUOUS_PRECEDENCE} for cell in cells) else TimelineSelectionAccountStatus.QUALIFIED
-    return TimelineSelectionAccount(profile, population, boundary_witnesses, cells, status, tuple(residuals), findings)
+    account_status = TimelineSelectionAccountStatus.BLOCKED if residuals or any(cell.cell_status in {TimelineSelectionCellStatus.BLOCKED, TimelineSelectionCellStatus.AMBIGUOUS_SCOPE, TimelineSelectionCellStatus.AMBIGUOUS_PRECEDENCE} for cell in cells) else TimelineSelectionAccountStatus.QUALIFIED
+    return TimelineSelectionAccount(
+        profile=profile,
+        population=population,
+        boundary_witnesses=boundary_witnesses,
+        cells=cells,
+        account_status=account_status,
+        residuals=tuple(residuals),
+        findings=findings,
+    )
 
 
 __all__ = [

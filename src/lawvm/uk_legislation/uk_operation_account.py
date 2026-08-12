@@ -84,10 +84,15 @@ class UKEffectOperationBinding:
     op_id: str
     effect_digest: str | None
     effect_id: str | None
-    status: UKEffectBindingStatus
+    binding_status: UKEffectBindingStatus
     reason_code: str
     candidate_count: int
     occurrence: UKSourceEffectOccurrence | None = None
+
+    @property
+    def status(self) -> UKEffectBindingStatus:
+        """Compatibility view; the binding status is namespaced on the carrier."""
+        return self.binding_status
 
     def __post_init__(self) -> None:
         if not self.op_id.strip():
@@ -96,13 +101,13 @@ class UKEffectOperationBinding:
             raise ValueError("effect_digest must be sha256-prefixed or None")
         if self.effect_id is not None and not self.effect_id.strip():
             raise ValueError("effect_id must be non-empty when present")
-        if type(self.status) is not UKEffectBindingStatus:
+        if type(self.binding_status) is not UKEffectBindingStatus:
             raise TypeError("status must be UKEffectBindingStatus")
         if not self.reason_code.strip():
             raise ValueError("reason_code must be non-empty")
         if type(self.candidate_count) is not int or self.candidate_count < 0:
             raise ValueError("candidate_count must be a non-negative int")
-        if self.status is UKEffectBindingStatus.BOUND:
+        if self.binding_status is UKEffectBindingStatus.BOUND:
             if self.occurrence is None or not self.occurrence.anchor_verified:
                 raise ValueError("BOUND binding requires a verified source occurrence")
 
@@ -113,7 +118,7 @@ class UKApplyTerminal:
 
     input_index: int
     op_id: str
-    status: UKApplyTerminalStatus
+    terminal_status: UKApplyTerminalStatus
     before_root: str
     after_root: str
     changed_paths: TreePaths = ()
@@ -122,12 +127,17 @@ class UKApplyTerminal:
     exception_type: str = ""
     exception_detail: str = ""
 
+    @property
+    def status(self) -> UKApplyTerminalStatus:
+        """Compatibility view; the terminal status is namespaced on the carrier."""
+        return self.terminal_status
+
     def __post_init__(self) -> None:
         if type(self.input_index) is not int or self.input_index < 0:
             raise ValueError("input_index must be a non-negative int")
         if not self.op_id.strip():
             raise ValueError("op_id must be non-empty")
-        if type(self.status) is not UKApplyTerminalStatus:
+        if type(self.terminal_status) is not UKApplyTerminalStatus:
             raise TypeError("status must be UKApplyTerminalStatus")
         for name in ("before_root", "after_root"):
             value = getattr(self, name)
@@ -135,7 +145,7 @@ class UKApplyTerminal:
                 raise ValueError(f"{name} must be a non-empty root hash")
         if type(self.changed_paths) is not tuple:
             raise TypeError("changed_paths must be a tuple")
-        if self.status is UKApplyTerminalStatus.LANDED:
+        if self.terminal_status is UKApplyTerminalStatus.LANDED:
             if self.write_receipt is None:
                 raise ValueError("LANDED terminal requires its apply-owned receipt")
             if self.before_root == self.after_root:
@@ -147,12 +157,12 @@ class UKApplyTerminal:
         else:
             if not self.reason_code.strip():
                 raise ValueError("non-landed terminal requires a typed reason_code")
-            if self.status is UKApplyTerminalStatus.NO_WRITE:
+            if self.terminal_status is UKApplyTerminalStatus.NO_WRITE:
                 if self.before_root != self.after_root or self.changed_paths:
                     raise ValueError("NO_WRITE terminal must preserve the root")
                 if self.write_receipt is not None:
                     raise ValueError("NO_WRITE terminal cannot carry a receipt")
-            if self.status is UKApplyTerminalStatus.EXCEPTION:
+            if self.terminal_status is UKApplyTerminalStatus.EXCEPTION:
                 if not self.exception_type.strip() or not self.exception_detail.strip():
                     raise ValueError("EXCEPTION terminal requires bounded exception detail")
 
@@ -272,7 +282,7 @@ def build_uk_effect_operation_bindings(
                     op_id=op.op_id,
                     effect_digest=None,
                     effect_id=None,
-                    status=UKEffectBindingStatus.MISSING,
+                    binding_status=UKEffectBindingStatus.MISSING,
                     reason_code="uk_effect_operation_binding_source_missing",
                     candidate_count=0,
                 )
@@ -291,7 +301,7 @@ def build_uk_effect_operation_bindings(
                     op_id=op.op_id,
                     effect_digest=None,
                     effect_id=None,
-                    status=UKEffectBindingStatus.MISSING,
+                    binding_status=UKEffectBindingStatus.MISSING,
                     reason_code="uk_effect_operation_binding_effect_missing",
                     candidate_count=0,
                 )
@@ -303,7 +313,7 @@ def build_uk_effect_operation_bindings(
                     op_id=op.op_id,
                     effect_digest=None,
                     effect_id=None,
-                    status=UKEffectBindingStatus.AMBIGUOUS,
+                    binding_status=UKEffectBindingStatus.AMBIGUOUS,
                     reason_code="uk_effect_operation_binding_effect_ambiguous",
                     candidate_count=len(candidates),
                 )
@@ -335,7 +345,7 @@ def build_uk_effect_operation_bindings(
                 op_id=op.op_id,
                 effect_digest=digest,
                 effect_id=effect.effect_id,
-                status=status,
+                binding_status=status,
                 reason_code=reason_code,
                 candidate_count=1,
                 occurrence=occurrence,

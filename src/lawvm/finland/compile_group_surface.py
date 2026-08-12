@@ -1158,7 +1158,7 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
         projection_target_subsection or "",
         muutos_ir,
     )
-    if structure_projection.status != "not_applicable":
+    if structure_projection.projection_status != "not_applicable":
         surface_findings.append(
             Finding(
                 kind=_PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION,

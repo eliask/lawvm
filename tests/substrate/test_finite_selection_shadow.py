@@ -980,7 +980,7 @@ def test_population_relative_account_rederives_cell_disposition_and_blocked_popu
     first_cell = account.cells[0]
     absent_cell = replace(
         first_cell,
-        status=TimelineSelectionCellStatus.ABSENT,
+        cell_status=TimelineSelectionCellStatus.ABSENT,
         selected_candidate_id=None,
         selected_state_root=None,
     )

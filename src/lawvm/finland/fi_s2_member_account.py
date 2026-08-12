@@ -441,15 +441,20 @@ _FI_S2_EXPECTED_SLOT_FACTS: tuple[_FiS2ExpectedSlotFact, ...] = (
 class FiS2Relation:
     """One source↔canonical relation, including explicit unmatched rows."""
 
-    status: FiS2RelationStatus
+    relation_status: FiS2RelationStatus
     source_member_id: str | None
     canonical_member_id: str | None
     canonical_operation_id: str | None
     reason_code: str
 
+    @property
+    def status(self) -> FiS2RelationStatus:
+        """Compatibility view; the serialized field is relation-scoped."""
+        return self.relation_status
+
     def identity_projection(self) -> dict[str, JsonValue]:
         return {
-            "status": self.status.value,
+            "relation_status": self.relation_status.value,
             "source_member_id": self.source_member_id,
             "canonical_member_id": self.canonical_member_id,
             "reason_code": self.reason_code,
@@ -482,10 +487,15 @@ class FiS2MemberSlotScopeAccount:
     parser_evidence: tuple[FiS2EvidenceRow, ...]
     canonical_evidence: tuple[FiS2EvidenceRow, ...]
     residuals: tuple[FiS2ResidualRow, ...]
-    status: FiS2AccountStatus
+    account_status: FiS2AccountStatus
     qualification_blocked: bool = True
     replay_authorized: bool = False
     mutation_authorized: bool = False
+
+    @property
+    def status(self) -> FiS2AccountStatus:
+        """Compatibility view; account status is namespaced on the wire."""
+        return self.account_status
 
     def __post_init__(self) -> None:
         if not is_content_hash(self.account_id):
@@ -533,7 +543,7 @@ class FiS2MemberSlotScopeAccount:
                     key=lambda item: (
                         item.source_member_id or "",
                         item.canonical_member_id or "",
-                        item.status.value,
+                        item.relation_status.value,
                     ),
                 )
             ],
@@ -555,7 +565,7 @@ class FiS2MemberSlotScopeAccount:
             "parser_evidence": [row.projection() for row in self.parser_evidence],
             "canonical_evidence": [row.projection() for row in self.canonical_evidence],
             "residuals": [row.projection() for row in self.residuals],
-            "status": self.status.value,
+            "account_status": self.account_status.value,
             "qualification_blocked": self.qualification_blocked,
             "replay_authorized": False,
             "mutation_authorized": False,
@@ -844,12 +854,17 @@ class FiS2GroupApplyAccount:
     outer_residuals: tuple[FiS2ResidualRow, ...]
     unmatched_occurrences: tuple[FiPromotionApplyOccurrence, ...]
     residuals: tuple[FiS2ApplyResidualRow, ...]
-    status: FiS2ApplyAccountStatus
+    apply_status: FiS2ApplyAccountStatus
     sequential_nonatomic: bool = True
     atomicity_not_computed: bool = True
     qualification_blocked: bool = True
     replay_authorized: bool = False
     mutation_authorized: bool = False
+
+    @property
+    def status(self) -> FiS2ApplyAccountStatus:
+        """Compatibility view; apply status is namespaced on the wire."""
+        return self.apply_status
 
     def __post_init__(self) -> None:
         if not is_content_hash(self.account_id) or self.account_id != self.recompute_account_id():
@@ -882,7 +897,7 @@ class FiS2GroupApplyAccount:
             type(row) is not FiS2ApplyResidualRow for row in self.residuals
         ):
             raise TypeError("residuals must be exact apply residual rows")
-        if type(self.status) is not FiS2ApplyAccountStatus:
+        if type(self.apply_status) is not FiS2ApplyAccountStatus:
             raise TypeError("status must be exact FiS2ApplyAccountStatus")
         for field_name, value in (
             ("sequential_nonatomic", self.sequential_nonatomic),
@@ -967,7 +982,7 @@ def _s2_apply_identity_body(account: FiS2GroupApplyAccount) -> dict[str, JsonVal
                 key=lambda item: (item.kind, item.member_id, item.actual),
             )
         ],
-        "status": account.status.value,
+        "apply_status": account.apply_status.value,
         "sequential_nonatomic": True,
         "atomicity_not_computed": True,
         "qualification_blocked": True,
@@ -1333,7 +1348,7 @@ def build_fi_s2_group_apply_account(
     object.__setattr__(provisional, "outer_residuals", tuple(account.residuals))
     object.__setattr__(provisional, "unmatched_occurrences", tuple(unmatched))
     object.__setattr__(provisional, "residuals", tuple(residuals))
-    object.__setattr__(provisional, "status", status)
+    object.__setattr__(provisional, "apply_status", status)
     account_id = canonical_json_hash(_s2_apply_identity_body(provisional))
     return FiS2GroupApplyAccount(
         account_id=account_id,
@@ -1347,7 +1362,7 @@ def build_fi_s2_group_apply_account(
         outer_residuals=tuple(account.residuals),
         unmatched_occurrences=tuple(unmatched),
         residuals=tuple(residuals),
-        status=status,
+        apply_status=status,
     )
 
 
@@ -1993,7 +2008,7 @@ def build_fi_s2_member_slot_scope_account(
             canonical_member = canonical_rows[0]
             relations.append(
                 FiS2Relation(
-                    status=FiS2RelationStatus.MATCHED,
+                    relation_status=FiS2RelationStatus.MATCHED,
                     source_member_id=source_member.member_id,
                     canonical_member_id=canonical_member.member_id,
                     canonical_operation_id=canonical_member.operation_id,
@@ -2015,7 +2030,7 @@ def build_fi_s2_member_slot_scope_account(
         for source_member in source_rows:
             relations.append(
                 FiS2Relation(
-                    status=FiS2RelationStatus.UNMATCHED_SOURCE,
+                    relation_status=FiS2RelationStatus.UNMATCHED_SOURCE,
                     source_member_id=source_member.member_id,
                     canonical_member_id=None,
                     canonical_operation_id=None,
@@ -2046,7 +2061,7 @@ def build_fi_s2_member_slot_scope_account(
         for canonical_member in canonical_rows:
             relations.append(
                 FiS2Relation(
-                    status=FiS2RelationStatus.UNMATCHED_CANONICAL,
+                    relation_status=FiS2RelationStatus.UNMATCHED_CANONICAL,
                     source_member_id=None,
                     canonical_member_id=canonical_member.member_id,
                     canonical_operation_id=canonical_member.operation_id,
@@ -2192,7 +2207,7 @@ def build_fi_s2_member_slot_scope_account(
                 key=lambda item: (
                     item.source_member_id or "",
                     item.canonical_member_id or "",
-                    item.status.value,
+                    item.relation_status.value,
                 ),
             )
         ],
@@ -2214,7 +2229,7 @@ def build_fi_s2_member_slot_scope_account(
         "parser_evidence": [row.projection() for row in parser_evidence],
         "canonical_evidence": [row.projection() for row in canonical_evidence],
         "residuals": [row.projection() for row in all_residuals],
-        "status": account_status.value,
+        "account_status": account_status.value,
         "qualification_blocked": True,
         "replay_authorized": False,
         "mutation_authorized": False,
@@ -2237,7 +2252,7 @@ def build_fi_s2_member_slot_scope_account(
         parser_evidence=parser_evidence,
         canonical_evidence=canonical_evidence,
         residuals=all_residuals,
-        status=account_status,
+        account_status=account_status,
     )
 
 
