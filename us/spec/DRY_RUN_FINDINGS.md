@@ -1795,6 +1795,26 @@ the unquoted positional form remains residual.  Synthetic production-path
 positive and payload-negative witnesses pin the boundary; no corpus accuracy
 headline is claimed without a canonical archive rerun.
 
+## F103 — source-quoted old section-list strike-inserts lower — RESOLVED (lowering)
+
+PL 115-91 §1051(a)(20)(D) quotes the old operand as `striking sections 375 and
+376` while carrying the replacement as one typed `quotedText` operand,
+`sections 275 and 276`.  The source text therefore provides the exact old
+literal selector, but only the typed replacement authorizes the patch.  The
+lowerer now admits this bounded section-list grammar through
+`us_amend_strike_insert_unquoted_section_list`, requiring both lists to parse,
+to have equal cardinality, and to contain no duplicate labels before emitting
+the ordinary TEXT_PATCH.  The target remains the proved
+`title:10/section:2564/subsection:e` text node; no section-wide fallback or
+raw quoted-text authority is introduced.
+
+Synthetic production-path tests cover the accepted two-member list and reject
+an unequal-cardinality replacement with
+`us_amendatory_strike_insert_unquoted_section_list_unparsed`.  A direct
+archive inspection of the PL 115-91 instruction proves the same typed patch;
+the archive-backed pytest is skipped when the canonical-root flag is absent.
+No corpus accuracy headline is claimed without a canonical archive rerun.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

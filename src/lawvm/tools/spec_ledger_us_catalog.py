@@ -128,6 +128,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "is admitted only when the extracted quote, bounded citation grammar, and "
         "resolved text target agree; other unquoted replacements remain residuals."
     ),
+    "us_amend_strike_insert_unquoted_section_list": (
+        "A strike/insert with a source-quoted OLD section list and one typed NEW "
+        "section-list operand is admitted only when both lists parse, have equal "
+        "cardinality, and the resolved text target is exact; malformed lists remain "
+        "residuals."
+    ),
     "us_amend_strike_insert_contextual_anchor": (
         "A 'strike <old> after/before <context> and insert <new>' instruction "
         "replaces the quoted old token at the explicitly quoted context boundary; "
@@ -1128,6 +1134,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A quoted-OLD/bare-section-reference strike-and-insert matched the surface "
         "shape but its extracted quote, payload channel, or resolved text target did "
         "not prove the bounded patch; it remains a typed residual."
+    ),
+    "us_amendatory_strike_insert_unquoted_section_list_unparsed": (
+        "A source-quoted OLD section-list strike-and-insert matched the bounded shape "
+        "but its typed replacement, list cardinality, or resolved text target did not "
+        "prove the phrase patch; it remains a typed residual."
     ),
     "us_amendatory_strike_after_punctuation_tail_not_section_representable": (
         "A strike-and-insert that removes everything after a named punctuation mark is "
@@ -2411,6 +2422,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_structural_compound": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_unquoted_reference": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_unquoted_section_list": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_contextual_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_reconstituted_target_label": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read_typed_child_scope": US_CONFIDENCE_CERTAIN,
@@ -2601,6 +2613,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_strike_punct_after_dash_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_insert_unquoted_reference_unparsed": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_insert_unquoted_section_list_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_add_at_end_missing_payload": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_amend_to_read_missing_payload": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_tail_strike_insert_missing_operands": US_CONFIDENCE_HEURISTIC,

@@ -122,6 +122,13 @@ RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND = (
 # phrase patch; it is not a generic raw-text fallback. Source witness: PL 114-94
 # §3012(a)(2)(A)(i).
 RULE_STRIKE_INSERT_UNQUOTED_REFERENCE = "us_amend_strike_insert_unquoted_reference"
+# A source-language variant quotes the OLD section-list phrase as ordinary
+# prose while the NEW list is carried by one typed quotedText operand (PL
+# 115-91 §1051(a)(20)(D)).  The parser below requires equal, duplicate-free
+# cardinality on both bounded lists before emitting a phrase patch.
+RULE_STRIKE_INSERT_UNQUOTED_SECTION_LIST = (
+    "us_amend_strike_insert_unquoted_section_list"
+)
 # ``striking "X" after "Y" and inserting "Z"`` is a three-operand
 # boundary replacement.  The context ``Y`` is part of the selector so a repeated
 # ``X`` elsewhere in the target cannot be silently hijacked by the generic
@@ -1033,6 +1040,9 @@ STRIKE_COMPOUND_OTHER_ACTION_HELD_OUT_RULE_ID = "us_amendatory_strike_compound_o
 STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID = "us_amendatory_strike_insert_missing_operands"
 STRIKE_INSERT_UNQUOTED_REFERENCE_UNPARSED_FINDING_RULE_ID = (
     "us_amendatory_strike_insert_unquoted_reference_unparsed"
+)
+STRIKE_INSERT_UNQUOTED_SECTION_LIST_UNPARSED_FINDING_RULE_ID = (
+    "us_amendatory_strike_insert_unquoted_section_list_unparsed"
 )
 ADD_AT_END_MISSING_PAYLOAD_FINDING_RULE_ID = "us_amendatory_add_at_end_missing_payload"
 AMEND_TO_READ_MISSING_PAYLOAD_FINDING_RULE_ID = "us_amendatory_amend_to_read_missing_payload"
@@ -7122,6 +7132,22 @@ _UNQUOTED_REFERENCE_STRIKE_INSERT_RE = compile_classifier_regex(
     classifier_id="us.amendatory.strike_insert_unquoted_reference",
 )
 
+# A source-published clause may quote the OLD action phrase as ordinary prose
+# while carrying only the NEW section list in one typed ``quotedText`` child:
+# ``by “striking sections 375 and 376” and inserting “sections 275 and 276”``.
+# This is a routing prefilter only.  The typed parser below proves the single
+# extracted replacement, equal list cardinality, unique labels, resolved text
+# target, and bounded source suffix before replay authority is emitted.
+_UNQUOTED_OLD_SECTION_LIST_STRIKE_INSERT_RE = compile_classifier_regex(
+    r"\bby[ \t]{1,20}[\"\u201c][ \t]{0,20}striking[ \t]{1,20}"
+    r"(?P<old>sections?[ \t]{1,20}[0-9A-Za-z][0-9A-Za-z ,]{0,99})"
+    r"[ \t]{0,20}[\"\u201d][ \t]{1,20}and[ \t]{1,20}inserting[ \t]{1,20}[\"\u201c]"
+    r"(?P<new>sections?[ \t]{1,20}[0-9A-Za-z][0-9A-Za-z ,]{0,99})"
+    r"[ \t]{0,20}[\"\u201d]",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.strike_insert_unquoted_section_list",
+)
+
 # Contextual strike/insert: ``striking "X" after/before "Y" and inserting
 # "Z"``.  This is a prefilter/shape recognizer only; the typed parser below
 # verifies that the three captures are exactly the three <quotedText> operands
@@ -7156,6 +7182,64 @@ class _UnquotedReferenceStrikeInsert:
 
     old: str
     new: str
+
+
+@dataclass(frozen=True, slots=True)
+class _UnquotedOldSectionListStrikeInsert:
+    """Typed section-list operands with a source-quoted OLD phrase."""
+
+    old: str
+    new: str
+
+
+def _section_list_labels(text: str) -> tuple[str, ...] | None:
+    """Return the bounded labels of a plural ``section`` list."""
+
+    collapsed = _collapse_inner_ws(text)
+    match = re.fullmatch(
+        r"sections?\s+([0-9A-Za-z]+(?:\s*(?:,|and)\s*[0-9A-Za-z]+)+)",
+        collapsed,
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    labels = tuple(
+        token
+        for token in re.findall(r"[0-9A-Za-z]+", match.group(1))
+        if token.lower() != "and"
+    )
+    if len(labels) < 2 or len(set(labels)) != len(labels):
+        return None
+    return labels
+
+
+def _parse_unquoted_old_section_list_strike_insert(
+    match: re.Match[str] | None,
+    quoted: list[str],
+    payload_node: IRNode | None,
+    text_target: LegalAddress,
+) -> _UnquotedOldSectionListStrikeInsert | None:
+    """Validate the raw OLD list against one typed NEW quoted operand."""
+
+    if (
+        match is None
+        or len(quoted) != 1
+        or payload_node is not None
+        or not text_target.path
+    ):
+        return None
+    old = _collapse_inner_ws(match.group("old") or "")
+    new = _collapse_inner_ws(match.group("new") or "")
+    old_labels = _section_list_labels(old)
+    new_labels = _section_list_labels(new)
+    if (
+        old_labels is None
+        or new_labels is None
+        or len(old_labels) != len(new_labels)
+        or new != _collapse_inner_ws(quoted[0])
+    ):
+        return None
+    return _UnquotedOldSectionListStrikeInsert(old=old, new=new)
 
 
 def _parse_unquoted_reference_strike_insert(
@@ -11995,6 +12079,9 @@ def _lower_instruction(
         structural_target = _strike_insert_unit_target(raw_text, address)
         contextual_match = _CONTEXTUAL_STRIKE_INSERT_RE.search(raw_text)
         unquoted_reference_match = _UNQUOTED_REFERENCE_STRIKE_INSERT_RE.search(raw_text)
+        unquoted_old_section_list_match = (
+            _UNQUOTED_OLD_SECTION_LIST_STRIKE_INSERT_RE.search(raw_text)
+        )
         heading_strike_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
         if (
             _IN_HEADING_STRIKE_RE.search(heading_strike_prefix) is not None
@@ -12010,6 +12097,35 @@ def _lower_instruction(
                 HEADING_STRIKE_FINDING_RULE_ID,
                 "heading strike not section-representable",
             )
+        elif unquoted_old_section_list_match is not None:
+            unquoted_old_section_list = _parse_unquoted_old_section_list_strike_insert(
+                unquoted_old_section_list_match,
+                quoted,
+                payload_node,
+                address,
+            )
+            if unquoted_old_section_list is None:
+                finding = _finding(
+                    STRIKE_INSERT_UNQUOTED_SECTION_LIST_UNPARSED_FINDING_RULE_ID,
+                    "source-quoted section-list strike-insert matched the bounded "
+                    "shape but its typed replacement, list cardinality, or text "
+                    "target did not prove the phrase patch",
+                )
+            else:
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_STRIKE_INSERT_UNQUOTED_SECTION_LIST,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(unquoted_old_section_list.old),
+                        replacement=unquoted_old_section_list.new,
+                    ),
+                    target=_text_strike_target,
+                    extra_provenance_tags=_selector_provenance(
+                        (RULE_STRIKE_INSERT_UNQUOTED_SECTION_LIST,)
+                    ),
+                )
+                witness_rule_id = RULE_STRIKE_INSERT_UNQUOTED_SECTION_LIST
         elif unquoted_reference_match is not None:
             unquoted_reference = _parse_unquoted_reference_strike_insert(
                 unquoted_reference_match,

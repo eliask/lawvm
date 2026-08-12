@@ -140,6 +140,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
     RULE_STRIKE,
     RULE_STRIKE_INSERT_UNQUOTED_REFERENCE,
+    RULE_STRIKE_INSERT_UNQUOTED_SECTION_LIST,
     RULE_STRIKE_UNQUOTED_ITEM_ANCHOR,
     RULE_STRIKE_INSERT_CONTEXTUAL,
     RULE_STRIKE_DUPLICATE_PUNCT,
@@ -180,6 +181,7 @@ from lawvm.us_federal.amendatory import (
     SENTENCE_STRIKE_FINDING_RULE_ID,
     STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
     STRIKE_INSERT_UNQUOTED_REFERENCE_UNPARSED_FINDING_RULE_ID,
+    STRIKE_INSERT_UNQUOTED_SECTION_LIST_UNPARSED_FINDING_RULE_ID,
     STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID,
     TAIL_STRIKE_FINDING_RULE_ID,
     TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
@@ -694,6 +696,90 @@ def test_strike_insert_unquoted_reference_rule_does_not_fire_on_two_quotes():
     assert instr.instruction_status == "accepted"
     assert instr.finding is None
     assert instr.witness_rule_id == RULE_STRIKE_INSERT
+
+
+def test_strike_insert_source_quoted_section_list_lowers_typed_patch():
+    """A raw source-quoted OLD list plus one typed NEW list stays bounded."""
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s2564/e">Section 2564(e) of title 10, '
+        'United States Code</ref>, by “striking sections 375 and 376” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>sections 275 and 276</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    )
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_UNQUOTED_SECTION_LIST
+    assert instr.operation is not None
+    patch = instr.operation.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "sections 375 and 376"
+    assert patch.replacement == "sections 275 and 276"
+    assert str(instr.operation.target) == "title:10/section:2564/subsection:e"
+
+
+def test_strike_insert_source_quoted_section_list_requires_equal_cardinality():
+    """A gapped source/destination list remains a typed residual."""
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s2564/e">Section 2564(e) of title 10, '
+        'United States Code</ref>, by “striking sections 375 and 376” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>sections 275</quotedText>”.'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw(body), proof_title="10"
+    ).instructions[0]
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_INSERT_UNQUOTED_SECTION_LIST_UNPARSED_FINDING_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl115_91_source_quoted_section_list_lowers():
+    """PL 115-91 §1051(a)(20)(D) is the motivating archive witness."""
+
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 115, 91)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 115-91",
+        enacted="2017-12-12",
+        proof_title="10",
+    )
+    instr = next(
+        item
+        for item in report.instructions
+        if item.instruction_id.endswith("/s1051/a/20/D")
+    )
+    assert instr.instruction_status == "accepted"
+    assert instr.finding is None
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_UNQUOTED_SECTION_LIST
+    assert instr.operation is not None
+    assert instr.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "2564"), ("subsection", "e"))
+    )
+    patch = instr.operation.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "sections 375 and 376"
+    assert patch.replacement == "sections 275 and 276"
 
 
 def test_through_tail_payload_materializes_only_the_proven_right_suffix() -> None:
