@@ -281,10 +281,14 @@ def _load_corpus_store() -> Any:
 
 
 def _get_statute_xml(statute_id: str, store: Any) -> Optional[bytes]:
-    try:
-        return store.read_oracle(statute_id)
-    except Exception:
-        return None
+    """Read a statute oracle, preserving unexpected store failures.
+
+    ``CorpusStore.read_oracle`` already returns ``None`` for an absent statute;
+    only that typed absence belongs in the projection's empty-row path.  A store
+    or archive failure must remain visible to the caller instead of being
+    mistaken for a missing legal source.
+    """
+    return store.read_oracle(statute_id)
 
 
 def _required_edge_str(row: Dict[str, Any], key: str, *, line_no: int) -> str:
@@ -1587,12 +1591,7 @@ def export_fi_refs(
     Returns:
         Number of ReferenceMention rows written.
     """
-    store = None
-    try:
-        store = _load_corpus_store()
-    except Exception as exc:
-        print(f"  warning: could not load corpus store: {exc}", file=sys.stderr)
-        return 0
+    store = _load_corpus_store()
 
     if limit:
         corpus = corpus[:limit]
@@ -1734,12 +1733,7 @@ def export_fi_reference_successors(
     the dated operative-endpoint projection authorized by typed
     ``StatuteSuccessorEdge`` witnesses supplied by the caller.
     """
-    store = None
-    try:
-        store = _load_corpus_store()
-    except Exception as exc:
-        print(f"  warning: could not load corpus store: {exc}", file=sys.stderr)
-        return 0
+    store = _load_corpus_store()
 
     if limit:
         corpus = corpus[:limit]
@@ -1933,12 +1927,7 @@ def export_fi_repealed_by_candidates(
     promoted ``StatuteSuccessorEdge``, but this function never emits such an
     edge and every row carries ``effect_execution_authorization=false``.
     """
-    store = None
-    try:
-        store = _load_corpus_store()
-    except Exception as exc:
-        print(f"  warning: could not load corpus store: {exc}", file=sys.stderr)
-        return 0
+    store = _load_corpus_store()
 
     if limit:
         corpus = corpus[:limit]
@@ -2005,12 +1994,7 @@ def export_fi_reference_successors_from_promoted_candidates(
     ``StatuteSuccessorEdge`` rows. Candidate metadata that lacks a matching
     promotion claim never becomes replay/query authority.
     """
-    store = None
-    try:
-        store = _load_corpus_store()
-    except Exception as exc:
-        print(f"  warning: could not load corpus store: {exc}", file=sys.stderr)
-        return 0
+    store = _load_corpus_store()
 
     if limit:
         corpus = corpus[:limit]
