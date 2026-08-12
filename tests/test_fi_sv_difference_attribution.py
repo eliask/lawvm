@@ -581,12 +581,58 @@ def test_timeline_export_authority_pathology_is_not_sv_target_gap() -> None:
     assert rows[0].cause is not SvDifferenceCause.SV_TARGET_BINDING_GAP
 
 
+def test_timeline_authority_witness_beats_positional_label_for_wording() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2010/290",
+            address="chapter:9/section:85b",
+            source_pathology_codes=(
+                "SCAN.XML_INGEST_POSITIONAL_LABEL",
+                "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+            ),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["chapter:9", "section:85b"],
+                "left_text": "replay",
+                "right_text": "oracle",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
+
+
 def test_subsection_rebound_pathology_remains_sv_target_gap() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(
             work_id="2010/290",
             address="chapter:9/section:85b",
             source_pathology_codes=("SUBSECTION_TARGET_REBOUND",),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["chapter:9", "section:85b"],
+                "left_text": "replay",
+                "right_text": "oracle",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_TARGET_BINDING_GAP
+
+
+def test_scope_witness_beats_positional_label_for_wording() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2010/290",
+            address="chapter:9/section:85b",
+            source_pathology_codes=(
+                "SCAN.XML_INGEST_POSITIONAL_LABEL",
+                "SUBSECTION_TARGET_REBOUND",
+            ),
         ),
         events=(
             {

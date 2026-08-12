@@ -519,6 +519,28 @@ def _cause_from_source_pathology(
         "SCAN.XML_INGEST_POSITIONAL_LABEL" in code for code in upper_codes
     )
     has_eid_divergence = any("LABEL_EID_DIVERGENCE" in code for code in upper_codes)
+    has_timeline_authority_gap = any(
+        "TIMELINE_EXPORT_AUTHORITY_UNRESOLVED" in code for code in upper_codes
+    )
+    has_scope_gap = any(
+        "UNRESOLVED_DESCENDANT_SCOPE_CUE" in code
+        or "SUBSECTION_TARGET_REBOUND" in code
+        for code in upper_codes
+    )
+    structural_event = event_kind.startswith("unit_missing") or event_kind in {
+        "facet_added",
+        "facet_removed",
+    }
+    if not structural_event:
+        # Positional labels are useful structural evidence, but they do not
+        # explain wording/heading/intro changes.  When an exact typed temporal
+        # or target-scope witness is joined to the same event, retain that
+        # stronger cause instead of letting the positional branch return an
+        # apparently unexplained residual.
+        if has_timeline_authority_gap:
+            return SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
+        if has_scope_gap:
+            return SvDifferenceCause.SV_TARGET_BINDING_GAP
     # A source node may carry both an ingest label/eId witness and a later
     # source-normalization witness.  Charge missing-unit structure to the
     # shape repair that explains the lost/duplicated node; charge wording and
@@ -556,11 +578,11 @@ def _cause_from_source_pathology(
         return None
     if has_shape:
         return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
-    if any(
-        "TIMELINE_EXPORT_AUTHORITY_UNRESOLVED" in code for code in upper_codes
-    ):
+    if has_timeline_authority_gap:
         return SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
-    if any("UNRESOLVED_DESCENDANT_SCOPE_CUE" in code for code in upper_codes):
+    if has_scope_gap and any(
+        "UNRESOLVED_DESCENDANT_SCOPE_CUE" in code for code in upper_codes
+    ):
         return SvDifferenceCause.SV_TARGET_BINDING_GAP
     if any("SUBSECTION_TARGET_REBOUND" in code for code in upper_codes):
         return SvDifferenceCause.SV_TARGET_BINDING_GAP
