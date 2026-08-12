@@ -475,11 +475,20 @@ def _cause_from_source_pathology(
     upper_codes = tuple(code.upper() for code in codes)
     if any("ABRIDGED_BASE" in code or "SOURCE_INCOMPLETE" in code for code in upper_codes):
         return SvDifferenceCause.SV_SOURCE_INCOMPLETE
+    # A raw pair-shape witness may be accompanied by a typed source-model
+    # reconciliation.  The latter proves that the ordinary FI structural
+    # normalizer consumed the shape difference; it must not be charged as a
+    # Swedish expression contradiction.  Continue through the remaining
+    # event-family checks so an independently witnessed structural residual can
+    # still receive its own cause.
+    reconciled_pair_shape = any(
+        "EXPRESSION_PAIR_STRUCTURE_RECONCILED" in code for code in upper_codes
+    )
     if any(
         "EXPRESSION_PAIR_STRUCTURE_DIVERGENCE" in code
         or "EXPRESSION_BASE_STRUCTURE_DIVERGENCE" in code
         for code in upper_codes
-    ):
+    ) and not reconciled_pair_shape:
         return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
     has_shape = any(
         code.startswith("BASE_")

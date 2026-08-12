@@ -1817,6 +1817,7 @@ def _source_pathology_finding_projection(
         or kind
         in {
             "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+            "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
             "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
         }
     ):
@@ -2127,6 +2128,7 @@ def _semantic_section_score(
                 or str(getattr(finding, "kind", ""))
                 in {
                     "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+                    "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
                     "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
                 }
             )

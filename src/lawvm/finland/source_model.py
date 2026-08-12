@@ -2821,6 +2821,70 @@ class AmendmentSourceModel:
             return None
         return binding
 
+    def reconciled_expression_structure_sections(
+        self,
+        section_labels: tuple[str, ...],
+    ) -> tuple[str, ...]:
+        """Return raw pair-shape labels reconciled by the source-model IR.
+
+        ``FinlandExpressionSourcePair`` records direct XML-unit shape before
+        source-model normalization.  A translated expression can therefore
+        look divergent at the raw seam while the ordinary FI parser already
+        proves identical typed section structure (for example, an extra
+        unlabelled subsection is folded into the preceding list subsection).
+        This method reports only that comparison fact: both source sections
+        must be unique, payload binding must be proved, and the normalized IR
+        direct-unit counts must match.  It does not select an address or grant
+        replay authority.
+        """
+
+        if self.payload_tree is None:
+            return ()
+        from lawvm.finland.amendment_payload_lookup import _find_muutos_ir
+
+        reconciled: list[str] = []
+        for raw_label in section_labels:
+            label = _norm_num_token(raw_label)
+            if not label:
+                continue
+            operation_element = self._unique_source_section_element(
+                label,
+                target_chapter=None,
+                target_part=None,
+            )
+            if operation_element is None:
+                continue
+            operation_ir, _ = _find_muutos_ir(
+                self.muutos_tree,
+                target_unit_kind="section",
+                target_norm=label,
+            )
+            payload_lookup = self.lookup_payload_ir("section", label)
+            payload_ir = payload_lookup.payload_ir
+            binding = payload_lookup.payload_binding
+            if (
+                operation_ir is None
+                or operation_ir.kind is not IRNodeKind.SECTION
+                or payload_ir is None
+                or payload_ir.kind is not IRNodeKind.SECTION
+                or binding is None
+                or binding.binding_status is not PayloadRealizationBindingStatus.PROVED
+            ):
+                continue
+
+            def direct_counts(node: IRNode) -> tuple[tuple[str, int], ...]:
+                counts: dict[str, int] = {}
+                for child in node.children:
+                    kind = child.kind.value
+                    if kind not in {"subsection", "paragraph", "item", "subitem", "point"}:
+                        continue
+                    counts[kind] = counts.get(kind, 0) + 1
+                return tuple(sorted(counts.items()))
+
+            if direct_counts(operation_ir) == direct_counts(payload_ir):
+                reconciled.append(label)
+        return tuple(reconciled)
+
     def _project_expression_payload_subsection_boundary(
         self,
         *,

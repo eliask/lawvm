@@ -411,6 +411,120 @@ def test_expression_payload_profile_rejects_nested_numeric_marker_gap() -> None:
     )
 
 
+def test_expression_payload_profile_splits_punctuationless_numeric_run() -> None:
+    """A witnessed SV ``1 text`` paragraph still maps to FI moment slots.
+
+    The first Swedish paragraph in one historical Finlex family has no
+    punctuation-bearing ``<num>``; the importer carries its source-order label
+    and the body starts with the same explicit number.  The second paragraph
+    is conventionally dotted.  The pair is admitted only as one contiguous
+    typed numeric run, never from ordinal position alone.
+    """
+
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="94",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="94 §"),
+            IRNode(kind=IRNodeKind.HEADING, text="SV"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                attrs={
+                    "lawvm_source_positional_label": "1",
+                    "lawvm_expression_payload_source_positional_witness": True,
+                },
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        attrs={
+                            "lawvm_source_positional_label": "1",
+                            "lawvm_expression_payload_source_positional_witness": True,
+                        },
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="1 First."),),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="2.",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="2."),
+                            IRNode(kind=IRNodeKind.CONTENT, text="Second."),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    normalized, facts = normalize_source_ir(
+        section,
+        "2099/94",
+        allow_dotted_paragraph_subsection_promotion=False,
+        preserve_explicit_subsection_boundaries=True,
+        profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+    )
+
+    subsections = [
+        child for child in normalized.children if child.kind is IRNodeKind.SUBSECTION
+    ]
+    assert [subsection.label for subsection in subsections] == ["1", "2"]
+    assert all(
+        subsection.children[0].kind is IRNodeKind.CONTENT
+        for subsection in subsections
+    )
+    assert "First." in irnode_to_text(subsections[0])
+    assert "Second." in irnode_to_text(subsections[1])
+    assert sum(
+        fact.kind_value == "base_expression_payload_nested_numeric_subsection_split"
+        for fact in facts
+    ) == 1
+
+
+def test_expression_payload_profile_does_not_split_unwitnessed_numeric_prose() -> None:
+    """A matching ``1 text`` prefix without the source witness stays prose."""
+
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="94",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="1 ordinary."),),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="2.",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="2."),
+                            IRNode(kind=IRNodeKind.CONTENT, text="second."),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    normalized, facts = normalize_source_ir(
+        section,
+        "2099/94",
+        allow_dotted_paragraph_subsection_promotion=False,
+        preserve_explicit_subsection_boundaries=True,
+        profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+    )
+
+    assert normalized == section
+    assert not any(
+        fact.kind_value == "base_expression_payload_nested_numeric_subsection_split"
+        for fact in facts
+    )
+
+
 def test_expression_payload_projects_numeric_item_split_witness() -> None:
     """FI's source-split item 4 remains Swedish body text under item 3."""
 
@@ -2212,6 +2326,34 @@ def test_real_replay_uses_fi_johto_and_sv_materialized_text() -> None:
         )
         assert "Administrativ ställning" in text
         assert "Hallinnollinen asema" not in text
+    finally:
+        store.close()
+
+
+def test_real_1999_754_raw_shape_is_reconciled_by_fi_source_model() -> None:
+    """A raw SV extra subsection is consumed by the shared FI source model."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            pair = lane.source_pair(store, "1999/754")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1999/754 expression pair")
+        assert "63" in pair.divergent_structure_section_labels
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="1999/754",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        assert model.reconciled_expression_structure_sections(("63",)) == ("63",)
     finally:
         store.close()
 

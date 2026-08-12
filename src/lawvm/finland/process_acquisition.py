@@ -546,6 +546,15 @@ class ProcessAcquisitionContext:
             if source_model.payload_source_digest is not None
             else None
         )
+        reconciled_structure_labels = (
+            source_model.reconciled_expression_structure_sections(
+                pair.divergent_structure_section_labels
+            )
+        )
+        if reconciled_structure_labels:
+            detail["reconciled_structure_section_labels"] = (
+                reconciled_structure_labels
+            )
         pair_kind = (
             "SOURCE.EXPRESSION_PAIR_CONTRADICTION"
             if pair.missing_payload_section_labels
@@ -582,6 +591,26 @@ class ProcessAcquisitionContext:
                 ),
                 source_statute=self.amendment_id,
                 detail=structure_detail,
+                role="observation",
+                blocking=False,
+            )
+        if reconciled_structure_labels:
+            self.record_finding(
+                kind="SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
+                message=(
+                    "The typed source-model profile reconciled a raw paired-expression "
+                    "unit-shape difference; the normalized payload structure remains "
+                    "qualified evidence and does not authorize replay by itself."
+                ),
+                source_statute=self.amendment_id,
+                detail={
+                    **detail,
+                    "target_path": tuple(
+                        ("section", label) for label in reconciled_structure_labels
+                    ),
+                    "structure_witness_role": "normalized_source_model_shape",
+                    "strict_disposition": "record_reconciled_source_shape",
+                },
                 role="observation",
                 blocking=False,
             )

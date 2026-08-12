@@ -156,6 +156,7 @@ def test_expression_pair_finding_descriptions_are_lane_neutral() -> None:
         "SOURCE.EXPRESSION_PAIR_CONTRADICTION",
         "SOURCE.EXPRESSION_BASE_PAIR_CONTRADICTION",
         "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+        "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
         "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
     ):
         spec = get_finding_spec(code)
