@@ -31,7 +31,7 @@ import datetime as dt
 import inspect
 from dataclasses import replace as dc_replace
 from types import SimpleNamespace
-from typing import Any, List, Optional, cast
+from typing import Any, Callable, List, Optional, cast
 
 import pytest
 from lxml import etree
@@ -593,8 +593,10 @@ def test_public_apply_surfaces_reject_caller_resolver_attempt_hijack() -> None:
     assert "section_attempt_prepared" not in inspect.signature(dispatch_apply_intent).parameters
     assert "_section_attempt_prepared" not in inspect.signature(ApplyResolvedOpRequest).parameters
     before = state.ir
+    apply_op_dynamic_call = cast(Callable[..., object], apply_op)
+    dispatch_dynamic_call = cast(Callable[..., object], dispatch_apply_intent)
     with pytest.raises(TypeError, match="unexpected keyword argument"):
-        apply_op(
+        apply_op_dynamic_call(
             state,
             op,
             _ctx(state.ir),
@@ -603,7 +605,7 @@ def test_public_apply_surfaces_reject_caller_resolver_attempt_hijack() -> None:
             _section_attempt_prepared=forged_attempt,
         )
     with pytest.raises(TypeError, match="unexpected keyword argument"):
-        dispatch_apply_intent(
+        dispatch_dynamic_call(
             state,
             op,
             _ctx(state.ir),
