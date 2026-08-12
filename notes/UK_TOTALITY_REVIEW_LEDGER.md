@@ -238,6 +238,7 @@ reproduction assigns one of these states:
 | UK-TOT-096 | medium | closed | evidence → manual frontier / source-action classification | The typed source-action recognizer correctly rejected contextual action words without a complete amendment production, but the manual-frontier classifier fell through to `uk_manual_frontier_unclassified`. A precedence-safe classifier branch now names those rows as the existing parser/extraction candidate family only after more specific source/pathology families have had priority; no candidate becomes replay authority. | Closed by the synthetic unresolved-source-action classifier/negative controls, the full UK source-adjudication suite (367 passed), frontier/effect-tooling suite (285 passed), targeted Ruff/Ty, and the source-first `ukpga/1978/30` witness: four `uk_manual_frontier_unclassified` rows became four named parser candidates, while the four appropriate-place rows and all five blocking lowering families remained separately classified/conserved. |
 
 | UK-TOT-097 | high | closed | evidence / adjudication finding identity | Shared adjudication projection used only `op_id` as the finding suffix, so one operation emitting multiple semantically distinct recovery observations collided and crashed the production UK report. Finding identity now combines the stable operation subject with a deterministic digest of kind/message/source/phase/enforcement/detail; byte-identical duplicate records still collide and fail loudly rather than being ordinalized or dropped. | Closed by same-operation distinct/duplicate synthetic witnesses, the full UK replay-adjudication suite (421 passed), targeted Ruff/Ty, and source-first `ukpga/2020/17` production replay: 722 operations, 814 adjudications, report emitted successfully with 812 accepted-non-executable frontier rows and no finding-id crash. |
+| UK-TOT-098 | high | closed | source → legal-state / named definition-list insertion | A complete UK production formula of the form “at the appropriate place in Schedule 1 (list of definitions) insert— …” was previously left as an unresolved source-action residual, and the enacted schedule stored its definition entries below a `Definitions` crossheading rather than as direct schedule children. The bounded source recognizer now admits only the complete insertion production; the definition parser owns the quoted term/body; the grafter emits a typed `Definition` list marker while preserving split continuation children; replay requires exactly one marked descendant and proves the local alphabetical boundary before copy-on-write insertion. No raw-text fallback, broad descendant search, oracle alignment, or manual claim is used. | Closed by synthetic positive/negative source-action and definition-parser witnesses, the archive-backed `ukpga/2002/8` effect `key-eefc71bf3a67fb0fed23972b1fd6b1f4` against enacted `ukpga/1978/30`, full `tests/test_uk_schedule_compile.py` (1,508 passed), source-action/definition/grafter/replay focused suites (61 passed), and source-first production replay: 113 operations (112 before), 94 adjudications, compile blocking residuals 17→16, unresolved source-action residuals 5→4, and the named insertion resolved without preimage drift. Three other appropriate-place rows remain conserved manual/source-insufficient frontiers. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -2115,3 +2116,42 @@ Evidence and gates:
 
 This closes a shared evidence-accounting seam without changing replay state,
 operation authorization, or conservation behavior.
+
+### v343 UK named Schedule definition-list insertion (2026-08-12)
+
+The affecting source for one `ukpga/1978/30` residual is a complete
+definition-list instruction: “at the appropriate place in Schedule 1 (list of
+definitions) insert— …”.  It previously fell through the conservative
+source-action residual even though the source names the list and supplies one
+quoted term/body.  The source-action recognizer now owns only this complete,
+bounded insertion production.  The source definition parser owns the term and
+body marker; the UK grafter marks the enacted `Definitions` crossheading as a
+typed `Definition` list when its children are source-owned schedule entries,
+while preserving the two historical split-continuation children as explicit
+unmarked evidence.  Replay selects exactly one marked descendant, proves the
+alphabetical predecessor/successor boundary, and rebuilds only that physical
+parent.  A missing, plural, or unmarked list remains a blocking residual; no
+raw source-text rescan, broad descendant search, oracle text, or manual claim
+can authorize the write.
+
+Evidence and gates:
+
+- synthetic complete/incomplete source-action productions and named-list
+  definition-parser positive/negative witnesses;
+- archive-backed effect
+  `key-eefc71bf3a67fb0fed23972b1fd6b1f4` from `ukpga/2002/8` against enacted
+  `ukpga/1978/30`: the `British overseas territory` term is inserted between
+  `British Islands` and `British possession`, with a resolved typed
+  adjudication and no preimage drift;
+- full `tests/test_uk_schedule_compile.py`: 1,508 passed; source-action,
+  definition grammar, appropriate-place, grafter, and replay-action focused
+  suites: 61 passed;
+- source-first `ukpga/1978/30`: operations 112→113, compile blocking residuals
+  17→16, unresolved source-action residuals 5→4, with three other
+  appropriate-place rows still conserved as source-insufficient/manual
+  frontiers;
+- targeted Ruff, Ty, and `git diff --check` clean.
+
+This closes one vertical source→parse→grafter→replay family while preserving
+the manual frontier for formulas that do not identify a unique typed list and
+boundary.

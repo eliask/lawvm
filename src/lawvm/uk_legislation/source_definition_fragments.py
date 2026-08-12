@@ -1189,6 +1189,12 @@ def _strip_appropriate_place_definition_entry_instruction(text: str) -> Optional
 
 _UK_APPROPRIATE_PLACE_DEFINITION_FORMULA_RE = re.compile(
     r"\b(?:at|in)\s+(?:an?\s+)?the\s+appropriate\s+place\s*"
+    # Some historical instruments name the definition list between the
+    # placement phrase and ``insert`` (``at the appropriate place in Schedule
+    # 1 (list of definitions) insert—``).  Keep that qualifier bounded and
+    # source-local; the typed replay carrier still proves the live
+    # source-marked list and unique alphabetical boundary.
+    r"(?:[^.;]{0,180}?\b(?:in|within)\s+(?:Schedule|Part|section)\s+[^.;]{0,100}?)?"
     # UK drafting commonly places a comma between the placement phrase and
     # ``insert`` (``at the appropriate place, insert—``).  The comma is
     # formula punctuation, not a source-named anchor; keep it inside this

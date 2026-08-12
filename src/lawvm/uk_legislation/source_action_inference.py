@@ -63,6 +63,14 @@ _SOURCE_ACTION_INSTRUCTION_RE = re.compile(
     r"\b(?:after|before)\s+(?:the\s+)?(?:whole\s+acts?|acts?|sections?|"
     r"subsections?|sub-?paragraphs?|paragraphs?|items?|entr(?:y|ies)|schedules?|parts?|"
     r"definitions?|words?)\b[^.;]{0,120}?\binsert\w*\b"
+    # A UK definition-list production may qualify the placement phrase with
+    # its named list (for example, ``at the appropriate place in Schedule 1
+    # (list of definitions) insert—``).  This is one bounded source grammar
+    # production: the action recognizer owns only ``insert``; the definition
+    # payload parser and replay carrier prove the exact target and local
+    # alphabetical boundary later.
+    r"|\b(?:at|in)\s+(?:(?:an?|the)\s+)?appropriate\s+"
+    r"(?:places?|alphabetical\s+position)\b[^.;]{0,180}?\binsert\w*\b"
     r"|\b(?:there\s+)?(?:is|are|shall\s+be)\s+inserted\b"
     r"|\binsert\w*\s+(?:the\s+)?(?:whole\s+acts?|acts?|sections?|subsections?|"
     r"sub-?paragraphs?|paragraphs?|items?|entr(?:y|ies)|schedules?|parts?|definitions?|words?)\b"

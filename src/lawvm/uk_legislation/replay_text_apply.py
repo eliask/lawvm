@@ -4419,33 +4419,60 @@ class UKReplayTextApplyMixin:
             return rebuilt, True
 
         if match.startswith("TEXT_APPROPRIATE_DEFINITION_ENTRY_"):
-            if str(node.attrs.get("source_definition_list_class") or "").lower() != "definition":
-                return node, False
             term = match[len("TEXT_APPROPRIATE_DEFINITION_ENTRY_") :].strip()
             if not term:
                 return node, False
+            # The source target may name the whole schedule while the enacted
+            # IR carries the typed Definition marker on its unique
+            # ``Definitions`` crossheading.  Select that exact marked carrier;
+            # never broaden to the first descendant or infer a slot from raw
+            # schedule text.  A direct marker remains the ordinary body-list
+            # path, while a unique marked descendant handles schedule lists.
+            marked_nodes: list[tuple[tuple[int, ...], IRNode]] = []
+
+            def _collect_marked(current: IRNode, path: tuple[int, ...]) -> None:
+                if str(current.attrs.get("source_definition_list_class") or "").lower() == "definition":
+                    marked_nodes.append((path, current))
+                    return
+                for child_index, child in enumerate(current.children):
+                    _collect_marked(child, path + (child_index,))
+
+            _collect_marked(node, ())
+            if len(marked_nodes) != 1:
+                return node, False
+            marked_path, marked_node = marked_nodes[0]
             structured_insertion = _insert_uk_appropriate_place_definition_entry_structured(
-                node,
+                marked_node,
                 term=term,
                 replacement=replacement,
             )
             if structured_insertion is not None:
-                rebuilt, _detail = structured_insertion
+                rebuilt_marked, _detail = structured_insertion
+                rebuilt = (
+                    rebuilt_marked
+                    if not marked_path
+                    else self._replace_descendant_at_path(node, marked_path, rebuilt_marked)
+                )
                 self._replace_node_in_statute(node, rebuilt)
                 if recovery_rule_ids_out is not None:
                     recovery_rule_ids_out.append(
                         "uk_replay_appropriate_place_definition_entry_insert_resolved"
                     )
                 return rebuilt, True
+            if marked_path:
+                # A marked structured carrier with no valid local boundary must
+                # not fall back to flat text, which would flatten siblings or
+                # derive an editorial placement from a rendered projection.
+                return node, False
             insertion = _insert_uk_appropriate_place_definition_entry_text(
-                node.text or "",
+                marked_node.text or "",
                 term=term,
                 replacement=replacement,
             )
             if insertion is None:
                 return node, False
             new_text, _detail = insertion
-            rebuilt = dc_replace(node, text=new_text)
+            rebuilt = dc_replace(marked_node, text=new_text)
             self._replace_node_in_statute(node, rebuilt)
             if recovery_rule_ids_out is not None:
                 recovery_rule_ids_out.append(

@@ -16789,6 +16789,13 @@ def test_parse_appropriate_place_definition_entry_is_source_typed_and_bounded() 
     )
     assert comma_parsed is not None
     assert comma_parsed["definition_term"] == "Windsor Framework"
+    named_list_parsed = parse_uk_appropriate_place_definition_entry(
+        "3 at the appropriate place in Schedule 1 (list of definitions) insert— "
+        "“ British overseas territory ” has the same meaning as in the British "
+        "Nationality Act 1981; ."
+    )
+    assert named_list_parsed is not None
+    assert named_list_parsed["definition_term"] == "British overseas territory"
     assert parse_uk_appropriate_place_definition_entry(
         "Before section 118, insert— “ not a definition ” means a marker."
     ) is None
@@ -69594,6 +69601,116 @@ def test_real_1978_30_nested_schedule_entry_insert_replays_source_heading_anchor
                 row.kind == "uk_replay_schedule_list_entry_anchor_unresolved"
                 for row in adjudications
             )
+        finally:
+            evict_source_root_caches(selection.source_context.root)
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_1978_30_named_schedule_definition_list_insert_replays_unique_boundary() -> None:
+    """The 2002/8 named-list formula reaches the typed Definitions carrier."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    effect_id = "key-eefc71bf3a67fb0fed23972b1fd6b1f4"
+    statute_id = "ukpga/1978/30"
+    enacted_url = "https://www.legislation.gov.uk/ukpga/1978/30/enacted/data.xml"
+    with Farchive(str(db_path), readonly=True) as archive:
+        effect = next(
+            effect
+            for effect in load_effects_for_statute_from_archive(statute_id, archive)
+            if effect.effect_id == effect_id
+        )
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            lowering_records: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_records,
+                allow_payload_identity_synthesis=False,
+            )
+            assert len(ops) == 1
+            op = ops[0]
+            assert op.action is StructuralAction.TEXT_PATCH
+            assert op.text_patch is not None
+            assert op.text_patch.selector.match_text == (
+                "TEXT_APPROPRIATE_DEFINITION_ENTRY_British overseas territory"
+            )
+            assert not [row for row in lowering_records if row.get("blocking")]
+
+            enacted_bytes = archive.get(enacted_url)
+            assert enacted_bytes is not None
+            base = load_enacted_base(
+                statute_id,
+                enacted_bytes,
+                archive,
+                source_path=enacted_url,
+            ).base_ir
+            definitions = next(
+                child
+                for schedule in base.supplements
+                if str(schedule.label or "").strip().endswith("1")
+                for child in schedule.children
+                if child.kind is IRNodeKind.CROSSHEADING and child.text == "Definitions"
+            )
+            assert definitions.attrs["source_definition_list_class"] == "Definition"
+            before_terms = tuple(
+                str(child.attrs.get("definition_term") or "")
+                for child in definitions.children
+                if child.attrs.get("definition_term")
+            )
+            adjudications: list[CompileAdjudication] = []
+            executor = UKReplayExecutor(base, adjudications_out=adjudications)
+            executor.apply_op(op)
+
+            schedule = next(
+                node
+                for node in executor.statute.supplements
+                if str(node.label or "").strip().endswith("1")
+            )
+            rewritten_definitions = next(
+                child
+                for child in schedule.children
+                if child.kind is IRNodeKind.CROSSHEADING and child.text == "Definitions"
+            )
+            after_terms = tuple(
+                str(child.attrs.get("definition_term") or "")
+                for child in rewritten_definitions.children
+                if child.attrs.get("definition_term")
+            )
+            assert len(after_terms) == len(before_terms) + 1
+            inserted_index = after_terms.index("British overseas territory")
+            assert before_terms[inserted_index - 1] == "British Islands"
+            assert before_terms[inserted_index] == "British possession"
+            inserted = rewritten_definitions.children[
+                next(
+                    index
+                    for index, child in enumerate(rewritten_definitions.children)
+                    if child.attrs.get("definition_term") == "British overseas territory"
+                )
+            ]
+            assert inserted.text.startswith(
+                "“ British overseas territory ” has the same meaning"
+            )
+            assert any(
+                row.kind == "uk_replay_appropriate_place_definition_entry_insert_resolved"
+                for row in adjudications
+            )
+            assert not any(row.detail.get("blocking") is True for row in adjudications)
         finally:
             evict_source_root_caches(selection.source_context.root)
 

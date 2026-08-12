@@ -200,9 +200,23 @@ def test_source_action_recognizer_rejects_contextual_mentions_and_accepts_formul
     insertion = parse_uk_source_action_instruction(
         "After subsection (3) insert— ‘new text’."
     )
+    definition_list_insertion = parse_uk_source_action_instruction(
+        "At the appropriate place in Schedule 1 (list of definitions) insert— "
+        "‘British overseas territory’ has the same meaning as in the British "
+        "Nationality Act 1981."
+    )
     assert repeal is not None and repeal.action == "repeal"
     assert replacement is not None and replacement.action == "replace"
     assert insertion is not None and insertion.action == "insert"
+    assert definition_list_insertion is not None
+    assert definition_list_insertion.action == "insert"
+
+
+def test_source_action_recognizer_does_not_promote_contextual_appropriate_place_text() -> None:
+    assert parse_uk_source_action_instruction(
+        "The earlier Act refers to the appropriate place in Schedule 1, but no "
+        "insertion is made by this provision."
+    ) is None
 
 
 def test_unresolved_source_action_is_blocked_through_compiler() -> None:
