@@ -46,6 +46,7 @@ import json
 import sys
 import time
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -113,6 +114,33 @@ _RECOVERY_FAMILIES = frozenset(
         "ref_slice_filter",
     }
 )
+
+
+@dataclass(frozen=True, slots=True)
+class EESelfConsistencyFailure:
+    """Bounded witness for one pair-level self-consistency boundary failure."""
+
+    statute_id: str
+    base_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_ee_self_consistency_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "base_id", self.base_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "statute_id": self.statute_id,
+            "base_id": self.base_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
 
 
 def _detail_str(detail: Any, key: str) -> str:
@@ -195,7 +223,16 @@ def _project_ee_pair(
         oracle_xml = fetch_rt_xml(oracle_id, archive=archive)
         as_of = extract_effective_date(oracle_xml) or "2026-03-24"
     except Exception as exc:
-        return [], [{"statute_id": gid, "base_id": base_id, "error": f"oracle-date: {type(exc).__name__}: {exc}"}]
+        failure = EESelfConsistencyFailure(
+            statute_id=gid,
+            base_id=base_id,
+            stage="oracle_date",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_ee_self_consistency_oracle_date_failed",
+        )
+        error_row = failure.to_dict()
+        error_row["error"] = f"oracle-date: {failure.detail}"
+        return [], [error_row]
 
     try:
         # No oracle_id passed → no oracle IRStatute is built → no divergence
@@ -203,6 +240,13 @@ def _project_ee_pair(
         result = replay_ee_to_pit(base_id, as_of=as_of, archive=archive)
     except Exception as exc:
         err = f"{type(exc).__name__}: {exc}"
+        failure = EESelfConsistencyFailure(
+            statute_id=gid,
+            base_id=base_id,
+            stage="replay",
+            detail=err,
+            rule_id="lawvm_ee_self_consistency_replay_failed",
+        )
         rows.append({
             "statute_id": gid,
             "amendment_id": base_id,
@@ -212,7 +256,9 @@ def _project_ee_pair(
             "target_scope": "",
             "reason": err,
         })
-        return rows, [{"statute_id": gid, "base_id": base_id, "error": err}]
+        error_row = failure.to_dict()
+        error_row["error"] = err
+        return rows, [error_row]
 
     if result.error:
         rows.append({
