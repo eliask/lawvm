@@ -73,6 +73,7 @@ CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID = (
 )
 CLAUSE_AST_SOURCE_TREE_ORDER_RULE_ID = "us_clause_ast_source_tree_source_order"
 CLAUSE_AST_SOURCE_TREE_SCOPE_WITNESS_RULE_ID = "us_clause_ast_source_tree_scope_witness"
+CLAUSE_AST_SOURCE_TREE_NODE_ROLE_RULE_ID = "us_clause_ast_source_tree_node_role"
 CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID = "us_clause_ast_source_tree_invariant"
 CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID = "us_clause_ast_exception_set_unresolved"
 CLAUSE_AST_FANOUT_SCOPE_RESIDUAL_RULE_ID = "us_clause_ast_fanout_scope_projection"
@@ -98,6 +99,19 @@ class ClauseASTScopeOrigin(StrEnum):
     INHERITED = "inherited_source"
     RELATIVE = "relative_source"
     UNRESOLVED = "unresolved"
+
+
+class ClauseASTSourceNodeRole(StrEnum):
+    """Whether a source node owns a target claim or only source structure.
+
+    A structural wrapper can contain amendatory descendants without claiming
+    their target.  Keeping that distinction typed prevents the held-out target
+    gate from treating an unclaimed parent as a failed target resolution while
+    still retaining the parent node and its residual account.
+    """
+
+    TARGET_CLAIM = "target_claim"
+    SCOPE_CONTAINER = "scope_container"
 
 
 class ClauseASTParityStatus(StrEnum):
@@ -321,16 +335,19 @@ class ClauseASTSourceNode:
     """One source-owned USLM clause node in the shadow parser lane.
 
     The node carries declarations and inherited scope from the source tree,
-    not from a replayed operation.  ``target`` is an observation of the
-    parser-owned scope resolution; it is intentionally not an execution
-    capability.  ``exception_keys`` preserve the source exception algebra even
-    when a title-qualified :class:`LegalAddress` cannot be formed safely.
+    not from a replayed operation.  ``source_role`` distinguishes a node that
+    owns a target/action claim from a structural wrapper that only carries
+    source hierarchy.  ``target`` is an observation of the parser-owned scope
+    resolution; it is intentionally not an execution capability.
+    ``exception_keys`` preserve the source exception algebra even when a
+    title-qualified :class:`LegalAddress` cannot be formed safely.
     """
 
     node_id: str
     source_id: str
     parent_id: str
     source_kind: str
+    source_role: ClauseASTSourceNodeRole
     sequence: int
     source_span: ClauseASTSourceSpan
     declared_target: ClauseASTTarget
@@ -354,6 +371,7 @@ class ClauseASTSourceNode:
             "source_id": self.source_id,
             "parent_id": self.parent_id,
             "source_kind": self.source_kind,
+            "source_role": self.source_role.value,
             "sequence": self.sequence,
             "source_span": self.source_span.to_jsonable(),
             "declared_target": self.declared_target.to_jsonable(),
@@ -383,6 +401,10 @@ class ClauseASTSourceCoverage:
     nodes_total: int
     target_resolved: int
     target_unresolved: int
+    target_claims: int
+    target_claims_resolved: int
+    target_claims_unresolved: int
+    scope_containers: int
     explicit_targets: int
     inherited_targets: int
     source_spans_available: int
@@ -396,6 +418,10 @@ class ClauseASTSourceCoverage:
             ("nodes_total", self.nodes_total),
             ("target_resolved", self.target_resolved),
             ("target_unresolved", self.target_unresolved),
+            ("target_claims", self.target_claims),
+            ("target_claims_resolved", self.target_claims_resolved),
+            ("target_claims_unresolved", self.target_claims_unresolved),
+            ("scope_containers", self.scope_containers),
             ("explicit_targets", self.explicit_targets),
             ("inherited_targets", self.inherited_targets),
             ("source_spans_available", self.source_spans_available),
@@ -413,6 +439,16 @@ class ClauseASTSourceCoverage:
             raise ValueError(
                 f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: target counts "
                 "do not conserve source-tree nodes"
+            )
+        if self.target_claims + self.scope_containers != self.nodes_total:
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: source-node roles "
+                "do not conserve source-tree nodes"
+            )
+        if self.target_claims_resolved + self.target_claims_unresolved != self.target_claims:
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: target-claim counts "
+                "do not conserve target-claim nodes"
             )
         if self.source_spans_available + self.source_spans_unavailable != self.nodes_total:
             raise ValueError(
@@ -462,6 +498,24 @@ class ClauseASTSourceCoverage:
             nodes_total=len(node_tuple),
             target_resolved=sum(node.target.address is not None for node in node_tuple),
             target_unresolved=sum(node.target.address is None for node in node_tuple),
+            target_claims=sum(
+                node.source_role is ClauseASTSourceNodeRole.TARGET_CLAIM
+                for node in node_tuple
+            ),
+            target_claims_resolved=sum(
+                node.source_role is ClauseASTSourceNodeRole.TARGET_CLAIM
+                and node.target.address is not None
+                for node in node_tuple
+            ),
+            target_claims_unresolved=sum(
+                node.source_role is ClauseASTSourceNodeRole.TARGET_CLAIM
+                and node.target.address is None
+                for node in node_tuple
+            ),
+            scope_containers=sum(
+                node.source_role is ClauseASTSourceNodeRole.SCOPE_CONTAINER
+                for node in node_tuple
+            ),
             explicit_targets=sum(
                 node.target.origin is ClauseASTScopeOrigin.EXPLICIT for node in node_tuple
             ),
@@ -485,6 +539,14 @@ class ClauseASTSourceCoverage:
             self.target_resolved / self.nodes_total if self.nodes_total else None
         )
 
+    @property
+    def target_claim_resolution_fraction(self) -> float | None:
+        return (
+            self.target_claims_resolved / self.target_claims
+            if self.target_claims
+            else None
+        )
+
     def to_jsonable(self) -> dict[str, JsonValue]:
         return {
             "nodes_total": self.nodes_total,
@@ -495,6 +557,15 @@ class ClauseASTSourceCoverage:
                 if self.target_resolution_fraction is not None
                 else None
             ),
+            "target_claims": self.target_claims,
+            "target_claims_resolved": self.target_claims_resolved,
+            "target_claims_unresolved": self.target_claims_unresolved,
+            "target_claim_resolution_fraction": (
+                f"{self.target_claim_resolution_fraction:.6f}"
+                if self.target_claim_resolution_fraction is not None
+                else None
+            ),
+            "scope_containers": self.scope_containers,
             "explicit_targets": self.explicit_targets,
             "inherited_targets": self.inherited_targets,
             "source_spans_available": self.source_spans_available,
@@ -550,6 +621,11 @@ class ClauseASTSourceTree:
                 raise ValueError(
                     f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: source node identity "
                     "fields must be non-blank"
+                )
+            if not isinstance(node.source_role, ClauseASTSourceNodeRole):
+                raise TypeError(
+                    f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: source node role "
+                    "must be ClauseASTSourceNodeRole"
                 )
             if type(node.sequence) is not int or node.sequence < 0:
                 raise ValueError(
@@ -810,6 +886,10 @@ class ClauseASTShadowCensus:
     source_node_duplicate_occurrences: int
     target_resolved: int
     target_unresolved: int
+    target_claims: int
+    target_claims_resolved: int
+    target_claims_unresolved: int
+    scope_containers: int
     explicit_targets: int
     inherited_targets: int
     source_spans_available: int
@@ -838,6 +918,10 @@ class ClauseASTShadowCensus:
             ("source_node_duplicate_occurrences", self.source_node_duplicate_occurrences),
             ("target_resolved", self.target_resolved),
             ("target_unresolved", self.target_unresolved),
+            ("target_claims", self.target_claims),
+            ("target_claims_resolved", self.target_claims_resolved),
+            ("target_claims_unresolved", self.target_claims_unresolved),
+            ("scope_containers", self.scope_containers),
             ("explicit_targets", self.explicit_targets),
             ("inherited_targets", self.inherited_targets),
             ("source_spans_available", self.source_spans_available),
@@ -861,6 +945,21 @@ class ClauseASTShadowCensus:
         if self.parity_exact + self.parity_residual + self.parity_divergent != self.parity_rows:
             raise ValueError(
                 f"{CLAUSE_AST_CENSUS_RULE_ID}: parity counts do not conserve rows"
+            )
+        if self.target_resolved + self.target_unresolved != self.source_node_occurrences:
+            raise ValueError(
+                f"{CLAUSE_AST_CENSUS_RULE_ID}: source target counts do not conserve "
+                "source occurrences"
+            )
+        if self.target_claims + self.scope_containers != self.source_node_occurrences:
+            raise ValueError(
+                f"{CLAUSE_AST_CENSUS_RULE_ID}: source-node role counts do not "
+                "conserve source occurrences"
+            )
+        if self.target_claims_resolved + self.target_claims_unresolved != self.target_claims:
+            raise ValueError(
+                f"{CLAUSE_AST_CENSUS_RULE_ID}: target-claim counts do not conserve "
+                "target claims"
             )
 
     @classmethod
@@ -906,6 +1005,14 @@ class ClauseASTShadowCensus:
             ),
             target_resolved=sum(item.target_resolved for item in coverage),
             target_unresolved=sum(item.target_unresolved for item in coverage),
+            target_claims=sum(item.target_claims for item in coverage),
+            target_claims_resolved=sum(
+                item.target_claims_resolved for item in coverage
+            ),
+            target_claims_unresolved=sum(
+                item.target_claims_unresolved for item in coverage
+            ),
+            scope_containers=sum(item.scope_containers for item in coverage),
             explicit_targets=sum(item.explicit_targets for item in coverage),
             inherited_targets=sum(item.inherited_targets for item in coverage),
             source_spans_available=sum(item.source_spans_available for item in coverage),
@@ -927,6 +1034,11 @@ class ClauseASTShadowCensus:
         denominator = self.target_resolved + self.target_unresolved
         return self.target_resolved / denominator if denominator else None
 
+    @property
+    def target_claim_resolution_fraction(self) -> float | None:
+        denominator = self.target_claims
+        return self.target_claims_resolved / denominator if denominator else None
+
     def to_jsonable(self) -> dict[str, JsonValue]:
         return {
             "rule_id": self.rule_id,
@@ -943,6 +1055,15 @@ class ClauseASTShadowCensus:
                 if self.target_resolution_fraction is not None
                 else None
             ),
+            "target_claims": self.target_claims,
+            "target_claims_resolved": self.target_claims_resolved,
+            "target_claims_unresolved": self.target_claims_unresolved,
+            "target_claim_resolution_fraction": (
+                f"{self.target_claim_resolution_fraction:.6f}"
+                if self.target_claim_resolution_fraction is not None
+                else None
+            ),
+            "scope_containers": self.scope_containers,
             "explicit_targets": self.explicit_targets,
             "inherited_targets": self.inherited_targets,
             "source_spans_available": self.source_spans_available,
@@ -965,16 +1086,18 @@ class ClauseASTShadowGate:
 
     The gate is deliberately an evidence carrier, not a promotion capability.
     It accepts a census only when the source-occurrence denominator is unique,
-    the target counts conserve that denominator, and the resolved count reaches
-    the required integer percentage.  Repeated source identities block the gate
-    instead of being silently deduplicated into a favourable ratio.  A passing
-    gate therefore says only that this census met its declared threshold; the
-    AST remains replay-blocked until a separate promotion decision supplies the
-    canonical parser and execution proof.
+    typed target-claim and structural-container roles conserve that denominator,
+    and the resolved target-claim count reaches the required integer percentage.
+    Repeated source identities block the gate instead of being silently
+    deduplicated into a favourable ratio.  A passing gate therefore says only
+    that this census met its declared threshold; the AST remains replay-blocked
+    until a separate promotion decision supplies the canonical parser and
+    execution proof.
     """
 
     status: ClauseASTShadowGateStatus
     source_node_unique_occurrences: int
+    target_claim_unique_occurrences: int
     target_resolved_unique: int
     target_unresolved_unique: int
     minimum_unique_occurrences: int
@@ -988,6 +1111,7 @@ class ClauseASTShadowGate:
             raise TypeError("ClauseASTShadowGate.status must be ClauseASTShadowGateStatus")
         for name, value in (
             ("source_node_unique_occurrences", self.source_node_unique_occurrences),
+            ("target_claim_unique_occurrences", self.target_claim_unique_occurrences),
             ("target_resolved_unique", self.target_resolved_unique),
             ("target_unresolved_unique", self.target_unresolved_unique),
             ("minimum_unique_occurrences", self.minimum_unique_occurrences),
@@ -1005,10 +1129,10 @@ class ClauseASTShadowGate:
         if (
             self.status is not ClauseASTShadowGateStatus.BLOCKED
             and self.target_resolved_unique + self.target_unresolved_unique
-            > self.source_node_unique_occurrences
+            > self.target_claim_unique_occurrences
         ):
             raise ValueError(
-                f"{CLAUSE_AST_GATE_RULE_ID}: target counts exceed unique source occurrences"
+                f"{CLAUSE_AST_GATE_RULE_ID}: target counts exceed unique target claims"
             )
         if not isinstance(self.reason, str) or not self.reason.strip():
             raise ValueError("ClauseASTShadowGate.reason must be non-empty")
@@ -1037,6 +1161,7 @@ class ClauseASTShadowGate:
             "rule_id": self.rule_id,
             "status": self.status.value,
             "source_node_unique_occurrences": self.source_node_unique_occurrences,
+            "target_claim_unique_occurrences": self.target_claim_unique_occurrences,
             "target_resolved_unique": self.target_resolved_unique,
             "target_unresolved_unique": self.target_unresolved_unique,
             "target_total_unique": self.target_total_unique,
@@ -1075,8 +1200,9 @@ def evaluate_clause_ast_shadow_gate(
         raise ValueError("required_resolution_percent must be an integer in [0, 100]")
 
     unique = census.source_node_unique_occurrences
-    resolved = census.target_resolved
-    unresolved = census.target_unresolved
+    target_claim_unique = census.target_claims
+    resolved = census.target_claims_resolved
+    unresolved = census.target_claims_unresolved
     if census.source_node_duplicate_occurrences:
         status = ClauseASTShadowGateStatus.BLOCKED
         reason = (
@@ -1089,33 +1215,41 @@ def evaluate_clause_ast_shadow_gate(
             f"{CLAUSE_AST_GATE_BLOCKED_RULE_ID}: source occurrence and unique "
             "counts disagree"
         )
-    elif resolved + unresolved != unique:
+    elif census.target_claims + census.scope_containers != unique:
         status = ClauseASTShadowGateStatus.BLOCKED
         reason = (
-            f"{CLAUSE_AST_GATE_BLOCKED_RULE_ID}: target-resolution counts do not "
+            f"{CLAUSE_AST_GATE_BLOCKED_RULE_ID}: source-node role counts do not "
             "conserve the unique source-occurrence denominator"
         )
-    elif unique < minimum_unique_occurrences:
-        status = ClauseASTShadowGateStatus.INSUFFICIENT
-        reason = (
-            f"{CLAUSE_AST_GATE_RULE_ID}: held-out census has {unique} unique "
-            f"occurrences; {minimum_unique_occurrences} are required"
-        )
-    elif resolved * 100 < required_resolution_percent * unique:
+    elif resolved + unresolved != target_claim_unique:
         status = ClauseASTShadowGateStatus.BLOCKED
         reason = (
-            f"{CLAUSE_AST_GATE_BLOCKED_RULE_ID}: resolved {resolved}/{unique} "
-            f"unique occurrences, below the {required_resolution_percent}% threshold"
+            f"{CLAUSE_AST_GATE_BLOCKED_RULE_ID}: target-claim counts do not "
+            "conserve the unique target-claim denominator"
+        )
+    elif target_claim_unique < minimum_unique_occurrences:
+        status = ClauseASTShadowGateStatus.INSUFFICIENT
+        reason = (
+            f"{CLAUSE_AST_GATE_RULE_ID}: held-out census has {target_claim_unique} "
+            f"unique target claims; {minimum_unique_occurrences} are required"
+        )
+    elif resolved * 100 < required_resolution_percent * target_claim_unique:
+        status = ClauseASTShadowGateStatus.BLOCKED
+        reason = (
+            f"{CLAUSE_AST_GATE_BLOCKED_RULE_ID}: resolved {resolved}/"
+            f"{target_claim_unique} unique target claims, "
+            f"below the {required_resolution_percent}% threshold"
         )
     else:
         status = ClauseASTShadowGateStatus.PASS
         reason = (
-            f"{CLAUSE_AST_GATE_RULE_ID}: resolved {resolved}/{unique} unique "
-            f"occurrences at or above the {required_resolution_percent}% threshold"
+            f"{CLAUSE_AST_GATE_RULE_ID}: resolved {resolved}/{target_claim_unique} "
+            f"unique target claims at or above the {required_resolution_percent}% threshold"
         )
     return ClauseASTShadowGate(
         status=status,
         source_node_unique_occurrences=unique,
+        target_claim_unique_occurrences=target_claim_unique,
         target_resolved_unique=resolved,
         target_unresolved_unique=unresolved,
         minimum_unique_occurrences=minimum_unique_occurrences,
@@ -1162,6 +1296,28 @@ def _source_tree_scope_stack(address: LegalAddress | None) -> tuple[LegalAddress
     """Build the explicit source scope stack without consulting live state."""
 
     return _scope_stack(address)
+
+
+def _source_tree_has_owned_action(element: ET.Element) -> bool:
+    """Whether an element owns an amendatory action outside child units.
+
+    ``_amending_actions(element)`` includes descendant operations.  A parent
+    source wrapper therefore cannot be treated as a target claim merely because
+    a child carries an action.  Excluding structural unit children mirrors the
+    incumbent target-scan boundary and gives the source node a typed role without
+    changing any operation or replay authority.
+    """
+
+    excluded_actions = {
+        action
+        for child in _amendatory_unit_children(element)
+        for action in child.iter()
+        if _localname(action.tag) == "amendingAction"
+    }
+    return any(
+        _localname(action.tag) == "amendingAction" and action not in excluded_actions
+        for action in element.iter()
+    )
 
 
 def _source_tree_target(
@@ -1556,6 +1712,11 @@ def build_clause_ast_source_tree(
         declared_address = own_target
         if declared_address is None and title_only_scope:
             declared_address = LegalAddress(path=(("title", title_only_scope),))
+        source_role = (
+            ClauseASTSourceNodeRole.TARGET_CLAIM
+            if own_target is not None or _source_tree_has_owned_action(element)
+            else ClauseASTSourceNodeRole.SCOPE_CONTAINER
+        )
         declared_target = _source_tree_target(
             declared_address,
             origin=ClauseASTScopeOrigin.EXPLICIT,
@@ -1668,6 +1829,12 @@ def build_clause_ast_source_tree(
         if target.address is None:
             node_residuals.append(CLAUSE_AST_TARGET_RULE_ID)
             residuals.append(CLAUSE_AST_TARGET_RULE_ID)
+        if (
+            source_role is ClauseASTSourceNodeRole.SCOPE_CONTAINER
+            and target.address is None
+        ):
+            node_residuals.append(CLAUSE_AST_SOURCE_TREE_NODE_ROLE_RULE_ID)
+            residuals.append(CLAUSE_AST_SOURCE_TREE_NODE_ROLE_RULE_ID)
         if exception_entries is None:
             node_residuals.append(CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID)
             residuals.append(CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID)
@@ -1693,6 +1860,7 @@ def build_clause_ast_source_tree(
                 source_id=source_id,
                 parent_id=parent_id,
                 source_kind=_localname(element.tag),
+                source_role=source_role,
                 sequence=sequence,
                 source_span=span,
                 declared_target=declared_target,

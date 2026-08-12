@@ -2209,6 +2209,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "iterator is retained as a witness on the ClauseAST node without re-parsing "
         "or granting target-selection authority."
     ),
+    "us_clause_ast_source_tree_node_role": (
+        "A U.S. source-tree node is typed as a target claim only when it owns an "
+        "amendatory action or explicit target; structural wrappers remain visible "
+        "scope containers and are not counted as failed target claims."
+    ),
     "us_clause_ast_source_tree_invariant": (
         "The observation-only U.S. source-tree carrier conserves target/span counts "
         "and validates parent, child, dependency, identity, and source-artifact edges; "
