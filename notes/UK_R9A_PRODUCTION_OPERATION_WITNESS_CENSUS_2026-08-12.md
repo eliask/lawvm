@@ -17,10 +17,10 @@ an oracle for mutation.
 ## Pinned environment and command
 
 - active integration head observed: `0794a31c0`;
-- repository: the LawVM checkout;
-- export `LAWVM_CANONICAL_DATA_ROOT` with the canonical data directory;
+- repository: the active LawVM checkout;
+- `LAWVM_CANONICAL_DATA_ROOT=<canonical-lawvm-root>`;
 - UK archive: `data/uk_legislation.farchive` resolves to the readable
-  `$LAWVM_CANONICAL_DATA_ROOT/data/uk_legislation.farchive` (5.5G);
+  canonical-root `data/uk_legislation.farchive` (5.5G);
 - subject: affected statute `ukpga/1978/30`;
 - enacted base locator:
   `https://www.legislation.gov.uk/ukpga/1978/30/enacted/data.xml`;
@@ -32,9 +32,11 @@ an oracle for mutation.
 The bounded commands were:
 
 ```text
+LAWVM_CANONICAL_DATA_ROOT=<canonical-lawvm-root> \
   UV_CACHE_DIR=/tmp/uv-cache uv run pytest \
   tests/test_uk_source_anchor.py -q
 
+LAWVM_CANONICAL_DATA_ROOT=<canonical-lawvm-root> \
   UV_CACHE_DIR=/tmp/uv-cache uv run pytest \
   tests/test_uk_write_receipts.py tests/test_uk_effect_witness_surface.py \
   tests/test_uk_effect_accounting.py -q
