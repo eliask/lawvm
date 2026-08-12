@@ -93,8 +93,10 @@ def test_source_adjudication_rejects_untyped_commensurability() -> None:
 
 def test_checkpoint_proof_rejects_gap_on_complete_coverage() -> None:
     with pytest.raises(ValueError, match="complete checkpoint proof"):
+        checkpoint_proof = _oracle_commensurability().checkpoint_proof
+        assert checkpoint_proof is not None
         replace(
-            _oracle_commensurability().checkpoint_proof,
+            checkpoint_proof,
             gap_reasons=(OracleCheckpointGap.SELECTED_EFFECT_AFTER_CUTOFF,),
         )
 
