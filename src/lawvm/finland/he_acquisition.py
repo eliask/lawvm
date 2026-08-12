@@ -65,7 +65,7 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 _FINLEX_NS = "http://data.finlex.fi/schema/finlex"
 
 _DEFAULT_FARCHIVE = "data/fi_government_proposal.farchive"
-_DEFAULT_SOURCE = str(Path.home() / "Downloads" / "government-proposal.zip")
+_DEFAULT_SOURCE = "https://www.finlex.fi/api/assets/open-data/archives/government-proposal.zip"
 _HTTP_CHUNK = 1024 * 1024  # 1 MB streaming chunk
 _PROGRESS_INTERVAL = 500
 _USER_AGENT = "LawVM/0.1 (+https://lawvm.org)"
@@ -1203,7 +1203,7 @@ def acquire_fi_proposals(
     source:
         Local file path or ``https://`` URL to government-proposal.zip.
         Default: ``$LAWVM_GOVPROP_ZIP`` env, falling back to
-        ``~/Downloads/government-proposal.zip``.
+        ``https://www.finlex.fi/api/assets/open-data/archives/government-proposal.zip``.
     dest:
         Farchive path. Default: ``data/fi_government_proposal.farchive``.
     incremental:

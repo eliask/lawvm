@@ -9757,7 +9757,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         description=(
             "Ingest Finlex's government-proposal.zip AKN batch dump into "
             "data/fi_government_proposal.farchive (isolated from finlex.farchive). "
-            "Default source: $LAWVM_GOVPROP_ZIP or ~/Downloads/government-proposal.zip. "
+            "Default source: $LAWVM_GOVPROP_ZIP or https://www.finlex.fi/api/assets/open-data/archives/government-proposal.zip "
             "Per-jurisdiction convention: {jurisdiction_code}_{corpus}.farchive."
         ),
     )
@@ -9767,7 +9767,7 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         default=None,
         help=(
             "local path or https:// URL to government-proposal.zip "
-            "(default: $LAWVM_GOVPROP_ZIP or ~/Downloads/government-proposal.zip)"
+            "(default: $LAWVM_GOVPROP_ZIP or https://www.finlex.fi/api/assets/open-data/archives/government-proposal.zip)"
         ),
     )
     acquire_he_p.add_argument(

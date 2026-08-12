@@ -10,7 +10,7 @@ entrypoint per the feature brief.
 
 Usage:
     lawvm sync-fi-proposals
-    lawvm sync-fi-proposals --source ~/Downloads/government-proposal.zip
+    lawvm sync-fi-proposals --source https://www.finlex.fi/api/assets/open-data/archives/government-proposal.zip
     lawvm sync-fi-proposals --full
     lawvm sync-fi-proposals --lang swe
     lawvm sync-fi-proposals --projection-only  # skip acquisition, just rebuild projections
