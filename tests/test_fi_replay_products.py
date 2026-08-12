@@ -6469,6 +6469,10 @@ def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
             "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID",
         ),
         (
+            "swapped_attempt",
+            "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID",
+        ),
+        (
             "member",
             "FI_ORDINARY_A5_CROSSWALK_A3_MEMBER_DETACHED",
         ),
@@ -6514,6 +6518,14 @@ def test_replay_xml_2023_127_crosswalk_live_fact_tamper_is_typed_and_neutral(
                 result.resolver_attempt_projection,
                 "resolution_path",
                 (("section", "999"),),
+            )
+        elif tamper == "swapped_attempt":
+            operation_id = kwargs["resolved_op"].operation_id
+            wrong_label = "4" if operation_id == "op_0" else "3"
+            object.__setattr__(
+                result.resolver_attempt_projection,
+                "resolution_path",
+                (("section", wrong_label),),
             )
         elif tamper == "member":
             ordinary_member = kwargs["ordinary_member"]
