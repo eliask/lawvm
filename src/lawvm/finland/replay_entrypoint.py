@@ -141,6 +141,7 @@ def replay_xml(
     ordinary_candidate_dossiers_out = (
         replay_call.ordinary_candidate_dossiers_out
     )
+    fi_s2_member_accounts_out = replay_call.fi_s2_member_accounts_out
     promotion_apply_occurrences_out = (
         replay_call.promotion_apply_occurrences_out
     )
@@ -163,6 +164,7 @@ def replay_xml(
 
     verbose_token = _set_replay_verbose(not quiet)
     ordinary_candidate_dossiers_exported = False
+    fi_s2_member_accounts_exported = False
     ordinary_operation_accounts_exported = False
     signals = ReplaySignalBuffers.empty()
     try:
@@ -295,6 +297,7 @@ def replay_xml(
                 or ordinary_apply_subject_crosswalk_rejections_out is not None
                 or promotion_apply_terminal_residuals_out is not None
             ),
+            capture_fi_s2_member_accounts=(fi_s2_member_accounts_out is not None),
             ordinary_apply_subject_crosswalk_rejections_out=(
                 ordinary_apply_subject_crosswalk_rejections_out
             ),
@@ -503,6 +506,9 @@ def replay_xml(
                 signals.ordinary_candidate_dossiers
             )
             ordinary_candidate_dossiers_exported = True
+        if fi_s2_member_accounts_out is not None:
+            fi_s2_member_accounts_out.extend(signals.fi_s2_member_accounts)
+            fi_s2_member_accounts_exported = True
         if ordinary_operation_account_results_out is not None:
             from lawvm.finland.ordinary_candidate_population import (
                 FiOrdinaryCandidateDossier,
@@ -577,6 +583,12 @@ def replay_xml(
             ordinary_candidate_dossiers_out.extend(
                 signals.ordinary_candidate_dossiers
             )
+        if (
+            fi_s2_member_accounts_out is not None
+            and not fi_s2_member_accounts_exported
+            and signals.fi_s2_member_accounts
+        ):
+            fi_s2_member_accounts_out.extend(signals.fi_s2_member_accounts)
         if (
             ordinary_operation_account_results_out is not None
             and not ordinary_operation_accounts_exported

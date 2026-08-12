@@ -50,6 +50,11 @@ class SvDifferenceCause(StrEnum):
     SV_OPERATION_SILENTLY_MISSING = "SV_OPERATION_SILENTLY_MISSING"
     SV_OPERATION_UNSUPPORTED = "SV_OPERATION_UNSUPPORTED"
     SV_TARGET_BINDING_GAP = "SV_TARGET_BINDING_GAP"
+    # A compile-timelines export was withheld because the FI operation did not
+    # prove its exact target/payload/source.  This is a Finland-side proof
+    # frontier, not evidence that the Swedish target resolver chose the wrong
+    # address.
+    FI_TIMELINE_EXPORT_AUTHORITY_GAP = "FI_TIMELINE_EXPORT_AUTHORITY_GAP"
     SV_PAYLOAD_BINDING_GAP = "SV_PAYLOAD_BINDING_GAP"
     SV_PAYLOAD_SHAPE_DIVERGENCE = "SV_PAYLOAD_SHAPE_DIVERGENCE"
     SV_TEMPORAL_PAIRING_GAP = "SV_TEMPORAL_PAIRING_GAP"
@@ -523,13 +528,13 @@ def _cause_from_source_pathology(
         return None
     if has_shape:
         return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+    if any(
+        "TIMELINE_EXPORT_AUTHORITY_UNRESOLVED" in code for code in upper_codes
+    ):
+        return SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
     if any("UNRESOLVED_DESCENDANT_SCOPE_CUE" in code for code in upper_codes):
         return SvDifferenceCause.SV_TARGET_BINDING_GAP
-    if any(
-        "TIMELINE_EXPORT_AUTHORITY_UNRESOLVED" in code
-        or "SUBSECTION_TARGET_REBOUND" in code
-        for code in upper_codes
-    ):
+    if any("SUBSECTION_TARGET_REBOUND" in code for code in upper_codes):
         return SvDifferenceCause.SV_TARGET_BINDING_GAP
     if any("UNCOVERED_BODY" in code for code in upper_codes):
         if any(
