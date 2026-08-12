@@ -9624,6 +9624,82 @@ def test_sparse_omission_merge_projects_only_the_proved_landed_subsection() -> N
     assert emitted[0].execution_authorization is None
 
 
+def test_sparse_omission_merge_accepts_existing_positional_witness_only() -> None:
+    """An unchanged ingest witness must not block an exact sparse projection."""
+
+    fixture = _sparse_merge_projection_fixture()
+    target_state = fixture.evidence.exact_target_state
+    assert target_state is not None
+    assert target_state.before_node is not None
+    assert target_state.after_node is not None
+    before = dc_replace(
+        target_state.before_node,
+        attrs={
+            **target_state.before_node.attrs,
+            "lawvm_source_positional_label": "1",
+        },
+    )
+    after = dc_replace(
+        target_state.after_node,
+        attrs={
+            **target_state.after_node.attrs,
+            "lawvm_source_positional_label": "1",
+        },
+    )
+    state = AppliedPathState(fixture.target_path, before, after)
+    receipt = fixture.evidence.write_receipt
+    assert receipt is not None
+    target_key = receipt_address_string(fixture.target_path)
+    witness_fixture = dc_replace(
+        fixture,
+        evidence=dc_replace(
+            fixture.evidence,
+            write_receipt=dc_replace(
+                receipt,
+                pre_hashes={target_key: structural_subtree_hash(before)},
+                post_hashes={target_key: structural_subtree_hash(after)},
+            ),
+            path_states=(state,),
+            exact_target_state=state,
+        ),
+    )
+
+    emitted, pathologies = _emit_sparse_projection_fixture(witness_fixture)
+
+    assert pathologies == []
+    assert len(emitted) == 1
+    assert emitted[0].payload == after
+
+    hostile_after = dc_replace(
+        after,
+        attrs={**after.attrs, "lawvm_repeal_placeholder": "1"},
+    )
+    hostile_state = AppliedPathState(fixture.target_path, before, hostile_after)
+    hostile_fixture = dc_replace(
+        witness_fixture,
+        evidence=dc_replace(
+            witness_fixture.evidence,
+            write_receipt=dc_replace(
+                witness_fixture.evidence.write_receipt,
+                post_hashes={
+                    target_key: structural_subtree_hash(hostile_after)
+                },
+            ),
+            path_states=(hostile_state,),
+            exact_target_state=hostile_state,
+        ),
+    )
+
+    hostile_rows, hostile_pathologies = _emit_sparse_projection_fixture(
+        hostile_fixture
+    )
+
+    assert hostile_rows == []
+    assert [
+        pathology.detail["reason_code"] for pathology in hostile_pathologies
+    ] == ["exact_sparse_omission_item_merge_semantic_attrs_unproved"]
+
+
 def _omission_merge_recovery_fixture() -> tuple[
     ResolvedOp,
     AppliedGroupMemberEvidence,

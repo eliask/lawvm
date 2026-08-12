@@ -3451,7 +3451,13 @@ def test_replay_xml_1991_248_heading_only_op_does_not_smuggle_commencement_body(
 
 
 def test_replay_xml_1996_1200_merges_sparse_omission_item_rows_in_targeted_subsection() -> None:
-    replay = pinned_replay("1996/1200", mode="official_consolidation", quiet=True)
+    source_pathologies = []
+    replay = pinned_replay(
+        "1996/1200",
+        mode="official_consolidation",
+        quiet=True,
+        source_pathologies_out=source_pathologies,
+    )
     section9 = extract_ir_sections(replay.materialized_state.ir)["section:9"]
     text = " ".join(irnode_to_text(section9).split())
 
@@ -3459,6 +3465,12 @@ def test_replay_xml_1996_1200_merges_sparse_omission_item_rows_in_targeted_subse
     assert "6) uudistushakkuussa metsiköittäin" in text
     assert "pääasiallinen puulaji sekä maanpinnan käsittelymenetelmä;" in text
     assert "pääasiallinen puulaji, maanpinnan käsittelymenetelmä sekä taimikon" not in text
+    assert not any(
+        pathology.source_statute == "1998/1225"
+        and pathology.detail.get("reason_code")
+        == "exact_sparse_omission_item_merge_semantic_attrs_unproved"
+        for pathology in source_pathologies
+    )
     assert "7) jos metsätalousmaata otetaan metsälain 3 §:ssä" in text
     assert "8) onko kysymyksessä metsälain 12 §:ssä" in text
     assert "9) jos metsän käsittely koskee metsälain 10 §:n" in text
