@@ -291,6 +291,56 @@
       "proposition": "a fragmentary section replacement changes the stated subsection and preserves every unstated live sibling tail",
       "independence": "synthetic typed mutation-boundary witness; expected preservation follows the payload-completeness contract rather than a rendered oracle",
       "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_apply_op_requires_typed_intent_for_replace_family",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic replace carrier with its typed intent removed exercises the apply-boundary fail-closed contract",
+      "source_or_reviewer": "E1 FI apply-boundary witness inspected by complexity-reduction/test-evidence",
+      "proposition": "a replace operation without a typed intent is rejected instead of being reinterpreted from the legacy shell",
+      "independence": "the expected diagnostic follows the typed-intent contract directly and does not use an oracle or rival applier",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_public_apply_surfaces_reject_caller_resolver_attempt_hijack",
+      "phase": "apply",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a forged resolver attempt is passed through the public apply surfaces and must remain outside their accepted typed request shape",
+      "source_or_reviewer": "E1 public apply-boundary witness inspected by complexity-reduction/test-evidence",
+      "proposition": "a caller cannot redirect a public apply operation by smuggling an alternate resolver binding",
+      "independence": "the API-shape and unchanged-state assertions follow the public authority-boundary contract, not rendered text or a second implementation",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_apply_op_requires_typed_intent_for_renumber_without_destination",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic renumber carrier without destination and typed intent exercises the missing-migration fail-closed path",
+      "source_or_reviewer": "E1 FI apply-boundary witness inspected by complexity-reduction/test-evidence",
+      "proposition": "a renumber operation without an authorized typed destination is rejected rather than guessed from the legacy operation shell",
+      "independence": "the expected diagnostic is stated by the migration/typed-intent contract and does not come from an oracle or rival applier",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_apply_op_binds_typed_intent_for_renumber_when_destination_exists",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic renumber operation with an explicit typed destination is lowered and applied through the canonical intent binding",
+      "source_or_reviewer": "E1 FI migration-boundary witness inspected by complexity-reduction/test-evidence",
+      "proposition": "an explicitly destined renumber binds a relabel intent and moves the addressed section without leaving the old label live",
+      "independence": "the expected destination and absence of the old label follow the typed migration contract, not a rendered oracle or fallback resolver",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_apply_materialization_root_move_emits_pathology",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic root-level section moved into an explicit chapter exercises the materialization recovery witness",
+      "source_or_reviewer": "E1 FI materialization-boundary witness inspected by complexity-reduction/test-evidence",
+      "proposition": "a root-to-chapter recovery moves only the addressed section and emits the named destructive-shape pathology instead of hiding the migration",
+      "independence": "the target footprint, moved text, and pathology code are asserted from the typed mutation-boundary contract, not an oracle projection",
+      "reviewed_on": "2026-08-12"
     }
   ]
 }
