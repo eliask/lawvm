@@ -5,7 +5,7 @@ import pytest
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 from lawvm.core.provenance import OperationSource
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.effect_terminal_account import (
     assess_fi_sv_effect_terminal_coverage,
     FiSvEffectTerminalStatus,
@@ -729,6 +729,57 @@ def test_fi_sv_effect_terminal_account_prefers_nearest_ancestor_binding() -> Non
 
     assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
     assert rows[0].payload_binding_ref == "section-26"
+
+
+def test_fi_sv_effect_terminal_account_joins_heading_to_its_container_binding() -> None:
+    """A heading facet consumes its proved chapter container, not descendants."""
+
+    source_statute = "2023/216"
+    operation = LegalOperation(
+        op_id="replace-chapter-5-heading",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("chapter", "5"),),
+            special=FacetKind.HEADING,
+        ),
+        payload=IRNode(kind=IRNodeKind.CHAPTER, label="5"),
+        source=OperationSource(statute_id=source_statute),
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": source_statute,
+                "detail": {
+                    "op_id": "replace-chapter-5-heading",
+                    "action_type": "replace",
+                    "target_unit_kind": "chapter",
+                    "target_norm": "5",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(
+            _payload_binding_finding(
+                source_statute=source_statute,
+                target_path=(("chapter", "5"),),
+                payload_source_path=(("chapter", "5"),),
+                binding_ref="chapter-5",
+            ),
+            _payload_binding_finding(
+                source_statute=source_statute,
+                target_path=(("chapter", "5"), ("section", "70")),
+                payload_source_path=(("chapter", "5"), ("section", "70")),
+                binding_ref="chapter-5-section-70",
+            ),
+        ),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
+    assert rows[0].payload_binding_ref == "chapter-5"
+    assert rows[0].payload_binding_join_mode is PayloadBindingJoinMode.EXACT_TARGET
 
 
 def test_fi_sv_effect_terminal_account_reconciles_unique_unscoped_source_container() -> None:
