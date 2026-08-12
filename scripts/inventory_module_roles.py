@@ -92,13 +92,16 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import json
+import os
 import sys
+import tempfile
 import tomllib
 from collections import defaultdict, deque
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 _DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -157,6 +160,9 @@ OPTIONAL_BACKEND_MODULES: frozenset[str] = frozenset(
 _OBSERVATION_REGISTRY_MODULE = "lawvm.core.observation_registry"
 _FIRE_DRILL_REGISTRY_MODULE = "lawvm.core.fire_drill_registry"
 
+IMPORT_GRAPH_CACHE_SCHEMA = "lawvm.architecture.import_graph_cache.v1"
+IMPORT_GRAPH_CACHE_ENV = "LAWVM_IMPORT_GRAPH_CACHE_DIR"
+
 
 # ---------------------------------------------------------------------------
 # Import-graph construction (AST over src/lawvm/**/*.py).
@@ -206,6 +212,195 @@ def _source_tree_signature(src_root: Path) -> tuple[tuple[str, int, int], ...]:
     return tuple(entries)
 
 
+def _source_tree_byte_manifest(src_root: Path) -> tuple[tuple[str, str], ...]:
+    """Return exact source-byte identities for persistent graph reuse."""
+
+    entries: list[tuple[str, str]] = []
+    for path in sorted(src_root.rglob("*.py")):
+        entries.append(
+            (
+                str(path.relative_to(src_root)),
+                hashlib.sha256(path.read_bytes()).hexdigest(),
+            )
+        )
+    return tuple(entries)
+
+
+def _import_graph_cache_path(src_root: Path) -> Path | None:
+    """Return the operator-selected cache path, or ``None`` when disabled."""
+
+    configured = os.environ.get(IMPORT_GRAPH_CACHE_ENV, "").strip()
+    if configured.lower() == "off":
+        return None
+    directory = (
+        Path(configured)
+        if configured
+        else src_root.parent / ".tmp" / "lawvm_import_graph_cache"
+    )
+    root_digest = hashlib.sha256(str(src_root).encode("utf-8")).hexdigest()
+    return directory / f"{root_digest}.json"
+
+
+def _string_list_map(value: object, *, label: str) -> dict[str, list[str]] | None:
+    if type(value) is not dict:
+        return None
+    mapping = value
+    result: dict[str, list[str]] = {}
+    for key, items in mapping.items():
+        if type(key) is not str or type(items) is not list:
+            return None
+        if not all(type(item) is str for item in items):
+            return None
+        text_items = cast(list[str], items)
+        if text_items != sorted(set(text_items)):
+            return None
+        result[key] = text_items
+    del label  # The label keeps call sites self-documenting for diagnostics.
+    return result
+
+
+def _validated_import_graph(value: object) -> dict[str, Any] | None:
+    """Validate a decoded graph before it can influence the architecture scan."""
+
+    if type(value) is not dict:
+        return None
+    mapping = cast(dict[object, object], value)
+    if set(mapping) != {"modules", "edges", "dynamic_targets", "leaf_index", "parse_failures"}:
+        return None
+    modules = mapping["modules"]
+    if type(modules) is not list or not all(type(item) is str for item in modules):
+        return None
+    module_list = cast(list[str], modules)
+    if module_list != sorted(set(module_list)):
+        return None
+    edges = _string_list_map(mapping["edges"], label="edges")
+    dynamic_targets = _string_list_map(
+        mapping["dynamic_targets"], label="dynamic_targets"
+    )
+    leaf_index = _string_list_map(mapping["leaf_index"], label="leaf_index")
+    parse_failures = mapping["parse_failures"]
+    if edges is None or dynamic_targets is None or leaf_index is None:
+        return None
+    if type(parse_failures) is not list or not all(
+        type(item) is str for item in parse_failures
+    ):
+        return None
+    module_set = set(module_list)
+    if set(edges) != module_set or not set(dynamic_targets).issubset(module_set):
+        return None
+    if any(
+        target not in module_set
+        for targets in edges.values()
+        for target in targets
+    ):
+        return None
+    if any(
+        module not in module_set
+        for modules_for_leaf in leaf_index.values()
+        for module in modules_for_leaf
+    ):
+        return None
+    return {
+        "modules": module_list,
+        "edges": edges,
+        "dynamic_targets": dynamic_targets,
+        "leaf_index": leaf_index,
+        "parse_failures": cast(list[str], parse_failures),
+    }
+
+
+def _canonical_json_bytes(value: object) -> bytes:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def _load_persistent_import_graph(
+    path: Path,
+    *,
+    src_root: Path,
+    source_files: tuple[tuple[str, str], ...],
+) -> dict[str, Any] | None:
+    """Load only an exact, strictly validated graph; invalid cache means miss."""
+
+    try:
+        raw = path.read_bytes()
+        value = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if type(value) is not dict:
+        return None
+    payload = cast(dict[object, object], value)
+    if set(payload) != {"schema", "source_root", "source_files", "graph"}:
+        return None
+    if payload["schema"] != IMPORT_GRAPH_CACHE_SCHEMA:
+        return None
+    if payload["source_root"] != str(src_root):
+        return None
+    raw_files = payload["source_files"]
+    if type(raw_files) is not list:
+        return None
+    decoded_files: list[tuple[str, str]] = []
+    for row in raw_files:
+        if (
+            type(row) is not list
+            or len(row) != 2
+            or not all(type(item) is str for item in row)
+        ):
+            return None
+        decoded_files.append((cast(str, row[0]), cast(str, row[1])))
+    if tuple(decoded_files) != source_files:
+        return None
+    graph = _validated_import_graph(payload["graph"])
+    if graph is None or raw != _canonical_json_bytes(value):
+        return None
+    return graph
+
+
+def _write_persistent_import_graph(
+    path: Path,
+    *,
+    src_root: Path,
+    source_files: tuple[tuple[str, str], ...],
+    graph: dict[str, Any],
+) -> None:
+    """Atomically publish one rebuildable JSON graph; failures remain cache misses."""
+
+    payload = {
+        "schema": IMPORT_GRAPH_CACHE_SCHEMA,
+        "source_root": str(src_root),
+        "source_files": [list(row) for row in source_files],
+        "graph": graph,
+    }
+    encoded = _canonical_json_bytes(payload)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb", dir=path.parent, prefix=f".{path.name}.", delete=False
+        ) as handle:
+            temporary = handle.name
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+        temporary = None
+    except OSError:
+        # The graph itself is always rebuilt from source; a read-only or
+        # concurrently removed cache directory must never alter the scan.
+        return
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+
+
 @lru_cache(maxsize=4)
 def _build_import_graph_cached(
     src_root_text: str,
@@ -218,7 +413,26 @@ def _build_import_graph_cached(
     cache remains bounded for tools that inspect more than one checkout.
     """
     del signature  # The signature is an invalidation key, not input to parsing.
-    return _build_import_graph_uncached(Path(src_root_text))
+    src_root = Path(src_root_text)
+    source_files = _source_tree_byte_manifest(src_root)
+    cache_path = _import_graph_cache_path(src_root)
+    if cache_path is not None:
+        cached = _load_persistent_import_graph(
+            cache_path,
+            src_root=src_root,
+            source_files=source_files,
+        )
+        if cached is not None:
+            return cached
+    graph = _build_import_graph_uncached(src_root)
+    if cache_path is not None:
+        _write_persistent_import_graph(
+            cache_path,
+            src_root=src_root,
+            source_files=source_files,
+            graph=graph,
+        )
+    return graph
 
 
 def build_import_graph(src_root: Path) -> dict[str, Any]:

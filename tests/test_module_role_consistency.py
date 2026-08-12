@@ -531,6 +531,41 @@ class TestBaselineIntegrity:
         assert second is not first
         assert second["edges"]["foo"] == []
 
+    def test_import_graph_persistent_cache_round_trip(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        src_root = tmp_path / "src"
+        src_root.mkdir()
+        (src_root / "foo.py").write_text("import bar\n", encoding="utf-8")
+        (src_root / "bar.py").write_text("VALUE = 1\n", encoding="utf-8")
+        cache_dir = tmp_path / "cache"
+        monkeypatch.setenv(_INV.IMPORT_GRAPH_CACHE_ENV, str(cache_dir))
+
+        first = _INV.build_import_graph(src_root)
+        _INV._build_import_graph_cached.cache_clear()
+        second = _INV.build_import_graph(src_root)
+
+        assert second == first
+        assert second is not first
+        assert list(cache_dir.glob("*.json"))
+
+    def test_import_graph_corrupt_persistent_cache_recomputes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        src_root = tmp_path / "src"
+        src_root.mkdir()
+        (src_root / "foo.py").write_text("import bar\n", encoding="utf-8")
+        (src_root / "bar.py").write_text("VALUE = 1\n", encoding="utf-8")
+        cache_dir = tmp_path / "cache"
+        monkeypatch.setenv(_INV.IMPORT_GRAPH_CACHE_ENV, str(cache_dir))
+
+        _INV.build_import_graph(src_root)
+        cache_path = next(cache_dir.glob("*.json"))
+        cache_path.write_text("{\"schema\": \"wrong\"}\n", encoding="utf-8")
+        _INV._build_import_graph_cached.cache_clear()
+
+        rebuilt = _INV.build_import_graph(src_root)
+        assert rebuilt["edges"]["foo"] == ["bar"]
+        assert cache_path.read_text(encoding="utf-8").startswith("{\"graph\":")
+
     def test_baseline_counts_consistent(self) -> None:
         baseline = _load_baseline()
         counts = baseline["counts"]
