@@ -97,6 +97,17 @@ class OpType(StrEnum):
     RENUMBER = "RENUMBER"
 
 
+_AMENDMENT_OP_TYPE_BY_ACTION: dict[StructuralAction, OpType] = {
+    StructuralAction.REPLACE: OpType.REPLACE,
+    StructuralAction.REPEAL: OpType.REPEAL,
+    StructuralAction.INSERT: OpType.INSERT,
+    StructuralAction.RENUMBER: OpType.RENUMBER,
+    StructuralAction.HEADING_REPLACE: OpType.REPLACE,
+    StructuralAction.META: OpType.REPLACE,
+    StructuralAction.TEXT_PATCH: OpType.REPLACE,
+}
+
+
 # ---------------------------------------------------------------------------
 # Finland repeal-payload invariant (FI-LOCAL — NOT a core LegalOperation rule)
 # ---------------------------------------------------------------------------
@@ -1590,21 +1601,13 @@ class AmendmentOp:
         # (not the op-type axis), so REPLACE is their established op_type here. An
         # unmapped action can therefore only be a newly added StructuralAction member;
         # fail loud with a self-evidencing diagnostic instead of defaulting silently.
-        _ACTION_MAP: Dict[StructuralAction, OpType] = {
-            StructuralAction.REPLACE: OpType.REPLACE,
-            StructuralAction.REPEAL: OpType.REPEAL,
-            StructuralAction.INSERT: OpType.INSERT,
-            StructuralAction.RENUMBER: OpType.RENUMBER,
-            StructuralAction.HEADING_REPLACE: OpType.REPLACE,
-            StructuralAction.META: OpType.REPLACE,
-            StructuralAction.TEXT_PATCH: OpType.REPLACE,
-        }
-        op_type: OpType | None = _ACTION_MAP.get(lo.action)
+        op_type: OpType | None = _AMENDMENT_OP_TYPE_BY_ACTION.get(lo.action)
         if op_type is None:
             raise ValueError(
                 "AmendmentOp.from_lo received a StructuralAction with no op-type "
                 "mapping: "
-                f"action={lo.action!r} op_id={lo.op_id!r}. _ACTION_MAP must be "
+                f"action={lo.action!r} op_id={lo.op_id!r}. "
+                "_AMENDMENT_OP_TYPE_BY_ACTION must be "
                 "exhaustive over StructuralAction — add the new member explicitly."
             )
         # Finland op-construction boundary: a FI repeal op may not carry a
