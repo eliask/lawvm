@@ -6133,6 +6133,73 @@ def test_replay_xml_2023_127_a3b_dossier_sink_is_observation_only_and_guarded(
     ) == 2
 
 
+@pytest.mark.parametrize("mutation", ("omit", "duplicate", "stale_root"))
+def test_replay_xml_2023_127_invalid_member_closure_is_typed_and_noninterfering(
+    monkeypatch: pytest.MonkeyPatch,
+    mutation: str,
+) -> None:
+    """A malformed A3 member population never becomes an A5 apply input.
+
+    The dossier itself is the typed negative terminal for this observation
+    packet.  The ordinary replay still runs exactly as before, while no
+    occurrence or apply-bound crosswalk is manufactured from an omitted,
+    duplicated, or stale-root member population.
+    """
+
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    original_builder = (
+        process_pipeline._build_fi_2026_87_ordinary_candidate_dossier_production
+    )
+
+    def malformed_builder(*args: Any, **kwargs: Any) -> Any:
+        dossier = original_builder(*args, **kwargs)
+        if mutation == "omit":
+            members = dossier.members[:1]
+            return dc_replace(dossier, members=members)
+        if mutation == "duplicate":
+            return dc_replace(dossier, members=(dossier.members[0], dossier.members[0]))
+        if mutation == "stale_root":
+            return dc_replace(
+                dossier,
+                outer_population_root="sha256:" + "0" * 64,
+            )
+        raise AssertionError(f"unknown test mutation {mutation!r}")
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_build_fi_2026_87_ordinary_candidate_dossier_production",
+        malformed_builder,
+    )
+    dossiers: list[Any] = []
+    occurrences: list[Any] = []
+    crosswalk_rejections: list[Any] = []
+    attacked = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_candidate_dossiers_out=dossiers,
+        promotion_apply_occurrences_out=occurrences,
+        ordinary_apply_subject_crosswalk_rejections_out=crosswalk_rejections,
+    )
+    baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+
+    assert len(dossiers) == 1
+    assert type(dossiers[0]) is FiOrdinaryCandidateDossier
+    assert dossiers[0].valid is False
+    assert occurrences == []
+    assert crosswalk_rejections == []
+    assert attacked.serialize_text() == baseline.serialize_text()
+    assert attacked.write_receipts == baseline.write_receipts
+    assert attacked.migration_events == baseline.migration_events
+    assert attacked.findings == baseline.findings
+    assert attacked.timelines == baseline.timelines
+    assert irnode_content_hash(attacked.state.ir) == irnode_content_hash(baseline.state.ir)
+    assert irnode_content_hash(attacked.materialized_state.ir) == irnode_content_hash(
+        baseline.materialized_state.ir
+    )
+
+
 def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
