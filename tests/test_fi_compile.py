@@ -4919,6 +4919,21 @@ def test_flat_body_bracketing_index_is_call_local_and_lazy() -> None:
     assert frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get() is None
 
 
+def test_section_label_order_key_reuses_bounded_pure_parse_cache() -> None:
+    import lawvm.finland.frontend_compile as frontend_compile
+
+    key = frontend_compile._section_label_order_key
+    key.cache_clear()
+    assert key("20a") == (20, 1)
+    assert key("20a") == (20, 1)
+    assert key("not-a-section") is None
+    assert key("not-a-section") is None
+    info = key.cache_info()
+    assert info.hits == 2
+    assert info.misses == 2
+    assert info.maxsize == 2048
+
+
 def test_duplicate_section_scope_from_source_heading_binds_unique_live_duplicate() -> None:
     import lawvm.finland.frontend_compile as frontend_compile
     from lawvm.finland.ops import AmendmentOp

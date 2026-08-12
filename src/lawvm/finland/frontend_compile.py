@@ -4109,6 +4109,7 @@ def _infer_flat_body_replace_scope_from_bracketing_live_siblings(
     return part, chapter
 
 
+@lru_cache(maxsize=2048)
 def _section_label_order_key(section_norm: str) -> tuple[int, int] | None:
     match = _SECTION_LABEL_ORDER_RE.fullmatch(section_norm)
     if match is None:
