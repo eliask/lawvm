@@ -489,6 +489,7 @@ class ProducerScore:
     model_wall_s: float = 0.0
     producer_wall_s: float = 0.0
     detail: Optional[str] = None
+    failure: Optional["ProducerFailure"] = None
 
     @property
     def tokens_per_1k(self) -> float:
@@ -504,6 +505,30 @@ class ProducerScore:
         if self.total_tokens <= 0:
             return None
         return self.word_coverage / (self.total_tokens / 1000.0)
+
+
+@dataclass(frozen=True, slots=True)
+class ProducerFailure:
+    """Bounded witness for a producer or availability-probe failure."""
+
+    producer: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_fi_producer_compare_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "producer", self.producer[:120])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "producer": self.producer,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
 
 
 def _score_text(gold: str, pages: Sequence[str]) -> Tuple[float, float, float, float, int, int]:
@@ -541,10 +566,17 @@ def score_producer(
                 page_texts = producer.reconstruct_pages(manifestation, pages)
     except Exception as exc:  # a bad producer is a typed row, never a sink
         token_meter.reset()
+        failure = ProducerFailure(
+            producer=producer.name,
+            stage="reconstruct_pages",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_fi_producer_reconstruct_failed",
+        )
         return ProducerScore(
             producer=producer.name,
             score_status="failed",
-            detail=f"{type(exc).__name__}: {exc}",
+            detail=failure.detail,
+            failure=failure,
         )
     wall_s = time.monotonic() - t0
     snap = token_meter.reset()
@@ -969,6 +1001,7 @@ def report_to_json(rollup: RollupReport) -> Dict[str, Any]:
                         "producer_wall_s": s.producer_wall_s,
                         "coverage_per_1k_tokens": s.coverage_per_1k_tokens,
                         "detail": s.detail,
+                        "failure": s.failure.to_dict() if s.failure is not None else None,
                     }
                     for s in r.scores
                 ],
@@ -1026,7 +1059,16 @@ def plan_run(
             ok = prod.is_available()
         except Exception as exc:  # a probe hiccup is a SKIP, not a crash
             ok = False
-            lines.append(f"  {name:<16} SKIPPED (probe error: {type(exc).__name__})")
+            failure = ProducerFailure(
+                producer=name,
+                stage="availability_probe",
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_fi_producer_availability_probe_failed",
+            )
+            lines.append(
+                f"  {name:<16} SKIPPED (probe failure: "
+                f"{json.dumps(failure.to_dict(), ensure_ascii=False)})"
+            )
             skipped.append(name)
             continue
         lines.append(f"  {name:<16} {'AVAILABLE' if ok else 'SKIPPED (unavailable)'}")
