@@ -912,9 +912,27 @@ def _promote_dotted_paragraph_subsections(
     return rewritten if changed else children
 
 
+_PREVIOUS_MOMENT_REFERENCE_MARKERS = ("1 mom", "1 moment")
+
+
 def _first_tail_has_peer_moment_signal(node: IRNode) -> bool:
-    text = irnode_to_text(node).strip().lower()
-    return text.startswith("edellä 1 momentissa tarkoitet") or text.startswith("jos ")
+    """Recognize a bounded source cue for a new peer subsection.
+
+    The cue is deliberately structural rather than language-selected.  Native
+    Finnish bodies commonly begin the tail with ``Edellä 1 momentissa ...``;
+    paired Swedish bodies use the same legal coordinate as ``1 mom.`` (for
+    example ``En anmälan enligt 1 mom. ...``).  Both are source-shape evidence
+    that the unnumbered tail follows a closed numbered list and belongs to a
+    later momentti.  The marker is limited to the leading 240 characters so a
+    distant citation cannot authorize a split; the surrounding sibling-shape
+    checks remain the proof boundary.
+    """
+
+    text = irnode_to_text(node).strip().casefold()
+    prefix = text[:240]
+    return prefix.startswith("jos ") or any(
+        marker in prefix for marker in _PREVIOUS_MOMENT_REFERENCE_MARKERS
+    )
 
 
 def _split_intro_list_tail_moment_subsections(
@@ -3580,11 +3598,15 @@ def _split_intro_then_numbered_list_subsections(
 
     Witness family:
     - subsection starts with a standalone sentence in INTRO
-    - immediately followed by one content-only paragraph ending with ':'
+    - immediately followed by one content-only paragraph that is a list lead
+      (usually ending with ':', although parallel-expression exports may omit
+      the punctuation)
     - followed by a fresh numbered list restart 1..N
 
-    The standalone sentence is its own moment. The colon-ended paragraph is the
-    intro of the following numbered-list moment.
+    The standalone sentence is its own moment. The list-lead paragraph is the
+    intro of the following numbered-list moment. The numbered run is the
+    authority for this bounded shape; punctuation is only a source encoding
+    cue, not a language-specific semantic test.
     """
     rewritten: List[IRNode] = []
     changed = False
@@ -3633,15 +3655,27 @@ def _split_intro_then_numbered_list_subsections(
         if intro_text.endswith(":") or not intro_text.endswith((".", "!", "?")):
             rewritten.append(child)
             continue
-        if not lead_text.endswith(":"):
+        # AKN exports normally terminate a list lead with ``:``, but some
+        # authentic parallel expressions omit that punctuation (the Swedish
+        # 2025/572 payload is a real witness). Once the following children
+        # prove a fresh explicit 1..N run, the absent colon is not evidence
+        # that the lead belongs to the preceding moment. Keep the predicate
+        # structural and bounded: a complete sentence/heading remains out.
+        if lead_text.endswith((".", "!", "?", ";")):
             rewritten.append(child)
             continue
-        if not remaining or not all(
-            c.kind == IRNodeKind.PARAGRAPH and _paragraph_has_num_child(c) for c in remaining
+        if not remaining or any(
+            c.kind not in (IRNodeKind.PARAGRAPH, IRNodeKind.OMISSION)
+            or (
+                c.kind == IRNodeKind.PARAGRAPH
+                and not _paragraph_has_num_child(c)
+            )
+            for c in remaining
         ):
             rewritten.append(child)
             continue
-        if remaining[0].label != "1":
+        numbered_remaining = [c for c in remaining if c.kind == IRNodeKind.PARAGRAPH]
+        if not numbered_remaining or numbered_remaining[0].label != "1":
             rewritten.append(child)
             continue
 
@@ -3688,7 +3722,7 @@ def _split_intro_then_numbered_list_subsections(
                 basis=SourceNormalizationBasis.PROFILE_INVALID,
                 before=(
                     "single subsection encoded as INTRO sentence + content-only paragraph "
-                    "ending ':' + restarted numbered list"
+                    "ending as a list lead + restarted numbered list"
                 ),
                 after=(
                     "split into standalone content-only subsection plus intro-bearing "
@@ -3698,7 +3732,7 @@ def _split_intro_then_numbered_list_subsections(
                 explanation=(
                     "The source encoded two legal moments inside one subsection. "
                     "The first sentence is a complete standalone moment, while the "
-                    "following colon-ended paragraph introduces a fresh numbered list. "
+                    "following list-lead paragraph introduces a fresh numbered list. "
                     "Split the malformed subsection at the moment boundary. When the "
                     "enclosing subsection has a numeric label, the second moment receives "
                     "the next consecutive label; following colliding subsection labels are "
