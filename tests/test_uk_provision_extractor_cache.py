@@ -19,6 +19,7 @@ from lxml import etree as ET
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
     _build_extraction_context,
+    _norm_prov_ref,
 )
 
 
@@ -53,6 +54,21 @@ _ACT_XML_B = """\
   </section>
 </body>
 """
+
+
+def test_norm_provision_reference_memo_is_exact_and_bounded() -> None:
+    """Repeated source-reference normalization is cached without widening semantics."""
+    _norm_prov_ref.cache_clear()
+
+    assert _norm_prov_ref("Section-1 (a)") == "section1a"
+    first = _norm_prov_ref.cache_info()
+    assert first.misses == 1
+    assert _norm_prov_ref("Section-1 (a)") == "section1a"
+    second = _norm_prov_ref.cache_info()
+    assert second.hits == first.hits + 1
+    assert second.maxsize == 131072
+
+    _norm_prov_ref.cache_clear()
 
 
 # ---------------------------------------------------------------------------
