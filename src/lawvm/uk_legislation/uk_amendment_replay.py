@@ -446,6 +446,24 @@ class _UniqueByteRunBody:
     source_anchor: SourceAnchor
 
 
+@dataclass(frozen=True, slots=True)
+class _PrecomputedUniqueByteRunBodies:
+    """Detached, in-call anchor index built before a source root is evicted.
+
+    The UK compile loop deliberately evicts lxml roots at each affecting act's
+    last effect.  A final anchor pass still needs the exact body index, so the
+    loop may compute this detached evidence while the root is live.  The clause
+    set is part of the carrier: the final pass consumes the precomputation only
+    when its post-filter operation stream has the exact same subjects.  A
+    mismatch falls back to the incumbent parse path rather than allowing a
+    pre-filter/superset candidate set to alter anchor selection.
+    """
+
+    raw_bytes: bytes
+    clause_texts: frozenset[str]
+    bodies: tuple[_UniqueByteRunBody, ...]
+
+
 def _anchor_pass_text_content(el: ET._Element) -> str:
     """Text-content normalization for throwaway source-anchor parses."""
     if len(el) == 0:
@@ -478,6 +496,7 @@ def _unique_byte_run_body_records(
     *,
     source_artifact_id: str,
     candidate_clauses: Optional[Iterable[str]] = None,
+    root: Optional[ET._Element] = None,
 ) -> List[_UniqueByteRunBody]:
     """Return every element body with its verified unique byte-span anchor.
 
@@ -500,10 +519,13 @@ def _unique_byte_run_body_records(
     clause_haystack = "\x00".join(
         clause for clause in (candidate_clauses or ()) if clause and "\x00" not in clause
     )
-    try:
-        tree = parse_corpus_xml(raw_bytes)
-    except ET.XMLSyntaxError:
-        return []
+    if root is None:
+        try:
+            tree = parse_corpus_xml(raw_bytes)
+        except ET.XMLSyntaxError:
+            return []
+    else:
+        tree = root
     seen: set[str] = set()
     candidates: List[str] = []
     for node in tree.iter():
@@ -572,6 +594,9 @@ def _unique_byte_run_bodies(
 def mint_uk_source_anchors(
     ops: List[LegalOperation],
     raw_by_artifact: Optional[Dict[str, bytes]] = None,
+    precomputed_bodies_by_artifact: Optional[
+        Dict[str, _PrecomputedUniqueByteRunBodies]
+    ] = None,
 ) -> List[LegalOperation]:
     """Stamp a TRUE byte-span :class:`SourceAnchor` on every anchorable op.
 
@@ -629,11 +654,30 @@ def mint_uk_source_anchors(
     def _bodies_for(artifact_id: str, raw_bytes: bytes) -> List[_UniqueByteRunBody]:
         cached = bodies_by_artifact.get(artifact_id)
         if cached is None:
-            cached = _unique_byte_run_body_records(
-                raw_bytes,
-                source_artifact_id=artifact_id,
-                candidate_clauses=clauses_by_artifact.get(artifact_id, ()),
+            precomputed = (
+                precomputed_bodies_by_artifact.get(artifact_id)
+                if precomputed_bodies_by_artifact is not None
+                else None
             )
+            clauses = clauses_by_artifact.get(artifact_id, ())
+            if (
+                precomputed is not None
+                and (
+                    precomputed.raw_bytes is raw_bytes
+                    or precomputed.raw_bytes == raw_bytes
+                )
+                and precomputed.clause_texts == frozenset(clauses)
+            ):
+                # The detached carrier was built against the exact same source
+                # bytes and final clause subjects.  Reusing it is therefore a
+                # representation-only shortcut; no cache hit grants authority.
+                cached = list(precomputed.bodies)
+            else:
+                cached = _unique_byte_run_body_records(
+                    raw_bytes,
+                    source_artifact_id=artifact_id,
+                    candidate_clauses=clauses,
+                )
             bodies_by_artifact[artifact_id] = cached
         return cached
 
@@ -1467,6 +1511,13 @@ class UKReplayPipeline:
         # statute) of raw ``bytes`` — NOT the parsed ET trees the source-root
         # eviction guards against. Read by :func:`mint_uk_source_anchors` below.
         raw_by_artifact: dict[str, bytes] = {}
+        # Detached source-anchor indexes may be built at an affecting act's
+        # last effect while its parsed root is still live.  The final anchor
+        # pass consumes one only when the exact final clause-subject set still
+        # matches; otherwise it reparses through the incumbent path.
+        precomputed_anchor_bodies_by_artifact: dict[
+            str, _PrecomputedUniqueByteRunBodies
+        ] = {}
         # NB: ``extraction_cache`` / ``enacted_extraction_cache`` are initialized
         # once above (before the claim-validation index build) and reused here, so
         # the affecting XML is loaded only once per affecting act across both passes.
@@ -1891,6 +1942,44 @@ class UKReplayPipeline:
                     evicted_enacted_ctx = enacted_extraction_cache.pop(
                         e.affecting_act_id, None
                     )
+                    current_ctx = evicted_ctx
+                    raw_bytes_for_anchor = raw_by_artifact.get(e.affecting_act_id)
+                    if (
+                        current_ctx is not None
+                        and current_ctx.root is not None
+                        and raw_bytes_for_anchor is not None
+                        and current_ctx.xml_bytes is not None
+                        and current_ctx.xml_bytes == raw_bytes_for_anchor
+                    ):
+                        # At the last effect, every operation for this artifact
+                        # that can still reach the final ordering stream has
+                        # already been appended.  Store the exact subject set so
+                        # post-loop filters can invalidate this detached index
+                        # rather than silently widening its candidate authority.
+                        clause_texts = frozenset(
+                            clause
+                            for op in ops
+                            if op.source is not None
+                            and op.source.statute_id == e.affecting_act_id
+                            for clause in (
+                                op.source.raw_text or op.raw_text or "",
+                            )
+                            if clause
+                        )
+                        if clause_texts:
+                            records = _unique_byte_run_body_records(
+                                raw_bytes_for_anchor,
+                                source_artifact_id=e.affecting_act_id,
+                                candidate_clauses=clause_texts,
+                                root=current_ctx.root,
+                            )
+                            precomputed_anchor_bodies_by_artifact[
+                                e.affecting_act_id
+                            ] = _PrecomputedUniqueByteRunBodies(
+                                raw_bytes=raw_bytes_for_anchor,
+                                clause_texts=clause_texts,
+                                bodies=tuple(records),
+                            )
                     # Explicitly release module-level source-root caches so the
                     # reference cycle (parent_map → root as value, ancestor
                     # tuples → root as terminal) is broken immediately, making
@@ -1927,7 +2016,11 @@ class UKReplayPipeline:
         # (``source.source_anchor``); replay output is byte-identical.
         _raw_source_token = set_uk_raw_source_context(raw_by_artifact)
         try:
-            ordered_ops = mint_uk_source_anchors(ordered_ops, raw_by_artifact)
+            ordered_ops = mint_uk_source_anchors(
+                ordered_ops,
+                raw_by_artifact,
+                precomputed_anchor_bodies_by_artifact,
+            )
         finally:
             reset_uk_raw_source_context(_raw_source_token)
         return ordered_ops

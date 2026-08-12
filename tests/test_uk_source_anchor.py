@@ -48,11 +48,13 @@ from functools import lru_cache
 from pathlib import Path
 
 import pytest
+from lxml import etree as ET
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.provenance import SourceAnchor, compute_source_anchor
 from lawvm.uk_legislation.uk_amendment_replay import (
     UKReplayPipeline,
+    _unique_byte_run_body_records,
     _unique_byte_run_bodies,
     mint_uk_source_anchors,
     reset_uk_raw_source_context,
@@ -490,6 +492,43 @@ def test_uk_unique_byte_run_bodies_prefilter_does_not_match_across_clauses() -> 
     )
 
     assert bodies == []
+
+
+def test_uk_unique_byte_run_body_records_reuses_supplied_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A live source root can seed detached anchor evidence without reparsing."""
+    raw = b"""\
+<Legislation>
+  <P2para>Root-reused operative body remains exact.</P2para>
+</Legislation>
+"""
+    root = ET.fromstring(raw)
+
+    def fail_parse(_raw: bytes) -> ET._Element:
+        raise AssertionError("supplied root must avoid reparsing raw bytes")
+
+    monkeypatch.setattr(
+        "lawvm.uk_legislation.uk_amendment_replay.parse_corpus_xml",
+        fail_parse,
+    )
+
+    records = _unique_byte_run_body_records(
+        raw,
+        source_artifact_id="UK TEST",
+        candidate_clauses=(
+            "The op clause uses Root-reused operative body remains exact.",
+        ),
+        root=root,
+    )
+
+    assert [record.text for record in records] == [
+        "Root-reused operative body remains exact."
+    ]
+    anchor = records[0].source_anchor
+    assert raw[anchor.byte_offset : anchor.byte_offset + anchor.byte_len] == (
+        records[0].text.encode("utf-8")
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover - manual probe
