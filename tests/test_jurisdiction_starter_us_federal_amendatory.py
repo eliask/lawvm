@@ -4402,7 +4402,14 @@ def test_real_pl116_260_s1011_partial_structural_range_lowers():
     )
     assert instr.finding is None
     assert instr.witness_rule_id == RULE_STRIKE_INSERT_UNIT_RANGE_PARTIAL_PAYLOAD
-    ops = report.operations()
+    # ``USAmendatoryReport.operations()`` is the complete law-level candidate
+    # stream. Scope this witness back to its owning instruction so unrelated
+    # improvements elsewhere in PL 116-260 cannot change the local assertion.
+    ops = tuple(
+        operation
+        for operation in (instr.operation, *instr.extra_operations)
+        if operation is not None
+    )
     assert [op.action for op in ops] == [
         StructuralAction.REPLACE,
         StructuralAction.REPLACE,
@@ -6663,7 +6670,13 @@ def test_real_pl116_92_s1249_structured_new_section_uses_typed_catchline():
     )
     assert instr.action == "add_at_end"
     assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
-    assert instr.finding is None
+    # The typed payload normalizer records its transport-wrapper cleanup as an
+    # owned finding; absence of a finding is no longer the contract.
+    assert instr.finding is not None
+    assert (
+        instr.finding.rule_id
+        == us_amendatory.STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID
+    )
     assert instr.witness_rule_id == RULE_ADD_AT_END_NEW_SECTIONS
     op = instr.operation
     assert op is not None
@@ -8342,7 +8355,11 @@ def test_real_pl114_94_title23_new_section_and_payload_redesignate_lower():
         if item.instruction_id.endswith("/s1116/a")
     )
     assert replaced.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
-    assert replaced.finding is None
+    assert replaced.finding is not None
+    assert (
+        replaced.finding.rule_id
+        == us_amendatory.STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID
+    )
     assert replaced.action == "amend_to_read"
     assert replaced.operation is not None
     assert replaced.operation.action is StructuralAction.REPLACE
@@ -11566,7 +11583,9 @@ def test_real_title28_pl115_141_title_only_inheritance_reaches_agreement() -> No
     assert "28:1871" in report.claimed_sections
     row = next(r for r in report.rows if r.section_key == "28:1871")
     assert row.row_status == "agree"
-    assert row.target_address == "title:28/section:1871/subsection:b"
+    # The target resolver now retains the typed paragraph leaf rather than
+    # widening the source's subsection patch to its parent.
+    assert row.target_address == "title:28/section:1871/subsection:b/paragraph:1"
     assert row.match_text == "$40"
     assert row.replacement == "$50"
     assert report.effect_execution_authorization is False

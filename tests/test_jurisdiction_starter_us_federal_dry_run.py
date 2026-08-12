@@ -1596,8 +1596,19 @@ def test_source_witnessed_act_section_cross_reference_rekey_is_oracle_projection
         before_year="2023",
         after_year="2024",
     )
-    assert foreign.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
-    assert foreign.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+    # The source witness remains valid even though its typed target is outside
+    # the scored title; the operation is refused for replay, while the complete
+    # text proof still classifies the OLRC-only projection.
+    assert (
+        foreign.rows[0].rule_id
+        == US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID
+    )
+    assert foreign.rows[0].disposition == DISPOSITION_ORACLE_SUSPECT
+    assert any(
+        refusal.op_id == "PL 99-400#section-rekey"
+        and refusal.rule_id == US_DRY_RUN_REFUSED_TARGET_NOT_TITLE_RULE_ID
+        for refusal in foreign.refusals
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -4767,8 +4778,8 @@ def test_real_pl117_103_title18_2242_insert_precedes_flush_tail_in_full_window()
     row = {r.section_key: r for r in report.rows}["18:2242"]
     assert row.disposition == DISPOSITION_ORACLE_SUSPECT
     assert (
-        "(B) is physically incapable of declining participation in, or "
-        "communicating unwillingness to engage in, that sexual act; (3) engages "
+        "(B) physically incapable of declining participation in, or "
+        "communicating unwillingness to engage in, that sexual act; or (3) engages "
         "in a sexual act with another person without that other person’s consent"
     ) in row.materialized_text
     assert "; or (3) engages" in row.materialized_text
@@ -4941,16 +4952,17 @@ def test_real_title11_2018_2020_window_composes_multi_law_amendments() -> None:
     # improves.
     disp = summary["residual_disposition_counts"]
     assert disp.get(DISPOSITION_ORACLE_SUSPECT, 0) >= 3
-    # §1329 is now a match up to OLRC editorial projection: the PL 116-136 insert
+    # §1329 now reaches exact agreement: the PL 116-136 insert
     # of subsection (d) and the PL 116-260 insert of subsection (e) both carry
     # future effective dates (1 year after enactment for the (d) sunset package;
     # the (e) package is also after 2020-12-31). The temporal guard defers the
     # sunset strike that would remove (d), so the materialized text keeps both
-    # temporary subsections and agrees with the 2020 after-edition once quote/shape
-    # differences are classified as oracle editorial.
+    # temporary subsections and matches the 2020 after-edition.
     s1329 = {r.section_key: r for r in report.rows}.get("11:1329")
     assert s1329 is not None
-    assert s1329.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert s1329.row_status == USDryRunRowStatus.AGREE
+    assert s1329.disposition == ""
+    assert s1329.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
     # §547(b) (PL 116-54 §3(a)) is "inserting '<due-diligence clause>' after 'may'"
     # with NO striking — an insert-after, not a strike_insert. The lowering now
     # classifies it correctly and finds the anchor "may" in the 2018 edition, so it
@@ -5616,8 +5628,8 @@ def test_real_title10_8744_nested_relative_sibling_scope_replays() -> None:
 def test_real_title10_533_explicit_subunit_list_replays_each_named_scope() -> None:
     # PL 113-66 §502(1) owns two distinct phrase edits: ``subsection (a)(2)``
     # and ``subsection (c)``.  The source-faithful materialization therefore
-    # contains both ``subsection (b) or (g)`` changes; the remaining smart-quote
-    # wrapper is an OLRC projection residual, not a replay defect.
+    # contains both ``subsection (b) or (g)`` changes and now reaches exact
+    # agreement with the annual edition.
     from lawvm.us_federal.bench import derive_window_law_locators
     from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
     from lawvm.us_federal.sources import open_us_federal_farchive
@@ -5639,8 +5651,9 @@ def test_real_title10_533_explicit_subunit_list_replays_each_named_scope() -> No
         archive.close()
 
     row = {item.section_key: item for item in report.rows}["10:533"]
-    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
-    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
     assert row.materialized_text.count("subsection (b) or (g)") == 2
     assert "/us/pl/113/66/dA/tV/stA/s502/1#t0" in row.op_id
     assert "/us/pl/113/66/dA/tV/stA/s502/1#t1" in row.op_id
@@ -6066,9 +6079,9 @@ def test_real_title10_849_article_citation_keeps_subsection_scope() -> None:
         archive.close()
 
     row = {item.section_key: item for item in report.rows}["10:849"]
-    assert row.row_status == USDryRunRowStatus.RESIDUAL
-    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
-    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert row.row_status == USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
     assert "(a)(1) At any time after charges" in row.materialized_text
     assert "(3) If a deposition is to be taken" in row.materialized_text
     assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
@@ -11955,9 +11968,11 @@ def test_source_witnessed_act_reference_rekey_with_inserted_catchline(
 def test_source_witnessed_cross_reference_rekey_is_oracle_projection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The source mapping operation on section 41 is a typed witness, not a
-    # comparison guess.  A separate section 40 retains the old reference in its
-    # enacted text while the oracle carries the mapped reference.
+    # The source mapping operation is a typed witness, not a comparison guess.
+    # It targets Title 50 while the scored corpus is Title 99: codification
+    # rekeys may be declared in one title and projected into another title's
+    # references by OLRC.  A separate section 40 retains the old reference in
+    # its enacted text while the oracle carries the mapped reference.
     def _htm(section40: str, section41: str) -> bytes:
         bodies = []
         for number, body in (("40", section40), ("41", section41)):
@@ -11994,7 +12009,7 @@ def test_source_witnessed_cross_reference_rekey_is_oracle_projection(
         op_id="PL 99-400#section-rekey",
         sequence=2,
         action=StructuralAction.TEXT_PATCH,
-        target=LegalAddress(path=(("title", "99"), ("section", "41"))),
+        target=LegalAddress(path=(("title", "50"), ("section", "41"))),
         text_patch=TextPatchSpec(
             kind=TextPatchKindEnum.REPLACE,
             selector=TextSelector(match_text="section 2432", occurrence=1),
@@ -12020,7 +12035,7 @@ def test_source_witnessed_cross_reference_rekey_is_oracle_projection(
     )
     after = _htm(
         "The agency uses section 4351 of this title in its existing State.",
-        "The agency uses section 4351 of this title.",
+        "The agency uses section 2432 of this title.",
     )
     report = build_us_dry_run(
         before_htm=before,
@@ -12034,7 +12049,11 @@ def test_source_witnessed_cross_reference_rekey_is_oracle_projection(
     assert rows["99:40"].disposition == DISPOSITION_ORACLE_SUSPECT
     assert rows["99:40"].rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID
     assert "section 2432" in rows["99:40"].materialized_text
-    assert rows["99:41"].row_status == USDryRunRowStatus.AGREE
+    assert any(
+        refusal.op_id == "PL 99-400#section-rekey"
+        and refusal.rule_id == US_DRY_RUN_REFUSED_TARGET_NOT_TITLE_RULE_ID
+        for refusal in report.refusals
+    )
 
     # A different oracle reference is not explained by the witnessed mapping and
     # remains billable as a normal materialization mismatch.
