@@ -28,6 +28,7 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.source_witness import DigestWitness
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef, extract_body_coverage
 from lawvm.finland.body_pairing import (
     ObservedBodyUnit,
@@ -1100,7 +1101,7 @@ class AmendmentSourceModel:
             operation_bytes=operation_bytes,
             payload_bytes=payload_bytes,
         )
-        return etree.fromstring(lane.compose_document_bytes(pair))
+        return parse_corpus_xml(lane.compose_document_bytes(pair))
 
     @property
     def has_body(self) -> bool:
