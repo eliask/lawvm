@@ -93,6 +93,43 @@ def test_source_missing_is_a_result_not_a_pytest_skip(tmp_path: Path) -> None:
     assert report.status_counts["pass"] == 2
 
 
+def test_source_loader_failure_is_retained_as_infrastructure_row(tmp_path: Path) -> None:
+    db_path = tmp_path / "pipeline_gold.db"
+    _store(db_path, _capture("2017/794"))
+
+    def _fail(_sid: str) -> bytes:
+        raise OSError("source unavailable")
+
+    report = run_batch(db_path, source_loader=_fail)
+
+    preamble = next(
+        result
+        for result in report.results
+        if result.check == "johtolause_extraction"
+    )
+    assert preamble.status == "infrastructure_error"
+    assert preamble.reason_code == "source_loader_error"
+    assert "fi_pipeline_gold_batch.source_loader" in preamble.detail
+    assert "source unavailable" in preamble.detail
+
+
+def test_source_store_failure_is_typed_at_cli_access_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _fail(**_kwargs):
+        raise OSError("corpus store unavailable")
+
+    monkeypatch.setattr(gold_batch, "get_corpus_store", _fail)
+
+    loader, status, detail, store = gold_batch._default_source_access()
+
+    assert loader is None
+    assert status == "typed_unavailable"
+    assert store is None
+    assert "fi_pipeline_gold_batch.source_store" in detail
+    assert "corpus store unavailable" in detail
+
+
 def test_non_grammar_capture_is_typed_unavailable_for_peg_check(tmp_path: Path) -> None:
     db_path = tmp_path / "pipeline_gold.db"
     capture = AmendmentCapture(

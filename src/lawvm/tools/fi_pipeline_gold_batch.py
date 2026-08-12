@@ -153,6 +153,15 @@ class GoldBatchDiagnostic(RuntimeError):
     """
 
 
+class GoldBatchBoundaryFailure(RuntimeError):
+    """Bounded diagnostic for a case, source, or store boundary failure."""
+
+    def __init__(self, rule_id: str, exc: Exception) -> None:
+        self.rule_id = rule_id
+        self.detail = f"{type(exc).__name__}: {exc}"[:400]
+        super().__init__(f"{rule_id}: {self.detail}")
+
+
 @dataclass(frozen=True, slots=True)
 class GoldCase:
     """Stable identity for one captured amendment; identity is not ordinal."""
@@ -615,9 +624,12 @@ def _run_capture(
         try:
             source = source_loader(capture.amendment_id)
         except Exception as exc:  # named case-boundary: preserve infrastructure rows
+            failure = GoldBatchBoundaryFailure(
+                "fi_pipeline_gold_batch.source_loader", exc
+            )
             source_error = (
                 "source loader failed; rule_id=fi_pipeline_gold_batch.source_loader; "
-                f"{type(exc).__name__}: {_short(exc)}"
+                f"{failure.detail}"
             )
     results: list[GoldCaseResult] = []
     for check_name in CHECK_NAMES:
@@ -625,6 +637,9 @@ def _run_capture(
         try:
             results.append(_run_check(capture, check, source, source_error))
         except Exception as exc:  # named case-check boundary; no silent fallback
+            failure = GoldBatchBoundaryFailure(
+                "fi_pipeline_gold_batch.case_check", exc
+            )
             results.append(
                 _result(
                     capture,
@@ -634,7 +649,7 @@ def _run_capture(
                     detail=(
                         "canonical check raised at the batch boundary; "
                         f"rule_id=fi_pipeline_gold_batch.case_check; "
-                        f"{type(exc).__name__}: {_short(exc)}"
+                        f"{failure.detail}"
                     ),
                     source_available=(None if source_error is not None else source is not None),
                     source_snippet=capture.preamble_raw,
@@ -705,13 +720,16 @@ def _default_source_access() -> tuple[SourceLoader | None, AvailabilityStatus, s
     try:
         store = get_corpus_store(readonly=True)
     except Exception as exc:  # named availability boundary for the corpus store
+        failure = GoldBatchBoundaryFailure(
+            "fi_pipeline_gold_batch.source_store", exc
+        )
         return (
             None,
             "typed_unavailable",
             (
                 "source corpus could not be opened; "
                 f"rule_id=fi_pipeline_gold_batch.source_store; "
-                f"{type(exc).__name__}: {_short(exc)}"
+                f"{failure.detail}"
             ),
             None,
         )
