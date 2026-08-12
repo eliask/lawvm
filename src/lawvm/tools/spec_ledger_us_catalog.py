@@ -2234,6 +2234,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "witness remains an uncodified ClauseAST residual; no codified USC target "
         "is minted from the note citation."
     ),
+    "us_clause_ast_source_tree_named_act_ambiguous": (
+        "A source-owned named-Act citation whose grounded Act-name relation is "
+        "ambiguous remains a typed ClauseAST residual with no selected USC "
+        "destination."
+    ),
+    "us_clause_ast_source_tree_named_act_unmapped": (
+        "A source-owned named-Act citation whose typed codification channels yield "
+        "no mapped USC destination remains an explicit unmapped ClauseAST "
+        "residual rather than a guessed target."
+    ),
     "us_clause_ast_source_tree_invariant": (
         "The observation-only U.S. source-tree carrier conserves target/span counts "
         "and validates parent, child, dependency, identity, and source-artifact edges; "
