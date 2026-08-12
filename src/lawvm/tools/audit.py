@@ -598,6 +598,38 @@ class StalenessEntry:
     stale_flag: bool            # True if potentially stale
 
 
+@dataclass(frozen=True, slots=True)
+class StalenessScanFailure:
+    """Bounded witness for one corpus input that the staleness scan could not read."""
+
+    statute_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_audit_staleness_input_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "statute_id": self.statute_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class StalenessScanResult:
+    """Entries plus retained source failures from one staleness scan."""
+
+    entries: tuple[StalenessEntry, ...]
+    failures: tuple[StalenessScanFailure, ...] = ()
+
+
 def _latest_amendment_year(amendments: List[str]) -> int:
     years = []
     for a in amendments:
@@ -611,7 +643,7 @@ def _latest_amendment_year(amendments: List[str]) -> int:
 def _corpus_staleness_scan(
     graph_dir: Path,
     min_year: int = 2020,
-) -> List[StalenessEntry]:
+) -> StalenessScanResult:
     """Scan all statutes in the farchive and flag potentially stale ones.
 
     A statute is flagged as potentially stale if:
@@ -619,12 +651,14 @@ def _corpus_staleness_scan(
     - the consolidated XML has the SAME section count as the original
     - the latest amendment is from >= min_year
 
-    Returns list sorted by (n_amendments DESC, latest_amendment_year DESC).
+    Returns entries plus typed input failures.  Entries are sorted by
+    ``(n_amendments DESC, latest_amendment_year DESC)`` by the caller.
     """
     cs = _make_corpus_store()
 
     # Load amendments index
     amendments_index: Dict[str, List[str]] = {}
+    failures: list[StalenessScanFailure] = []
     amend_path = graph_dir / "amendments.json"
     if amend_path.exists():
         try:
@@ -633,7 +667,19 @@ def _corpus_staleness_scan(
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
         except (OSError, ValueError) as e:
-            print(f"WARNING: could not load amendments.json: {e}", file=sys.stderr)
+            failures.append(
+                StalenessScanFailure(
+                    statute_id="",
+                    stage="amendments_index",
+                    detail=f"{type(e).__name__}: {e}",
+                    rule_id="lawvm_audit_staleness_amendments_index_failed",
+                )
+            )
+            print(
+                "WARNING: could not load amendments.json: "
+                f"{failures[-1].detail}",
+                file=sys.stderr,
+            )
 
     print("Scanning corpus for staleness (farchive, no HTTP)...")
     print(f"  amendments from: {amend_path}")
@@ -649,8 +695,14 @@ def _corpus_staleness_scan(
                 orig_counts[sid] = len(_extract_sections_xml(data))
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
-        except Exception:
-            pass
+        except Exception as exc:
+            failures.append(
+                StalenessScanFailure(
+                    statute_id=sid,
+                    stage="source_read",
+                    detail=f"{type(exc).__name__}: {exc}",
+                )
+            )
 
     print(f"  Pass 1 done: {len(orig_counts)} statutes")
 
@@ -664,8 +716,14 @@ def _corpus_staleness_scan(
                 cons_counts[sid] = len(_extract_sections_xml(data))
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
-        except Exception:
-            pass
+        except Exception as exc:
+            failures.append(
+                StalenessScanFailure(
+                    statute_id=sid,
+                    stage="oracle_read",
+                    detail=f"{type(exc).__name__}: {exc}",
+                )
+            )
 
     print(f"  Pass 2 done: {len(cons_counts)} statutes")
     print()
@@ -699,7 +757,7 @@ def _corpus_staleness_scan(
             stale_flag=stale,
         ))
 
-    return entries
+    return StalenessScanResult(entries=tuple(entries), failures=tuple(failures))
 
 
 def cmd_staleness(args) -> None:
@@ -717,7 +775,16 @@ def cmd_staleness(args) -> None:
         print(f"WARNING: graph dir not found: {graph_dir} — amendments data unavailable",
               file=sys.stderr)
 
-    entries = _corpus_staleness_scan(graph_dir, min_year=min_year)
+    scan = _corpus_staleness_scan(graph_dir, min_year=min_year)
+    entries = list(scan.entries)
+
+    if scan.failures:
+        print(
+            f"Input failures retained: {len(scan.failures)}",
+            file=sys.stderr,
+        )
+        for failure in scan.failures:
+            print(json.dumps(failure.to_dict(), ensure_ascii=False), file=sys.stderr)
 
     stale = [e for e in entries if e.stale_flag]
     stale.sort(key=lambda e: (-e.n_amendments, -e.latest_amendment_year))
