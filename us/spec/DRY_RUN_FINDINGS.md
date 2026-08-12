@@ -1782,6 +1782,19 @@ production-path positives cover both order forms and the hyphenated spelling;
 an `em dash` negative remains the generic missing-operands finding.  No corpus
 accuracy headline is claimed without a canonical archive rerun.
 
+## F102 — quoted-old strike-inserts with em-dash operands lower — RESOLVED (lowering)
+
+PL 118-159 carries a quoted old phrase followed by the unquoted operand `an em
+dash`.  The source has an exact old-literal selector, so this is the existing
+typed punctuation-word phrase family rather than the held-out positional
+`matter preceding` form.  The lowerer now accepts `a`/`an em dash` and maps it
+through the shared punctuation table to `—`, emitting the ordinary
+`us_amend_strike_insert_punct_word` text patch.  A quoted replacement that merely
+contains the words “em dash” remains the ordinary two-quoted phrase swap, and
+the unquoted positional form remains residual.  Synthetic production-path
+positive and payload-negative witnesses pin the boundary; no corpus accuracy
+headline is claimed without a canonical archive rerun.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

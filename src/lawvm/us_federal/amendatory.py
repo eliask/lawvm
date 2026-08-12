@@ -3880,6 +3880,8 @@ _PUNCTUATION_WORD_MAP: dict[str, str] = {
     "comma": ",",
     "period": ".",
     "colon": ":",
+    "em dash": "\u2014",
+    "em-dash": "\u2014",
 }
 
 
@@ -5720,7 +5722,8 @@ _PUNCT_WORD_RE = re.compile(
     r"\s+place(?:\s+where)?\s+(?:it|they)\s+(?:appears?|occurs?)(?:\s*,)?"
     r"|\s*,?\s+(?:each|both)\s+places?\s+(?:where\s+)?(?:it|they|such\s+term)\s+(?:appears?|occurs?)(?:\s*,)?"
     r")?"
-    r"\s+and\s+inserting\s+(?:a\s+)?(?P<ins_word>semi[- ]?colon|comma|period)\b"
+    r"\s+and\s+inserting\s+(?:(?:a|an)\s+)?"
+    r"(?P<ins_word>semi[- ]?colon|comma|period|em[ -]dash)\b"
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )

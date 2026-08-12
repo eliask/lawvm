@@ -5699,6 +5699,53 @@ def test_end_punct_strike_insert_rejects_unmapped_dash_word():
     assert instr.finding.rule_id == STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
 
 
+def test_strike_insert_quoted_anchor_accepts_em_dash_word():
+    """A quoted old literal plus ``an em dash`` is a typed phrase replacement."""
+
+    body = (
+        '<section identifier="/us/pl/118/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s364">Section 364 of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>not less than 10 percent;</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> an em dash;'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11")
+    )
+    assert instr.action == "strike_insert_punct_word"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_PUNCT_WORD
+    patch = _patch(instr)
+    assert patch.selector.match_text == "not less than 10 percent;"
+    assert patch.replacement == "—"
+
+
+def test_strike_insert_em_dash_payload_does_not_hijack_punctuation_lane():
+    """A quoted replacement containing the words ``em dash`` stays a phrase swap."""
+
+    body = (
+        '<section identifier="/us/pl/118/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s364">Section 364 of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old phrase</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>an em dash</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11")
+    )
+    assert instr.action == "strike_insert"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT
+    patch = _patch(instr)
+    assert patch.selector.match_text == "old phrase"
+    assert patch.replacement == "an em dash"
+
+
 def test_end_punct_strike_insert_post_position_word_lowers_and_replays():
     # PL 116-283 §347(a)(4)(B): the source puts the positional scope first and
     # describes the quoted terminal conjunction before the insertion clause:
