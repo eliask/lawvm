@@ -55,6 +55,8 @@ CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID = "us_clause_ast_exception_set_unresolved"
 CLAUSE_AST_FANOUT_SCOPE_RESIDUAL_RULE_ID = "us_clause_ast_fanout_scope_projection"
 CLAUSE_AST_CENSUS_RULE_ID = "us_clause_ast_shadow_census"
 CLAUSE_AST_CENSUS_DUPLICATE_NODE_RULE_ID = "us_clause_ast_shadow_duplicate_source_node"
+CLAUSE_AST_GATE_RULE_ID = "us_clause_ast_shadow_held_out_gate"
+CLAUSE_AST_GATE_BLOCKED_RULE_ID = "us_clause_ast_shadow_held_out_gate_blocked"
 
 
 class ClauseASTNodeKind(StrEnum):
@@ -81,6 +83,14 @@ class ClauseASTParityStatus(StrEnum):
     EXACT = "exact"
     RESIDUAL = "residual"
     DIVERGENT = "divergent"
+
+
+class ClauseASTShadowGateStatus(StrEnum):
+    """Closed outcomes for the observation-only ClauseAST promotion gate."""
+
+    PASS = "pass"
+    INSUFFICIENT = "insufficient_evidence"
+    BLOCKED = "blocked"
 
 
 @dataclass(frozen=True, slots=True)
@@ -734,6 +744,171 @@ class ClauseASTShadowCensus:
             "replay_authorized": False,
             "truth_claim": "clause_ast_shadow_census_not_replay_authority",
         }
+
+
+@dataclass(frozen=True, slots=True)
+class ClauseASTShadowGate:
+    """Integer-exact held-out gate for the ClauseAST shadow migration.
+
+    The gate is deliberately an evidence carrier, not a promotion capability.
+    It accepts a census only when the source-occurrence denominator is unique,
+    the target counts conserve that denominator, and the resolved count reaches
+    the required integer percentage.  Repeated source identities block the gate
+    instead of being silently deduplicated into a favourable ratio.  A passing
+    gate therefore says only that this census met its declared threshold; the
+    AST remains replay-blocked until a separate promotion decision supplies the
+    canonical parser and execution proof.
+    """
+
+    status: ClauseASTShadowGateStatus
+    source_node_unique_occurrences: int
+    target_resolved_unique: int
+    target_unresolved_unique: int
+    minimum_unique_occurrences: int
+    required_resolution_percent: int
+    reason: str
+    replay_authorized: bool = False
+    rule_id: str = CLAUSE_AST_GATE_RULE_ID
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.status, ClauseASTShadowGateStatus):
+            raise TypeError("ClauseASTShadowGate.status must be ClauseASTShadowGateStatus")
+        for name, value in (
+            ("source_node_unique_occurrences", self.source_node_unique_occurrences),
+            ("target_resolved_unique", self.target_resolved_unique),
+            ("target_unresolved_unique", self.target_unresolved_unique),
+            ("minimum_unique_occurrences", self.minimum_unique_occurrences),
+            ("required_resolution_percent", self.required_resolution_percent),
+        ):
+            if type(value) is not int or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
+        if self.minimum_unique_occurrences <= 0:
+            raise ValueError("minimum_unique_occurrences must be positive")
+        if (
+            self.required_resolution_percent < 0
+            or self.required_resolution_percent > 100
+        ):
+            raise ValueError("required_resolution_percent must be in [0, 100]")
+        if (
+            self.status is not ClauseASTShadowGateStatus.BLOCKED
+            and self.target_resolved_unique + self.target_unresolved_unique
+            > self.source_node_unique_occurrences
+        ):
+            raise ValueError(
+                f"{CLAUSE_AST_GATE_RULE_ID}: target counts exceed unique source occurrences"
+            )
+        if not isinstance(self.reason, str) or not self.reason.strip():
+            raise ValueError("ClauseASTShadowGate.reason must be non-empty")
+        if self.replay_authorized:
+            raise ValueError(
+                f"{CLAUSE_AST_REPLAY_BLOCKED_RULE_ID}: shadow gate cannot authorize replay"
+            )
+
+    @property
+    def target_total_unique(self) -> int:
+        return self.target_resolved_unique + self.target_unresolved_unique
+
+    @property
+    def threshold_met(self) -> bool:
+        """Return the declared percentage test without floating-point rounding."""
+
+        denominator = self.target_total_unique
+        return (
+            denominator > 0
+            and self.target_resolved_unique * 100
+            >= self.required_resolution_percent * denominator
+        )
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": self.rule_id,
+            "status": self.status.value,
+            "source_node_unique_occurrences": self.source_node_unique_occurrences,
+            "target_resolved_unique": self.target_resolved_unique,
+            "target_unresolved_unique": self.target_unresolved_unique,
+            "target_total_unique": self.target_total_unique,
+            "minimum_unique_occurrences": self.minimum_unique_occurrences,
+            "required_resolution_percent": self.required_resolution_percent,
+            "threshold_met": self.threshold_met,
+            "reason": self.reason,
+            "replay_authorized": False,
+            "truth_claim": "clause_ast_shadow_gate_not_replay_authority",
+        }
+
+
+def evaluate_clause_ast_shadow_gate(
+    census: ClauseASTShadowCensus,
+    *,
+    minimum_unique_occurrences: int = 100,
+    required_resolution_percent: int = 95,
+) -> ClauseASTShadowGate:
+    """Evaluate the declared Stage 4 target-resolution gate.
+
+    The default threshold mirrors the reconciled plan's 95% held-out target
+    resolution requirement.  This function never promotes an AST, reorders an
+    operation, or authorizes replay; it emits a typed blocked/insufficient/pass
+    account for a caller's evidence dossier.
+    """
+
+    if not isinstance(census, ClauseASTShadowCensus):
+        raise TypeError("evaluate_clause_ast_shadow_gate requires ClauseASTShadowCensus")
+    if type(minimum_unique_occurrences) is not int or minimum_unique_occurrences <= 0:
+        raise ValueError("minimum_unique_occurrences must be a positive integer")
+    if (
+        type(required_resolution_percent) is not int
+        or required_resolution_percent < 0
+        or required_resolution_percent > 100
+    ):
+        raise ValueError("required_resolution_percent must be an integer in [0, 100]")
+
+    unique = census.source_node_unique_occurrences
+    resolved = census.target_resolved
+    unresolved = census.target_unresolved
+    if census.source_node_duplicate_occurrences:
+        status = ClauseASTShadowGateStatus.BLOCKED
+        reason = (
+            f"{CLAUSE_AST_GATE_BLOCKED_RULE_ID}: duplicate source-node identities "
+            "must be resolved before a unique held-out denominator can be admitted"
+        )
+    elif census.source_node_occurrences != unique:
+        status = ClauseASTShadowGateStatus.BLOCKED
+        reason = (
+            f"{CLAUSE_AST_GATE_BLOCKED_RULE_ID}: source occurrence and unique "
+            "counts disagree"
+        )
+    elif resolved + unresolved != unique:
+        status = ClauseASTShadowGateStatus.BLOCKED
+        reason = (
+            f"{CLAUSE_AST_GATE_BLOCKED_RULE_ID}: target-resolution counts do not "
+            "conserve the unique source-occurrence denominator"
+        )
+    elif unique < minimum_unique_occurrences:
+        status = ClauseASTShadowGateStatus.INSUFFICIENT
+        reason = (
+            f"{CLAUSE_AST_GATE_RULE_ID}: held-out census has {unique} unique "
+            f"occurrences; {minimum_unique_occurrences} are required"
+        )
+    elif resolved * 100 < required_resolution_percent * unique:
+        status = ClauseASTShadowGateStatus.BLOCKED
+        reason = (
+            f"{CLAUSE_AST_GATE_BLOCKED_RULE_ID}: resolved {resolved}/{unique} "
+            f"unique occurrences, below the {required_resolution_percent}% threshold"
+        )
+    else:
+        status = ClauseASTShadowGateStatus.PASS
+        reason = (
+            f"{CLAUSE_AST_GATE_RULE_ID}: resolved {resolved}/{unique} unique "
+            f"occurrences at or above the {required_resolution_percent}% threshold"
+        )
+    return ClauseASTShadowGate(
+        status=status,
+        source_node_unique_occurrences=unique,
+        target_resolved_unique=resolved,
+        target_unresolved_unique=unresolved,
+        minimum_unique_occurrences=minimum_unique_occurrences,
+        required_resolution_percent=required_resolution_percent,
+        reason=reason,
+    )
 
 
 def _source_span(

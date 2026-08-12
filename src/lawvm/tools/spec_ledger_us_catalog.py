@@ -2186,6 +2186,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Repeated source-node identities remain an explicit census residual; the shadow "
         "aggregate never deduplicates them into an inflated unique denominator."
     ),
+    "us_clause_ast_shadow_held_out_gate": (
+        "The ClauseAST held-out gate admits only a unique, conserving source-occurrence "
+        "census that reaches the declared integer target-resolution threshold; a pass "
+        "is evidence only and cannot authorize replay."
+    ),
+    "us_clause_ast_shadow_held_out_gate_blocked": (
+        "Duplicate, non-conserving, undersized, or below-threshold ClauseAST shadow "
+        "accounts remain explicitly blocked rather than being promoted by a ratio or "
+        "iteration-order accident."
+    ),
     # --- Structured execution/dependency seam ---------------------------------------
     "us_structured_state_occupied_destination": (
         "Structured insert, renumber, or move operations refuse an occupied named "
