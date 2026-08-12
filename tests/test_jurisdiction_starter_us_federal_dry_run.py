@@ -97,6 +97,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_TYPED_CHILD_CODIFIED_REFERENCE_PROJECTION_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_USC_REFERENCE_PROJECTION_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_TYPED_SUBSECTION_CATCHLINE_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
@@ -4587,6 +4588,39 @@ def test_real_title42_15908_typed_insert_usc_reference_is_oracle_projection() ->
     assert row.disposition == DISPOSITION_ORACLE_SUSPECT
     assert "section 7002(a) of the Energy Act of 2020" in row.materialized_text
     assert "section 1606(a) of title 30" in row.oracle_text
+    assert report.effect_execution_authorization is False
+    assert report.summary()["replay_claims"] is False
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2020, 2022), 42),
+    reason="canonical USC 2020/2022 Title 42 editions not present in the archive",
+)
+def test_real_title42_10303_compound_subsection_catchlines_are_oracle_projection() -> None:
+    """PL 117-58 §40221 keeps typed nested catchlines out of oracle text."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=42,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators={"PL 117-58": plaw_locator(117, 58)},
+            enacted="2021-11-15",
+        )
+    finally:
+        archive.close()
+
+    row = next(item for item in report.rows if item.section_key == "42:10303")
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_TYPED_SUBSECTION_CATCHLINE_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "Grants.—“(1) In general.—" in row.materialized_text
+    assert "Evaluation of Water Resources Research Program.—“(1) In general.—" in row.materialized_text
+    assert "Grants.—“(1) In general.—" not in row.oracle_text
+    assert "Evaluation of Water Resources Research Program.—“(1) In general.—" not in row.oracle_text
     assert report.effect_execution_authorization is False
     assert report.summary()["replay_claims"] is False
 
@@ -12499,6 +12533,90 @@ def test_source_witnessed_subsection_heading_is_oracle_projection(
         before_htm=_htm("(a) Old subsection body."),
         after_htm=_htm(body_text + " Extra oracle text."),
         plaw_blobs={"PL 99-404": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_compound_subsection_catchlines_are_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Typed nested catchlines may be omitted by a section-body oracle."""
+    paragraph_one = "(1) In general.—The first grant body is source-owned."
+    paragraph_two = "(2) Report.—The second report body is source-owned."
+    subsection_text = "(a) Grants.—" + paragraph_one + paragraph_two
+    subsection = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="a",
+        text=subsection_text,
+        children=(
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text=paragraph_one),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="2", text=paragraph_two),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="PL 99-409#compound-subsection",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("title", "99"), ("section", "40"), ("subsection", "a"))
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text=subsection_text,
+            children=(subsection,),
+        ),
+        source=OperationSource(statute_id="PL 99-409", enacted="2024-01-01"),
+    )
+
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->"
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></div></body></html>"
+        ).encode("utf-8")
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    oracle_body = "The first grant body is source-owned.The second report body is source-owned."
+    report = build_us_dry_run(
+        before_htm=_htm("(a) Old subsection body."),
+        after_htm=_htm(oracle_body),
+        plaw_blobs={"PL 99-409": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_TYPED_SUBSECTION_CATCHLINE_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(a) Grants.—" in row.materialized_text
+    assert "(1) In general.—" in row.materialized_text
+    assert "(2) Report.—" in row.materialized_text
+    assert "(a) Grants.—" not in row.oracle_text
+    assert report.effect_execution_authorization is False
+    assert report.summary()["replay_claims"] is False
+
+    negative = build_us_dry_run(
+        before_htm=_htm("(a) Old subsection body."),
+        after_htm=_htm(oracle_body + " Extra oracle text."),
+        plaw_blobs={"PL 99-409": b"<uslm/>"},
         title=99,
         before_year="2023",
         after_year="2024",

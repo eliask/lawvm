@@ -654,6 +654,14 @@ def inventory_us_classifier_rules() -> tuple[USClassifierRule, ...]:
             "never use an inserted-reference projection as replay authority or rewrite the enacted citation",
         ),
         _inventory_rule(
+            "us_dry_run_residual_oracle_typed_subsection_catchline_projection",
+            "oracle_typed_subsection_catchline",
+            "A compound typed subsection replacement may carry subsection and nested paragraph catchlines that the section-body after-edition omits.",
+            "typed subsection replacements, unique paragraph-body anchors, and complete after-edition comparison",
+            "remove only the exact typed subsection and nested paragraph catchline spans in the comparison projection",
+            "never use an editorial catchline projection to rewrite source-faithful replay text",
+        ),
+        _inventory_rule(
             "us_dry_run_residual_oracle_citation_suffix_cleanup",
             "oracle_citation_suffix",
             "The courtesy United States Code suffix may be omitted by the after-edition surface.",

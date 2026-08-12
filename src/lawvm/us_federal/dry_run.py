@@ -381,6 +381,13 @@ US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID = (
     "us_dry_run_residual_oracle_subsection_heading_projection"
 )
+# A compound typed subsection replacement can carry a subsection catchline and
+# paragraph catchlines that the section-body oracle omits.  Admit only the
+# exact typed heading spans whose removal closes the complete comparison; the
+# source-faithful catchlines remain in replay.
+US_DRY_RUN_RESIDUAL_ORACLE_TYPED_SUBSECTION_CATCHLINE_RULE_ID = (
+    "us_dry_run_residual_oracle_typed_subsection_catchline_projection"
+)
 # Explicit source text patches can change unique phrases while the after-edition
 # retains the exact before text (for example, 10 U.S.C. §1410's ``paragraph
 # (3)`` -> ``paragraph (3) or (4)`` correction).  This comparison projection is
@@ -1625,6 +1632,158 @@ def _has_oracle_subsection_heading_projection(
         if _norm_editorial(projected) == _norm_editorial(oracle_text):
             return True
     return False
+
+
+def _has_oracle_typed_subsection_catchline_projection(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove omission of typed subsection/paragraph catchlines in the oracle.
+
+    Compound amendatory chains can replace several subsections while the
+    section-body oracle omits each source catchline (and nested paragraph
+    catchlines).  The candidate spans are derived only from typed subsection
+    children and their typed paragraph text.  Every selected span must be
+    unique in the materialization, the complete projection must close the
+    comparison, and no replay text is changed.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+    heading_spans: list[tuple[int, int]] = []
+    typed_subsections = 0
+    for operation in operations:
+        if (
+            operation.action is not StructuralAction.REPLACE
+            or operation.source is None
+            or operation.payload is None
+            or operation.target.leaf_kind() != "subsection"
+        ):
+            continue
+        target_label = _normalized_label_key(operation.target.leaf_label())
+        subsection_children = tuple(
+            child
+            for child in operation.payload.children
+            if child.kind is IRNodeKind.SUBSECTION
+            and child.label
+            and _normalized_label_key(child.label) == target_label
+        )
+        if len(subsection_children) != 1:
+            continue
+        subsection = subsection_children[0]
+        paragraphs = tuple(
+            child
+            for child in subsection.children
+            if child.kind is IRNodeKind.PARAGRAPH and child.text
+        )
+        # Keep the established one-paragraph subsection projection as its own
+        # narrower family.  This rule owns the compound/nested catchline shape
+        # that motivated it; a single catchline must continue through the
+        # existing classifier below.
+        if len(paragraphs) < 2:
+            continue
+        first_body = paragraphs[0].text
+        first_body_start = subsection.text.find(first_body)
+        if first_body_start <= 0:
+            continue
+        if any(paragraph.text in before_text for paragraph in paragraphs):
+            # A repeated typed body is not a source-owned insertion witness:
+            # without a unique after-edition body boundary, choosing one copy
+            # would make the projection depend on incidental text occurrence.
+            return False
+        typed_subsections += 1
+        subsection_label = subsection.label
+        if subsection_label is None:
+            return False
+
+        def add_heading_variants(
+            prefix: str,
+            *,
+            strip_subsection_label: bool,
+            anchor_text: str,
+            subsection_marker: str = subsection_label,
+        ) -> bool:
+            candidates: list[str] = [prefix.strip()]
+            quote_stripped = prefix.strip().translate(
+                {ord(char): None for char in _EDITORIAL_QUOTE_CHARS}
+            )
+            if quote_stripped and quote_stripped not in candidates:
+                candidates.append(quote_stripped)
+            if strip_subsection_label:
+                for candidate in tuple(candidates):
+                    marker = f"({subsection_marker})"
+                    candidate_without_marker = candidate.lstrip().casefold()
+                    marker_folded = marker.casefold()
+                    if candidate_without_marker.startswith(marker_folded):
+                        stripped = candidate.lstrip()[len(marker) :].lstrip()
+                        if stripped and stripped not in candidates:
+                            candidates.append(stripped)
+            anchor_variants = [anchor_text]
+            anchor_quote_stripped = anchor_text.translate(
+                {ord(char): None for char in _EDITORIAL_QUOTE_CHARS}
+            )
+            if anchor_quote_stripped and anchor_quote_stripped != anchor_text:
+                anchor_variants.append(anchor_quote_stripped)
+            anchor_hits: set[tuple[int, int]] = set()
+            for anchor in anchor_variants:
+                hits = _iter_literal_matches(materialized, anchor)
+                if len(hits) > 1:
+                    return False
+                anchor_hits.update(hits)
+            if not anchor_hits:
+                return False
+            anchor_starts = {start for start, _end in anchor_hits}
+            matches: list[tuple[int, int, int]] = []
+            for candidate in candidates:
+                for start, end in _iter_literal_matches(materialized, candidate):
+                    if end not in anchor_starts:
+                        continue
+                    if not any(
+                        existing_start == start and existing_end == end
+                        for existing_start, existing_end, _length in matches
+                    ):
+                        matches.append((start, end, len(candidate)))
+            if not matches:
+                return False
+            longest = max(length for _start, _end, length in matches)
+            selected = [
+                (start, end)
+                for start, end, length in matches
+                if length == longest
+            ]
+            if len(selected) != 1:
+                return False
+            start, end = selected[0]
+            if oracle_text.casefold().count(materialized[start:end].casefold()):
+                return False
+            heading_spans.append((start, end))
+            return True
+
+        if not add_heading_variants(
+            subsection.text[:first_body_start],
+            strip_subsection_label=True,
+            anchor_text=first_body,
+        ):
+            return False
+        for paragraph in paragraphs:
+            dash = paragraph.text.find("—", 0, 240)
+            if dash <= 0 or not add_heading_variants(
+                paragraph.text[: dash + 1],
+                strip_subsection_label=False,
+                anchor_text=paragraph.text[dash + 1 :],
+            ):
+                return False
+
+    if typed_subsections == 0 or not heading_spans:
+        return False
+    if len(set(heading_spans)) != len(heading_spans):
+        return False
+    projected = materialized
+    for start, end in sorted(heading_spans, reverse=True):
+        projected = projected[:start] + projected[end:]
+    return _norm_editorial(projected) == _norm_editorial(oracle_text)
 
 
 def _has_oracle_retained_source_text_patch(
@@ -10810,6 +10969,33 @@ def build_us_dry_run(
                     rule_id=(
                         US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_USC_REFERENCE_PROJECTION_RULE_ID
                     ),
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_typed_subsection_catchline_projection(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # Compound typed subsection replacements own their subsection and
+            # nested paragraph catchlines.  The section-body oracle may omit
+            # those source catchlines while retaining every body word; keep the
+            # enacted text in replay and classify only the exact projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_TYPED_SUBSECTION_CATCHLINE_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,
