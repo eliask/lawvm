@@ -2268,16 +2268,21 @@ def _attach_target_version_selectors(
             op.lo,
             dependency,
         )
-        patched.append(
-            _with_target_version_binding_if_derived_state_unchanged(
-                op,
-                target_version_statute_id=cited_id,
-                lo=_with_target_version_dependency_if_changed(
-                    op.lo,
-                    dependency,
-                ),
+        if op.target_version_statute_id == cited_id and bound_lo is op.lo:
+            # The binding pass may run again after enrichment.  Preserve the
+            # historical fresh-shell contract without re-entering AmendmentOp's
+            # constructor when neither requested field changes.  ``copy.copy``
+            # keeps the shell distinct for later local mutation while retaining
+            # the already-valid typed selector/cache and provenance carriers.
+            patched.append(copy.copy(op))
+        else:
+            patched.append(
+                dc_replace(
+                    op,
+                    target_version_statute_id=cited_id,
+                    lo=bound_lo,
+                )
             )
-        )
     return patched, findings
 
 
