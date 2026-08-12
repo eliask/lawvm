@@ -2183,6 +2183,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "unresolved ClauseAST residual; no list member is selected by order or promoted "
         "to replay authority."
     ),
+    "us_clause_ast_source_tree_invariant": (
+        "The observation-only U.S. source-tree carrier conserves target/span counts "
+        "and validates parent, child, dependency, identity, and source-artifact edges; "
+        "invalid structure fails with a named residual rather than being repaired."
+    ),
     "us_clause_ast_exception_set_unresolved": (
         "An unreadable source exception set remains a typed ClauseAST residual and is "
         "never converted into an unconditional mutation scope."

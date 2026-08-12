@@ -1717,6 +1717,18 @@ A synthetic production source-tree witness retains `title:35/section:111` and
 catalogued and the existing 26-fixture census remains free of accidental list
 matches.
 
+## F97 — ClauseAST source-tree accounting rejects broken structure — RESOLVED (shadow integrity)
+
+The source-tree shadow previously checked only duplicate node/source identities
+and the replay-authority block.  A malformed carrier could therefore expose a
+missing parent or child edge, a dependency endpoint outside the tree, a source
+span from another artifact, or non-conserving coverage counts to downstream
+evidence.  The typed source-tree waist now validates those edges and requires
+target-resolution and source-span counts to conserve the node denominator under
+`us_clause_ast_source_tree_invariant`.  Invalid structure fails loudly; no edge
+is repaired, dropped, or promoted to replay authority.  Synthetic production-
+path witnesses cover missing child/parent edges and non-conserving coverage.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

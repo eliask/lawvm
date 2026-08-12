@@ -61,6 +61,7 @@ CLAUSE_AST_IDENTITY_COLLISION_RULE_ID = "us_clause_ast_source_identity_collision
 CLAUSE_AST_SOURCE_TREE_RULE_ID = "us_clause_ast_source_tree_parser"
 CLAUSE_AST_SOURCE_TREE_PARENT_RULE_ID = "us_clause_ast_source_tree_parent_scope"
 CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID = "us_clause_ast_source_tree_target_list"
+CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID = "us_clause_ast_source_tree_invariant"
 CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID = "us_clause_ast_exception_set_unresolved"
 CLAUSE_AST_FANOUT_SCOPE_RESIDUAL_RULE_ID = "us_clause_ast_fanout_scope_projection"
 CLAUSE_AST_CENSUS_RULE_ID = "us_clause_ast_shadow_census"
@@ -333,6 +334,61 @@ class ClauseASTSourceCoverage:
     dependencies: int
     residual_counts: tuple[tuple[str, int], ...] = ()
 
+    def __post_init__(self) -> None:
+        numeric_fields = (
+            ("nodes_total", self.nodes_total),
+            ("target_resolved", self.target_resolved),
+            ("target_unresolved", self.target_unresolved),
+            ("explicit_targets", self.explicit_targets),
+            ("inherited_targets", self.inherited_targets),
+            ("source_spans_available", self.source_spans_available),
+            ("source_spans_unavailable", self.source_spans_unavailable),
+            ("shared_payload_nodes", self.shared_payload_nodes),
+            ("dependencies", self.dependencies),
+        )
+        for name, value in numeric_fields:
+            if type(value) is not int or value < 0:
+                raise ValueError(
+                    f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: "
+                    f"{name} must be a non-negative integer"
+                )
+        if self.target_resolved + self.target_unresolved != self.nodes_total:
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: target counts "
+                "do not conserve source-tree nodes"
+            )
+        if self.source_spans_available + self.source_spans_unavailable != self.nodes_total:
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: source-span counts "
+                "do not conserve source-tree nodes"
+            )
+        if self.explicit_targets + self.inherited_targets > self.target_resolved:
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: target-origin counts "
+                "exceed resolved targets"
+            )
+        if self.shared_payload_nodes > self.nodes_total:
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: shared-payload count "
+                "exceeds source-tree nodes"
+            )
+        residual_ids = tuple(rule_id for rule_id, _count in self.residual_counts)
+        if any(not rule_id.strip() for rule_id in residual_ids):
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: residual rule id "
+                "must be non-blank"
+            )
+        if len(residual_ids) != len(set(residual_ids)):
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: duplicate residual rule id"
+            )
+        for rule_id, count in self.residual_counts:
+            if type(count) is not int or count < 0:
+                raise ValueError(
+                    f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: residual count "
+                    f"for {rule_id!r} must be a non-negative integer"
+                )
+
     @classmethod
     def from_tree(
         cls,
@@ -410,6 +466,11 @@ class ClauseASTSourceTree:
             raise ValueError(
                 f"{CLAUSE_AST_REPLAY_BLOCKED_RULE_ID}: source tree cannot authorize replay"
             )
+        if not self.root_id.strip() or not self.statute_id.strip() or not self.source_artifact_id.strip():
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: source-tree identity "
+                "fields must be non-blank"
+            )
         ids = [node.node_id for node in self.nodes]
         if len(ids) != len(set(ids)):
             raise ValueError(
@@ -420,6 +481,85 @@ class ClauseASTSourceTree:
             raise ValueError(
                 f"{CLAUSE_AST_IDENTITY_COLLISION_RULE_ID}: duplicate source-tree source id"
             )
+        node_by_id = dict(zip(ids, self.nodes, strict=True))
+        for node in self.nodes:
+            if not node.node_id.strip() or not node.source_id.strip() or not node.source_kind.strip():
+                raise ValueError(
+                    f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: source node identity "
+                    "fields must be non-blank"
+                )
+            if type(node.sequence) is not int or node.sequence < 0:
+                raise ValueError(
+                    f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: source node sequence "
+                    "must be a non-negative integer"
+                )
+            if node.source_span.source_artifact_id != self.source_artifact_id:
+                raise ValueError(
+                    f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: source span artifact "
+                    "does not match source tree artifact"
+                )
+            if node.parent_id != self.root_id and node.parent_id not in node_by_id:
+                raise ValueError(
+                    f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: source node parent "
+                    f"{node.parent_id!r} is not present"
+                )
+            if node.parent_id == node.node_id:
+                raise ValueError(
+                    f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: source node cannot "
+                    "parent itself"
+                )
+            if len(node.child_ids) != len(set(node.child_ids)):
+                raise ValueError(
+                    f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: duplicate child id "
+                    f"under {node.node_id!r}"
+                )
+            for child_id in node.child_ids:
+                child = node_by_id.get(child_id)
+                if child is None:
+                    raise ValueError(
+                        f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: child {child_id!r} "
+                        f"under {node.node_id!r} is not present"
+                    )
+                if child.parent_id != node.node_id:
+                    raise ValueError(
+                        f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: child {child_id!r} "
+                        "does not point back to its source parent"
+                    )
+        for node in self.nodes:
+            if node.parent_id == self.root_id:
+                continue
+            parent = node_by_id[node.parent_id]
+            if node.node_id not in parent.child_ids:
+                raise ValueError(
+                    f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: source parent "
+                    f"{parent.node_id!r} omits child {node.node_id!r}"
+                )
+            seen: set[str] = set()
+            cursor = node
+            while cursor.parent_id != self.root_id:
+                if cursor.node_id in seen:
+                    raise ValueError(
+                        f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: source parent "
+                        "cycle detected"
+                    )
+                seen.add(cursor.node_id)
+                cursor = node_by_id[cursor.parent_id]
+        for dependency in self.dependencies:
+            if dependency.predecessor_id not in node_by_id:
+                raise ValueError(
+                    f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: dependency predecessor "
+                    f"{dependency.predecessor_id!r} is not present"
+                )
+            if dependency.successor_id not in node_by_id:
+                raise ValueError(
+                    f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: dependency successor "
+                    f"{dependency.successor_id!r} is not present"
+                )
+            if dependency.predecessor_id == dependency.successor_id:
+                raise ValueError(
+                    f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: dependency cannot "
+                    "self-reference"
+                )
 
     @property
     def node_by_id(self) -> Mapping[str, ClauseASTSourceNode]:
