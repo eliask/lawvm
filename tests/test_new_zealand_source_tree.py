@@ -191,6 +191,44 @@ def test_legal_text_itertext_fast_path_is_exact_and_exclusion_safe() -> None:
     assert fast_excluded == reference_excluded == "Kept"
 
 
+def test_source_text_tape_matches_reference_flow_and_exclusion_boundaries() -> None:
+    """The one-pass tape preserves root/non-root and excluded-tail semantics."""
+
+    root = etree.fromstring(
+        b"""\
+<prov>root-owned text
+  <subprov><para><text>A <emphasis>B</emphasis> C</text></para></subprov>
+  <notes><history-note>hidden</history-note></notes>DROP-TAIL
+  <subprov><para><text>D</text></para></subprov>
+</prov>
+"""
+    )
+    tape = source_tree._NZSourceTextTape(root)
+    unsafe = source_tree._itertext_unsafe_nodes(root)
+
+    for node in root.iter():
+        if not isinstance(node.tag, str) or source_tree._localname_of_tag(node.tag) in source_tree._TEXT_EXCLUDE_TAGS:
+            continue
+        if source_tree._localname_of_tag(node.tag) == "def-para":
+            continue
+        assert tape.root_text(node) == source_tree._legal_text(
+            node,
+            cache={},
+            itertext_unsafe_nodes=unsafe,
+        )
+        assert tape.nonroot_text(node) == source_tree._collect_legal_text(
+            node,
+            is_root=False,
+            cache={},
+        )
+
+    # The structural root drops its own leading text, while a non-root flow
+    # retains it. The excluded note's trailing text is omitted with the note.
+    assert tape.root_text(root) == "A B C D"
+    assert tape.nonroot_text(root).startswith("root-owned text A B C")
+    assert "DROP-TAIL" not in tape.root_text(root)
+
+
 def test_node_text_leaf_fast_path_matches_mixed_content_normalization() -> None:
     leaf = etree.fromstring(b"<label>  10\nA </label>")
     mixed = etree.fromstring(b"<text>A <emphasis>B</emphasis> C</text>")
