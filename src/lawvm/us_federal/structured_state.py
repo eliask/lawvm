@@ -118,7 +118,13 @@ STRUCTURED_PILOT_BLOCKED_RULE_ID = "us_structured_state_release_point_pilot_bloc
 STRUCTURED_PILOT_REFUSED_RULE_ID = "us_structured_state_release_point_pilot_refused"
 
 _STRUCTURED_PARITY_SOURCE_ATTRS = frozenset(
-    {"source_digest", "source_locator", "source_year"}
+    {
+        "source_digest",
+        "source_locator",
+        "source_year",
+        "year",
+        "source_credit",
+    }
 )
 
 

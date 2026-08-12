@@ -1652,6 +1652,19 @@ section whose text is only a typed partial witness emits
 an ancestor rewrite.  Section-level operations and structurally non-composable
 source aggregates remain explicit residuals rather than implicit fallbacks.
 
+## F93 — annual source-footing metadata stays outside structured parity — RESOLVED (comparison projection)
+
+Annual USC editions carry acquisition coordinates (`year`, locator) and changing
+source-credit strings on section nodes.  Those fields are source/evidence
+footing, not legal-state text; comparing them directly made a replay with exact
+child content appear divergent at the body/section path.  The structured parity
+projection now excludes only these typed source-footing attributes (alongside
+the existing digest/locator fields) while retaining section identity, heading,
+repeal state, container coordinates, and all text/children.  A synthetic
+different-release-coordinate witness proves the projection is live; the
+existing changed-text negative remains divergent.  No oracle text or source
+metadata can authorize a replay mutation.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

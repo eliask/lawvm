@@ -459,6 +459,16 @@ def test_structured_after_parity_requires_proved_straddle_and_preserves_residual
         role=ReleasePointRole.ORACLE,
         incorporation=IncorporationAccount(incorporated=(law,)),
     )
+    base_coordinate = replace(
+        base_coordinate,
+        release_label="113-99",
+        source_locator="us://usc-uslm/113-99/title10.xml",
+    )
+    after_coordinate = replace(
+        after_coordinate,
+        release_label="113-100",
+        source_locator="us://usc-uslm/113-100/title10.xml",
+    )
     base_state = uslm_bytes_to_structured_state(
         base_xml,
         title=10,
