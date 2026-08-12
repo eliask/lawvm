@@ -43,12 +43,12 @@
       "mutant_id": "fi_he_precedence_reversal",
       "meaning": "reverse same-moment precedence instead of retaining an ambiguity or typed resolution",
       "scope": "same_moment_ordering",
-      "witness_test_id": null,
-      "classification": "manual_frontier",
-      "kill_signal": "not measured in this lowering-family campaign",
-      "production_entrypoint": "not_measured",
-      "independence": "not measured",
-      "blocking_reason": "precedence is owned by the shared ordering/apply seam, not HE reference lowering"
+      "witness_test_id": "tests/test_fi_precedence_mutation_witness.py::test_same_moment_source_sequence_selects_latest_version",
+      "classification": "killed",
+      "kill_signal": "earliest same-source sequence is selected by the exact precedence mutant",
+      "production_entrypoint": "timeline_selection._latest_candidates",
+      "independence": "synthetic typed PIT-selection witness with same-moment source-local sequence",
+      "blocking_reason": ""
     },
     {
       "mutant_id": "fi_he_ambiguity_acceptance",

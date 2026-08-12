@@ -54,7 +54,8 @@ def test_saved_campaign_is_observation_only_and_uniquely_killed() -> None:
         row["mutant_id"]: row["witness_test_id"]
         for row in matrix["rows"]
         if row["classification"] == "killed"
-        and row["mutant_id"] != "fi_he_sibling_drop"
+        and row["mutant_id"]
+        not in {"fi_he_sibling_drop", "fi_he_precedence_reversal"}
     }
 
     assert report["schema_id"] == "lawvm.fi.semantic_mutation_run"

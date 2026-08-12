@@ -1435,6 +1435,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_promotion.py",
         "test_timeline_results_contracts.py",
         "test_timeline_selection_contracts.py",
+        "test_fi_precedence_mutation_runner.py",
+        "test_fi_precedence_mutation_witness.py",
         "test_statute_validity_query_contract.py",
         "test_timeline_sparse_overlay_contract.py",
     ),
@@ -2035,9 +2037,11 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # owned by the same semantic-matrix shard as the witness contract.
     "scripts/fi_semantic_mutation_runner.py": ("core_surface_semantic",),
     "scripts/fi_apply_sibling_mutation_runner.py": ("core_tree_apply",),
+    "scripts/fi_precedence_mutation_runner.py": ("core_replay_timeline",),
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
     "tests/data/fi_semantic_mutation_run_v1.json": ("core_surface_semantic",),
     "tests/data/fi_apply_sibling_mutation_run_v1.json": ("core_tree_apply",),
+    "tests/data/fi_precedence_mutation_run_v1.json": ("core_replay_timeline",),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
     # classification audit is exercised by the shared Finland guard-liveness
     # consumer test. Keep both direct owners in the affected closure so a
