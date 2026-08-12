@@ -1,10 +1,8 @@
 """Frozen mapping and JSON-safe value helpers used by core IR types."""
 
 from __future__ import annotations
-from typing_extensions import override
-
 from copy import deepcopy
-from typing import Any, Dict, Mapping, Self, SupportsIndex
+from typing import Any, Dict, Mapping, Self, SupportsIndex, override
 
 _SCALAR_VALUE_TYPES = (str, int, float, bool, type(None))
 

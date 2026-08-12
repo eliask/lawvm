@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Iterable, Union
 
-from typing_extensions import override
+from typing import override
 
 from lawvm.core.source_document.proposal import (
     ConditionalBranch,

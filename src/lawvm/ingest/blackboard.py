@@ -63,7 +63,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-from typing_extensions import override
+from typing import override
 
 from lawvm.core.source_document.anchors import BBox, SourceAnchor
 from lawvm.core.source_document.extraction import SourceManifestation

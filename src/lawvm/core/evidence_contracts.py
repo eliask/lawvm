@@ -11,11 +11,9 @@ Shared evidence contract header. Stable enough for report/query consumers, but
 still deliberately small; frontends own their local semantics.
 """
 from __future__ import annotations
-from typing_extensions import override
-
 from dataclasses import asdict, dataclass, field
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any, Mapping, override
 
 from lawvm.core.diagnostic_records import validate_blocking_disposition
 from lawvm.core.frozen_values import freeze_mapping

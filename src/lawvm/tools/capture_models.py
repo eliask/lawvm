@@ -1,6 +1,6 @@
 """Typed in-process payloads for capture/disagreement reporting."""
 from __future__ import annotations
-from typing_extensions import override
+from typing import override
 
 from dataclasses import dataclass, field
 from typing import Any, Iterator, Mapping

@@ -16,7 +16,7 @@ See notes/LAWVM_CONSTITUTION.md §3 (Phase Ownership Rules).
 """
 
 from __future__ import annotations
-from typing_extensions import override
+from typing import override
 
 from collections.abc import Iterator, MutableMapping, Sequence
 import re

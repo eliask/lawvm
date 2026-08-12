@@ -40,7 +40,7 @@ import ast
 import dataclasses
 import pathlib
 import re
-from typing import NamedTuple, Optional
+from typing import NamedTuple, Optional, override
 
 import pytest
 
@@ -54,6 +54,37 @@ from lawvm.core.semantic_types import IRNodeKind
 
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def test_source_uses_stdlib_override_on_the_python314_floor() -> None:
+    """LawVM source must not carry a compatibility import for ``override``."""
+
+    offenders: list[str] = []
+    source_root = _REPO_ROOT / "src" / "lawvm"
+    for path in sorted(source_root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in tree.body:
+            if not isinstance(node, ast.ImportFrom) or node.module != "typing_extensions":
+                continue
+            if any(alias.name == "override" for alias in node.names):
+                offenders.append(str(path.relative_to(_REPO_ROOT)))
+
+    assert offenders == []
+
+
+def test_stdlib_override_marks_the_runtime_contract() -> None:
+    class Base:
+        def value(self) -> str:
+            return "base"
+
+    class Child(Base):
+        @override
+        def value(self) -> str:
+            return "child"
+
+    # The marker is intentionally an implementation detail of the decorator;
+    # this test-local reflection keeps the production semantic cone static.
+    assert getattr(Child.value, "__override__", False) is True
 
 
 class Carrier(NamedTuple):
