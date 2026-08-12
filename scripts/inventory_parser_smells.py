@@ -1318,13 +1318,20 @@ def _fw08_per_op_fstring_regex(tree: ast.AST) -> list[int]:
 
 def _fw08_multi_finditer_same_source(tree: ast.AST) -> list[int]:
     """Lines of the 2nd+ finditer call over the SAME searched-string name within a
-    function scope (a multi-pass scan over one source)."""
+    single function scope (a multi-pass scan over one source). Nested function and
+    class bodies are visited as their own scopes, never folded into the parent.
+    """
     hits: list[int] = []
     for scope in ast.walk(tree):
         if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         seen_names: dict[str, int] = {}
-        for node in ast.walk(scope):
+        pending = list(ast.iter_child_nodes(scope))
+        while pending:
+            node = pending.pop()
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                continue
+            pending.extend(ast.iter_child_nodes(node))
             if not isinstance(node, ast.Call):
                 continue
             func = node.func

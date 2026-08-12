@@ -26,9 +26,9 @@ preclears excluded):
 
 HONESTY (the generator's stopping rule)
 =======================================
-This is IMPL-at-frozen-baseline, NOT clean-at-0. The current tree carries 413
+This is IMPL-at-frozen-baseline, NOT clean-at-0. The current tree carries 412
 occurrences of frozen structural debt (per_op_fstring_regex 280,
-multi_finditer_same_src 116, clause_boundary_dup 14, span_overlap_dedup 3).
+multi_finditer_same_src 115, clause_boundary_dup 14, span_overlap_dedup 3).
 FW-08's job is to FENCE that debt: it may only fall, never grow. Each category
 is a STRUCTURAL sensor (a shape), not a semantic proof — a near-duplicate clause
 boundary differing by one char is NOT caught (verbatim-repeat only), and the
@@ -88,7 +88,7 @@ class TestFrozenResidueSensorsRatchet:
     @pytest.mark.xfail(
         reason=(
             "Reviewed pre-existing cross-frontend FW-08 frontier: current totals "
-            "are per_op_fstring_regex=280, multi_finditer_same_src=116, "
+            "are per_op_fstring_regex=280, multi_finditer_same_src=115, "
             "span_overlap_dedup=3, clause_boundary_dup=14; UK/US/FI owner lanes "
             "expire 2026-09-30 (see "
             "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
@@ -153,7 +153,7 @@ class TestFrozenResidueSensorsRatchet:
 
     @pytest.mark.xfail(
         reason=(
-            "Same reviewed FW-08 frontier; current grand total is 413 against a "
+            "Same reviewed FW-08 frontier; current grand total is 412 against a "
             "baseline of 372, and UK/US/FI owner lanes expire 2026-09-30 (see "
             "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
         ),
@@ -230,6 +230,18 @@ class TestFrozenResidueGuardLiveness:
         )
         tree = ast.parse(src)
         assert _INV._fw08_multi_finditer_same_source(tree) == []
+
+    def test_nested_function_scans_are_counted_in_their_own_scope(self) -> None:
+        src = (
+            "def outer(text):\n"
+            "    PAT_RE.finditer(text)\n"
+            "    def inner(text):\n"
+            "        PAT_RE.finditer(text)\n"
+            "        PAT_RE.finditer(text)\n"
+            "    return inner\n"
+        )
+        tree = ast.parse(src)
+        assert _INV._fw08_multi_finditer_same_source(tree) == [4]
 
     # ---- span_overlap_dedup ----
 
