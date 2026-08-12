@@ -1413,6 +1413,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "catchline and rekeys that reference; preserve both source pieces and type "
         "only the complete oracle projection as oracle_suspect."
     ),
+    "us_dry_run_residual_oracle_typed_insert_usc_reference_projection": (
+        "Contradiction: a typed inserted paragraph carries a named-Act citation "
+        "and explicit USC reference, while the OLRC after-edition projects the "
+        "same codified section to a section-of-title surface.  Admit only the "
+        "complete source-citation projection as oracle_suspect and preserve the "
+        "enacted citation in replay."
+    ),
     "us_dry_run_residual_oracle_typed_child_codified_reference_projection": (
         "Contradiction: a typed paragraph amend-to-read payload carries enacted "
         "Act-relative section labels and its source catchline, while the annual "
@@ -2489,6 +2496,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_residual_oracle_act_section_reference_rekey": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_act_section_reference_typo": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_act_section_insert_catchline_rekey": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_typed_insert_usc_reference_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_typed_child_codified_reference_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_section_catchline_body_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_citation_suffix_cleanup": US_CONFIDENCE_HEURISTIC,

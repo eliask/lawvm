@@ -96,6 +96,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_TYPED_CHILD_CODIFIED_REFERENCE_PROJECTION_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_USC_REFERENCE_PROJECTION_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
@@ -4555,6 +4556,37 @@ def test_real_title42_2992d_act_reference_typo_is_oracle_projection() -> None:
     assert row.disposition == DISPOSITION_ORACLE_SUSPECT
     assert "section 803C(g) of this Act" in row.materialized_text
     assert "section 2291b–3(g) of this title" in row.oracle_text
+    assert report.effect_execution_authorization is False
+    assert report.summary()["replay_claims"] is False
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2020, 2022), 42),
+    reason="canonical USC 2020/2022 Title 42 editions not present in the archive",
+)
+def test_real_title42_15908_typed_insert_usc_reference_is_oracle_projection() -> None:
+    """PL 117-58 §40203 projects the enacted Energy Act citation in OLRC."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=42,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators={"PL 117-58": plaw_locator(117, 58)},
+            enacted="2021-11-15",
+        )
+    finally:
+        archive.close()
+
+    row = next(item for item in report.rows if item.section_key == "42:15908")
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_USC_REFERENCE_PROJECTION_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "section 7002(a) of the Energy Act of 2020" in row.materialized_text
+    assert "section 1606(a) of title 30" in row.oracle_text
     assert report.effect_execution_authorization is False
     assert report.summary()["replay_claims"] is False
 
@@ -12624,6 +12656,85 @@ def test_source_witnessed_act_section_reference_typo_is_oracle_projection(
         before_htm=_htm("The source carries old."),
         after_htm=_htm("The source carries section 77e(a)(5) of this title."),
         plaw_blobs={"PL 99-407": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_typed_insert_usc_reference_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A typed inserted paragraph keeps its enacted named-Act citation."""
+
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->"
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></div></body></html>"
+        ).encode("utf-8")
+
+    paragraph = (
+        "(4) to preserve samples from critical minerals (as defined in section "
+        "7002(a) of the Energy Act of 2020 (30 U.S.C. 1606(a))) for provenance."
+    )
+    operation = LegalOperation(
+        op_id="PL 99-408#typed-insert-reference",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(("title", "99"), ("section", "40"), ("subsection", "b"))
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text=paragraph,
+            children=(IRNode(kind=IRNodeKind.PARAGRAPH, label="4", text=paragraph),),
+        ),
+        source=OperationSource(statute_id="PL 99-408", enacted="2024-01-01"),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("(b) Existing body."),
+        after_htm=_htm(
+            "(b) Existing body. (4) to preserve samples from critical minerals "
+            "(as defined in section 1606(a) of title 30) for provenance."
+        ),
+        plaw_blobs={"PL 99-408": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_USC_REFERENCE_PROJECTION_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "section 7002(a) of the Energy Act of 2020" in row.materialized_text
+    assert "section 1606(a) of title 30" in row.oracle_text
+    assert report.effect_execution_authorization is False
+    assert report.summary()["replay_claims"] is False
+
+    negative = build_us_dry_run(
+        before_htm=_htm("(b) Existing body."),
+        after_htm=_htm(
+            "(b) Existing body. (4) to preserve samples from critical minerals "
+            "(as defined in section 1607(a) of title 30) for provenance."
+        ),
+        plaw_blobs={"PL 99-408": b"<uslm/>"},
         title=99,
         before_year="2023",
         after_year="2024",

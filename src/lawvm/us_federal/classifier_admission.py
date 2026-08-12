@@ -646,6 +646,14 @@ def inventory_us_classifier_rules() -> tuple[USClassifierRule, ...]:
             "do not drop source-owned catchline or citation from legal state",
         ),
         _inventory_rule(
+            "us_dry_run_residual_oracle_typed_insert_usc_reference_projection",
+            "oracle_typed_insert_usc_reference",
+            "A typed inserted paragraph may project a named-Act citation and explicit USC reference to the codified after-edition surface.",
+            "typed inserted paragraph, complete source citation, and unique codified after-edition reference",
+            "project only the complete source citation to the unique matching section-of-title surface",
+            "never use an inserted-reference projection as replay authority or rewrite the enacted citation",
+        ),
+        _inventory_rule(
             "us_dry_run_residual_oracle_citation_suffix_cleanup",
             "oracle_citation_suffix",
             "The courtesy United States Code suffix may be omitted by the after-edition surface.",

@@ -356,6 +356,14 @@ US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_TYPED_CHILD_CODIFIED_REFERENCE_PROJECTION_RULE_ID = (
     "us_dry_run_residual_oracle_typed_child_codified_reference_projection"
 )
+# A typed inserted paragraph can carry a named-Act section plus its explicit
+# USC citation.  The annual-edition body may project that complete citation to
+# the codified ``section N of title T`` surface.  This comparison-only rule is
+# separate from the amend-to-read child family because insertion ownership and
+# source payload shape are different; replay retains the enacted citation.
+US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_USC_REFERENCE_PROJECTION_RULE_ID = (
+    "us_dry_run_residual_oracle_typed_insert_usc_reference_projection"
+)
 # A typed inserted/replacement payload may carry the full prose citation
 # ``section N of title T, United States Code`` while the OLRC surface drops the
 # courtesy ``United States Code`` suffix.  This is a comparison-only projection:
@@ -2771,6 +2779,9 @@ def _has_source_truncated_headingless_subsection_payload(
 _ORACLE_THIS_TITLE_SUFFIX_RE = re.compile(
     r"\s+of\s+this\s+title\b", re.IGNORECASE
 )
+_ORACLE_TITLE_SUFFIX_RE = re.compile(
+    r"\s+of\s+title\s+(?P<title>\d{1,3})\b", re.IGNORECASE
+)
 
 _ACT_SECTION_REFERENCE_SOURCE_SUFFIX_RE = re.compile(
     r"\s+of\s+(?:(?:this|such)\s+Act|the\s+Act)\b", re.IGNORECASE
@@ -2793,6 +2804,30 @@ def _oracle_section_reference_surface(
     suffix = _ORACLE_THIS_TITLE_SUFFIX_RE.match(text, match.end)
     end = suffix.end() if suffix is not None else match.end
     return text[match.start : end]
+
+
+def _oracle_title_reference_surface(
+    text: str, match: _ActSectionReferenceSurfaceMatch
+) -> tuple[str, str] | None:
+    """Return a typed ``of title N`` citation surface and its title."""
+    suffix = _ORACLE_TITLE_SUFFIX_RE.match(text, match.end)
+    if suffix is None:
+        return None
+    return text[match.start : suffix.end()], suffix.group("title")
+
+
+def _iter_literal_matches(text: str, needle: str) -> tuple[tuple[int, int], ...]:
+    """Return all exact literal spans without granting semantic authority."""
+    if not needle:
+        return ()
+    spans: list[tuple[int, int]] = []
+    start = 0
+    while True:
+        hit = text.find(needle, start)
+        if hit < 0:
+            return tuple(spans)
+        spans.append((hit, hit + len(needle)))
+        start = hit + 1
 
 
 def _canonical_act_section_label(label: str) -> str:
@@ -2899,6 +2934,107 @@ def _has_oracle_typed_child_codified_reference_projection(
         return False
     projected = projected.replace(catchline, "", 1)
     return _norm_editorial(projected) == _norm_editorial(oracle)
+
+
+def _has_oracle_typed_insert_usc_reference_projection(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove an inserted paragraph's explicit USC citation projection.
+
+    An amendatory INSERT may carry a named-Act citation together with its
+    parenthetical USC citation.  OLRC can render the codified section directly
+    (``section 1606(a) of title 30``) and omit the enacted Act-name/Citation
+    wrapper.  The typed paragraph payload, exact USC identity, unique material
+    span, and complete comparison closure are all required; no citation is
+    rewritten in legal state.
+    """
+    if not before_text or not materialized or not oracle:
+        return False
+    insert_operations = tuple(
+        operation
+        for operation in operations
+        if operation.action is StructuralAction.INSERT
+    )
+    if len(insert_operations) != 1:
+        return False
+    operation = insert_operations[0]
+    if (
+        operation.action is not StructuralAction.INSERT
+        or operation.payload is None
+        or len(operation.payload.children) != 1
+        or operation.source is None
+    ):
+        return False
+    child = operation.payload.children[0]
+    if child.kind is not IRNodeKind.PARAGRAPH or not child.text:
+        return False
+    payload_text = child.text
+    usc_matches = tuple(_USC_REFERENCE_RE.finditer(payload_text))
+    source_refs = _act_section_reference_surface_matches(payload_text)
+    if not usc_matches or not source_refs:
+        return False
+    matching_projections = 0
+    for usc_match in usc_matches:
+        usc_reference = _usc_reference_from_match(usc_match)
+        preceding_refs = tuple(
+            source_ref
+            for source_ref in source_refs
+            if source_ref.end <= usc_match.start()
+            and source_ref.segments.casefold()
+            == usc_reference.identity.subsections.casefold()
+        )
+        if len(preceding_refs) != 1:
+            continue
+        source_ref = preceding_refs[0]
+        source_end = usc_match.end()
+        # The parenthetical USC citation is itself wrapped by one additional
+        # closing parenthesis in the named-Act construction.  Include exactly
+        # that wrapper in the comparison operand and leave outer prose intact.
+        if payload_text[source_end : source_end + 1] != ")":
+            continue
+        source_end += 1
+        old_ref = payload_text[source_ref.start : source_end]
+        materialized_hits = tuple(
+            match
+            for match in _iter_literal_matches(materialized, old_ref)
+        )
+        if len(materialized_hits) != 1:
+            continue
+        if any(
+            match
+            for match in _iter_literal_matches(before_text, old_ref)
+        ):
+            continue
+        candidates: list[str] = []
+        for oracle_ref in _act_section_reference_surface_matches(oracle):
+            if oracle_ref.segments.casefold() != source_ref.segments.casefold():
+                continue
+            oracle_surface = _oracle_title_reference_surface(oracle, oracle_ref)
+            if oracle_surface is None:
+                continue
+            rendered_ref, rendered_title = oracle_surface
+            if (
+                rendered_title.casefold() != usc_reference.identity.title.casefold()
+                or _canonical_act_section_label(oracle_ref.section)
+                != usc_reference.identity.section
+            ):
+                continue
+            candidates.append(rendered_ref)
+        if len(candidates) != 1:
+            continue
+        materialized_hit = materialized_hits[0]
+        projected = (
+            materialized[: materialized_hit[0]]
+            + candidates[0]
+            + materialized[materialized_hit[1] :]
+        )
+        if _norm_editorial(projected) == _norm_editorial(oracle):
+            matching_projections += 1
+    return matching_projections == 1
 
 
 def _locate_subsection_text(
@@ -10644,6 +10780,35 @@ def build_us_dry_run(
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=(
                         US_DRY_RUN_RESIDUAL_ORACLE_TYPED_CHILD_CODIFIED_REFERENCE_PROJECTION_RULE_ID
+                    ),
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_typed_insert_usc_reference_projection(
+            before_text=before_text,
+            materialized=materialized,
+            oracle=oracle_text,
+            operations=operations,
+        ):
+            # The typed inserted paragraph owns the named-Act and explicit USC
+            # citation.  OLRC projects that complete source citation to its
+            # codified ``section N of title T`` surface; retain the enacted
+            # wording and classify only the exact comparison projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=(
+                        US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_USC_REFERENCE_PROJECTION_RULE_ID
                     ),
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
