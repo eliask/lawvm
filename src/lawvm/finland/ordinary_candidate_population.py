@@ -1,4 +1,4 @@
-"""The bounded, evidence-only FI ordinary candidate-population scaffold.
+"""The bounded, evidence-only FI ordinary candidate-population account.
 
 This banked A3a module models the first-link account for the selected unscoped
 ``2026/87 → 2023/127`` witness.  It recomputes the source-member ↔ canonical
@@ -6,12 +6,13 @@ operation crosswalk from the typed ``ClauseParseResult`` and the canonical
 ``ResolvedOp`` stage; it never consumes the pilot binder's qualified status,
 raw prose, list position, or a producer-carried authorization flag.
 
-It is not yet the canonical production binder: the existing
-``FiSourceGroupBinding`` remains the sole production observation owner until
-an A3b integration packet proves full parity, adds an observation-only
-production sink, and supplies a deletion/projection migration for that legacy
-owner.  This module therefore has no replay or apply authority and must not be
-treated as a completed A3 plan.
+The A3b observation sink is now live on the exact populated archive witness,
+but the existing ``FiSourceGroupBinding`` remains the sole canonical
+production owner until an independent old/new parity packet proves an identity
+crosswalk and supplies a deletion/projection migration for that legacy owner.
+This module has no replay or apply authority.  Missing or rejected acquisition
+is retained as ``FiOrdinaryCandidateDossierRejection``; no synthetic parse or
+canonical-operation owner is invented for an absent source.
 
 The two member candidate sets are deliberately compiler-emitted interpretation
 populations, not claims of legal-interpretation exhaustiveness.  Subjects are
@@ -23,8 +24,9 @@ attempt before any occurrence/account promotion can be considered.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from collections.abc import Mapping
 import json
-from typing import ClassVar, cast
+from typing import ClassVar, TypeAlias, cast
 
 from lawvm.core.clause_ast import ClauseAST, RefAmend, VerbGroup
 from lawvm.core.ir import LegalAddress, LegalOperation
@@ -59,6 +61,7 @@ from lawvm.core.promotion_chain_carriers.types import (
     PayloadMaterialityKind,
 )
 from lawvm.core.filter_result import FilterResult, RejectedItem
+from lawvm.core.phase_result import Finding
 from lawvm.core.source_witness import DigestWitness, SourceWitness
 from lawvm.core.stage_result import CoverageCertificate, EvidenceBundle, StageResult
 from lawvm.finland.execution_subject_adapter import extract_closed_executable_operation
@@ -72,6 +75,7 @@ from lawvm.finland.source_history_qualification import (
     FI_2026_87_AFFECTED_WORK_ID,
     FI_2026_87_AFFECTING_WORK_ID,
     FI_2026_87_SOURCE_RULE_ID,
+    FiHistoricalSourceResidualCode,
     FiHistoricalSourcePopulationQualification,
 )
 from lawvm.substrate.roots import leaf_hash
@@ -83,6 +87,19 @@ FI_ORDINARY_CANDIDATE_GENERATOR_RULE_ID = (
 )
 FI_ORDINARY_GROUP_RULE_ID = "fi.ordinary_candidate_group.sequential_nonatomic.v1"
 FI_ORDINARY_UNBOUND_RESOLVER_RULE_ID = "fi.ordinary_candidate.resolver_unbound.v1"
+FI_ORDINARY_A3B_REGISTERED_NONBLOCKING_RULE_ID = (
+    "fi.ordinary_candidate.a3b.registered_nonblocking.v1"
+)
+FI_ORDINARY_A3B_REJECTION_RULE_ID = "fi.ordinary_candidate.a3b.rejection.v1"
+FI_ORDINARY_A3B_ALLOWED_SOURCE_RESIDUAL_CODES = frozenset(
+    {
+        FiHistoricalSourceResidualCode.CURRENTNESS_NOT_COMPUTED,
+        FiHistoricalSourceResidualCode.CORRECTION_NOT_COMPUTED,
+    }
+)
+FI_ORDINARY_A3B_ALLOWED_STAGE_FINDING_KIND = "ELAB.PAYLOAD_COMPLETENESS"
+FI_ORDINARY_A3A_POLICY_ID = "fi.ordinary_candidate.policy.a3a_strict.v1"
+FI_ORDINARY_A3B_POLICY_ID = FI_ORDINARY_A3B_REGISTERED_NONBLOCKING_RULE_ID
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +128,36 @@ class _SourceWitnessKey:
     rule_id: str
     source_span: tuple[int, int]
     parse_witness_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class _RegisteredPayloadFindingKey:
+    target_norm: str
+    reasons: tuple[str, ...]
+    tail_policy: str
+    target_chapter: str
+
+
+def _registered_payload_finding_sort_key(
+    key: _RegisteredPayloadFindingKey,
+) -> tuple[str, tuple[str, ...], str, str]:
+    return (key.target_norm, key.reasons, key.tail_policy, key.target_chapter)
+
+
+FI_ORDINARY_A3B_EXPECTED_PAYLOAD_FINDING_KEYS = (
+    _RegisteredPayloadFindingKey(
+        target_norm="3",
+        reasons=("no_sparse_or_fragmentary_signals",),
+        tail_policy="replace_if_target_scope_requires",
+        target_chapter="",
+    ),
+    _RegisteredPayloadFindingKey(
+        target_norm="4",
+        reasons=("no_sparse_or_fragmentary_signals",),
+        tail_policy="replace_if_target_scope_requires",
+        target_chapter="",
+    ),
+)
 
 
 _FI_2026_87_EXPECTED_SOURCE_MEMBERS: tuple[_ExpectedOrdinarySourceMember, ...] = (
@@ -188,6 +235,76 @@ class FiOrdinaryCandidateResidual:
             "residual_id": self.residual_id,
             "authorizes_mutation": False,
             "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FiOrdinaryCandidateDossierRejection:
+    """Typed A3b terminal for a requested dossier that cannot be built.
+
+    The observation sink must distinguish an enabled-but-unavailable source
+    from an intentionally disabled sink.  This carrier is deliberately not a
+    dossier and cannot be consumed by replay, apply, or promotion admission.
+    It retains the concrete boundary failure without inventing parse or
+    canonical-operation owners that were never acquired.
+    """
+
+    amendment_id: str
+    code: str
+    detail: str
+    evidence_refs: tuple[str, ...] = ()
+    blocking: bool = True
+    rejection_id: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        for name in ("amendment_id", "code", "detail"):
+            value = getattr(self, name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"ordinary dossier rejection {name} is required")
+        if type(self.evidence_refs) is not tuple or any(
+            type(ref) is not str or not ref.strip() for ref in self.evidence_refs
+        ):
+            raise TypeError("ordinary dossier rejection evidence_refs must be text tuple")
+        if type(self.blocking) is not bool or not self.blocking:
+            raise ValueError("ordinary dossier rejection must be blocking")
+        object.__setattr__(
+            self,
+            "rejection_id",
+            content_address(
+                "fi_ordinary_candidate_dossier_rejection",
+                {
+                    "schema": "lawvm.fi.ordinary_candidate_dossier_rejection.v1",
+                    "rule_id": FI_ORDINARY_A3B_REJECTION_RULE_ID,
+                    "amendment_id": self.amendment_id,
+                    "code": self.code,
+                    "detail": self.detail,
+                    "evidence_refs": list(self.evidence_refs),
+                    "blocking": self.blocking,
+                },
+            ),
+        )
+
+    @property
+    def valid(self) -> bool:
+        return False
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.fi.ordinary_candidate_dossier_rejection.v1",
+            "rule_id": FI_ORDINARY_A3B_REJECTION_RULE_ID,
+            "amendment_id": self.amendment_id,
+            "code": self.code,
+            "detail": self.detail,
+            "evidence_refs": list(self.evidence_refs),
+            "blocking": self.blocking,
+            "rejection_id": self.rejection_id,
+            "authorizes_mutation": False,
+            "replay_authorized": False,
+            "grants_execution_permit": False,
         }
 
 
@@ -1268,6 +1385,12 @@ class FiOrdinaryCandidateDossier:
     canonical_evidence: EvidenceBundle
     group_context: FiOrdinaryGroupContext | None
     residuals: tuple[FiOrdinaryCandidateResidual, ...] = ()
+    # A3b may carry a tiny registered set of nonblocking upstream diagnostics
+    # that do not belong to the ordinary-member proposition (for example the
+    # source-history adapter's explicit currentness/correction nonclaims). They
+    # remain committed evidence and are never silently converted to authority.
+    nonblocking_diagnostics: tuple[FiOrdinaryCandidateResidual, ...] = ()
+    registered_policy_id: str = FI_ORDINARY_A3A_POLICY_ID
     dossier_id: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -1327,6 +1450,31 @@ class FiOrdinaryCandidateDossier:
         ):
             raise TypeError("candidate dossier residuals must be typed")
         object.__setattr__(self, "residuals", tuple(sorted(self.residuals, key=lambda item: item.residual_id)))
+        if type(self.nonblocking_diagnostics) is not tuple or any(
+            type(item) is not FiOrdinaryCandidateResidual
+            or item.blocking
+            for item in self.nonblocking_diagnostics
+        ):
+            raise TypeError(
+                "candidate dossier nonblocking diagnostics must be typed and nonblocking"
+            )
+        object.__setattr__(
+            self,
+            "nonblocking_diagnostics",
+            tuple(
+                sorted(
+                    self.nonblocking_diagnostics,
+                    key=lambda item: item.residual_id,
+                )
+            ),
+        )
+        if self.registered_policy_id not in {
+            FI_ORDINARY_A3A_POLICY_ID,
+            FI_ORDINARY_A3B_POLICY_ID,
+        }:
+            raise ValueError(
+                "ordinary dossier registered_policy_id is not a registered policy"
+            )
         object.__setattr__(self, "dossier_id", self.recompute_dossier_id())
 
     @property
@@ -1343,9 +1491,7 @@ class FiOrdinaryCandidateDossier:
             return False
         if not self.source_population.valid:
             return False
-        if self.source_population.residuals or any(
-            bundle.residuals for bundle in self.source_population.bundles
-        ):
+        if not _registered_source_nonblocking_residuals_only(self.source_population):
             return False
         crosswalks = tuple(
             bundle.occurrence_crosswalk
@@ -1385,6 +1531,33 @@ class FiOrdinaryCandidateDossier:
             return False
         if self.residuals:
             return False
+        if any(
+            not _is_registered_nonblocking_diagnostic(item)
+            for item in self.nonblocking_diagnostics
+        ):
+            return False
+        if (
+            self.registered_policy_id == FI_ORDINARY_A3A_POLICY_ID
+            and self.nonblocking_diagnostics
+        ):
+            return False
+        if self.registered_policy_id == FI_ORDINARY_A3B_POLICY_ID:
+            if not _registered_source_nonclaim_owner_shape(self.source_population):
+                return False
+            expected_diagnostic_ids = tuple(
+                sorted(
+                    (
+                        *_registered_source_nonclaim_diagnostic_ids(
+                            self.source_population
+                        ),
+                        *_registered_payload_diagnostic_ids(),
+                    )
+                )
+            )
+            if tuple(
+                sorted(item.residual_id for item in self.nonblocking_diagnostics)
+            ) != expected_diagnostic_ids:
+                return False
         if (
             not self.outer_coverage.is_partition()
             or self.outer_coverage.unit != "fi_ordinary_source_canonical_members"
@@ -1592,13 +1765,16 @@ class FiOrdinaryCandidateDossier:
             outer_lanes=self.outer_lanes,
             outer_missing_unit_count=self.outer_missing_unit_count,
             residuals=self.residuals,
+            nonblocking_diagnostics=self.nonblocking_diagnostics,
             canonical_evidence=self.canonical_evidence,
+            registered_policy_id=self.registered_policy_id,
         )
 
     def _identity_body(self) -> dict[str, JsonValue]:
         return {
             "schema": "lawvm.fi.ordinary_candidate_dossier.v1",
             "rule_id": FI_ORDINARY_CANDIDATE_RULE_ID,
+            "registered_policy_id": self.registered_policy_id,
             "amendment_id": self.amendment_id,
             "source_artifact_hash": self.source_artifact_hash,
             "source_population_id": self.source_population.population_id,
@@ -1665,6 +1841,10 @@ class FiOrdinaryCandidateDossier:
                 self.group_context.to_canonical_dict() if self.group_context is not None else None
             ),
             "residuals": [item.to_canonical_dict() for item in self.residuals],
+            "nonblocking_diagnostics": [
+                item.to_canonical_dict()
+                for item in self.nonblocking_diagnostics
+            ],
             "authorizes_mutation": False,
             "replay_authorized": False,
             "proves_legal_interpretation_exhaustiveness": False,
@@ -1685,8 +1865,198 @@ class FiOrdinaryCandidateDossier:
         }
 
 
-def _residual(code: str, subject_id: str, detail: str) -> FiOrdinaryCandidateResidual:
-    return FiOrdinaryCandidateResidual(code=code, subject_id=subject_id, detail=detail)
+FiOrdinaryCandidateDossierResult: TypeAlias = (
+    FiOrdinaryCandidateDossier | FiOrdinaryCandidateDossierRejection
+)
+
+
+def _is_registered_nonblocking_diagnostic(
+    residual: FiOrdinaryCandidateResidual,
+) -> bool:
+    return (
+        type(residual) is FiOrdinaryCandidateResidual
+        and not residual.blocking
+        and residual.code
+        in {
+            "FI_ORDINARY_A3B_SOURCE_NONCLAIM",
+            "FI_ORDINARY_A3B_STAGE_FINDING",
+        }
+        and bool(residual.subject_id)
+    )
+
+
+def _registered_source_nonclaim_owner_shape(
+    source_population: FiHistoricalSourcePopulationQualification,
+) -> bool:
+    """Require the fixed A2 owner set, not merely an allowlisted subset."""
+
+    owners = (
+        source_population.residuals,
+        *(bundle.residuals for bundle in source_population.bundles),
+    )
+    expected_owner = tuple(
+        sorted(
+            (
+                (code.value, FI_2026_87_SOURCE_RULE_ID, False)
+                for code in FI_ORDINARY_A3B_ALLOWED_SOURCE_RESIDUAL_CODES
+            )
+        )
+    )
+    return all(
+        tuple(
+            sorted(
+                (residual.code.value, residual.subject, residual.blocking)
+                for residual in residuals
+            )
+        )
+        == expected_owner
+        for residuals in owners
+    )
+
+
+def _registered_source_nonclaim_diagnostic_ids(
+    source_population: FiHistoricalSourcePopulationQualification,
+) -> tuple[str, ...]:
+    owners = (
+        ("population", source_population.residuals),
+        *(
+            ("bundle", bundle.residuals)
+            for bundle in source_population.bundles
+        ),
+    )
+    return tuple(
+        sorted(
+            _residual(
+                "FI_ORDINARY_A3B_SOURCE_NONCLAIM",
+                upstream.subject,
+                f"A2 source {owner} nonclaim is retained without entering "
+                "the ordinary-member proposition under "
+                f"{FI_ORDINARY_A3B_REGISTERED_NONBLOCKING_RULE_ID}: "
+                f"{upstream.residual_id} ({upstream.code.value}): {upstream.detail}",
+                blocking=False,
+            ).residual_id
+            for owner, residuals in owners
+            for upstream in residuals
+        )
+    )
+
+
+def _registered_payload_finding_key(
+    finding: Finding,
+) -> _RegisteredPayloadFindingKey | None:
+    if (
+        type(finding) is not Finding
+        or finding.kind != FI_ORDINARY_A3B_ALLOWED_STAGE_FINDING_KIND
+        or finding.blocking
+        or finding.source_statute != FI_2026_87_AFFECTING_WORK_ID
+        or not isinstance(finding.detail, Mapping)
+    ):
+        return None
+    detail = finding.detail
+    nested = detail.get("detail")
+    reasons = nested.get("reasons") if isinstance(nested, Mapping) else None
+    if not isinstance(reasons, (tuple, list)) or any(
+        type(reason) is not str for reason in reasons
+    ):
+        return None
+    if (
+        set(detail) != {
+            "kind",
+            "stage",
+            "detail",
+            "source_statute",
+            "target_unit_kind",
+            "target_norm",
+            "target_chapter",
+        }
+        or not isinstance(nested, Mapping)
+        or set(nested)
+        != {"payload_completeness_kind", "reasons", "tail_policy"}
+        or detail.get("kind") != FI_ORDINARY_A3B_ALLOWED_STAGE_FINDING_KIND
+        or finding.stage != "_elaborate_group"
+        or finding.role != "observation"
+        or detail.get("stage") != "group_payload_normalization"
+        or detail.get("target_unit_kind") != "section"
+        or type(detail.get("target_norm")) is not str
+        or nested.get("payload_completeness_kind") != "complete"
+        or type(nested.get("tail_policy")) is not str
+        or type(detail.get("target_chapter")) is not str
+    ):
+        return None
+    return _RegisteredPayloadFindingKey(
+        target_norm=detail["target_norm"],
+        reasons=tuple(reasons),
+        tail_policy=nested["tail_policy"],
+        target_chapter=detail["target_chapter"],
+    )
+
+
+def _registered_payload_diagnostic_ids() -> tuple[str, ...]:
+    result: list[str] = []
+    for key in FI_ORDINARY_A3B_EXPECTED_PAYLOAD_FINDING_KEYS:
+        finding_detail = {
+            "kind": FI_ORDINARY_A3B_ALLOWED_STAGE_FINDING_KIND,
+            "stage": "group_payload_normalization",
+            "detail": {
+                "payload_completeness_kind": "complete",
+                "reasons": key.reasons,
+                "tail_policy": key.tail_policy,
+            },
+            "source_statute": FI_2026_87_AFFECTING_WORK_ID,
+            "target_unit_kind": "section",
+            "target_norm": key.target_norm,
+            "target_chapter": key.target_chapter,
+        }
+        result.append(
+            _residual(
+                "FI_ORDINARY_A3B_STAGE_FINDING",
+                FI_2026_87_AFFECTING_WORK_ID,
+                _bounded_json_detail(
+                    "upstream canonical stage finding",
+                    {
+                        "kind": FI_ORDINARY_A3B_ALLOWED_STAGE_FINDING_KIND,
+                        "role": "observation",
+                        "stage": "_elaborate_group",
+                        "source_statute": FI_2026_87_AFFECTING_WORK_ID,
+                        "blocking": False,
+                        "detail": finding_detail,
+                    },
+                ),
+                blocking=False,
+            ).residual_id
+        )
+    return tuple(sorted(result))
+
+
+def _registered_source_nonblocking_residuals_only(
+    source_population: FiHistoricalSourcePopulationQualification,
+) -> bool:
+    source_residuals = source_population.residuals
+    bundle_residuals = tuple(
+        residual
+        for bundle in source_population.bundles
+        for residual in bundle.residuals
+    )
+    return all(
+        not residual.blocking
+        and residual.code in FI_ORDINARY_A3B_ALLOWED_SOURCE_RESIDUAL_CODES
+        for residual in (*source_residuals, *bundle_residuals)
+    )
+
+
+def _residual(
+    code: str,
+    subject_id: str,
+    detail: str,
+    *,
+    blocking: bool = True,
+) -> FiOrdinaryCandidateResidual:
+    return FiOrdinaryCandidateResidual(
+        code=code,
+        subject_id=subject_id,
+        detail=detail,
+        blocking=blocking,
+    )
 
 
 def _population_unit_id(unit_kind: str, subject_id: str) -> str:
@@ -1765,11 +2135,14 @@ def _outer_population_root(
     outer_missing_unit_count: int,
     residuals: tuple[FiOrdinaryCandidateResidual, ...],
     canonical_evidence: EvidenceBundle,
+    nonblocking_diagnostics: tuple[FiOrdinaryCandidateResidual, ...] = (),
+    registered_policy_id: str = FI_ORDINARY_A3A_POLICY_ID,
 ) -> str:
     return content_address(
         "fi_ordinary_outer_population",
         {
             "rule_id": FI_ORDINARY_CANDIDATE_RULE_ID,
+            "registered_policy_id": registered_policy_id,
             "source_population_id": source_population_id,
             "source_artifact_hash": source_artifact_hash,
             "source_members": [item.to_canonical_dict() for item in source_members],
@@ -1790,6 +2163,13 @@ def _outer_population_root(
             "residuals": [
                 item.to_canonical_dict()
                 for item in sorted(residuals, key=lambda item: item.residual_id)
+            ],
+            "nonblocking_diagnostics": [
+                item.to_canonical_dict()
+                for item in sorted(
+                    nonblocking_diagnostics,
+                    key=lambda item: item.residual_id,
+                )
             ],
             "canonical_evidence": _evidence_bundle_projection(canonical_evidence),
             "accepted_units": [
@@ -1945,6 +2325,7 @@ def _source_members(
     *,
     source_artifact_hash: str,
     amendment_id: str,
+    allow_registered_shared_span: bool = False,
 ) -> _SourceMemberBuild:
     residuals: list[FiOrdinaryCandidateResidual] = []
     if type(parse_result) is not ClauseParseResult:
@@ -2121,9 +2502,31 @@ def _source_members(
     if residuals:
         return _SourceMemberBuild(tuple(members), None, tuple(residuals))
     spans = [item.source_span for item in members]
-    if spans != sorted(spans) or any(
-        earlier[1] > later[0]
-        for earlier, later in zip(spans, spans[1:], strict=False)
+    shared_span_shape = (
+        allow_registered_shared_span
+        and tuple(
+            _ExpectedOrdinarySourceMember(
+                action=item.action,
+                target_address=item.target_address,
+                target_special=item.target_special,
+                target_ordinals=item.target_ordinals,
+                target_root=item.target_root,
+                is_exception=item.is_exception,
+            )
+            for item in members
+        )
+        == _FI_2026_87_EXPECTED_SOURCE_MEMBERS
+        and len(set(spans)) == 1
+    )
+    if (
+        spans != sorted(spans)
+        or (
+            any(
+                earlier[1] > later[0]
+                for earlier, later in zip(spans, spans[1:], strict=False)
+            )
+            and not shared_span_shape
+        )
     ):
         residuals.append(
             _residual(
@@ -2409,9 +2812,11 @@ def _rejected_population_unit(
 
 def _retain_canonical_stage_diagnostics(
     residuals: list[FiOrdinaryCandidateResidual],
+    nonblocking_diagnostics: list[FiOrdinaryCandidateResidual],
     stage: StageResult[list[ResolvedOp]],
     *,
     stage_index: int,
+    allow_registered_nonblocking: bool = False,
 ) -> None:
     for upstream in stage.residuals:
         residuals.append(
@@ -2435,32 +2840,53 @@ def _retain_canonical_stage_diagnostics(
             )
         )
     for finding in stage.findings:
-        residuals.append(
-            _residual(
-                "FI_ORDINARY_CANONICAL_STAGE_FINDING",
-                finding.source_statute
-                or f"{FI_2026_87_AFFECTING_WORK_ID}:stage:{stage_index}",
-                _bounded_json_detail(
-                    "upstream canonical stage finding",
-                    {
-                        "kind": finding.kind,
-                        "role": finding.role,
-                        "stage": finding.stage,
-                        "source_statute": finding.source_statute,
-                        "blocking": finding.blocking,
-                        "detail": finding.detail,
-                    },
-                ),
-            )
+        detail = _bounded_json_detail(
+            "upstream canonical stage finding",
+            {
+                "kind": finding.kind,
+                "role": finding.role,
+                "stage": finding.stage,
+                "source_statute": finding.source_statute,
+                "blocking": finding.blocking,
+                "detail": finding.detail,
+            },
         )
+        subject_id = finding.source_statute or (
+            f"{FI_2026_87_AFFECTING_WORK_ID}:stage:{stage_index}"
+        )
+        if allow_registered_nonblocking and _is_registered_payload_completeness_finding(
+            finding
+        ):
+            nonblocking_diagnostics.append(
+                _residual(
+                    "FI_ORDINARY_A3B_STAGE_FINDING",
+                    subject_id,
+                    detail,
+                    blocking=False,
+                )
+            )
+        else:
+            residuals.append(
+                _residual(
+                    "FI_ORDINARY_CANONICAL_STAGE_FINDING",
+                    subject_id,
+                    detail,
+                )
+            )
 
 
-def build_fi_2026_87_ordinary_candidate_dossier(
+def _is_registered_payload_completeness_finding(finding: Finding) -> bool:
+    key = _registered_payload_finding_key(finding)
+    return key in FI_ORDINARY_A3B_EXPECTED_PAYLOAD_FINDING_KEYS
+
+
+def _build_fi_2026_87_ordinary_candidate_dossier(
     parse_result: ClauseParseResult,
     canonical_stages: tuple[StageResult[list[ResolvedOp]], ...],
     *,
     source_population: FiHistoricalSourcePopulationQualification,
     source_artifact_hash: str,
+    allow_registered_nonblocking: bool = False,
 ) -> FiOrdinaryCandidateDossier:
     """Build the complete fixed two-member ordinary candidate dossier."""
 
@@ -2472,14 +2898,21 @@ def build_fi_2026_87_ordinary_candidate_dossier(
         raise TypeError("source_population must be the exact A2 qualification")
     if not is_content_hash(source_artifact_hash):
         raise ValueError("source_artifact_hash must be a content hash")
+    registered_policy_id = (
+        FI_ORDINARY_A3B_POLICY_ID
+        if allow_registered_nonblocking
+        else FI_ORDINARY_A3A_POLICY_ID
+    )
     source_build = _source_members(
         parse_result,
         source_artifact_hash=source_artifact_hash,
         amendment_id=FI_2026_87_AFFECTING_WORK_ID,
+        allow_registered_shared_span=allow_registered_nonblocking,
     )
     source_members = source_build.source_members
     group_context = source_build.group_context
     residuals = list(source_build.residuals)
+    nonblocking_diagnostics: list[FiOrdinaryCandidateResidual] = []
     residual_source_units = _residual_source_observation_units(parse_result)
     if (
         source_population.profile_rule_id != FI_2026_87_SOURCE_RULE_ID
@@ -2502,26 +2935,73 @@ def build_fi_2026_87_ordinary_candidate_dossier(
             )
         )
     for upstream in source_population.residuals:
-        residuals.append(
-            _residual(
-                "FI_ORDINARY_SOURCE_POPULATION_RESIDUAL",
-                upstream.subject,
-                "A2 source population residual is retained and blocks ordinary "
-                f"candidate qualification: {upstream.residual_id} "
-                f"({upstream.code.value}): {upstream.detail}",
+        if (
+            allow_registered_nonblocking
+            and not upstream.blocking
+            and upstream.code in FI_ORDINARY_A3B_ALLOWED_SOURCE_RESIDUAL_CODES
+        ):
+            nonblocking_diagnostics.append(
+                _residual(
+                    "FI_ORDINARY_A3B_SOURCE_NONCLAIM",
+                    upstream.subject,
+                    "A2 source population nonclaim is retained without entering "
+                    "the ordinary-member proposition under "
+                    f"{FI_ORDINARY_A3B_REGISTERED_NONBLOCKING_RULE_ID}: "
+                    f"{upstream.residual_id} "
+                    f"({upstream.code.value}): {upstream.detail}",
+                    blocking=False,
+                )
             )
-        )
-    for bundle in source_population.bundles:
-        for upstream in bundle.residuals:
+        else:
             residuals.append(
                 _residual(
-                    "FI_ORDINARY_SOURCE_BUNDLE_RESIDUAL",
+                    "FI_ORDINARY_SOURCE_POPULATION_RESIDUAL",
                     upstream.subject,
-                    "A2 source bundle residual is retained and blocks ordinary "
+                    "A2 source population residual is retained and blocks ordinary "
                     f"candidate qualification: {upstream.residual_id} "
                     f"({upstream.code.value}): {upstream.detail}",
                 )
             )
+    for bundle in source_population.bundles:
+        for upstream in bundle.residuals:
+            if (
+                allow_registered_nonblocking
+                and not upstream.blocking
+                and upstream.code in FI_ORDINARY_A3B_ALLOWED_SOURCE_RESIDUAL_CODES
+            ):
+                nonblocking_diagnostics.append(
+                    _residual(
+                        "FI_ORDINARY_A3B_SOURCE_NONCLAIM",
+                        upstream.subject,
+                        "A2 source bundle nonclaim is retained without entering "
+                        "the ordinary-member proposition under "
+                        f"{FI_ORDINARY_A3B_REGISTERED_NONBLOCKING_RULE_ID}: "
+                        f"{upstream.residual_id} "
+                        f"({upstream.code.value}): {upstream.detail}",
+                        blocking=False,
+                    )
+                )
+            else:
+                residuals.append(
+                    _residual(
+                        "FI_ORDINARY_SOURCE_BUNDLE_RESIDUAL",
+                        upstream.subject,
+                        "A2 source bundle residual is retained and blocks ordinary "
+                        f"candidate qualification: {upstream.residual_id} "
+                        f"({upstream.code.value}): {upstream.detail}",
+                    )
+                )
+    if allow_registered_nonblocking and not _registered_source_nonclaim_owner_shape(
+        source_population
+    ):
+        residuals.append(
+            _residual(
+                "FI_ORDINARY_A3B_SOURCE_NONCLAIM_SET_MISMATCH",
+                source_population.population_id,
+                "the fixed A3b policy requires exactly one nonblocking currentness "
+                "and correction nonclaim from the population and every source bundle",
+            )
+        )
     affecting_witness_hashes = {
         observation.raw_witness_hash
         for bundle in source_population.bundles
@@ -2574,8 +3054,10 @@ def build_fi_2026_87_ordinary_candidate_dossier(
         for stage_index, stage in canonical_stage_items:
             _retain_canonical_stage_diagnostics(
                 residuals,
+                nonblocking_diagnostics,
                 stage,
                 stage_index=stage_index,
+                allow_registered_nonblocking=allow_registered_nonblocking,
             )
     else:
         stage = canonical_stages[0]
@@ -2586,8 +3068,10 @@ def build_fi_2026_87_ordinary_candidate_dossier(
         else:
             _retain_canonical_stage_diagnostics(
                 residuals,
+                nonblocking_diagnostics,
                 stage,
                 stage_index=0,
+                allow_registered_nonblocking=allow_registered_nonblocking,
             )
         if type(stage) is StageResult and stage.coverage.unit != "candidate_ops":
             residuals.append(
@@ -2598,10 +3082,58 @@ def build_fi_2026_87_ordinary_candidate_dossier(
                     f"coverage unit, received {stage.coverage.unit!r}",
                 )
             )
+        unexpected_stage_findings = (
+            tuple(stage.findings)
+            if type(stage) is StageResult
+            else ()
+        )
+        if allow_registered_nonblocking and type(stage) is StageResult:
+            unexpected_stage_findings = tuple(
+                finding
+                for finding in unexpected_stage_findings
+                if not _is_registered_payload_completeness_finding(finding)
+            )
+            registered_stage_keys = tuple(
+                sorted(
+                    (
+                        key
+                        for key in (
+                            _registered_payload_finding_key(finding)
+                            for finding in stage.findings
+                        )
+                        if key is not None
+                    ),
+                    key=_registered_payload_finding_sort_key,
+                )
+            )
+            if (
+                registered_stage_keys
+                != tuple(
+                    sorted(
+                        FI_ORDINARY_A3B_EXPECTED_PAYLOAD_FINDING_KEYS,
+                        key=_registered_payload_finding_sort_key,
+                    )
+                )
+            ):
+                residuals.append(
+                    _residual(
+                        "FI_ORDINARY_A3B_STAGE_FINDING_SET_MISMATCH",
+                        FI_2026_87_AFFECTING_WORK_ID,
+                        "the fixed A3b policy requires exactly one complete "
+                        "payload finding for section 3 and section 4",
+                    )
+                )
+        elif allow_registered_nonblocking:
+            residuals.append(
+                _residual(
+                    "FI_ORDINARY_A3B_STAGE_FINDING_SET_MISMATCH",
+                    FI_2026_87_AFFECTING_WORK_ID,
+                    "the fixed A3b policy requires one typed canonical StageResult",
+                )
+            )
         if type(stage) is StageResult and (
             stage.residuals
             or stage.has_blocking_residual
-            or stage.findings
             or stage.coverage.unit != "candidate_ops"
             or not stage.coverage.is_partition()
             or stage.coverage.total != len(stage.value)
@@ -2610,7 +3142,7 @@ def build_fi_2026_87_ordinary_candidate_dossier(
             or stage.coverage.residual
             or stage.coverage.violation
             or not stage.authority.is_neutral
-            or any(finding.blocking for finding in stage.findings)
+            or unexpected_stage_findings
         ):
             residuals.append(
                 _residual(
@@ -3024,6 +3556,8 @@ def build_fi_2026_87_ordinary_candidate_dossier(
         outer_missing_unit_count=outer_missing_unit_count,
         residuals=tuple(residuals),
         canonical_evidence=canonical_evidence,
+        nonblocking_diagnostics=tuple(nonblocking_diagnostics),
+        registered_policy_id=registered_policy_id,
     )
 
     # A singleton candidate is a promotable-looking object even though A3 is
@@ -3083,6 +3617,8 @@ def build_fi_2026_87_ordinary_candidate_dossier(
             outer_missing_unit_count=outer_missing_unit_count,
             residuals=tuple(residuals),
             canonical_evidence=canonical_evidence,
+            nonblocking_diagnostics=tuple(nonblocking_diagnostics),
+            registered_policy_id=registered_policy_id,
         )
 
     return FiOrdinaryCandidateDossier(
@@ -3099,6 +3635,55 @@ def build_fi_2026_87_ordinary_candidate_dossier(
         canonical_evidence=canonical_evidence,
         group_context=group_context,
         residuals=tuple(residuals),
+        nonblocking_diagnostics=tuple(nonblocking_diagnostics),
+        registered_policy_id=registered_policy_id,
+    )
+
+
+def build_fi_2026_87_ordinary_candidate_dossier(
+    parse_result: ClauseParseResult,
+    canonical_stages: tuple[StageResult[list[ResolvedOp]], ...],
+    *,
+    source_population: FiHistoricalSourcePopulationQualification,
+    source_artifact_hash: str,
+) -> FiOrdinaryCandidateDossier:
+    """Build the strict A3a banked dossier.
+
+    The strict scaffold deliberately stops on every upstream residual/finding;
+    only the named production wrapper below may use the registered A3b
+    nonclaim policy.
+    """
+
+    return _build_fi_2026_87_ordinary_candidate_dossier(
+        parse_result,
+        canonical_stages,
+        source_population=source_population,
+        source_artifact_hash=source_artifact_hash,
+        allow_registered_nonblocking=False,
+    )
+
+
+def _build_fi_2026_87_ordinary_candidate_dossier_production(
+    parse_result: ClauseParseResult,
+    canonical_stages: tuple[StageResult[list[ResolvedOp]], ...],
+    *,
+    source_population: FiHistoricalSourcePopulationQualification,
+    source_artifact_hash: str,
+) -> FiOrdinaryCandidateDossier:
+    """Build the fixed A3b production observation dossier.
+
+    This is not a caller-selected semantic mode: the wrapper is the sole
+    registered owner of the exact 2026/87 production-policy exceptions (two
+    explicit source-history nonclaims, two complete payload findings, and the
+    parser's shared source span).
+    """
+
+    return _build_fi_2026_87_ordinary_candidate_dossier(
+        parse_result,
+        canonical_stages,
+        source_population=source_population,
+        source_artifact_hash=source_artifact_hash,
+        allow_registered_nonblocking=True,
     )
 
 
@@ -3106,7 +3691,10 @@ __all__ = [
     "FI_ORDINARY_CANDIDATE_FORBIDDEN_SHORTCUTS",
     "FI_ORDINARY_CANDIDATE_GENERATOR_RULE_ID",
     "FI_ORDINARY_CANDIDATE_RULE_ID",
+    "FI_ORDINARY_A3B_REJECTION_RULE_ID",
     "FiOrdinaryCandidateDossier",
+    "FiOrdinaryCandidateDossierRejection",
+    "FiOrdinaryCandidateDossierResult",
     "FiOrdinaryCandidateMember",
     "FiOrdinaryCandidateResidual",
     "FiOrdinaryCanonicalMember",

@@ -12,6 +12,9 @@ if TYPE_CHECKING:
     from lawvm.finland.ops import ResolvedOp
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossierResult,
+    )
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalCommitResult,
         FiPilotMainFoldPublicationResult,
@@ -188,6 +191,7 @@ class ReplaySignalBuffers:
     source_group_binding_results: list[
         "StageResult[tuple[FiSourceGroupBinding, ...]]"
     ]
+    ordinary_candidate_dossiers: list["FiOrdinaryCandidateDossierResult"]
     source_witness_projections: list["FiSourceWitnessProjection"]
     pilot_local_transition_commits: list["FiPilotLocalCommitResult"]
     pilot_main_fold_publications: list["FiPilotMainFoldPublicationResult"]
@@ -215,6 +219,7 @@ class ReplaySignalBuffers:
             restructure_plans=[],
             canonical_op_stages=[],
             source_group_binding_results=[],
+            ordinary_candidate_dossiers=[],
             source_witness_projections=[],
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],
@@ -287,6 +292,7 @@ class ReplaySignalBuffers:
             # assembly, so this buffer must never alias a caller-owned sink.
             canonical_op_stages=[],
             source_group_binding_results=[],
+            ordinary_candidate_dossiers=[],
             source_witness_projections=(
                 source_witness_projections_out
                 if source_witness_projections_out is not None
@@ -318,6 +324,9 @@ class ReplaySignalBuffers:
         source_group_binding_results_out: Optional[
             List["StageResult[tuple[FiSourceGroupBinding, ...]]"]
         ] = None,
+        ordinary_candidate_dossiers_out: Optional[
+            List["FiOrdinaryCandidateDossierResult"]
+        ] = None,
         promotion_apply_occurrences_out: Optional[
             List["FiPromotionApplyOccurrence"]
         ] = None,
@@ -341,6 +350,11 @@ class ReplaySignalBuffers:
             restructure_plans_out=self.restructure_plans,
             canonical_op_stages_out=self.canonical_op_stages,
             source_group_binding_results_out=source_group_binding_results_out,
+            ordinary_candidate_dossiers_out=(
+                ordinary_candidate_dossiers_out
+                if ordinary_candidate_dossiers_out is not None
+                else None
+            ),
             source_witness_projections_out=self.source_witness_projections,
             pilot_local_transition_commits_out=(
                 pilot_local_transition_commits_out
@@ -972,6 +986,7 @@ def execute_replay_plan(
     signal_buffers: Optional[ReplaySignalBuffers] = None,
     pilot_evidence_inputs: Optional["FiPilotReplayEvidenceInputs"] = None,
     capture_source_group_bindings: bool = False,
+    capture_ordinary_candidate_dossiers: bool = False,
 ) -> ReplayState:
     """Execute the replay fold for a prepared plan."""
     state = plan.initial_state
@@ -1235,6 +1250,11 @@ def execute_replay_plan(
                 source_group_binding_results_out=(
                     signals.source_group_binding_results
                     if capture_source_group_bindings
+                    else None
+                ),
+                ordinary_candidate_dossiers_out=(
+                    signals.ordinary_candidate_dossiers
+                    if capture_ordinary_candidate_dossiers
                     else None
                 ),
                 promotion_apply_occurrences_out=(

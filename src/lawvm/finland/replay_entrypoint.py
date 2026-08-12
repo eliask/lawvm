@@ -138,6 +138,9 @@ def replay_xml(
     source_group_binding_results_out = (
         replay_call.source_group_binding_results_out
     )
+    ordinary_candidate_dossiers_out = (
+        replay_call.ordinary_candidate_dossiers_out
+    )
     promotion_apply_occurrences_out = (
         replay_call.promotion_apply_occurrences_out
     )
@@ -150,6 +153,8 @@ def replay_xml(
         )
 
     verbose_token = _set_replay_verbose(not quiet)
+    ordinary_candidate_dossiers_exported = False
+    signals = ReplaySignalBuffers.empty()
     try:
         from lawvm.finland.corrigendum import extract_inline_corrections as _extract_inline_corr
         from lawvm.finland.process_pipeline import process_muutoslaki
@@ -266,6 +271,9 @@ def replay_xml(
             pilot_evidence_inputs=pilot_execution_inputs,
             capture_source_group_bindings=(
                 source_group_binding_results_out is not None
+            ),
+            capture_ordinary_candidate_dossiers=(
+                ordinary_candidate_dossiers_out is not None
             ),
         )
         if temporal_events_out is not None:
@@ -464,8 +472,25 @@ def replay_xml(
             source_group_binding_results_out.extend(
                 signals.source_group_binding_results
             )
+        if ordinary_candidate_dossiers_out is not None:
+            ordinary_candidate_dossiers_out.extend(
+                signals.ordinary_candidate_dossiers
+            )
+            ordinary_candidate_dossiers_exported = True
         return result
     finally:
+        # A requested evidence sink must also observe a typed pre-builder
+        # rejection if the process raises after appending it (for example a
+        # staged-source identity failure).  This export is evidence-only and
+        # does not turn a partial replay into a successful result.
+        if (
+            ordinary_candidate_dossiers_out is not None
+            and not ordinary_candidate_dossiers_exported
+            and signals.ordinary_candidate_dossiers
+        ):
+            ordinary_candidate_dossiers_out.extend(
+                signals.ordinary_candidate_dossiers
+            )
         # Scope indexes and metadata helpers are replay-local optimizations.
         # Their values can retain an entire immutable IR/source root, so the
         # one-statute replay boundary must release them before a long-running

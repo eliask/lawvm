@@ -15,6 +15,9 @@ if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossierResult,
+    )
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.pilot_authorization_assessment import (
         FiPilotAuthorizationAssessmentResult,
@@ -179,6 +182,12 @@ class ProcessAmendmentSinks:
     # this sink; it preserves the typed value/residual account for callers.
     source_group_binding_results_out: Optional[
         List["StageResult[tuple[FiSourceGroupBinding, ...]]"]
+    ] = None
+    # Evidence-only A3b sink for the exact 2026/87 ordinary-candidate dossier.
+    # The process/replay fold never reads this carrier and it grants no
+    # resolver, occurrence, or mutation authority.
+    ordinary_candidate_dossiers_out: Optional[
+        List["FiOrdinaryCandidateDossierResult"]
     ] = None
     # Evidence-only source-root projection from the real staged acquisition.
     # This is not consumed by replay or promotion admission.

@@ -32,6 +32,9 @@ if TYPE_CHECKING:
     from lawvm.finland.ops import FailedOp, ResolvedOp
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossierResult,
+    )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
     )
@@ -108,6 +111,11 @@ class ReplayXmlSinks:
     source_group_binding_results_out: Optional[
         list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
     ] = None
+    # Evidence-only A3b dossier sink. It is never consumed as replay input or
+    # interpreted as a resolver/apply authorization.
+    ordinary_candidate_dossiers_out: Optional[
+        list["FiOrdinaryCandidateDossierResult"]
+    ] = None
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
     ] = None
@@ -159,6 +167,9 @@ class ResolvedReplayXmlCall:
     ]
     source_group_binding_results_out: Optional[
         list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
+    ]
+    ordinary_candidate_dossiers_out: Optional[
+        list["FiOrdinaryCandidateDossierResult"]
     ]
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
@@ -230,6 +241,7 @@ def _call_replay_xml_unsuppressed(
         or sinks.pilot_timeline_pit_inclusions_out is not None
         or sinks.canonical_op_stages_out is not None
         or sinks.source_group_binding_results_out is not None
+        or sinks.ordinary_candidate_dossiers_out is not None
         or sinks.source_witness_projections_out is not None
         or sinks.promotion_apply_occurrences_out is not None
     ):
@@ -329,6 +341,7 @@ def resolve_replay_xml_request(
         source_group_binding_results_out=(
             sinks.source_group_binding_results_out
         ),
+        ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
         source_witness_projections_out=sinks.source_witness_projections_out,
         promotion_apply_occurrences_out=sinks.promotion_apply_occurrences_out,
         pilot_timeline_pit_inclusions_out=(

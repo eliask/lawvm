@@ -19,6 +19,9 @@ if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossierResult,
+    )
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.pilot_candidate_account import FiPilotCandidateAccountResult
     from lawvm.finland.pilot_candidate_population_qualification import (
@@ -114,6 +117,9 @@ class ResolvedProcessAmendmentCall:
     source_group_binding_results_out: Optional[
         list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
     ]
+    ordinary_candidate_dossiers_out: Optional[
+        list["FiOrdinaryCandidateDossierResult"]
+    ]
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
     ]
@@ -204,6 +210,7 @@ def resolve_process_amendment_call(
         source_group_binding_results_out=(
             sinks.source_group_binding_results_out
         ),
+        ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
         source_witness_projections_out=sinks.source_witness_projections_out,
         pilot_occurrence_scopes_out=sinks.pilot_occurrence_scopes_out,
         pilot_target_cue_accounts_out=sinks.pilot_target_cue_accounts_out,

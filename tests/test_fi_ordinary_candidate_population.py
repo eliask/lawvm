@@ -35,6 +35,7 @@ from lawvm.finland.ordinary_candidate_population import (
     FI_ORDINARY_CANDIDATE_FORBIDDEN_SHORTCUTS,
     FI_ORDINARY_UNBOUND_RESOLVER_RULE_ID,
     build_fi_2026_87_ordinary_candidate_dossier,
+    _build_fi_2026_87_ordinary_candidate_dossier_production,
 )
 from lawvm.finland.source_group_binding import bind_fi_source_groups_to_canonical_stage
 
@@ -190,6 +191,42 @@ def _population(rops: tuple[ResolvedOp, ...]):
     )
 
 
+def _production_population(rops: tuple[ResolvedOp, ...]):
+    operations = tuple(cast(LegalOperation, rop.op.lo) for rop in rops)
+    return build_fi_2026_87_source_history_population(
+        affecting_bytes=_SOURCE_BYTES,
+        affected_bytes=b"2023/127 enacted statute",
+        operations=operations,
+        affecting_locator="finlex://sd/2026/87/fin/main.xml",
+        affected_locator="finlex://sd/2023/127/fin/main.xml",
+        affecting_fetched_at="2026-08-12T00:00:00Z",
+        affected_fetched_at="2026-08-12T00:00:00Z",
+    )
+
+
+def _payload_finding(target_norm: str) -> Finding:
+    return Finding(
+        kind="ELAB.PAYLOAD_COMPLETENESS",
+        role="observation",
+        stage="_elaborate_group",
+        detail={
+            "kind": "ELAB.PAYLOAD_COMPLETENESS",
+            "stage": "group_payload_normalization",
+            "detail": {
+                "payload_completeness_kind": "complete",
+                "reasons": ("no_sparse_or_fragmentary_signals",),
+                "tail_policy": "replace_if_target_scope_requires",
+            },
+            "source_statute": _AMENDMENT_ID,
+            "target_unit_kind": "section",
+            "target_norm": target_norm,
+            "target_chapter": "",
+        },
+        source_statute=_AMENDMENT_ID,
+        blocking=False,
+    )
+
+
 def _stage(*rops: ResolvedOp) -> StageResult[list[ResolvedOp]]:
     return StageResult(
         value=list(rops),
@@ -257,6 +294,85 @@ def test_two_member_dossier_is_complete_evidence_only_and_non_atomic() -> None:
         "canonical_list_position",
         "execution_authorization",
     }
+
+
+def test_a3b_production_policy_requires_exact_payload_finding_pair() -> None:
+    op_3 = _with_anchor(_resolved("3", (0, 2), "op_0"))
+    op_4 = _with_anchor(_resolved("4", (2, 4), "op_1"))
+    population = _production_population((op_3, op_4))
+    stage = replace(
+        _stage(op_3, op_4),
+        findings=(_payload_finding("3"), _payload_finding("4")),
+    )
+
+    positive = _build_fi_2026_87_ordinary_candidate_dossier_production(
+        _parse(),
+        (stage,),
+        source_population=population,
+        source_artifact_hash=_SOURCE_ARTIFACT_HASH,
+    )
+    assert positive.valid
+
+    extra_detail = dict(_payload_finding("3").detail)
+    extra_detail["unexpected_producer_field"] = "must not be admitted"
+    extra_field = replace(_payload_finding("3"), detail=extra_detail)
+
+    for findings in (
+        (_payload_finding("3"),),
+        (_payload_finding("3"), _payload_finding("3")),
+        (),
+        (extra_field, _payload_finding("4")),
+    ):
+        dossier = _build_fi_2026_87_ordinary_candidate_dossier_production(
+            _parse(),
+            (replace(stage, findings=findings),),
+            source_population=population,
+            source_artifact_hash=_SOURCE_ARTIFACT_HASH,
+        )
+        assert not dossier.valid
+        assert any(
+            residual.code == "FI_ORDINARY_A3B_STAGE_FINDING_SET_MISMATCH"
+            for residual in dossier.residuals
+        )
+
+
+def test_a3b_production_policy_requires_each_a2_nonclaim_owner() -> None:
+    op_3 = _with_anchor(_resolved("3", (0, 2), "op_0"))
+    op_4 = _with_anchor(_resolved("4", (2, 4), "op_1"))
+    population = _production_population((op_3, op_4))
+    stage = replace(
+        _stage(op_3, op_4),
+        findings=(_payload_finding("3"), _payload_finding("4")),
+    )
+
+    variants = (
+        replace(population, residuals=()),
+        replace(
+            population,
+            bundles=tuple(
+                replace(bundle, residuals=()) for bundle in population.bundles
+            ),
+        ),
+        replace(
+            population,
+            residuals=(),
+            bundles=tuple(
+                replace(bundle, residuals=()) for bundle in population.bundles
+            ),
+        ),
+    )
+    for variant in variants:
+        dossier = _build_fi_2026_87_ordinary_candidate_dossier_production(
+            _parse(),
+            (stage,),
+            source_population=variant,
+            source_artifact_hash=_SOURCE_ARTIFACT_HASH,
+        )
+        assert not dossier.valid
+        assert any(
+            residual.code == "FI_ORDINARY_A3B_SOURCE_NONCLAIM_SET_MISMATCH"
+            for residual in dossier.residuals
+        )
 
 
 def test_canonical_stage_order_does_not_change_dossier_identity() -> None:
