@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import re
 import sys
 from contextlib import redirect_stdout
@@ -74,6 +75,38 @@ def _decade(year: int) -> str:
 # ---------------------------------------------------------------------------
 # Per-section result
 # ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class DriftFailure:
+    """Bounded witness for a failed statute-level drift analysis."""
+
+    statute_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_drift_statute_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "statute_id": self.statute_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class DriftCorpusResult:
+    """Corpus drift rows plus every statute-level failure."""
+
+    results: tuple[SectionResult, ...]
+    failures: tuple[DriftFailure, ...] = ()
 
 @dataclass
 class SectionResult:
@@ -180,19 +213,29 @@ def _analyse_statute(
 def _run_corpus(
     store: CaptureStore,
     verbose: bool = False,
-) -> list[SectionResult]:
+) -> DriftCorpusResult:
     """Run drift analysis across all statutes in the capture DB."""
     touched_by_sid = _load_touched_labels(store)
     cs = get_corpus_store()
     all_results: list[SectionResult] = []
+    failures: list[DriftFailure] = []
     statutes = store.statutes()
     for i, sid in enumerate(statutes, 1):
         touched = touched_by_sid.get(sid, set())
         try:
             results = _analyse_statute(sid, touched, cs)
         except Exception as exc:
+            failure = DriftFailure(
+                statute_id=sid,
+                stage="corpus_statute",
+                detail=f"{type(exc).__name__}: {exc}",
+            )
+            failures.append(failure)
             if verbose:
-                print(f"  [{i}/{len(statutes)}] {sid}: SKIPPED ({exc})", file=sys.stderr)
+                print(
+                    f"  [{i}/{len(statutes)}] {sid}: SKIPPED ({failure.detail})",
+                    file=sys.stderr,
+                )
             continue
         if verbose:
             n_drift = sum(1 for r in results if r.drift_candidate)
@@ -203,7 +246,7 @@ def _run_corpus(
                 file=sys.stderr,
             )
         all_results.extend(results)
-    return all_results
+    return DriftCorpusResult(results=tuple(all_results), failures=tuple(failures))
 
 
 def _print_corpus_summary(
@@ -341,7 +384,13 @@ def _run_single(
     try:
         results = _analyse_statute(sid, touched, cs)
     except Exception as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        failure = DriftFailure(
+            statute_id=sid,
+            stage="single_statute",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_drift_single_statute_failed",
+        )
+        print(json.dumps(failure.to_dict(), ensure_ascii=False), file=sys.stderr)
         sys.exit(1)
 
     if not results:
@@ -425,7 +474,15 @@ def main(args: Any) -> None:
         sys.exit(1)
 
     print(f"Running corpus drift analysis ({CAPTURE_DB}) ...", file=sys.stderr)
-    all_results = _run_corpus(store, verbose=verbose)
+    corpus = _run_corpus(store, verbose=verbose)
+    all_results = list(corpus.results)
+    if corpus.failures:
+        print(
+            f"Statute failures retained: {len(corpus.failures)}",
+            file=sys.stderr,
+        )
+        for failure in corpus.failures:
+            print(json.dumps(failure.to_dict(), ensure_ascii=False), file=sys.stderr)
 
     if not all_results:
         print("No sections analysed — is the capture DB empty?")
