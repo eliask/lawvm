@@ -64,6 +64,70 @@ def _load_baseline() -> dict[str, Any]:
 
 
 class TestFailLoudRatchet:
+    def test_repository_observation_scope_is_explicit_and_non_authorizing(self) -> None:
+        files = _INV.iter_scanned_files(_REPO_ROOT, scope="all")
+        assert "src/lawvm/tools/accepted_unit_audit.py" in files
+        assert files
+        assert all("/tests/" not in f"/{path}" for path in files)
+        state = _INV.scan_fail_loud_ratchet(_REPO_ROOT, scope="all")
+        assert state["scope"] == "all"
+        assert state["scanned_file_count"] == len(files)
+
+    def test_repository_scope_cannot_rewrite_scoped_baseline(self) -> None:
+        with pytest.raises(SystemExit) as excinfo:
+            _INV.main(
+                [
+                    "--ratchet",
+                    "failloud",
+                    "--scope",
+                    "all",
+                    "--update-baseline",
+                ]
+            )
+        assert excinfo.value.code == 2
+
+    def test_estonia_replay_source_pathology_handlers_are_explicitly_owned(self) -> None:
+        records = _INV.scan_file_fail_loud_sites(
+            "src/lawvm/estonia/replay.py",
+            (_REPO_ROOT / "src/lawvm/estonia/replay.py").read_text(
+                encoding="utf-8"
+            ),
+        )
+        assert len(records) == 8
+        assert sum(1 for record in records if record["waived"]) == 8
+        assert not any(record["counts"] for record in records)
+
+    def test_fi_anchor_manifest_named_projection_statuses_are_live(self) -> None:
+        source_path = _REPO_ROOT / "src/lawvm/tools/fi_anchor_manifest.py"
+        source = source_path.read_text(encoding="utf-8")
+        records = _INV.scan_file_fail_loud_sites(
+            "src/lawvm/tools/fi_anchor_manifest.py", source
+        )
+        for rule_id in (
+            "fi_anchor_manifest_cnf_projection_error",
+            "fi_anchor_manifest_plan_snapshot_error",
+            "fi_anchor_manifest_anchor_score_error",
+        ):
+            assert rule_id in source
+        assert len(records) == 9
+        assert sum(1 for record in records if record["waived"]) == 3
+
+    def test_build_and_freshness_typed_error_carriers_are_live(self) -> None:
+        expected = {
+            "src/lawvm/tools/build.py": 4,
+            "src/lawvm/tools/freshness.py": 5,
+            "src/lawvm/tools/parse_bench.py": 1,
+            "src/lawvm/tools/uk_bench.py": 7,
+            "src/lawvm/tools/bench.py": 7,
+            "src/lawvm/tools/evidence.py": 11,
+            "src/lawvm/tools/build_index_db.py": 5,
+        }
+        for rel_path, waived_count in expected.items():
+            source = (_REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            records = _INV.scan_file_fail_loud_sites(rel_path, source)
+            assert records
+            assert sum(1 for record in records if record["waived"]) == waived_count
+
     def test_no_new_silent_broad_except(self) -> None:
         baseline = _load_baseline()
         state = _INV.scan_fail_loud_ratchet(_REPO_ROOT)

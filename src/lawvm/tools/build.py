@@ -97,6 +97,7 @@ def _list_all_fi_statute_ids() -> List[str]:
     if archive is not None:
         try:
             archive.close()
+        # lawvm-failloud: archive cleanup is non-load-bearing and explicitly ignored.
         except Exception:
             pass
     return ids
@@ -280,6 +281,7 @@ async def _build_fi_timelines(
         async with sem:
             try:
                 return await _build_statute_graph_fi(sid), None
+            # lawvm-failloud: typed FI timeline skip_record preserves the failure.
             except Exception as exc:
                 print(f"\n  [skip] {sid}: {exc}", file=sys.stderr)
                 return None, {
@@ -459,6 +461,7 @@ async def _build_no(
                 n_ok += 1
                 if verbose and n_ok % 50 == 0:
                     print(f"  {n_ok} statutes parsed...", file=sys.stderr, end="\r")
+            # lawvm-failloud: typed Norway statute skip_record preserves the failure.
             except Exception as exc:
                 n_skip += 1
                 skipped_statutes.append(
@@ -486,6 +489,7 @@ async def _build_no(
                         if source_id not in bucket:
                             bucket.append(source_id)
                             n_amendment_links += 1
+                # lawvm-failloud: typed Norway amendment skip_record preserves the failure.
                 except Exception as exc:
                     skipped_amendments.append(
                         {

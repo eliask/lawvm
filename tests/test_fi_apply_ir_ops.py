@@ -9,6 +9,9 @@ from lawvm.finland.apply_ir_ops import (
     _strip_redundant_paragraph_label_prefixes_ir,
     _strip_standalone_subsection_item_prefixes_ir,
 )
+from lawvm.finland.source_normalization_kinds import (
+    EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
+)
 
 
 def test_strip_standalone_subsection_item_prefixes_uses_compiled_pattern(
@@ -60,6 +63,30 @@ def test_strip_standalone_subsection_item_prefixes_does_not_strip_lowercase() ->
     )
 
     assert _strip_standalone_subsection_item_prefixes_ir(node) is node
+
+
+def test_expression_payload_subsection_marker_is_source_body_text() -> None:
+    """A paired expression keeps its visible ordinal in the body payload."""
+
+    node = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        attrs={
+            "lawvm_source_positional_label": "1",
+            EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR: True,
+        },
+        children=(
+            IRNode(
+                kind=IRNodeKind.CONTENT,
+                text="1. En påhängsvagn skall kunna vända.",
+            ),
+        ),
+    )
+
+    preserved = _strip_standalone_subsection_item_prefixes_ir(node)
+
+    assert preserved is node
+    assert preserved.children[0].text.startswith("1. En")
 
 
 def test_strip_redundant_paragraph_label_prefixes_removes_duplicate_kohta_marker() -> None:

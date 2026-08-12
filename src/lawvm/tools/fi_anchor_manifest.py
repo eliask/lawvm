@@ -2,7 +2,7 @@
 touch-relation attribution engine (#183).
 
 This is the drift-robust metric successor described in
-``notes_internal/FABLE_CORRECTNESS_METRIC.md`` §3 / §5.4. It is ADDITIVE: it
+ §3 / §5.4. It is ADDITIVE: it
 never mutates the corpus, replay, or the existing bench scoring; the default
 bench modes stay byte-identical.
 
@@ -55,6 +55,14 @@ from lawvm.core.agreement_residual import (
 
 
 MANIFEST_SCHEMA = "lawvm.fi_anchor_manifest.v1"
+_CNF_PROJECTION_ERROR_RULE = "fi_anchor_manifest_cnf_projection_error"
+_PLAN_SNAPSHOT_ERROR_RULE = "fi_anchor_manifest_plan_snapshot_error"
+_ANCHOR_SCORE_ERROR_RULE = "fi_anchor_manifest_anchor_score_error"
+
+
+def _exception_witness(exc: Exception) -> str:
+    """Bound an exception to a stable diagnostic witness for projection rows."""
+    return f"{type(exc).__name__}:{str(exc)[:360]}"
 
 
 # ---------------------------------------------------------------------------
@@ -194,8 +202,12 @@ def build_statute_manifest(sid: str, *, corpus: Any = None) -> StatuteManifest:
                 cnf_map = _cnf_section_map(oracle_root)
                 cnf_hash = _cnf_hash_of_map(cnf_map)
                 n_sections = len(cnf_map)
+            # lawvm-failloud: Anchor.reason owns the named CNF projection failure.
             except Exception as exc:  # noqa: BLE001
-                reason = (reason + f"; cnf-error:{exc}").strip("; ")
+                reason = (
+                    reason
+                    + f"; {_CNF_PROJECTION_ERROR_RULE}:{_exception_witness(exc)}"
+                ).strip("; ")
         else:
             reason = (reason + "; no cached raw artifact").strip("; ")
         anchors.append(
@@ -922,8 +934,14 @@ def attribute_statute(sid: str, *, corpus: Any = None) -> StatuteAttribution:
         return StatuteAttribution(sid=sid, anchors=(), observations=(), status="ERROR:no-archive")
     try:
         plans = plan_snapshots(archive, sid)
+    # lawvm-failloud: named plan-snapshot status preserves the source failure.
     except Exception as exc:  # noqa: BLE001
-        return StatuteAttribution(sid=sid, anchors=(), observations=(), status=f"ERROR:{exc}")
+        return StatuteAttribution(
+            sid=sid,
+            anchors=(),
+            observations=(),
+            status=f"ERROR:{_PLAN_SNAPSHOT_ERROR_RULE}:{_exception_witness(exc)}",
+        )
 
     anchors: list[AnchorObservation] = []
     for plan in plans:
@@ -935,6 +953,7 @@ def attribute_statute(sid: str, *, corpus: Any = None) -> StatuteAttribution:
                 plan.as_of.isoformat() if plan.as_of else None,
                 corpus=corpus,
             )
+        # lawvm-failloud: named anchor-score status preserves the source failure.
         except Exception as exc:  # noqa: BLE001
             obs = AnchorObservation(
                 version_tag=plan.version_tag,
@@ -946,7 +965,7 @@ def attribute_statute(sid: str, *, corpus: Any = None) -> StatuteAttribution:
                 penalized_keys=frozenset(),
                 replay_text={},
                 oracle_suspect=None,
-                status=f"ERROR:{exc}",
+                status=f"ERROR:{_ANCHOR_SCORE_ERROR_RULE}:{_exception_witness(exc)}",
             )
         anchors.append(obs)
     observations = attribute_divergences(sid, anchors)

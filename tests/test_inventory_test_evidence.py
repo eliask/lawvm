@@ -113,7 +113,7 @@ def test_real_fi_manifest_is_observation_only_and_phase_scoped() -> None:
     manifest = cast(dict[str, object], report["manifest"])
     assert manifest["status"] == "measured"
     summary = cast(dict[str, object], report["summary"])
-    assert cast(int, summary["annotated_count"]) == 16
+    assert cast(int, summary["annotated_count"]) == 29
     assert cast(int, summary["unclassified_count"]) > 0
     rows = cast(list[dict[str, object]], report["tests"])
     annotated = [row for row in rows if row["status"] == "annotated"]

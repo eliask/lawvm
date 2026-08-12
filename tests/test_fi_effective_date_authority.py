@@ -4020,8 +4020,10 @@ def test_selection_record_to_replay_seed_preserves_typed_qualification() -> None
             effective_date_qualification=qualification,
         ),
         mode="legal_pit",
+        parent_id="2000/1",
         selection_basis="source_edge",
     )
+    assert record["source_parent_id"] == "2000/1"
     restored = _selection_metadata_by_amendment_record([record])
     assert restored["2000/1021"].effective_date_qualification == qualification
 
@@ -4062,6 +4064,7 @@ def test_compatibility_handoff_survives_selection_seed_and_source_rebinding() ->
             effective_date_qualification=qualification,
         ),
         mode="official_consolidation",
+        parent_id="2000/1",
         selection_basis="source_edge",
     )
     seed = _selection_metadata_by_amendment_record([record])["2000/1021"]

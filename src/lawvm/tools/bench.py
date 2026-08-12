@@ -2667,6 +2667,7 @@ def _score_one(
         return sid, sim, "OK"
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
+    # lawvm-failloud: FI score tuple preserves the typed status/error witness.
     except Exception as e:
         from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
 
@@ -2772,6 +2773,7 @@ def _score_one_with_warning_summary(
         return sid, sim, "OK", lev_sim, warning_counts
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
+    # lawvm-failloud: semantic FI score tuple preserves the typed status/error witness.
     except Exception as e:
         from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
 
@@ -2972,6 +2974,7 @@ def fi_bench_unit_result(
         )
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
+    # lawvm-failloud: BenchUnitResult carries CRASH and the exception witness.
     except Exception as e:
         return BenchUnitResult(
             unit_id=sid,
@@ -3079,6 +3082,7 @@ def _section_score(
 
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
+    # lawvm-failloud: section score tuple preserves the typed status/error witness.
     except Exception as e:
         from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
 
@@ -3208,6 +3212,7 @@ def _section_score_with_warning_summary(
 
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
+    # lawvm-failloud: section score tuple preserves the typed status/error witness.
     except Exception as e:
         from lawvm.finland.expression_lane import ExpressionLaneSourceMissing
 
@@ -5509,6 +5514,7 @@ def _all_pit_score_one_statute(sid: str) -> _AllPitStatuteResult:
                 sid=sid, snapshots=(), phase_status="ERROR:no-archive"
             )
         plans = plan_snapshots(archive, sid)
+    # lawvm-failloud: all-PIT result preserves the named phase-status witness.
     except Exception as exc:  # noqa: BLE001 — surface, don't crash the batch
         return _AllPitStatuteResult(sid=sid, snapshots=(), phase_status=f"ERROR:{exc}")
 
@@ -5536,6 +5542,7 @@ def _all_pit_score_one_statute(sid: str) -> _AllPitStatuteResult:
                 as_of=plan.as_of.isoformat(),
                 corpus=corpus,
             )
+        # lawvm-failloud: all-PIT snapshot preserves the named phase-status witness.
         except Exception as exc:  # noqa: BLE001
             snapshots.append(
                 _AllPitSnapshotResult(

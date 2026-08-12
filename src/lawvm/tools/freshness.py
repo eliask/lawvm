@@ -130,6 +130,7 @@ def _replay_section_count(sid: str) -> tuple[int, str]:
             return n
 
         return _count(master.ir), ""
+    # lawvm-failloud: replay count returns the typed (count, error) carrier.
     except Exception as exc:
         return -1, str(exc)[:80]
 
@@ -164,6 +165,7 @@ def _zip_section_count(sid: str) -> tuple[int, str]:
         if n < 0:
             return -1, "xml_parse_error"
         return n, ""
+    # lawvm-failloud: ZIP count returns the typed (count, error) carrier.
     except Exception as exc:
         return -1, str(exc)
 
@@ -230,6 +232,7 @@ def _api_section_count(sid: str) -> tuple[int, str, str]:
                 return -1, "", "no_pit_versions"
             n = _count_sections_xml(data)
             return n, pit_version, ""
+        # lawvm-failloud: API count returns the typed (count, version, error) carrier.
         except Exception as exc:
             return -1, "", str(exc)
     else:
@@ -290,6 +293,7 @@ def _html_section_count_fallback(sid: str) -> tuple[int, str]:
             if n is not None:
                 return n, ""
             return -1, "html_parse_failed"
+        # lawvm-failloud: HTML module count returns the typed (count, error) carrier.
         except Exception as exc:
             return -1, str(exc)
 
@@ -305,6 +309,7 @@ def _html_section_count_fallback(sid: str) -> tuple[int, str]:
         spec.loader.exec_module(mod)
         sections = mod.extract_sections_from_html(raw)
         return len(sections), ""
+    # lawvm-failloud: HTML extractor returns the typed (count, error) carrier.
     except Exception as exc:
         return -1, f"extractor_error:{exc}"
 

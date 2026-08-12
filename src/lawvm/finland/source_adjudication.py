@@ -14,6 +14,7 @@ from typing import Any, Iterable
 from lawvm.replay_adjudication import (
     OracleCommensurability,
     OracleCheckpointCoverage,
+    OracleCheckpointGap,
     OracleCheckpointProof,
     OracleCommensurabilityStatus,
     SourceAdjudication,
@@ -217,6 +218,21 @@ def classify_oracle_commensurability(
     elif suspect:
         status = OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
         reason = suspect
+    elif (
+        checkpoint_proof is not None
+        and OracleCheckpointGap.SELECTED_EFFECT_AFTER_CUTOFF
+        in checkpoint_proof.gap_reasons
+    ):
+        # The proof is intentionally incomplete: the selected source account
+        # contains a legal effect after the oracle's declared cutoff.  This is
+        # a known newer-account relationship, not an unclassified missing
+        # proof.  Keep the row out of the exact score while preserving the
+        # distinct adjudication status.
+        status = OracleCommensurabilityStatus.SV_ORACLE_NEWER
+        reason = (
+            "selected source account contains an effective date after the "
+            "replay legal_as_of cutoff"
+        )
     elif checkpoint_proof is None:
         status = OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE
         reason = "selected checkpoint has no typed commensurability proof"
@@ -307,7 +323,9 @@ def build_oracle_checkpoint_proof(
 ) -> OracleCheckpointProof | None:
     """Build a checkpoint proof from the replay selection account.
 
-    Selection residuals are conserved in the proof.  A residual invalidates
+    Selection residuals are conserved in the proof.  Each selected lineage
+    row must carry the owning ``source_parent_id``; a statute id alone does
+    not prove which affected work the amendment belongs to.  A residual invalidates
     the checkpoint only when it is explicitly blocking, belongs to the source
     pathology family, or has an unknown family; nonblocking temporal selection
     and legacy temporal-recovery diagnostics remain evidence but do not make
@@ -332,13 +350,26 @@ def build_oracle_checkpoint_proof(
     ):
         return None
     rows = tuple(lineage)
+    legal_as_of_date = _parse_checkpoint_date(legal_as_of)
+    # The account digest is evidence for a particular legal work and source
+    # cutoff.  The old implementation hashed only the selected amendment rows,
+    # so the same row sequence under a different included root could reuse the
+    # same digest.  Keep the root/date in the validation snapshot and in both
+    # account digests below; a proof must not be portable across source roots.
+    if legal_as_of_date is None:
+        valid = False
+    else:
+        valid = True
     identities: list[dict[str, str]] = []
-    valid = bool(rows) or source_account_head == included_amendment_root
+    gap_reasons: set[OracleCheckpointGap] = set()
+    valid = valid and (bool(rows) or source_account_head == included_amendment_root)
+    previous_effective_date: dt.date | None = None
     for row in rows:
         if not isinstance(row, dict):
             valid = False
             continue
         raw_statute_id = row.get("statute_id")
+        raw_source_parent_id = row.get("source_parent_id")
         raw_sequence = row.get("sequence")
         raw_effective_date = row.get("effective_date")
         raw_issue_date = row.get("issue_date")
@@ -347,6 +378,7 @@ def build_oracle_checkpoint_proof(
             type(value) is not str
             for value in (
                 raw_statute_id,
+                raw_source_parent_id,
                 raw_effective_date,
                 raw_issue_date,
                 raw_selection_basis,
@@ -358,12 +390,20 @@ def build_oracle_checkpoint_proof(
             # plausible checkpoint identity.
             valid = False
         statute_id = raw_statute_id.strip() if type(raw_statute_id) is str else ""
+        source_parent_id = (
+            raw_source_parent_id.strip()
+            if type(raw_source_parent_id) is str
+            else ""
+        )
         sequence = str(raw_sequence) if type(raw_sequence) is int else ""
-        if not statute_id or not sequence:
+        if not statute_id or not source_parent_id or not sequence:
+            valid = False
+        if source_parent_id != included_amendment_root:
             valid = False
         identities.append(
             {
                 "sequence": sequence,
+                "source_parent_id": source_parent_id,
                 "statute_id": statute_id,
                 "effective_date": (
                     raw_effective_date.strip()
@@ -380,6 +420,35 @@ def build_oracle_checkpoint_proof(
                 ),
             }
         )
+        effective_date_text = (
+            raw_effective_date.strip() if type(raw_effective_date) is str else ""
+        )
+        if effective_date_text:
+            effective_date = _parse_checkpoint_date(effective_date_text)
+            if effective_date is None:
+                valid = False
+            elif legal_as_of_date is not None and effective_date > legal_as_of_date:
+                # A selected effect after the comparison cutoff means the
+                # replay account and oracle checkpoint cannot describe one
+                # legal state.  Retain the row/evidence, but withhold exact
+                # commensurability rather than silently trimming it.
+                valid = False
+                gap_reasons.add(OracleCheckpointGap.SELECTED_EFFECT_AFTER_CUTOFF)
+            if (
+                previous_effective_date is not None
+                and effective_date is not None
+                and effective_date < previous_effective_date
+            ):
+                # ``sequence`` is the source-selection order.  An out-of-order
+                # effective date indicates a forged or stale lineage snapshot;
+                # Python/list order must not decide which checkpoint wins.
+                valid = False
+            if effective_date is not None:
+                previous_effective_date = effective_date
+        for date_field in (raw_issue_date,):
+            date_text = date_field.strip() if type(date_field) is str else ""
+            if date_text and _parse_checkpoint_date(date_text) is None:
+                valid = False
     statute_ids = [row["statute_id"] for row in identities]
     if len(set(statute_ids)) != len(statute_ids):
         valid = False
@@ -449,15 +518,20 @@ def build_oracle_checkpoint_proof(
                 separators=(",", ":"),
             ).encode("utf-8")
         ).hexdigest()
+    canonical_account = {
+        "included_amendment_root": included_amendment_root,
+        "legal_as_of": legal_as_of,
+        "lineage": identities,
+    }
     canonical_rows = json.dumps(
-        identities,
+        canonical_account,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
     replay_account_digest = hashlib.sha256(canonical_rows).hexdigest()
     selection_account_digest = hashlib.sha256(
-        "\n".join(statute_ids).encode("utf-8")
+        "\n".join((included_amendment_root, legal_as_of, *statute_ids)).encode("utf-8")
     ).hexdigest()
     proof_id = (
         f"{CHECKPOINT_PROOF_RULE_ID}:{work_id}:"
@@ -465,10 +539,13 @@ def build_oracle_checkpoint_proof(
     )
     evidence_refs = [
         f"lineage:{replay_account_digest}",
+        f"included-root:{included_amendment_root}",
+        f"legal-as-of:{legal_as_of}",
         f"manifestation:{observed_manifestation_digest}",
     ]
     if residual_digest:
         evidence_refs.append(f"selection-residuals:{residual_digest}")
+    evidence_refs.extend(f"checkpoint-gap:{reason.value}" for reason in gap_reasons)
     return OracleCheckpointProof(
         proof_id=proof_id,
         rule_id=CHECKPOINT_PROOF_RULE_ID,
@@ -491,6 +568,7 @@ def build_oracle_checkpoint_proof(
             else OracleCheckpointCoverage.INCOMPLETE
         ),
         evidence_refs=tuple(evidence_refs),
+        gap_reasons=tuple(sorted(gap_reasons, key=lambda reason: reason.value)),
         selection_residual_digest=residual_digest,
         nonblocking_selection_residual_count=len(nonblocking_residuals),
         blocking_selection_residual_count=len(blocking_residuals),

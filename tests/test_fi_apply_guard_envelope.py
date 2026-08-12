@@ -62,3 +62,16 @@ def test_manifest_rejects_retired_hand_maintained_polarity(tmp_path: Path) -> No
 
     with pytest.raises(ValueError, match="closed schema"):
         load_envelopes(stale)
+
+
+def test_manifest_rejects_forged_authority_marker(tmp_path: Path) -> None:
+    """An envelope projection cannot opt itself into an authority plane."""
+
+    manifest = Path(__file__).resolve().parents[1] / "tests/data/fi_apply_guard_envelopes_v2.json"
+    source = json.loads(manifest.read_text(encoding="utf-8"))
+    source["authority"] = "replay_authorized"
+    forged = tmp_path / "forged.json"
+    forged.write_text(json.dumps(source), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="observation_only"):
+        load_envelopes(forged)

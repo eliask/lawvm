@@ -413,6 +413,7 @@ def compute_stratum_bounds(
     campaign terminates. ``confidence_level`` is the level (e.g. 0.95); bounds are solved at
     ``alpha = 1 - confidence_level`` by the reused Clopper–Pearson solver. α stays report-only.
     """
+    # lawvm-confidence-control: report-only validation; no legal-state control.
     if not 0.0 < confidence_level < 1.0:
         raise ValueError("confidence_level must be a level in (0, 1), e.g. 0.95")
     alpha = 1.0 - confidence_level
