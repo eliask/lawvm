@@ -817,3 +817,96 @@ def test_cited_scope_recursive_lane_reuses_typed_operation_product(
     assert isinstance(product, frontend_compile._LegalOperationProduct)
     assert product.operations == (legal_op,)
     assert product.lowering_diagnostics == ()
+
+
+def test_cited_scope_recursive_result_reused_across_subject_requests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Different requested subjects share one complete recursive scope map."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+        parsed_ops=[SimpleNamespace(chapter="", part="")],
+    )
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "9"),)),
+    )
+    normalize_calls = 0
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return b"<body><section><num>9</num></section></body>"
+
+    def _normalize(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        nonlocal normalize_calls
+        normalize_calls += 1
+        return SimpleNamespace(
+            output=(
+                SimpleNamespace(
+                    op_type=OpType.REPLACE,
+                    target_cols=SimpleNamespace(
+                        target_unit_kind="section",
+                        target_section="9",
+                        target_part=None,
+                        target_chapter="2",
+                    )
+                ),
+            )
+        )
+
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result, diagnostics_out=None: (legal_op,),
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cited_scope_artifact_projection",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cited_scope_preflight_has_candidate",
+        lambda **_kwargs: True,
+    )
+    monkeypatch.setattr(frontend_compile, "normalize_and_compile_ops", _normalize)
+    frontend_compile.clear_cited_scope_caches()
+    master = _master()
+    try:
+        first = frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=master,
+            required_sections=("9",),
+        )
+        second = frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=master,
+            required_sections=("10",),
+        )
+    finally:
+        frontend_compile.clear_cited_scope_caches()
+
+    assert first == {"9": (None, "2")}
+    assert second == first
+    assert normalize_calls == 1

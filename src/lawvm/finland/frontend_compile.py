@@ -3034,6 +3034,29 @@ def _compiled_cited_section_scopes(
     if cached is not None:
         _cited_scope_cache.move_to_end(cache_key)
         return cached
+
+    # The recursive compiler's result is independent of ``required_sections``:
+    # that argument only gates the partial source-artifact projection above.
+    # A replay wave can ask for different exact subjects from the same cited
+    # amendment and immutable master snapshot; without this second lookup each
+    # request repeats the full state-sensitive compiler even though the final
+    # section-scope map is identical.  Keep the full result under a distinct
+    # key so a subject-scoped partial artifact can never masquerade as a
+    # complete recursive result.  This remains a bounded, amendment-local
+    # acceleration fact and carries no replay authority.
+    recursive_cache_key = _CitedScopeCacheKey(
+        parent_id=parent_id,
+        cited_id=cited_id,
+        master_identity=id(master.ir),
+        parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+        required_sections=None,
+    )
+    if required_sections_key is not None:
+        cached = _cited_scope_cache.get(recursive_cache_key)
+        if cached is not None:
+            _cited_scope_cache.move_to_end(recursive_cache_key)
+            _store_cited_scope_cache(cache_key, cached)
+            return cached
     topology_cache = _CITED_SCOPE_TOPOLOGY_SCOPE.get()
     topology_key: _CitedScopeTopologyCacheKey | None = None
     if topology_cache is not None:
@@ -3216,9 +3239,24 @@ def _compiled_cited_section_scopes(
         for section_norm, candidates in body_scopes.items():
             if len(candidates) == 1:
                 section_scopes.setdefault(section_norm, next(iter(candidates)))
-    _store_cited_scope_cache(cache_key, section_scopes)
+    # Store the complete recursive map under its subject-independent key first;
+    # callers with a narrower requested set receive a bounded alias below.
+    _store_cited_scope_cache(recursive_cache_key, section_scopes)
+    if cache_key != recursive_cache_key:
+        _store_cited_scope_cache(cache_key, section_scopes)
     if topology_cache is not None and topology_key is not None:
-        topology_cache.put(topology_key, section_scopes)
+        topology_cache.put(
+            _CitedScopeTopologyCacheKey(
+                parent_id=topology_key.parent_id,
+                cited_id=topology_key.cited_id,
+                topology=topology_key.topology,
+                parse_totality_policy_key=topology_key.parse_totality_policy_key,
+                required_sections=None,
+            ),
+            section_scopes,
+        )
+        if topology_key.required_sections is not None:
+            topology_cache.put(topology_key, section_scopes)
     return section_scopes
 
 
