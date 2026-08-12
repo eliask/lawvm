@@ -496,6 +496,13 @@ class ClauseParseResult:
     parser_lane: str = "grammar_owned"
     grammar_decline_reason: str | None = None
     grammar_decline_evidence: GrammarDeclineEvidence | None = None
+    # The parser-owned evidence tape is carried through the canonical parse
+    # result so downstream frontend normalization can consume the exact tape
+    # that produced this result.  ``parser_input_text`` binds the tape to its
+    # source input; a caller that supplies a result for different text must
+    # rebuild the tape rather than silently reusing it.
+    parser_evidence: ClauseParserEvidenceTape | None = None
+    parser_input_text: str = ""
 
     @property
     def used_legacy_fallback(self) -> bool:
@@ -831,6 +838,8 @@ def parse_clause(
 
     return ClauseParseResult(
         clause_ast=clause_ast,
+        parser_evidence=parser_evidence,
+        parser_input_text=text,
         surface_clause=original_surface_clause,
         enriched_surface_clause=enriched_surface_clause,
         resolved=resolved,

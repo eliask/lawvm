@@ -8089,15 +8089,25 @@ def normalize_and_compile_ops(
     # Normalize typography before any structural parsing: em-dash → en-dash,
     # horizontal space variants (NBSP, thin space, etc.) → plain space.
     johto = _normalize_fi_parse_text(johto)
+    parse_result_local = parse_result
     # The post-parse supplement family all consumes the same typed parser
-    # evidence tape.  Build it once at this phase waist and pass it through;
-    # each supplement retains a standalone fallback for non-production callers.
-    parser_evidence: ClauseParserEvidenceTape | None = (
-        prepare_clause_parser_evidence(johto)
-    )
+    # evidence tape.  Production callers already parsed this exact normalized
+    # clause immediately before entering this phase, so reuse that owned tape;
+    # an input-text identity check prevents a hand-built or stale parse result
+    # from crossing the parser waist.  Standalone callers still build one tape
+    # locally, and the supplements retain their own fallback for non-production
+    # call sites.
+    parser_evidence: ClauseParserEvidenceTape | None = None
+    if (
+        parse_result_local is not None
+        and parse_result_local.parser_evidence is not None
+        and parse_result_local.parser_input_text == johto
+    ):
+        parser_evidence = parse_result_local.parser_evidence
+    else:
+        parser_evidence = prepare_clause_parser_evidence(johto)
     _allows_additive_subsection_fallback = "sellaisena kuin se on" in johto.lower()
 
-    parse_result_local = parse_result
     if precomputed_legal_operation_product is not None and parse_result_local is None:
         raise ValueError(
             "precomputed legal operations require the owning ClauseParseResult"

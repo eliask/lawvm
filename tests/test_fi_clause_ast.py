@@ -984,3 +984,28 @@ def test_extract_legal_ops_from_parse_result_ops_identical_to_silent() -> None:
     silent_ops = clause_ast_to_legal_ops(ast)
     assert [op.target for op in seam_ops] == [op.target for op in silent_ops]
     assert [op.action for op in seam_ops] == [op.action for op in silent_ops]
+
+
+def test_parse_clause_carries_input_bound_parser_evidence() -> None:
+    """The canonical parse result carries the exact tape used to parse it."""
+    from lawvm.finland.johtolause.api import parse_clause
+
+    text = "muutetaan 5 §"
+    result = parse_clause(text)
+
+    assert result.parser_input_text == text
+    assert result.parser_evidence is not None
+    assert result.parser_evidence.parser_text == text
+    assert result.parser_evidence.parser_tokens
+
+
+def test_hand_built_parse_result_has_no_reusable_parser_evidence() -> None:
+    """Compatibility/test carriers without a tape remain explicitly unbound."""
+    from lawvm.finland.johtolause.api import ClauseParseResult
+
+    result = ClauseParseResult(
+        clause_ast=ClauseAST(source_text="test", verb_groups=())
+    )
+
+    assert result.parser_evidence is None
+    assert result.parser_input_text == ""
