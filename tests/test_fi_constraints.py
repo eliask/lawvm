@@ -272,7 +272,7 @@ def test_c_no_source_payload_keeps_only_proved_preceding_cross_heading_op() -> N
     op = _op(
         op_type=OpType.INSERT,
         target_section="70",
-        target_special="otsikko_edella",
+        target_special="otsikko",
     )
     ctx = _ctx(muutos_ir=None, source_model=model)
 

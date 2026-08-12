@@ -589,7 +589,7 @@ class _FilterCtx:
         if (
             self.source_model is None
             or op.target_cols.target_unit_kind != "section"
-            or op.target_cols.target_special != "otsikko_edella"
+            or op.target_cols.target_special not in {"otsikko", "otsikko_edella"}
             or not op.target_cols.target_section
         ):
             return False

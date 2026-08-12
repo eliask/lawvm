@@ -415,6 +415,7 @@ def _withhold_unclaimed_preceding_cross_heading(
     cross_ir: IRNode | None,
     *,
     group_ops: list[AmendmentOp],
+    recovered_cross_heading: bool = False,
     source_statute: str,
     target_unit_kind: str,
     target_norm: str,
@@ -430,7 +431,11 @@ def _withhold_unclaimed_preceding_cross_heading(
     from lowering unless the canonical operation family owns it.
     """
 
-    if cross_ir is None or _group_claims_preceding_cross_heading(group_ops):
+    if (
+        cross_ir is None
+        or recovered_cross_heading
+        or _group_claims_preceding_cross_heading(group_ops)
+    ):
         return cross_ir, None
     op_ids = tuple(
         str(op.op_id or "")
@@ -753,11 +758,12 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
         target_chapter,
         target_part,
     )
+    preceding_cross_heading_recovered = False
     if (
         source_payload.payload_ir is None
         and target_unit_kind == "section"
         and any(
-            op.target_cols.target_special == "otsikko_edella"
+            op.target_cols.target_special in {"otsikko", "otsikko_edella"}
             for op in group_ops
         )
     ):
@@ -776,13 +782,19 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
             is PayloadRealizationBindingStatus.PROVED
         ):
             source_payload = preceding_heading_payload
+            preceding_cross_heading_recovered = True
             surface_findings.append(
                 Finding(
                     kind="ELAB.SOURCE_PATHOLOGY",
                     role="observation",
                     stage="_build_group_surface",
                     detail={
+                        "code": FI_PRECEDING_CROSS_HEADING_PAYLOAD_RULE_ID,
                         "rule_id": FI_PRECEDING_CROSS_HEADING_PAYLOAD_RULE_ID,
+                        "message": (
+                            "A uniquely paired preceding cross-heading supplied "
+                            "the explicit heading-facet payload."
+                        ),
                         "target_unit_kind": target_unit_kind,
                         "target_norm": target_norm,
                         "target_chapter": target_chapter or "",
@@ -1228,6 +1240,7 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
         _withhold_unclaimed_preceding_cross_heading(
             cross_ir,
             group_ops=group_ops,
+            recovered_cross_heading=preceding_cross_heading_recovered,
             source_statute=source_statute,
             target_unit_kind=target_unit_kind,
             target_norm=target_norm,
