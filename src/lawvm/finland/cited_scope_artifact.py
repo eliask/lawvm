@@ -47,6 +47,8 @@ _PARTIAL_DECLINE_REASONS = frozenset(
     {
         "whole-section insert scope lacks source-body witness",
         "whole-section insert lacks one unique source-body chapter",
+        "unsupported cited section operation requires full elaboration",
+        "cited section address requires full elaboration",
     }
 )
 
@@ -490,16 +492,30 @@ class CitedVersionScopeArtifact:
             facts[:] = [fact for fact in facts if fact.section not in blocked_sections]
 
         for operation in operations:
-            if operation.action not in supported_actions:
-                return _decline("unsupported cited action requires full elaboration")
             by_kind: dict[str, list[str]] = {}
             for kind, label in operation.target.path:
                 by_kind.setdefault(kind, []).append(label)
             sections = by_kind.get("section", [])
+            # A section-local unsupported operation must not poison unrelated
+            # section facts in the same typed source product.  It is still a
+            # residual for that exact section, so a caller asking for it stays
+            # on the recursive compiler.  Broad/ambiguous targets remain a
+            # global decline: there is no defensible section ownership to
+            # attach the residual to.
             if len(sections) != 1 or not sections[0]:
                 return _decline("non-section cited operation requires full elaboration")
             if any(len(values) > 1 for values in by_kind.values()):
-                return _decline("duplicate cited address components require full elaboration")
+                _block_sections(
+                    "cited section address requires full elaboration",
+                    _expand_section_range(sections[0]),
+                )
+                continue
+            if operation.action not in supported_actions:
+                _block_sections(
+                    "unsupported cited section operation requires full elaboration",
+                    _expand_section_range(sections[0]),
+                )
+                continue
             descendants = set(by_kind).difference({"part", "chapter", "section"})
             whole_section_insert = (
                 operation.action is StructuralAction.INSERT

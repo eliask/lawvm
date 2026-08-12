@@ -266,6 +266,84 @@ def test_cited_scope_artifact_preserves_safe_facts_around_blocked_insert() -> No
     assert projection.unresolved_sections == ("10",)
 
 
+def test_cited_scope_artifact_blocks_only_unsupported_section_operation() -> None:
+    """An unrelated unsupported action must not erase safe section facts."""
+    operations = (
+        LegalOperation(
+            op_id="replace-9",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "9"),)),
+        ),
+        LegalOperation(
+            op_id="move-10",
+            sequence=2,
+            action=StructuralAction.MOVE,
+            target=LegalAddress(path=(("section", "10"),)),
+            destination=LegalAddress(path=(("chapter", "3"),)),
+        ),
+    )
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=operations,
+    )
+
+    assert artifact.partial
+    assert tuple(fact.section for fact in artifact.facts) == ("9",)
+    assert artifact.blocked_sections == ("10",)
+    assert artifact.declined_reason == (
+        "unsupported cited section operation requires full elaboration"
+    )
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=ReplayState(
+            ir=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="2",
+                        children=(
+                            IRNode(kind=IRNodeKind.SECTION, label="9", children=()),
+                            IRNode(kind=IRNodeKind.SECTION, label="10", children=()),
+                        ),
+                    ),
+                ),
+            )
+        ).provision_index,
+    )
+    assert projection.status == "partial"
+    assert projection.scope_map == {"9": (None, "2")}
+    assert projection.unresolved_sections == ("10",)
+
+
+def test_cited_scope_artifact_declines_broad_unsupported_operation() -> None:
+    """A residual without an exact section owner remains a global decline."""
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(
+            LegalOperation(
+                op_id="move-chapter-2",
+                sequence=1,
+                action=StructuralAction.MOVE,
+                target=LegalAddress(path=(("chapter", "2"),)),
+                destination=LegalAddress(path=(("chapter", "3"),)),
+            ),
+            LegalOperation(
+                op_id="replace-9",
+                sequence=2,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(path=(("section", "9"),)),
+            ),
+        ),
+    )
+
+    assert not artifact.partial
+    assert artifact.declined_reason == "non-section cited operation requires full elaboration"
+
+
 def test_cited_scope_artifact_blocked_label_cannot_be_reauthorized_by_later_fact() -> None:
     artifact = CitedVersionScopeArtifact.from_legal_operations(
         cited_id="2018/575",
@@ -486,6 +564,92 @@ def test_production_cited_scope_lane_uses_artifact_before_recursive_compiler(
         )
     finally:
         frontend_compile._cited_scope_cache.clear()
+        frontend_compile._cited_scope_source_artifact_cache.clear()
+
+    assert result == {"9": (None, "2")}
+
+
+def test_production_cited_scope_lane_keeps_safe_fact_around_unsupported_section(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production query admits an exact safe subject, not the residual."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_ops = (
+        LegalOperation(
+            op_id="replace-9",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "9"),)),
+        ),
+        LegalOperation(
+            op_id="move-10",
+            sequence=2,
+            action=StructuralAction.MOVE,
+            target=LegalAddress(path=(("section", "10"),)),
+            destination=LegalAddress(path=(("chapter", "3"),)),
+        ),
+    )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return b"<body><section><num>10</num></section></body>"
+
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="2",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="9", children=()),
+                        IRNode(kind=IRNodeKind.SECTION, label="10", children=()),
+                    ),
+                ),
+            ),
+        )
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda _result, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result, diagnostics_out=None: legal_ops,
+    )
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "normalize_and_compile_ops",
+        lambda *_args, **_kwargs: pytest.fail(
+            "a safe requested section must not enter the residual compiler"
+        ),
+    )
+    frontend_compile.clear_cited_scope_caches()
+    frontend_compile._cited_scope_source_artifact_cache.clear()
+    try:
+        result = frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=master,
+            required_sections=("9",),
+        )
+    finally:
+        frontend_compile.clear_cited_scope_caches()
         frontend_compile._cited_scope_source_artifact_cache.clear()
 
     assert result == {"9": (None, "2")}
