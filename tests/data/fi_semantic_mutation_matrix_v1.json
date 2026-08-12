@@ -32,12 +32,12 @@
       "mutant_id": "fi_he_sibling_drop",
       "meaning": "drop a sibling provision while lowering a sparse or partial payload",
       "scope": "apply",
-      "witness_test_id": null,
-      "classification": "manual_frontier",
-      "kill_signal": "not measured in this lowering-family campaign",
-      "production_entrypoint": "not_measured",
-      "independence": "not measured",
-      "blocking_reason": "sibling preservation belongs to the FI apply/merge kernel; schedule with the apply-family campaign"
+      "witness_test_id": "tests/test_fi_apply.py::test_apply_whole_section_replace_preserves_unstated_live_subsection_tail",
+      "classification": "killed",
+      "kill_signal": "preserved live subsection tail disappears under the exact apply mutant",
+      "production_entrypoint": "apply_structure_ops._apply_whole_section_op",
+      "independence": "synthetic production-path apply witness with typed fragmentary payload completeness",
+      "blocking_reason": ""
     },
     {
       "mutant_id": "fi_he_precedence_reversal",

@@ -3,7 +3,7 @@
 Each declared mutant is applied to a disposable copy of the independent
 lowering kernel. The real pytest witness is run in a fresh subprocess with the
 copy first on PYTHONPATH. No mutation result can authorize replay or change a
-repository baseline. The three downstream matrix rows remain manual frontiers.
+repository baseline. The two downstream matrix rows remain manual frontiers.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,9 @@ SCHEMA_VERSION = 1
 AUTHORITY = "observation_only"
 _TAIL = 4_000
 _TIMEOUT = 180
+_DEVELOPER_REPO_PATH_RE = re.compile(r"/(?:home|Users)/[^/\s]+(?:/[^/\s]+)*/lawvm/")
+_HOME_MARKER = "/" + "home" + "/"
+_USERS_MARKER = "/" + "Users" + "/"
 MutationStatus = Literal["killed", "survived", "infrastructure_error"]
 
 
@@ -107,7 +111,13 @@ class _ProcessResult:
 
 
 def _tail(value: str) -> str:
-    return value[-_TAIL:]
+    # Failure receipts are persisted as tracked evidence. Keep their useful
+    # relative source location while preventing a developer checkout path
+    # from leaking into the report or release artefacts.
+    sanitized = _DEVELOPER_REPO_PATH_RE.sub("<repo>/", value)
+    sanitized = sanitized.replace(_HOME_MARKER, "<developer-home>/")
+    sanitized = sanitized.replace(_USERS_MARKER, "<developer-home>/")
+    return sanitized[-_TAIL:]
 
 
 def _patch(rule_id: str, anchor: str, replacement: str) -> SourcePatch:
@@ -390,8 +400,12 @@ def _witness_json(result: WitnessResult) -> dict[str, object]:
     # Successful witnesses are accounted for by selector, status, and exit
     # code. Keep failure/infra receipts verbatim so the saved run remains
     # triageable without carrying one repeated pytest success tail per row.
-    stdout_tail = result.stdout_tail if result.status != "survived" else ""
-    stderr_tail = result.stderr_tail if result.status != "survived" else ""
+    stdout_tail = (
+        _tail(result.stdout_tail) if result.status != "survived" else ""
+    )
+    stderr_tail = (
+        _tail(result.stderr_tail) if result.status != "survived" else ""
+    )
     return {
         "selector": result.selector,
         "status": result.status,

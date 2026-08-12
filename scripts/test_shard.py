@@ -1228,6 +1228,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_apply_unscoped_section_insert_nesting.py",
         "test_observed_write_audit.py",
         "test_fi_apply.py",
+        "test_fi_apply_sibling_mutation_runner.py",
         "test_fi_recovery_kind_enum.py",
         "test_indexed_tree_snapshot.py",
         # Totality predicate + per-site guard-liveness for
@@ -2033,8 +2034,10 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # Observation-only FI E2 source-mutant runner and its saved campaign are
     # owned by the same semantic-matrix shard as the witness contract.
     "scripts/fi_semantic_mutation_runner.py": ("core_surface_semantic",),
+    "scripts/fi_apply_sibling_mutation_runner.py": ("core_tree_apply",),
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
     "tests/data/fi_semantic_mutation_run_v1.json": ("core_surface_semantic",),
+    "tests/data/fi_apply_sibling_mutation_run_v1.json": ("core_tree_apply",),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
     # classification audit is exercised by the shared Finland guard-liveness
     # consumer test. Keep both direct owners in the affected closure so a

@@ -54,6 +54,7 @@ def test_saved_campaign_is_observation_only_and_uniquely_killed() -> None:
         row["mutant_id"]: row["witness_test_id"]
         for row in matrix["rows"]
         if row["classification"] == "killed"
+        and row["mutant_id"] != "fi_he_sibling_drop"
     }
 
     assert report["schema_id"] == "lawvm.fi.semantic_mutation_run"
@@ -87,3 +88,8 @@ def test_saved_campaign_is_observation_only_and_uniquely_killed() -> None:
         item["designated_kill"] and item["uniquely_killed"]
         for item in report["mutants"]
     )
+    saved_text = _RUN_PATH.read_text(encoding="utf-8")
+    home_marker = "/" + "home" + "/"
+    users_marker = "/" + "Users" + "/"
+    assert home_marker not in saved_text
+    assert users_marker not in saved_text
