@@ -17,7 +17,12 @@ from lawvm.finland.effective_date_authority import (
     qualify_fixed_entry_into_force_authority,
 )
 from lawvm.finland.ops import OpType, AmendmentOp
-from lawvm.finland.source_model import AmendmentSourceModel, SourceMetadataSeed
+from lawvm.finland.source_model import (
+    AmendmentSourceModel,
+    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR,
+    SourceMetadataSeed,
+    strip_expression_payload_projection_markers,
+)
 from lawvm.finland.source_language import (
     FI_SOURCE_EXPRESSION_LANGUAGE_PATH,
     FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID,
@@ -212,6 +217,38 @@ def test_source_model_caches_body_inventory_and_coverage() -> None:
     assert _coverage_projection(coverage) == _coverage_projection(
         extract_body_coverage(tree)
     )
+
+
+def test_expression_projection_marker_strip_preserves_unmarked_subtrees() -> None:
+    unmarked_leaf = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="same")
+    unmarked_root = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(unmarked_leaf,),
+    )
+
+    assert strip_expression_payload_projection_markers(unmarked_root) is unmarked_root
+    assert unmarked_root.children[0] is unmarked_leaf
+
+    marked_leaf = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="2",
+        text="project",
+        attrs={EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR: "rule"},
+    )
+    sibling = IRNode(kind=IRNodeKind.SUBSECTION, label="3", text="keep")
+    marked_root = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(marked_leaf, sibling),
+    )
+    projected = strip_expression_payload_projection_markers(marked_root)
+
+    assert projected is not marked_root
+    assert projected.children[0] is not marked_leaf
+    assert (
+        EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR
+        not in projected.children[0].attrs
+    )
+    assert projected.children[1] is sibling
 
 
 def test_source_model_inventory_keeps_section_text_but_not_container_text() -> None:

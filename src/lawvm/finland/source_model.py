@@ -130,18 +130,53 @@ def strip_expression_payload_projection_markers(node: IRNode) -> IRNode:
     into a replay fold, ``ProvisionTimeline``, or materialized user output.
     """
 
-    children = tuple(
-        strip_expression_payload_projection_markers(child)
-        for child in node.children
+    projected, _changed = _strip_expression_payload_projection_markers(node)
+    return projected
+
+
+def _strip_expression_payload_projection_markers(
+    node: IRNode,
+) -> tuple[IRNode, bool]:
+    """Return a marker-free node and whether its subtree changed.
+
+    Publication runs once per amendment and most state roots contain no
+    expression-lane marker at all.  Keep the no-marker path allocation-free:
+    the old implementation copied every child tuple and attrs mapping before
+    checking whether anything changed.  The explicit change bit mirrors the
+    native source-witness projection and rebuilds only paths that actually
+    carry the elaboration marker.  No cache or source/state root is retained.
+    """
+
+    projected_children: list[IRNode] | None = None
+    for index, child in enumerate(node.children):
+        projected_child, child_changed = _strip_expression_payload_projection_markers(
+            child
+        )
+        if child_changed:
+            if projected_children is None:
+                projected_children = list(node.children)
+            projected_children[index] = projected_child
+
+    strips_local_marker = (
+        EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR in node.attrs
     )
-    attrs = dict(node.attrs)
-    attrs.pop(EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR, None)
-    if attrs == dict(node.attrs) and all(
-        child is original
-        for child, original in zip(children, node.children, strict=True)
-    ):
-        return node
-    return replace(node, attrs=attrs, children=children)
+    if not strips_local_marker and projected_children is None:
+        return node, False
+
+    if strips_local_marker:
+        attrs = dict(node.attrs)
+        attrs.pop(EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR, None)
+    else:
+        attrs = node.attrs
+    children = (
+        tuple(projected_children)
+        if projected_children is not None
+        else node.children
+    )
+    return (
+        replace(node, attrs=attrs, children=children),
+        True,
+    )
 
 if TYPE_CHECKING:
     from lawvm.core.compile_result import StrictProfile
