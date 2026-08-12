@@ -27,6 +27,7 @@ from lawvm.uk_legislation.source_definition_context import (
     UK_SOURCE_PARENT_DEFINITION_RANGE_TO_END_TEXT_PATCH_RULE_ID,
     _source_definition_child_context_from_ancestors,
     _source_definition_child_refined_target,
+    _source_definition_term_from_payload,
     _source_definition_term_from_ancestors,
     _source_definition_term_from_local_ancestor_context,
 )
@@ -42,6 +43,38 @@ _SOURCE_CARRIED_FRAGMENT_ACTION_RE = re.compile(
     r"\b(?:omit|repeal|substitute|insert)\b",
     flags=re.I,
 )
+
+
+def _source_definition_parent_prefix_before_payload(
+    parent: ET._Element,
+    extracted_el: Optional[ET._Element],
+) -> str:
+    """Collect the parent instruction without prior carried payload rows.
+
+    A CLML instruction may put one shared formula in a ``Text`` child and
+    several sibling ``BlockAmendment`` rows after it.  The generic source-lead
+    helper intentionally treats only numbered ``P*`` rows as subordinate, so
+    it would include the first definition payload while compiling the second
+    one.  Definition-entry lowering needs the immediate parent prefix only;
+    carried amendment rows are payload, never context for their siblings.
+    """
+    extracted_id = extracted_el.get("id") if extracted_el is not None else None
+    parts: list[str] = []
+    if parent.text:
+        parts.append(parent.text)
+    for child in parent:
+        if child is extracted_el or (extracted_id and child.get("id") == extracted_id):
+            break
+        if _tag(child) in {"BlockAmendment", "InlineAmendment"}:
+            # A tail can carry punctuation joining the next source clause, but
+            # the amendment body itself is never an instruction witness.
+            if child.tail:
+                parts.append(child.tail)
+            continue
+        parts.append(_text_content(child))
+        if child.tail:
+            parts.append(child.tail)
+    return " ".join(" ".join(parts).split())
 UK_DEFINITION_CHILD_RANGE_SUBSTITUTION_RULE_ID = (
     "uk_effect_definition_child_range_substitution_text_patch"
 )
@@ -1202,7 +1235,9 @@ _UK_APPROPRIATE_PLACE_DEFINITION_FORMULA_RE = re.compile(
     # canonical grammar so the typed definition-entry marker can reach the
     # existing source-marked alphabetical-list replay carrier.
     r",?\s*insert(?:ed|ion)?\s*[—–-]\s*"
-    r"|\binsert(?:ed|ion)?\s+(?:at|in)\s+(?:(?:an?|the)\s+)?"
+    r"|\binsert(?:ed|ion)?\s*,?\s+"
+    r"(?:(?:an?|the)\s+following\s+definitions?\s+)?"
+    r"(?:at|in)\s+(?:(?:an?|the)\s+)?"
     r"appropriate\s+place(?:s)?\b[^.;]{0,180}?[—–-]\s*"
     r")",
     flags=re.I,
@@ -1417,7 +1452,16 @@ def _source_parent_appropriate_place_definition_entry_insert_context(
     if not ancestors:
         ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
     for ancestor_index, ancestor in enumerate(ancestors):
-        candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
+        # The immediate parent may contain several sibling BlockAmendments.
+        # Use only the text preceding this payload so one definition cannot
+        # absorb the next sibling while proving the shared placement formula.
+        candidate_text = (
+            _source_definition_parent_prefix_before_payload(ancestor, extracted_el)
+            if ancestor_index == 0
+            else _source_local_instruction_text_for_carried_payload(ancestor)
+        )
+        if not candidate_text:
+            candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
         if not _looks_like_appropriate_place_definition_entry_insert_text(
             f"{candidate_text} {inserted}"
         ):
@@ -1459,7 +1503,16 @@ def _source_parent_definition_entry_insert_fragment(
     if not ancestors:
         ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
     for ancestor_index, ancestor in enumerate(ancestors):
-        candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
+        # The immediate parent may contain several sibling BlockAmendments.
+        # Use only the text preceding this payload so one definition cannot
+        # absorb the next sibling while proving the shared placement formula.
+        candidate_text = (
+            _source_definition_parent_prefix_before_payload(ancestor, extracted_el)
+            if ancestor_index == 0
+            else _source_local_instruction_text_for_carried_payload(ancestor)
+        )
+        if not candidate_text:
+            candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
         if not candidate_text:
             continue
         candidate_norm = " ".join(candidate_text.split()).strip()
@@ -2001,6 +2054,7 @@ def _fragment_substitution_source_carried_definition_entry_insert(
         return {
             "original": f"TEXT_AFTER_DEFINITION_{anchor_term}",
             "replacement": inserted,
+            "definition_term": _source_definition_term_from_payload(inserted),
             "source_parent_id": source_parent_id,
             "source_anchor_definition_term": anchor_term,
             "payload_normalization_rule_ids": US.join(payload_rule_ids),
@@ -2046,6 +2100,7 @@ def _fragment_substitution_source_carried_definition_entry_substitution(
         return {
             "original": f"TEXT_DEFINITION_ENTRY_{original_term}",
             "replacement": replacement,
+            "definition_term": _source_definition_term_from_payload(replacement),
             "source_parent_id": source_parent_id,
             "source_original_definition_term": original_term,
             "rule_id": "uk_effect_source_carried_definition_entry_substitution_text_patch",

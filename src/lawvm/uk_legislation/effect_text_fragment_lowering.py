@@ -50,6 +50,7 @@ from lawvm.uk_legislation.source_child_tail_rewrites import (
 )
 from lawvm.uk_legislation.source_definition_context import (
     _scope_fragment_substitutions_to_source_definition_parent,
+    refine_source_definition_entry_target,
     source_definition_child_range_to_end_fragment,
 )
 from lawvm.uk_legislation.source_definition_fragments import (
@@ -608,6 +609,15 @@ def lower_uk_text_fragment_rewrite(
         text_match = str(source_carried_definition_entry_fragment.get("original") or "")
         replacement = str(
             source_carried_definition_entry_fragment.get("replacement") or ""
+        )
+        target = refine_source_definition_entry_target(
+            effect=effect,
+            target=target,
+            fragment=source_carried_definition_entry_fragment,
+            target_ref=target_ref,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            lowering_rejections_out=lowering_rejections_out,
         )
         return UKTextFragmentLowering(
             target=target,
@@ -1986,6 +1996,19 @@ def _promote_text_fragment_substitutions(
         extracted_text=extracted_text,
         target=target,
     )
+    for source_definition_fragment in subs:
+        refined_target = refine_source_definition_entry_target(
+            effect=effect,
+            target=target,
+            fragment=source_definition_fragment,
+            target_ref=target_ref,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            lowering_rejections_out=lowering_rejections_out,
+        )
+        if refined_target != target:
+            target = refined_target
+            break
     if table_cell_selector is not None:
         subs = [
             {

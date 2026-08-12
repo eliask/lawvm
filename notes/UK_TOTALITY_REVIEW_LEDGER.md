@@ -2334,3 +2334,37 @@ Evidence and gates:
   typed `schedule_entry` carrier.  Other statutes' pre-existing
   multi-prior-drift counts are unchanged, and no oracle-derived mutation was
   introduced.
+
+### v349 UK shared appropriate-place definition payload scope (2026-08-12)
+
+Source-carried definition insertions whose parent says “insert the following
+definitions at the appropriate places” now recover the shared parent formula
+without allowing one sibling `BlockAmendment` to become context for the next.
+The immediate source prefix excludes prior amendment payload rows, so each
+typed fragment retains its own quoted definition term.  The lowering keeps the
+operation at the broad `@supplements schedule:1` target: the inserted term is
+absent before replay, and replay alone proves the enacted alphabetical boundary
+under `uk_replay_appropriate_place_definition_entry_insert_resolved`.
+
+Generic “in/of the definition of … substitute …” wording remains source
+evidence only.  It is not marked as `source_definition_entry` authority, so a
+missing live definition cannot be converted into a guessed child target.  The
+new target-refinement rule is cataloged as
+`uk_effect_source_definition_entry_target_refined` for the separate, existing-
+entry case; appropriate-place inserts and source-carried substitutions remain
+explicitly broad/residual.
+
+Evidence and gates:
+
+- synthetic sibling witness through `compile_effect_to_ir_ops`: Alpha and Beta
+  selectors remain distinct, both retain the schedule-root target, and no
+  unauthorized target-refinement observation is emitted;
+- synthetic generic-definition substitution witness: the broad schedule
+  target is conserved and no target-refinement rule fires;
+- focused `tests/test_uk_schedule_terminology_table.py`: 7 passed;
+- production source-first PIT replay (`ukpga/1978/30`, as of `2009-12-02`):
+  9 appropriate-place definition inserts resolve, with no target-not-found
+  residual; the independent absent-entry `Registered … health visitors`
+  substitution remains the single definition-entry shape gap, and the four
+  broad preimage-drift residuals remain blocking rather than being widened;
+- targeted Ty/Ruff and catalog coverage gates are run before commit.

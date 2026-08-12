@@ -215,3 +215,69 @@ def test_schedule_entry_target_descends_only_through_partition_wrappers() -> Non
     assert len(matches) == 1
     assert matches[0].node is entry
     assert matches[0].parent is crossheading
+
+
+def test_source_carried_appropriate_place_siblings_keep_distinct_payload_terms() -> None:
+    """The shared placement formula cannot let one BlockAmendment absorb its sibling."""
+    root = ET.fromstring(
+        f"""
+        <Legislation xmlns="{_LEG_NS}">
+          <P1 id="effect"><Pnumber>1</Pnumber><P1para>
+            <Text>In Schedule 1 insert the following definitions at the appropriate places—</Text>
+            <BlockAmendment><P3para><Text>“Alpha service” means the Alpha service.</Text></P3para></BlockAmendment>
+            <BlockAmendment><P3para><Text>“Beta service” means the Beta service.</Text></P3para></BlockAmendment>
+          </P1para></P1>
+        </Legislation>
+        """
+    )
+    effect = _effect(affected_provisions="Sch. 1")
+    records: list[dict[str, object]] = []
+    operations: list[LegalOperation] = []
+    for block in [element for element in root.iter() if element.tag.rsplit("}", 1)[-1] == "BlockAmendment"]:
+        operations.extend(
+            compile_effect_to_ir_ops(
+                effect,
+                block,
+                source_root=root,
+                lowering_rejections_out=records,
+                allow_payload_identity_synthesis=False,
+            )
+        )
+    assert [
+        op.text_patch.selector.match_text
+        for op in operations
+        if op.text_patch is not None
+    ] == [
+        "TEXT_APPROPRIATE_DEFINITION_ENTRY_Alpha service",
+        "TEXT_APPROPRIATE_DEFINITION_ENTRY_Beta service",
+    ]
+    assert all(op.target.path == (("schedule", "1"),) for op in operations)
+    assert all(
+        op.text_patch is not None
+        and op.text_patch.replacement.startswith(("“ Alpha service", "“ Beta service"))
+        for op in operations
+    )
+    assert not any(
+        row.get("rule_id") == "uk_effect_source_definition_entry_target_refined"
+        for row in records
+    )
+
+
+def test_source_definition_term_context_does_not_authorize_generic_substitution_target() -> None:
+    """A quoted definition formula is evidence until a typed carrier owns it."""
+    root = ET.fromstring(
+        f"""
+        <Legislation xmlns="{_LEG_NS}">
+          <P1 id="effect"><Pnumber>1</Pnumber><P1para>
+            <Text>In Schedule 1, in the definition of “Alpha service”, for “old” substitute “new”.</Text>
+          </P1para></P1>
+        </Legislation>
+        """
+    )
+    operations, records = _compile(root, _effect(affected_provisions="Sch. 1"))
+    assert len(operations) == 1
+    assert operations[0].target.path == (("schedule", "1"),)
+    assert not any(
+        row.get("rule_id") == "uk_effect_source_definition_entry_target_refined"
+        for row in records
+    )

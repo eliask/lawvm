@@ -89,6 +89,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "UK replay and keeper states are comparable only when every explicit legal-state dimension and source checkpoint is terminal and equal; unknown or mismatched dimensions remain blocking evidence.",
     "uk_state_coordinate.effect_dimension_source_missing":
         "An effect whose application, purpose, or expiry dimension has no typed owner remains source-missing and blocking; the coordinate join never silently turns an absent dimension into not-applicable.",
+    "uk_state_coordinate.dimension_mismatch":
+        "A UK legal-state comparison records the exact coordinate dimensions that disagree and remains non-commensurate; it never coerces one date, extent, purpose, savings, expiry, or source cutoff into another.",
+    "uk_state_coordinate.keeper_outstanding_unapplied_effects":
+        "A keeper comparison with unapplied affecting effects remains explicitly outstanding and non-commensurate until those effects have typed execution receipts; it never treats an incomplete fold as equivalent state.",
     "uk_effect_feed_generation_page_count_missing_rejected":
         "An archived UK effect feed page set without a page-one nonnegative totalPages witness is withheld because completeness cannot be proved.",
     "uk_effect_feed_generation_ambiguous_rejected":
@@ -592,6 +596,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A source-owned Existing expression/Substituted expression table row uniquely matches the affected enactment and typed provision, then lowers its exact preimage and replacement without inferring appropriate-place placement.",
     "uk_effect_schedule_terminology_definition_entry_target_refined":
         "A unique source-marked Schedule definition term refines a broad terminology-table target to one typed schedule_entry carrier before replay, preserving the source row boundary.",
+    "uk_effect_source_definition_entry_target_refined":
+        "A typed source-carried definition-entry term may refine a broad supplements Schedule target only for an existing, uniquely provable entry; appropriate-place inserts and absent substitutions remain broad residuals.",
     "uk_replay_schedule_partition_transparent_schedule_entry_resolved":
         "A logical Schedule definition-entry target resolves through only the enacted Part/crossheading wrappers that carry its typed source-marked schedule_entry, preserving the exact logical address and recording the physical carrier.",
     "uk_replay_text_match_quote_shape_normalized":
@@ -794,6 +800,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A schedule list-entry anchor with a label prefix is normalized to match the live entry prefix.",
     "uk_replay_schedule_list_entry_offence_definition_anchor_resolved":
         "A source-owned offence-definition schedule-entry anchor resolves through the live transparent schedule wrappers and inserts into that entry's physical parent.",
+    "uk_replay_schedule_list_entry_nested_anchor_resolved":
+        "A schedule-list-entry anchor resolves below only bounded transparent wrappers and mutates the physical entry parent while retaining the logical nested anchor.",
     "uk_replay_schedule_list_entry_anchor_unresolved":
         "A schedule list-entry anchor that matches no live entry is left unresolved, not force-placed.",
     "uk_replay_schedule_list_entry_beginning_position_resolved":
