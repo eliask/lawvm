@@ -2716,7 +2716,7 @@ def _source_tree_resolution_state(
         return False, False, False
     target_level = target_segments[-1][0]
     nodes, findings = split_statutory_subsections(section)
-    node_segment_sets = {
+    rendered_node_segment_sets = {
         _normalized_subsection_segments(_subsection_segments(node.address))
         for node in nodes
     }
@@ -2730,7 +2730,12 @@ def _source_tree_resolution_state(
         for paragraph in section.paragraphs
         if paragraph.source_parent_path
     }
-    node_segment_sets.update(source_parent_segment_sets)
+    # ``source_parent_path`` is typed evidence for a publisher-owned span, not a
+    # rendered structural node.  Keep it available for level-presence accounting,
+    # but do not let an omitted parent masquerade as an executable ancestor: a
+    # target below that path remains a source-footing gap.  This distinction is
+    # what keeps markerless/hanging-indent sections (for example 7:3222a) from
+    # being billed as generic parser ambiguity.
     normalized_target_segments = _normalized_subsection_segments(target_segments)
     has_target_level = any(
         _subsection_segments(node.address)[-1][0] == target_level
@@ -2745,7 +2750,7 @@ def _source_tree_resolution_state(
     target_ancestor_absent = False
     for i in range(1, len(target_segments)):
         prefix = normalized_target_segments[:i]
-        if prefix not in node_segment_sets:
+        if prefix not in rendered_node_segment_sets:
             target_ancestor_absent = True
             break
     parse_ambiguous = any(
@@ -5767,6 +5772,30 @@ def _project_source_parent_payload_marker(
         target_label
     ):
         return None
+    # A typed subsection child may carry an enacted catchline before its first
+    # paragraph marker (``(a) Notification.—(1) ...``).  That prefix is legal
+    # payload, not a publisher transport wrapper.  Preserve it in replay; the
+    # comparison-only subsection-heading projection can account for an oracle
+    # that starts at ``(1)``.  Markerless payloads without a typed descendant
+    # retain the narrower source-parent projection above.
+    typed_root = next(
+        (
+            child
+            for child in payload.children
+            if child.kind is expected_kind
+            and child.label
+            and _normalized_label_key(child.label)
+            == _normalized_label_key(target_label)
+        ),
+        None,
+    )
+    if typed_root is not None and typed_root.children:
+        root_text = typed_root.text.lstrip()
+        root_match = _LEADING_STRUCTURAL_MARKER_RE.match(root_text)
+        if root_match is not None:
+            remainder = root_text[root_match.end() :].lstrip(' \"“”')
+            if remainder and _LEADING_STRUCTURAL_MARKER_RE.match(remainder) is None:
+                return None
     projected = leading[marker_match.end() :].lstrip()
     if not projected:
         return None

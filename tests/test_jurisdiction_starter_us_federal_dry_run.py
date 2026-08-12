@@ -1882,6 +1882,69 @@ def test_source_parent_path_recovers_unmarked_subsection_replace_and_projects_ro
     assert projections[0].source_parent_path == (("subsection", "h"),)
 
 
+def test_source_parent_path_keeps_typed_subsection_catchline_before_children() -> None:
+    """An enacted catchline is not the transport marker projection removes."""
+    section = UscSection(
+        title=42,
+        section="247d-catchline",
+        heading="",
+        address=LegalAddress(
+            path=(("title", "42"), ("section", "247d-catchline"))
+        ),
+        statutory_text="(1) old body.",
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=(
+            UscStatutoryParagraph(
+                indent_depth=1,
+                css_class="statutory-body-1em",
+                text="(1) old body.",
+                source_parent_path=(("subsection", "a"),),
+            ),
+        ),
+    )
+    subsection_text = "(a) Notification.—(1) replacement body."
+    operation = LegalOperation(
+        op_id="source-parent-a-catchline",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(("title", "42"), ("section", "247d-catchline"), ("subsection", "a"))
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text=subsection_text,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="a",
+                    text=subsection_text,
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="1",
+                            text="(1) replacement body.",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    projections = []
+    outcome = _materialize_one(
+        operation,
+        section.statutory_text,
+        before_section=section,
+        structural_projections=projections,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == subsection_text
+    assert projections == []
+
+
 def test_source_parent_path_identity_renumber_carries_occupied_crosswalk_then_inserts_new_markerless_body() -> None:
     section = _source_parent_path_section()
     node_overrides = {
@@ -14896,6 +14959,68 @@ def test_target_ancestor_absent_when_deeper_level_exists_but_parent_missing() ->
     )
     outcome = _materialize_one(
         op, section.statutory_text, before_section=section
+    )
+    assert not isinstance(outcome, USDryRunRefusal)
+    _materialized, rule_id, disposition = outcome
+    assert rule_id == US_DRY_RUN_RESIDUAL_TARGET_ANCESTOR_ABSENT_IN_SOURCE_TREE_RULE_ID
+    assert disposition == DISPOSITION_MISSING_SOURCE
+
+
+def test_source_parent_evidence_does_not_promote_markerless_ancestor_to_rendered_node() -> None:
+    """A typed publisher path is evidence of an omitted parent, not that parent."""
+    section = UscSection(
+        title=7,
+        section="3222a-demo",
+        heading="",
+        address=LegalAddress(
+            path=(("title", "7"), ("section", "3222a-demo"))
+        ),
+        statutory_text="(A) First. (B) Second. (1) Other paragraph.",
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=(
+            UscStatutoryParagraph(
+                indent_depth=2,
+                css_class="statutory-body-2em",
+                text="(A) First.",
+                source_parent_path=(("subsection", "a"),),
+            ),
+            UscStatutoryParagraph(
+                indent_depth=2,
+                css_class="statutory-body-2em",
+                text="(B) Second.",
+                source_parent_path=(("subsection", "a"),),
+            ),
+            UscStatutoryParagraph(
+                indent_depth=1,
+                css_class="statutory-body-1em",
+                text="(1) Other paragraph.",
+                source_parent_path=(("subsection", "c"),),
+            ),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="markerless-parent-paragraph-3",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("title", "7"),
+                ("section", "3222a-demo"),
+                ("subsection", "a"),
+                ("paragraph", "3"),
+            )
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="3",
+            text="(3) Replacement.",
+        ),
+    )
+    outcome = _materialize_one(
+        operation,
+        section.statutory_text,
+        before_section=section,
     )
     assert not isinstance(outcome, USDryRunRefusal)
     _materialized, rule_id, disposition = outcome
