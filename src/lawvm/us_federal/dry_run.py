@@ -109,8 +109,10 @@ from lawvm.us_federal.amendatory import (
 from lawvm.us_federal.label_algebra import US_LABEL_ALGEBRA
 from lawvm.us_federal.clause_ast import (
     ClauseASTShadowCensus,
+    ClauseASTShadowGate,
     ClauseASTShadowResult,
     build_clause_ast_shadow_from_report,
+    evaluate_clause_ast_shadow_gate,
 )
 from lawvm.us_federal.us_ordering import (
     US_SAME_MOMENT_CONFLICT_KIND,
@@ -4887,6 +4889,25 @@ class USDryRunReport:
         """
 
         return ClauseASTShadowCensus.from_shadows(self.clause_ast_shadows)
+
+    def clause_ast_shadow_gate(
+        self,
+        *,
+        minimum_unique_occurrences: int = 100,
+        required_resolution_percent: int = 95,
+    ) -> ClauseASTShadowGate:
+        """Evaluate the held-out ClauseAST gate over this production report.
+
+        The caller supplies the held-out sample policy explicitly.  The report
+        method only projects its already-owned shadow census into the typed gate;
+        it never re-scans Public Law bytes or promotes the shadow into replay.
+        """
+
+        return evaluate_clause_ast_shadow_gate(
+            self.clause_ast_shadow_census(),
+            minimum_unique_occurrences=minimum_unique_occurrences,
+            required_resolution_percent=required_resolution_percent,
+        )
 
     def sunset_reversion_section_keys(self) -> frozenset[str]:
         return frozenset(f"{self.title}:{c.section}" for c in self.sunset_reversions)

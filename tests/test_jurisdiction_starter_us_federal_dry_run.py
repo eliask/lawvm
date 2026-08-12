@@ -3307,6 +3307,12 @@ def test_production_dry_run_carries_clause_ast_shadow_without_replay_authority()
     payload = report.to_jsonable()
     assert payload["clause_ast_shadows"][0]["replay_authorized"] is False
     assert payload["clause_ast_shadow_census"]["truth_claim"] == "clause_ast_shadow_census_not_replay_authority"
+    gate = report.clause_ast_shadow_gate(
+        minimum_unique_occurrences=1,
+        required_resolution_percent=0,
+    )
+    assert gate.status.value == "pass"
+    assert gate.replay_authorized is False
 
 
 def test_production_shadow_gate_blocks_duplicate_source_denominator() -> None:
