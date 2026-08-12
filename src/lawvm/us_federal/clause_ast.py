@@ -71,6 +71,7 @@ CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID = (
     "us_clause_ast_source_tree_structural_targets"
 )
 CLAUSE_AST_SOURCE_TREE_ORDER_RULE_ID = "us_clause_ast_source_tree_source_order"
+CLAUSE_AST_SOURCE_TREE_SCOPE_WITNESS_RULE_ID = "us_clause_ast_source_tree_scope_witness"
 CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID = "us_clause_ast_source_tree_invariant"
 CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID = "us_clause_ast_exception_set_unresolved"
 CLAUSE_AST_FANOUT_SCOPE_RESIDUAL_RULE_ID = "us_clause_ast_fanout_scope_projection"
@@ -339,6 +340,7 @@ class ClauseASTSourceNode:
     payload_digest: str = ""
     temporal: ClauseASTTemporalFrame = field(default_factory=ClauseASTTemporalFrame)
     structural_targets: ClauseASTStructuralTargetSet | None = None
+    scope_witness_text: str = ""
     exception_targets: tuple[LegalAddress, ...] = ()
     exception_keys: tuple[str, ...] = ()
     shared_payload_group: str = ""
@@ -364,6 +366,7 @@ class ClauseASTSourceNode:
                 if self.structural_targets is not None
                 else None
             ),
+            "scope_witness_text": self.scope_witness_text,
             "exception_targets": [str(target) for target in self.exception_targets],
             "exception_keys": list(self.exception_keys),
             "shared_payload_group": self.shared_payload_group,
@@ -1616,6 +1619,7 @@ def build_clause_ast_source_tree(
             source_scope_text,
             base_address=base_address,
         )
+        scope_witness_text = inherited_record[3] if inherited_record is not None else ""
         if target.address is not None:
             resolved_targets[element] = target.address
         actions = tuple(_amending_actions(element))
@@ -1654,6 +1658,9 @@ def build_clause_ast_source_tree(
         if structural_targets is not None:
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID)
+        if scope_witness_text:
+            node_residuals.append(CLAUSE_AST_SOURCE_TREE_SCOPE_WITNESS_RULE_ID)
+            residuals.append(CLAUSE_AST_SOURCE_TREE_SCOPE_WITNESS_RULE_ID)
         if not span.available:
             node_residuals.append(CLAUSE_AST_SOURCE_SPAN_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_SPAN_RULE_ID)
@@ -1695,6 +1702,7 @@ def build_clause_ast_source_tree(
                 payload_digest=payload_digest,
                 temporal=temporal,
                 structural_targets=structural_targets,
+                scope_witness_text=scope_witness_text,
                 exception_targets=exception_targets,
                 exception_keys=exception_keys,
                 residual_rule_ids=tuple(dict.fromkeys(node_residuals)),

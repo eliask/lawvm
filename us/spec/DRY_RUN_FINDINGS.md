@@ -1753,6 +1753,17 @@ Duplicate sequence values fail the source-tree invariant instead of allowing
 Python sort stability to choose an order.  A synthetic production-path source
 tree with two sibling paragraphs covers the edge and remains replay-blocked.
 
+## F100 — ClauseAST retains typed intermediate scope witnesses — RESOLVED (shadow evidence)
+
+The U.S. instruction iterator already returns intermediate chapeau text that
+proves how a nested leaf descended from its inherited section target.  The
+ClauseAST source tree previously discarded that carrier after using the typed
+address.  It now retains the exact witness as `scope_witness_text` under
+`us_clause_ast_source_tree_scope_witness`; the text is evidence only, is not
+re-scanned, and cannot authorize target selection or replay.  The archive
+PLAW-116publ283 §1811(d)(4)(D)(iii)(II) nested-scope fixture covers the positive
+leaf and the top-level no-witness negative.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

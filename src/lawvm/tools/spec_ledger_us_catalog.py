@@ -2193,6 +2193,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "for ClauseAST evidence; the edge never becomes replay precedence or a target "
         "selection fallback."
     ),
+    "us_clause_ast_source_tree_scope_witness": (
+        "Intermediate U.S. source scope text returned by the owning typed instruction "
+        "iterator is retained as a witness on the ClauseAST node without re-parsing "
+        "or granting target-selection authority."
+    ),
     "us_clause_ast_source_tree_invariant": (
         "The observation-only U.S. source-tree carrier conserves target/span counts "
         "and validates parent, child, dependency, identity, and source-artifact edges; "
