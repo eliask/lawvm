@@ -200,6 +200,18 @@ in parallel, but shared semantic owners retain one serialized writer.
   source, claim, provenance, API/SQLite, and performance stores and defines
   the reviewed CAS/crash/reopen/idempotency requirements without adding a
   semantic store or authority.
+- [FI_R6B_ARCHIVE_HISTORY_CENSUS_2026-08-12.md](FI_R6B_ARCHIVE_HISTORY_CENSUS_2026-08-12.md) —
+  archive-backed FI source-history census; records the available source spans
+  and explicitly leaves keeper/current head and revision history uncomputed.
+- [HISTORICAL_CHECKED_TRANSITION_E1_DECISION_2026-08-12.md](HISTORICAL_CHECKED_TRANSITION_E1_DECISION_2026-08-12.md) —
+  public-claim transition decision; banks the no-named-consumer result without
+  introducing a public atom or transition authority.
+- [STORE_R8A_TWO_CONSUMER_REQUIREMENTS_2026-08-12.md](STORE_R8A_TWO_CONSUMER_REQUIREMENTS_2026-08-12.md) —
+  two-real-consumer storage requirement packet for manual claims and NZ source
+  history; codecs/backend remain conditional on reviewed compatibility.
+- [UK_R9A_PRODUCTION_OPERATION_WITNESS_CENSUS_2026-08-12.md](UK_R9A_PRODUCTION_OPERATION_WITNESS_CENSUS_2026-08-12.md) —
+  archive-backed UK landed/no-write witness census; source/effect-to-actual
+  operation ownership remains blocked and no R9b adapter is authorized.
 
 - [CANONICAL_OPERATION_CALCULUS_INTEGRATION_PLAN.md](CANONICAL_OPERATION_CALCULUS_INTEGRATION_PLAN.md) —
   proposed, non-normative convergence plan for closed operations, intrinsic
