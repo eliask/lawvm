@@ -94,6 +94,16 @@ UK_REPLAY_RECOVERY_OBSERVATIONS: dict[str, UKReplayRecoveryObservation] = {
         strict_disposition="record",
         source_shape="offence_definition_section_22_anchor_selector",
     ),
+    "uk_replay_schedule_list_entry_nested_anchor_resolved": UKReplayRecoveryObservation(
+        message=(
+            "UK replay resolved a schedule-list-entry anchor below a bounded "
+            "transparent schedule wrapper and mutated that wrapper's physical "
+            "entry parent."
+        ),
+        family="target_resolution_recovery",
+        strict_disposition="record",
+        source_shape="nested_schedule_entry_anchor_selector",
+    ),
     "uk_replay_contextual_word_text_rewrite_applied": UKReplayRecoveryObservation(
         message=(
             "UK replay applied a contextual adjacent-word text rewrite "

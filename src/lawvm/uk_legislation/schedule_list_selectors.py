@@ -77,6 +77,14 @@ _ENTRY_ORDINALS = {
     "5th": 5,
 }
 
+_HEADING_QUALIFIED_ENTRY_ANCHOR_RE = re.compile(
+    r"^(?P<anchor>.+?)\s*\(\s*but\s+after\s+the\s+"
+    r"(?:(?:italic|bold|underlined)\s+)?heading\s+"
+    r"[\u201c\"'\u2018](?P<heading>[^\u201d\"']{1,240})"
+    r"[\u201d\"'\u2019]\s*\)$",
+    re.I,
+)
+
 
 def _strip_schedule_entry_phrase(raw: str) -> str:
     text = " ".join(str(raw or "").split()).strip(" ,;.")
@@ -201,12 +209,17 @@ def _schedule_list_entry_selector_from_parts(
 ) -> dict[str, Any] | None:
     direction = str(direction or "").lower()
     anchor_text = _strip_schedule_entry_phrase(anchor_text)
+    heading_match = _HEADING_QUALIFIED_ENTRY_ANCHOR_RE.fullmatch(anchor_text)
+    heading_text = ""
+    if heading_match is not None:
+        anchor_text = _strip_schedule_entry_phrase(heading_match.group("anchor"))
+        heading_text = _strip_schedule_entry_phrase(heading_match.group("heading"))
     inserted_text = _strip_schedule_entry_payload(inserted_text)
     if direction not in {"before", "after", "alphabetical", "beginning"} or not inserted_text:
         return None
     if direction not in {"alphabetical", "beginning"} and not anchor_text:
         return None
-    return {
+    selector = {
         "rule_id": rule_id,
         "direction": direction,
         "anchor_text": anchor_text,
@@ -214,6 +227,10 @@ def _schedule_list_entry_selector_from_parts(
         "target_ref": target_ref,
         "target": legal_address_identity_token(target),
     }
+    if heading_text:
+        selector["source_anchor_form"] = "entry_anchor_after_heading"
+        selector["heading_text"] = heading_text
+    return selector
 
 
 def _uk_schedule_list_entry_insert_selector(

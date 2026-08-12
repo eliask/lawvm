@@ -234,6 +234,7 @@ reproduction assigns one of these states:
 | UK-TOT-092 | high | closed | legal-state → evidence / timeline projection | UK copy-on-write parent snapshots can be broader than a source INSERT/REPLACE leaf. Timeline projection now admits one parent snapshot only with a unique source payload leaf and a unique replay-owned matching leaf (stable `eId` or structural IR equality), retaining the physical leaf target and emitting `uk_replay_timeline_parent_snapshot_leaf_bound`; wrapper roots and ambiguous/missing witnesses remain unresolved. The invariant collector also carries the supplements forest root, consumes top-level schedules before walking children through anonymous carriers, and preserves the typed `22`/`SCHEDULE 22` legacy label alias without crossing distinct roots. | Closed by the production probe/physical-binding witnesses, rooted-schedule transparent-carrier regression, focused projection/root/timeline set (35 passed), and source-first `ukpga/2020/17` canary (720 projected snapshots, one same-effect composition, zero overlapping-permanent findings, 195 typed residual rows retained). Targeted Ruff/Ty and `git diff --check` pass; the cohesive checkpoint object is recorded in the session handoff while the Git admin mount remains read-only. |
 | UK-TOT-093 | high | closed | legal-state → evidence / timeline projection | Source-facing numeric schedule labels can differ from replay-owned enacted `SCHEDULE N` labels even when the selected supplements root and leaf are exact. Timeline projection now admits only this typed top-level schedule-root presentation alias, emits `uk_replay_timeline_schedule_root_label_alias`, and leaves different schedules, non-schedule labels, and other roots unresolved. Replay state and target lookup are unchanged. | Closed by exact-leaf positive and different-schedule negative production-lane witnesses, the probe observation/guard-liveness test, source-shape catalog registration, focused UK projection tests, the source-first canary, and targeted Ruff/Ty/diff checks. |
 | UK-TOT-094 | high | closed | source → legal-state / schedule-list entry replacement | The affecting source for `uksi/2013/602` explicitly says `for the entry that begins “Police area” substitute— …`, but the typed schedule-list replacement selector did not own that grammar form and left the operation as `uk_effect_overlap_substitution_unlowered`. A narrow quoted `entry that begins` production now records its source-anchor form and reuses the existing unique direct-entry replacement lane; an ambiguous prefix remains a blocking replay finding. | Closed by the synthetic compile/observation witness, ambiguous-prefix negative, archive-backed `ukpga/1978/30` effect `key-cc1865c36ce8243de301c79a33418976` compile → replay witness, `tests/test_uk_schedule_compile.py` (1,470 passed), UK effect/miss/source-adjudication set (644 passed, 3 skipped), targeted Ruff/Ty, and checkpoint v295. |
+| UK-TOT-095 | high | closed | source → legal-state / schedule-list entry nested target resolution | Enacted UK schedules commonly store definition entries below transparent `crossheading`/`p1group`/`pblock` wrappers, while source effects address the schedule list by an entry phrase. Replay previously searched only direct schedule children (and one legacy direct `p1group` shape), so unique source-owned anchors such as `Secretary of State`, `Local land charges register`, and `Person` were blocked even though their physical parent was present. A bounded nested-carrier resolver now traverses only the typed transparent-wrapper family, carries the nearest crossheading as evidence for a qualified source anchor, mutates the matched physical parent by copy-on-write, and rejects ambiguous or cross-wrapper replacement spans. Repeal/replace rows use the same physical-parent carrier; no broad descendant search or oracle fallback is introduced. | Closed by synthetic nested insert/repeal/replace positives, ambiguous nested-anchor negative, heading-qualified selector positive and ordinary-anchor negative, archive-backed `ukpga/1978/30` effect `key-7bb1ab797efc4c472ebf7489e0abf5d7` compile → replay witness, full schedule compiler (1,507 passed), UK source-adjudication ownership suite (366 passed), targeted Ruff/Ty, and the source-first real replay witness (`ops=112`, nested anchors resolved=3). Flat definition-list payloads and absent/ambiguous anchors remain explicit blocking residuals. |
 
 ## 7. Completed cohesive checkpoints
 
@@ -2018,3 +2019,42 @@ Evidence and gates:
 This closes the inventory/audit tranche without granting any evidence
 projection replay authority or converting path-only display helpers into legal
 addresses.
+
+### v340 UK nested schedule-list entry resolution (2026-08-12)
+
+The enacted UK IR commonly stores schedule definition entries below a bounded
+transparent wrapper (`crossheading`, `p1group`, or `pblock`).  The schedule-list
+replay lane previously searched only direct schedule children (plus one legacy
+direct `p1group` arm), so a source-owned unique anchor could be present in the
+enacted tree yet remain a blocking `uk_replay_schedule_list_entry_anchor_unresolved`
+residual.  The selector parser now preserves an explicit “after the italic
+heading …” qualifier as typed evidence.  Replay walks only the named
+transparent-wrapper family, records the physical parent and heading witness,
+copy-on-write mutates that parent, and rejects ambiguous anchors or plural
+replacements crossing wrapper parents.  Repeal and replacement use the same
+physical-parent row carrier; no oracle text or broad descendant search is used.
+
+The production witness is `ukpga/1978/30`, affecting effect
+`key-7bb1ab797efc4c472ebf7489e0abf5d7` from `ukpga/2003/44`: the `Secretary of
+State` insertion now lands inside the `Definitions` crossheading.  The same
+replay resolves the `Local land charges register` and `Person` insertions (three
+typed nested observations).  The source-first replay still leaves genuinely
+absent/flat anchors (including later EU definition operations) blocking and
+visible; the old direct/grouped and manual-frontier lanes are unchanged.
+
+Evidence and gates:
+
+- synthetic nested insert/repeal/replace positives and ambiguous/heading
+  qualifier negatives;
+- archive-backed compile → replay production witness with source-root cache
+  eviction;
+- `tests/test_uk_schedule_compile.py`: 1,507 passed;
+- UK source-adjudication ownership suite: 366 passed;
+- targeted Ruff and Ty clean;
+- source-first `ukpga/1978/30` replay: 112 operations, three
+  `uk_replay_schedule_list_entry_nested_anchor_resolved` observations, with
+  remaining absent/flat anchors conserved as blocking residuals.
+
+This closes the nested schedule-list target-resolution family without claiming
+that flattened definition payloads or source-insufficient appropriate-place
+claims are mechanically executable.

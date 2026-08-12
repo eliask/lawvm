@@ -10792,6 +10792,59 @@ def test_compile_words_inserted_before_definition_entry_for_anchor() -> None:
     )
 
 
+def test_compile_schedule_entry_anchor_preserves_heading_qualifier() -> None:
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}">
+          <Text>after the entry for “The Communities” (but after the italic heading
+          “Definitions relating to the EU and the United Kingdom’s withdrawal”)
+          there is inserted— “Assimilated law” means law preserved by the European
+          Union (Withdrawal) Act 2018.</Text>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_heading_qualified_schedule_entry_insert",
+        effect_type="words inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2023-06-29",
+        affected_uri="/id/ukpga/1978/30",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1978",
+        affected_number="30",
+        affected_provisions="Sch. 1",
+        affecting_uri="/id/ukpga/2023/28",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2023",
+        affecting_number="28",
+        affecting_provisions="Sch. 1",
+        affecting_title="Retained EU Law (Revocation and Reform) Act 2023",
+        in_force_dates=[{"date": "2023-06-29", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+        allow_payload_identity_synthesis=False,
+    )
+
+    assert len(ops) == 1
+    assert not [row for row in lowering_records if row.get("blocking")]
+    selector_note = next(
+        note for note in ops[0].provenance_tags if note.startswith("schedule_list_entry_selector:")
+    )
+    selector = json.loads(selector_note.removeprefix("schedule_list_entry_selector:"))
+    assert selector["anchor_text"] == "The Communities"
+    assert selector["source_anchor_form"] == "entry_anchor_after_heading"
+    assert selector["heading_text"] == (
+        "Definitions relating to the EU and the United Kingdom’s withdrawal"
+    )
+
+
 def test_compile_schedule_list_entry_rejects_malformed_selector_carrier(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -68117,6 +68170,307 @@ def test_replay_schedule_list_entry_insert_blocks_ambiguous_grouped_anchor() -> 
     assert adjudications[0].detail["strict_disposition"] == "block"
 
 
+def test_replay_schedule_list_entry_insert_resolves_nested_crossheading_anchor() -> None:
+    op = LegalOperation(
+        op_id="uk_test_schedule_entry_nested_crossheading_anchor",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+        payload=IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Sent for trial means ..."),
+        provenance_tags=(
+            "schedule_list_entry_selector:"
+            + json.dumps(
+                {
+                    "rule_id": "uk_effect_schedule_list_entry_insert",
+                    "direction": "after",
+                    "anchor_text": "Secretary of State",
+                    "heading_text": "Definitions",
+                    "source_anchor_form": "entry_anchor_after_heading",
+                    "inserted_text": "Sent for trial means ...",
+                }
+            ),
+        ),
+    )
+    definitions = IRNode(
+        kind=IRNodeKind.CROSSHEADING,
+        text="Definitions",
+        children=(
+            IRNode(
+                kind=IRNodeKind.P1GROUP,
+                children=(IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Secretary of State means ..."),),
+            ),
+        ),
+    )
+    other = IRNode(
+        kind=IRNodeKind.CROSSHEADING,
+        text="Other definitions",
+        children=(IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Other authority means ..."),),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(IRNode(kind=IRNodeKind.SCHEDULE, label="SCHEDULE 1", children=(definitions, other)),),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    updated_group = replayed.supplements[0].children[0].children[0]
+    assert [child.text for child in updated_group.children] == [
+        "Secretary of State means ...",
+        "Sent for trial means ...",
+    ]
+    assert [child.text for child in replayed.supplements[0].children[1].children] == [
+        "Other authority means ..."
+    ]
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_schedule_list_entry_nested_anchor_resolved"
+    assert adjudications[0].detail["matched_heading_text"] == "Definitions"
+    assert adjudications[0].detail["strict_disposition"] == "record"
+
+
+def test_replay_schedule_list_entry_insert_blocks_ambiguous_nested_crossheading_anchor() -> None:
+    op = LegalOperation(
+        op_id="uk_test_schedule_entry_nested_crossheading_ambiguous",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+        payload=IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Inserted entry"),
+        provenance_tags=(
+            'schedule_list_entry_selector:{"rule_id":"uk_effect_schedule_list_entry_insert",'
+            '"direction":"after","anchor_text":"Shared authority",'
+            '"inserted_text":"Inserted entry"}',
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=tuple(
+                    IRNode(
+                        kind=IRNodeKind.CROSSHEADING,
+                        text=heading,
+                        children=(IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Shared authority"),),
+                    )
+                    for heading in ("First definitions", "Second definitions")
+                ),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    assert all(
+        child.text != "Inserted entry"
+        for heading in replayed.supplements[0].children
+        for child in heading.children
+    )
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_schedule_list_entry_anchor_unresolved"
+    assert adjudications[0].detail["nested_entry_count"] == 2
+    assert adjudications[0].detail["anchor_match_count"] == 2
+
+
+def test_replay_schedule_list_entry_repeal_and_replace_use_nested_physical_parent() -> None:
+    repeal = LegalOperation(
+        op_id="uk_test_schedule_entry_nested_repeal",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+        provenance_tags=(
+            'schedule_list_entry_repeal_selector:{"rule_id":"uk_effect_schedule_list_entry_repeal",'
+            '"anchors":["Remove me"]}',
+        ),
+    )
+    replace = LegalOperation(
+        op_id="uk_test_schedule_entry_nested_replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+        payload=IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Replaced entry"),
+        provenance_tags=(
+            'schedule_list_entry_replace_selector:{"rule_id":"uk_effect_schedule_list_entry_replace",'
+            '"anchor":"Replace me","replacement_text":"Replaced entry"}',
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CROSSHEADING,
+                        text="Definitions",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.P1GROUP,
+                                children=(
+                                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Remove me"),
+                                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Replace me"),
+                                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Keep me"),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [repeal, replace], adjudications_out=adjudications)
+
+    entries = replayed.supplements[0].children[0].children[0].children
+    assert [entry.text for entry in entries] == ["Replaced entry", "Keep me"]
+    assert [row.kind for row in adjudications] == [
+        "uk_replay_schedule_list_entry_repeal_resolved",
+        "uk_replay_schedule_list_entry_replace_resolved",
+    ]
+    assert adjudications[-1].detail["matched_parent_kind"] == "p1group"
+
+
+def test_replay_schedule_list_entry_heading_qualifier_scopes_grouped_insert() -> None:
+    op = LegalOperation(
+        op_id="uk_test_schedule_entry_group_heading_qualifier",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+        payload=IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Inserted under second"),
+        provenance_tags=(
+            "schedule_list_entry_selector:"
+            + json.dumps(
+                {
+                    "rule_id": "uk_effect_schedule_list_entry_insert",
+                    "direction": "after",
+                    "anchor_text": "Shared authority",
+                    "heading_text": "Second definitions",
+                    "source_anchor_form": "entry_anchor_after_heading",
+                    "inserted_text": "Inserted under second",
+                }
+            ),
+        ),
+    )
+    base = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=tuple(
+                    IRNode(
+                        kind=IRNodeKind.P1GROUP,
+                        text=heading,
+                        children=(IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Shared authority"),),
+                    )
+                    for heading in ("First definitions", "Second definitions")
+                ),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [op], adjudications_out=adjudications)
+
+    groups = replayed.supplements[0].children
+    assert [child.text for child in groups[0].children] == ["Shared authority"]
+    assert [child.text for child in groups[1].children] == [
+        "Shared authority",
+        "Inserted under second",
+    ]
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_schedule_list_entry_group_anchor_resolved"
+
+
+def test_replay_schedule_list_entry_heading_qualifier_scopes_nested_repeal_and_replace() -> None:
+    repeal = LegalOperation(
+        op_id="uk_test_schedule_entry_nested_heading_repeal",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+        provenance_tags=(
+            "schedule_list_entry_repeal_selector:"
+            + json.dumps(
+                {
+                    "rule_id": "uk_effect_schedule_list_entry_repeal",
+                    "anchors": ["Remove me"],
+                    "heading_text": "Second definitions",
+                }
+            ),
+        ),
+    )
+    replace = LegalOperation(
+        op_id="uk_test_schedule_entry_nested_heading_replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+        payload=IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text="Replaced in second"),
+        provenance_tags=(
+            "schedule_list_entry_replace_selector:"
+            + json.dumps(
+                {
+                    "rule_id": "uk_effect_schedule_list_entry_replace",
+                    "anchor": "Replace me",
+                    "heading_text": "Second definitions",
+                    "replacement_text": "Replaced in second",
+                }
+            ),
+        ),
+    )
+
+    def make_heading(heading: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.CROSSHEADING,
+            text=heading,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.P1GROUP,
+                    children=tuple(
+                        IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text=text)
+                        for text in ("Remove me", "Replace me", "Keep me")
+                    ),
+                ),
+            ),
+        )
+
+    base = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="SCHEDULE 1",
+                children=(make_heading("First definitions"), make_heading("Second definitions")),
+            ),
+        ),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    replayed = replay_uk_ops(base, [repeal, replace], adjudications_out=adjudications)
+
+    first_entries = replayed.supplements[0].children[0].children[0].children
+    second_entries = replayed.supplements[0].children[1].children[0].children
+    assert [entry.text for entry in first_entries] == ["Remove me", "Replace me", "Keep me"]
+    assert [entry.text for entry in second_entries] == ["Replaced in second", "Keep me"]
+    assert [row.kind for row in adjudications] == [
+        "uk_replay_schedule_list_entry_repeal_resolved",
+        "uk_replay_schedule_list_entry_replace_resolved",
+    ]
+    assert adjudications[-1].detail["matched_heading_text"] == "Second definitions"
+
+
 def test_compile_schedule_list_entry_repeal_lowers_to_selector() -> None:
     extracted_el = ET.fromstring(
         f"""
@@ -69135,6 +69489,109 @@ def test_real_1978_30_entry_that_begins_replacement_replays_unique_entry() -> No
                     "uk_replay_schedule_list_entry_replace_unresolved",
                     "uk_replay_target_not_found",
                 }
+                for row in adjudications
+            )
+        finally:
+            evict_source_root_caches(selection.source_context.root)
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_1978_30_nested_schedule_entry_insert_replays_source_heading_anchor() -> None:
+    """The production 2003/44 insertion resolves below Schedule 1 headings."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    effect_id = "key-7bb1ab797efc4c472ebf7489e0abf5d7"
+    statute_id = "ukpga/1978/30"
+    enacted_url = "https://www.legislation.gov.uk/ukpga/1978/30/enacted/data.xml"
+    with Farchive(str(db_path), readonly=True) as archive:
+        effect = next(
+            effect
+            for effect in load_effects_for_statute_from_archive(statute_id, archive)
+            if effect.effect_id == effect_id
+        )
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            lowering_records: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_records,
+                allow_payload_identity_synthesis=False,
+            )
+            assert len(ops) == 1
+            op = ops[0]
+            assert op.action is StructuralAction.INSERT
+            assert op.target == LegalAddress(path=(("schedule", "1"),), root="supplements")
+            assert not [row for row in lowering_records if row.get("blocking")]
+            selector_note = next(
+                note
+                for note in op.provenance_tags
+                if note.startswith("schedule_list_entry_selector:")
+            )
+            selector = json.loads(
+                selector_note.removeprefix("schedule_list_entry_selector:")
+            )
+            assert selector["anchor_text"] == "Secretary of State"
+            assert selector.get("source_anchor_form") is None
+
+            enacted_bytes = archive.get(enacted_url)
+            assert enacted_bytes is not None
+            base = load_enacted_base(
+                statute_id,
+                enacted_bytes,
+                archive,
+                source_path=enacted_url,
+            ).base_ir
+            adjudications: list[CompileAdjudication] = []
+            executor = UKReplayExecutor(base, adjudications_out=adjudications)
+            executor.apply_op(op)
+
+            schedule = next(
+                node
+                for node in executor.statute.supplements
+                if str(node.label or "").strip().endswith("1")
+            )
+            definitions = next(
+                node
+                for node in schedule.children
+                if node.kind is IRNodeKind.CROSSHEADING and node.text == "Definitions"
+            )
+            definition_entries = []
+            for child in definitions.children:
+                if child.kind is IRNodeKind.SCHEDULE_ENTRY:
+                    definition_entries.append(child)
+                else:
+                    definition_entries.extend(
+                        nested
+                        for nested in child.children
+                        if nested.kind is IRNodeKind.SCHEDULE_ENTRY
+                    )
+            inserted = next(
+                child for child in definition_entries if child.text.startswith("Sent for trial")
+            )
+            assert inserted.text.startswith("Sent for trial")
+            assert any(
+                row.kind == "uk_replay_schedule_list_entry_nested_anchor_resolved"
+                and row.detail.get("matched_heading_text") == "Definitions"
+                for row in adjudications
+            )
+            assert not any(
+                row.kind == "uk_replay_schedule_list_entry_anchor_unresolved"
                 for row in adjudications
             )
         finally:
