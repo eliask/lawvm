@@ -151,6 +151,27 @@ class TransitionGraphCatalogError(RuntimeError):
     """A configured transition artifact cannot be catalogued safely."""
 
 
+@dataclass(frozen=True, slots=True)
+class SnapshotDiscoveryFailure:
+    """Typed witness for a snapshot-listing boundary failure.
+
+    Snapshot discovery is an optional read surface, so a storage failure keeps
+    the historical empty result for callers while remaining inspectable on the
+    reader instead of disappearing behind a broad catch.
+    """
+
+    engine_id: str
+    locator_prefix: str
+    detail: str
+    rule_id: str = "lawvm_snapshot_discovery_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "engine_id", self.engine_id[:200])
+        object.__setattr__(self, "locator_prefix", self.locator_prefix[:300])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+
 MAX_BATCH_ITEMS = 100
 
 
@@ -2731,6 +2752,12 @@ class SourceDocumentReader:
         self._locator_reader = locator_reader or self._default_locator_reader
         self._archive_locators = archive_locators
         self._cache = _RuntimeCache(cache_size)
+        self._snapshot_failures: list[SnapshotDiscoveryFailure] = []
+
+    @property
+    def snapshot_failures(self) -> tuple[SnapshotDiscoveryFailure, ...]:
+        """Boundary failures recorded while discovering optional snapshots."""
+        return tuple(self._snapshot_failures)
 
     def _default_locator_reader(self, locator: str) -> bytes | None:
         from lawvm.corpus_store import get_corpus_store
@@ -2794,7 +2821,14 @@ class SourceDocumentReader:
 
                 store = get_corpus_store()
                 locators = list_cached_consolidated_locators(store, engine_id)
-            except Exception:
+            except Exception as exc:
+                self._snapshot_failures.append(
+                    SnapshotDiscoveryFailure(
+                        engine_id=engine_id,
+                        locator_prefix=prefix,
+                        detail=f"{type(exc).__name__}: {exc}",
+                    )
+                )
                 return ()
         snapshots: list[SnapshotInfo] = []
         for locator in sorted(locators):
