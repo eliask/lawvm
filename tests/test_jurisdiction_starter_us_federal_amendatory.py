@@ -1468,6 +1468,57 @@ def test_flat_section_catchline_does_not_hide_explicit_subunit_scope() -> None:
     assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
 
 
+def test_nonpositive_href_preserves_direct_amending_subsection_scope() -> None:
+    # Title 42 is a non-positive-law title, so direct USC targets first pass
+    # through the Act-section resolver.  That resolver must not discard the
+    # separately typed singular operand in ``by amending subsection (b)``.
+    body = (
+        '<section identifier="/us/pl/117/103/dW/tVI/s605/a/1">'
+        '<num value="1">(1) </num>'
+        '<content>in <ref href="/us/usc/t42/s11302">section 103 (42 U.S.C. 11302)</ref>, by '
+        '<amendingAction type="amend">amending subsection (b) to read as follows</amendingAction>: '
+        '<quotedContent><subsection><num value="b">“(b) </num>'
+        '<content>Replacement subsection text.</content></subsection></quotedContent>'
+        '</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42")
+    instr = report.instructions[0]
+    expected = LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "11302"),
+            ("subsection", "b"),
+        )
+    )
+    assert instr.target_address == expected
+    assert instr.operation is not None
+    assert instr.operation.target == expected
+    assert instr.operation.action is StructuralAction.REPLACE
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
+
+
+def test_nonpositive_href_without_child_operand_stays_section_scoped() -> None:
+    # Nearby whole-section amend-to-read prose has no singular child operand;
+    # the non-positive resolver must leave its section target unchanged rather
+    # than treating the payload's leading ``(b)`` as authorization to descend.
+    body = (
+        '<section identifier="/us/pl/117/103/dW/tVI/s605/a/1">'
+        '<num value="1">(1) </num>'
+        '<content><ref href="/us/usc/t42/s11302">Section 103 (42 U.S.C. 11302)</ref> '
+        '<amendingAction type="amend">is amended</amendingAction> to read as follows: '
+        '<quotedContent><subsection><num value="b">“(b) </num>'
+        '<content>Replacement subsection text.</content></subsection></quotedContent>'
+        '</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42")
+    instr = report.instructions[0]
+    assert instr.target_address == LegalAddress(
+        path=(("title", "42"), ("section", "11302"))
+    )
+    assert instr.operation is not None
+    assert instr.operation.target == instr.target_address
+
+
 def test_explicit_scope_accepts_code_article_parenthetical() -> None:
     # A USC citation may carry an article parenthetical after ``United States
     # Code``.  It remains citation evidence, not an extra legal-address level;
@@ -11731,6 +11782,41 @@ def test_real_pl117_263_section553_preserves_explicit_subunit_scope() -> None:
         ops = ((instr.operation,) if instr.operation is not None else ()) + instr.extra_operations
         assert ops
         assert all(RULE_EXPLICIT_SUBUNIT_SCOPE in op.provenance_tags for op in ops)
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl117_103_section605_preserves_nonpositive_subsection_scope() -> None:
+    # Real-corpus witness: PL 117-103 §605(a)(1) says ``by amending subsection
+    # (b) to read as follows`` for 42 U.S.C. §11302.  Title 42 takes the
+    # non-positive Act-section routing lane; the child operand must survive that
+    # routing and prevent a whole-section replacement from erasing siblings.
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 117, 103)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(blob, statute_id="PL 117-103", proof_title="42")
+    instruction = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s605/a/1")
+    )
+    expected = LegalAddress(
+        path=(
+            ("title", "42"),
+            ("section", "11302"),
+            ("subsection", "b"),
+        )
+    )
+    assert instruction.target_address == expected
+    assert instruction.operation is not None
+    assert instruction.operation.action is StructuralAction.REPLACE
+    assert instruction.operation.target == expected
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instruction.operation.provenance_tags
 
 
 @pytest.mark.skipif(

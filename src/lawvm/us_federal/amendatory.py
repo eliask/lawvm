@@ -4796,6 +4796,14 @@ def _resolve_target(
     t3_act_section = _extract_pl_section_from_instruction_id(instruction_id, statute_id)
     direct_title = _direct_target_title(target_phrase, target_href)
     if direct_title and not nonpositive.is_positive_law_title(int(direct_title)):
+        # Non-positive title resolution owns the Act-section → USC address, but
+        # its witness intentionally stops at the citation's address.  A direct
+        # amendatory operand can still carry a narrower, source-owned child scope
+        # (for example, ``by amending subsection (b) to read as follows``).  Apply
+        # the same typed singular-anchor refinement used by the positive-law path
+        # before returning the non-positive witness; otherwise a subsection
+        # replacement is widened back to the whole section at this boundary.
+        raw_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0] if raw_text else ""
         witness = nonpositive.resolve_nonpositive_target(
             target_phrase=target_phrase,
             target_href=target_href,
@@ -4811,7 +4819,8 @@ def _resolve_target(
             act_section=t3_act_section,
         )
         if witness.address is not None:
-            return witness.address, f"nonpositive_{witness.resolve_status}"
+            refined, _ = _direct_singular_subunit_anchor(witness.address, raw_prefix)
+            return refined, f"nonpositive_{witness.resolve_status}"
         # No codified channel for this non-positive target (note-only / unmapped):
         # held out as the uncodified residual, never guessed onto a section or
         # container through the positive-law target parser.
@@ -4938,7 +4947,10 @@ def _resolve_target(
                     act_section=t3_act_section,
                 )
                 if witness.address is not None:
-                    return witness.address, f"nonpositive_{witness.resolve_status}"
+                    refined, _ = _direct_singular_subunit_anchor(
+                        witness.address, raw_prefix
+                    )
+                    return refined, f"nonpositive_{witness.resolve_status}"
                 return None, "unresolved"
             return _refine_with_subunit_scope_anchor(direct_from_raw, raw_prefix), "prose"
 

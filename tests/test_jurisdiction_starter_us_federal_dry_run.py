@@ -4493,6 +4493,41 @@ def test_real_title42_11319_inverted_tail_strike_insert_replays() -> None:
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2020, 2022), 42),
+    reason="canonical USC 2020/2022 Title 42 editions not present in the archive",
+)
+def test_real_title42_11302_subsection_replacement_keeps_section_siblings() -> None:
+    # Full production-path witness: PL 117-103 §605(a)(1) replaces only
+    # subsection (b) of 42 U.S.C. §11302.  Before the non-positive resolver
+    # carried the direct ``amending subsection (b)`` anchor through, replay
+    # replaced the entire section and was billed as lawvm_wrong.  The corrected
+    # row retains the pre-existing section text and is no longer a granularity
+    # failure, while the source-truncated residual remains visible for separate
+    # payload-accounting work.
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=42,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators={"PL 117-103": plaw_locator(117, 103)},
+            enacted="2022-03-15",
+        )
+    finally:
+        archive.close()
+
+    row = next(item for item in report.rows if item.section_key == "42:11302")
+    assert row.target_address == "title:42/section:11302/subsection:b"
+    assert row.disposition != DISPOSITION_LAWVM_WRONG
+    assert "For purposes of this chapter" in row.materialized_text
+    assert "Domestic Violence, Dating Violence" in row.materialized_text
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2016, 2018), 11),
     reason="canonical USC 2016/2018 Title 11 editions not present in the archive",
 )
