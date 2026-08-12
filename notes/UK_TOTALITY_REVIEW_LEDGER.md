@@ -1842,3 +1842,27 @@ Evidence and gates:
 This closes the table evidence/projection tranche under W0B.  Text-rewrite
 fragment projections and other explicitly source-witness strings remain
 separately triaged; no serialized table selector grants replay authority.
+
+### v334 UK text-rewrite evidence identity projections (2026-08-12)
+
+The canonical UK text-rewrite fragment family carried more than one hundred
+typed target observations through ``str(LegalAddress)``.  These records cross
+the lowering/evidence waist and include bounded selector, parser-family,
+source-context, and residual details; the display form omitted sparse
+duplicate-occurrence ordinals.  Every typed target projection in the family
+now uses ``legal_address_identity_token``.  No source prose predicate or
+replay target resolution changed, and ordinary rootless output remains
+byte-compatible.
+
+Evidence and gates:
+
+- all 106 text-rewrite target projections retain rooted/ordinal identity;
+- UK schedule compiler and replay/adjudication suite: 1,920 passed;
+- targeted Ruff/Ty and inventory checks are clean; the catalog now records
+  561 sites under the project runtime;
+- committed as ``pending``.
+
+This closes the text-rewrite lowering evidence tranche under W0B.  Remaining
+identity strings are explicitly triaged as source witnesses, semantic
+prefilters, or non-UK projections; they are not silently promoted to replay
+authority.
