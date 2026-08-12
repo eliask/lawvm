@@ -1179,12 +1179,52 @@ def drill_paired_expression_operation_structure_projection() -> None:
         if finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
     ]
     assert hits, "paired-expression structure projection did not reach the finding ledger"
-    assert hits[0].detail.get("status") == "proved"
+    assert hits[0].detail.get("projection_status") == "proved"
     assert "fi.expression_payload.embedded_numeric_item.v1" in hits[0].detail.get(
         "proof_refs", ()
     )
     assert result.output.body_ir is not None
     assert "sv four" in irnode_to_text(result.output.body_ir)
+
+    # The same typed source model must reach the production compile-group
+    # boundary with an explicit replay profile.  The surface finding remains
+    # an observation, while the profile-bound obligation is the actual
+    # strictness barrier for legal-state lowering.
+    from lawvm.finland.compile_group import compile_group_typed
+    from lawvm.finland.compile_group_boundary import CompileGroupRequest
+    from lawvm.finland.ops import get_replay_profile
+
+    production_result = compile_group_typed(
+        CompileGroupRequest(
+            master=ReplayState(
+                ir=IRNode(
+                    kind=IRNodeKind.BODY,
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="17"),),
+                )
+            ),
+            target_unit_kind="section",
+            target_norm="17",
+            target_chapter=None,
+            target_part=None,
+            group_ops=[operation],
+            standalone_section_targets=set(),
+            inserted_chapter_labels=set(),
+            source_model=source_model,
+            johto="",
+            profile=get_replay_profile("official_consolidation"),
+            strict_profile=None,
+            foreign_scoped_standalone_section_targets=set(),
+            foreign_scoped_replace_section_targets=set(),
+        )
+    )
+    required = [
+        finding
+        for finding in production_result.findings()
+        if finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED"
+    ]
+    assert required and required[0].role == "obligation"
+    assert required[0].blocking is True
+    assert required[0].detail.get("replay_profile_mode") == "official_consolidation"
 
 
 def drill_sparse_omission_tail_pruned_from_carrier_compile_surface() -> None:
@@ -5180,6 +5220,9 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
         drill_typed_descendant_payload_projection
     ),
     "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION": (
+        drill_paired_expression_operation_structure_projection
+    ),
+    "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED": (
         drill_paired_expression_operation_structure_projection
     ),
     "ELAB.SPARSE_OMISSION_TAIL_PRUNED_FROM_CARRIER": drill_sparse_omission_tail_pruned_from_carrier_compile_surface,

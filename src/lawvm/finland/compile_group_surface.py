@@ -14,7 +14,7 @@ from lawvm.core.phase_result import Finding, PhaseBuilder, PhaseResult
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.helpers import _is_omission_ir, _norm_num_token
 from lawvm.finland.op_provenance import Recovered, RecoverySurface
-from lawvm.finland.ops import AmendmentOp, OpType
+from lawvm.finland.ops import AmendmentOp, OpType, ReplayProfile
 from lawvm.finland.payload_normalize import payload_slot_contains_typed_item
 from lawvm.finland.payload_realization_binding import PayloadRealizationBindingStatus
 from lawvm.finland.sparse_tail_claims import (
@@ -727,6 +727,11 @@ class BuildGroupSurfaceRequest:
     target_chapter: Optional[str]
     target_part: Optional[str]
     source_model: AmendmentSourceModel
+    # ``None`` is the observation-only surface seam used by isolated source
+    # projection callers.  The production compile-group owner passes the
+    # typed replay profile explicitly so a proved paired projection can be
+    # promoted to a profile-local strict obligation without rescanning source.
+    replay_profile: ReplayProfile | None = None
     sparse_omission_tail_claims: tuple[SparseOmissionTailClaim, ...] = ()
     amendment_group_ops: tuple[AmendmentOp, ...] = ()
 

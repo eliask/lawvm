@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, cast
 
 from lawvm.core.elaboration_context import snapshot_replay_lookups, snapshot_target_context
-from lawvm.core.phase_result import PhaseResult
+from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.finland.compile_group_boundary import CompileGroupRequest, CompileGroupSinks
 from lawvm.finland.compile_group_elaboration import ElaborateGroupRequest, elaborate_group
 from lawvm.finland.compile_group_lowering import LowerGroupRequest, LowerGroupSinks, lower_group
@@ -15,6 +15,13 @@ from lawvm.finland.compile_group_scope_recovery import (
 )
 from lawvm.finland.compile_group_surface import BuildGroupSurfaceRequest, build_group_surface
 from lawvm.finland.ops import ResolvedOp
+
+_PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION = (
+    "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
+)
+_PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED = (
+    "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED"
+)
 
 
 def compile_group_typed(
@@ -88,9 +95,28 @@ def compile_group_typed(
             target_chapter=recovery.surface_target_chapter,
             target_part=recovery.surface_target_part,
             source_model=source_model,
+            replay_profile=profile,
             sparse_omission_tail_claims=sparse_omission_tail_claims,
             amendment_group_ops=request.amendment_group_ops,
         )
+    )
+
+    profile_structure_findings = tuple(
+        Finding(
+            kind=_PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED,
+            role="obligation",
+            stage="_build_group_surface",
+            detail={
+                **dict(finding.detail),
+                "source_finding_kind": _PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION,
+                "replay_profile_mode": profile.mode,
+                "strict_disposition": "block_profile_bound_replay_until_structure_is_proved",
+            },
+            source_statute=finding.source_statute,
+            blocking=True,
+        )
+        for finding in surface_result.findings()
+        if finding.kind == _PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION
     )
 
     elab_result = elaborate_group(
@@ -116,7 +142,12 @@ def compile_group_typed(
     if elaborated.was_filtered or not elaborated.group_ops:
         return PhaseResult(
             output=[],
-            findings=surface_result.findings() + elab_result.findings() + compile_findings,
+            findings=(
+                surface_result.findings()
+                + profile_structure_findings
+                + elab_result.findings()
+                + compile_findings
+            ),
         )
 
     lower_result = lower_group(
@@ -132,7 +163,13 @@ def compile_group_typed(
 
     return PhaseResult(
         output=lower_result.output,
-        findings=surface_result.findings() + elab_result.findings() + lower_result.findings() + compile_findings,
+        findings=(
+            surface_result.findings()
+            + profile_structure_findings
+            + elab_result.findings()
+            + lower_result.findings()
+            + compile_findings
+        ),
     )
 
 

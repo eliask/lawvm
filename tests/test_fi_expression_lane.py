@@ -2860,7 +2860,7 @@ def test_real_fi_sv_replay_uses_fi_structure_for_flat_sv_item_run() -> None:
         assert any(
             finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
             and finding.source_statute == "1997/671"
-            and finding.detail.get("status") == "proved"
+            and finding.detail.get("projection_status") == "proved"
             for finding in result.findings
         )
         published_roots = (
