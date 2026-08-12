@@ -23,9 +23,34 @@ from lawvm.core.stage_result import (
     StageResult,
 )
 from lawvm.core.source_witness import DigestWitness
-from lawvm.core.promotion_chain_carriers.hashing import content_address
+from lawvm.core.promotion_chain_carriers.hashing import (
+    canonical_json_bytes,
+    content_address,
+)
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    ExecutionSubjectDescriptor,
+    ExecutionSubjectMember,
+    SubjectKind,
+)
+from lawvm.core.promotion_chain_carriers.state_snapshot import (
+    ImmutableIRStateSnapshot,
+)
+from lawvm.core.promotion_chain_carriers.transition_account import (
+    ResolverBindingAccountRecord,
+    capture_resolver_binding_account_record,
+)
+from lawvm.core.resolver_binding import RUNG_SCOPED_FIND, ResolverBinding, binding_id_for
 from lawvm.finland.johtolause.api import ClauseParseResult
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
+from lawvm.finland.apply_policy import FiSectionResolverAttempt
+from lawvm.finland.ordinary_apply_subject_crosswalk import (
+    FiOrdinaryApplySubjectCrosswalk,
+    FiOrdinaryApplySubjectCrosswalkCode,
+    FiOrdinaryApplySubjectCrosswalkRejection,
+    build_fi_ordinary_apply_subject_crosswalk,
+)
+from lawvm.finland.ops import SectionPathResolution
+from lawvm.finland.promotion_occupancy import _resolver_legal_path_equivalence
 from lawvm.finland.source_history_qualification import (
     FiHistoricalSourceResidual,
     FiHistoricalSourceResidualCode,
@@ -290,6 +315,186 @@ def test_two_member_dossier_is_complete_evidence_only_and_non_atomic() -> None:
     assert not dossier.grants_execution_permit
     assert not dossier.proves_legal_interpretation_exhaustiveness
     assert "ATOMIC_GROUP" not in str(dossier.to_canonical_dict())
+
+
+def _crosswalk_fixture(
+    dossier: Any,
+    *,
+    member_index: int = 0,
+) -> FiOrdinaryApplySubjectCrosswalk:
+    member = dossier.members[member_index]
+    label = member.source_member.target_address[-1][1]
+    rop = _with_anchor(
+        _resolved(
+            label,
+            member.source_member.source_span,
+            member.canonical_member.operation_id,
+        )
+    )
+    path = (('section', label),)
+    binding = ResolverBinding(
+        binding_id=binding_id_for(
+            op_label=label,
+            target_text=label,
+            rung_id=RUNG_SCOPED_FIND,
+            target_path=path,
+        ),
+        op_label=label,
+        target_text=label,
+        target_path=path,
+        binding_status="resolved",
+        policy_id="fi.test.a5.crosswalk.v1",
+        rung_id=RUNG_SCOPED_FIND,
+        candidate_count=1,
+    )
+    apply_member = ExecutionSubjectMember(
+        member_ordinal=member.execution_subject.members[0].member_ordinal,
+        candidate_claim=member.selected_claim,
+        resolver_binding_id=binding.binding_id,
+        closed_executable_operation=json.loads(
+            canonical_json_bytes(
+                member.execution_subject.members[0].closed_executable_operation
+            ).decode("utf-8")
+        ),
+    )
+    apply_subject = ExecutionSubjectDescriptor(
+        kind=SubjectKind.SINGLE,
+        members=(apply_member,),
+    )
+    resolver_record = capture_resolver_binding_account_record(
+        ResolverBindingAccountRecord(
+            member_ordinal=apply_member.member_ordinal,
+            subject_leaf_hash=apply_member.member_leaf_hash,
+            binding=binding,
+        )
+    )
+    attempt = FiSectionResolverAttempt(
+        resolution=SectionPathResolution(path=path, rung_id=RUNG_SCOPED_FIND),
+        binding=binding,
+    )
+    equivalence = _resolver_legal_path_equivalence(path, path)
+    assert equivalence is not None
+    before_state = ImmutableIRStateSnapshot(
+        exclusively_owned_root=IRNode(kind=IRNodeKind.BODY, text="ordinary-before")
+    )
+    result = build_fi_ordinary_apply_subject_crosswalk(
+        dossier=dossier,
+        ordinary_member=member,
+        resolved_op=rop,
+        apply_subject=apply_subject,
+        resolver_record=resolver_record,
+        resolver_attempt=attempt,
+        target_equivalence=equivalence,
+        before_state=before_state,
+    )
+    assert type(result) is FiOrdinaryApplySubjectCrosswalk
+    return result
+
+
+def test_a5_crosswalk_preserves_a3_root_and_recomputes_apply_root() -> None:
+    dossier = _build()
+    crosswalk = _crosswalk_fixture(dossier)
+
+    assert crosswalk.dossier.dossier_id == dossier.dossier_id
+    assert crosswalk.dossier.outer_population_root == dossier.outer_population_root
+    assert crosswalk.a3_unbound_subject_root == crosswalk.a3_subject.execution_subject_root
+    assert crosswalk.a3_unbound_subject_leaf_hash == crosswalk.a3_member.member_leaf_hash
+    assert crosswalk.apply_subject_root == crosswalk.apply_subject.recompute_root()
+    assert crosswalk.apply_subject_leaf_hash == crosswalk.apply_member.recompute_leaf_hash()
+    assert crosswalk.apply_subject_root != crosswalk.a3_unbound_subject_root
+    assert crosswalk.apply_subject_leaf_hash != crosswalk.a3_unbound_subject_leaf_hash
+    assert crosswalk.resolver_binding_account_leaf_hash == (
+        crosswalk.resolver_record.recompute_leaf_hash()
+    )
+    assert crosswalk.crosswalk_root == crosswalk.recompute_root()
+    assert not crosswalk.authorizes_mutation
+    assert not crosswalk.replay_authorized
+    assert crosswalk.to_canonical_dict()["crosswalk_root"] == crosswalk.crosswalk_root
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    ("claim", "resolver", "attempt", "target"),
+)
+def test_a5_crosswalk_rejects_detached_or_swapped_live_facts(tamper: str) -> None:
+    dossier = _build()
+    crosswalk = _crosswalk_fixture(dossier)
+    member = dossier.members[0]
+    kwargs = {
+        "dossier": dossier,
+        "ordinary_member": member,
+        "resolved_op": crosswalk.resolved_op,
+        "apply_subject": crosswalk.apply_subject,
+        "resolver_record": crosswalk.resolver_record,
+        "resolver_attempt": crosswalk.resolver_attempt,
+        "target_equivalence": crosswalk.target_equivalence,
+        "before_state": crosswalk.before_state,
+    }
+    if tamper == "claim":
+        other = dossier.members[1].selected_claim
+        apply_member = ExecutionSubjectMember(
+            member_ordinal=0,
+            candidate_claim=other,
+            resolver_binding_id=crosswalk.resolver_record.binding.binding_id,
+            closed_executable_operation=json.loads(
+                canonical_json_bytes(
+                    dossier.members[1]
+                    .execution_subject.members[0]
+                    .closed_executable_operation
+                ).decode("utf-8")
+            ),
+        )
+        kwargs["apply_subject"] = ExecutionSubjectDescriptor(
+            kind=SubjectKind.SINGLE,
+            members=(apply_member,),
+        )
+    elif tamper == "resolver":
+        other_path = (("section", "other"),)
+        other_binding = ResolverBinding(
+            binding_id=binding_id_for(
+                op_label="other",
+                target_text="other",
+                rung_id=RUNG_SCOPED_FIND,
+                target_path=other_path,
+            ),
+            op_label="other",
+            target_text="other",
+            target_path=other_path,
+            binding_status="resolved",
+            policy_id="fi.test.a5.crosswalk.v1",
+            rung_id=RUNG_SCOPED_FIND,
+            candidate_count=1,
+        )
+        kwargs["resolver_record"] = ResolverBindingAccountRecord(
+            member_ordinal=0,
+            subject_leaf_hash=crosswalk.apply_member.member_leaf_hash,
+            binding=other_binding,
+        )
+    elif tamper == "attempt":
+        kwargs["resolver_attempt"] = FiSectionResolverAttempt(
+            resolution=SectionPathResolution(
+                path=(("section", "other"),),
+                rung_id=RUNG_SCOPED_FIND,
+            ),
+            binding=crosswalk.resolver_record.binding,
+        )
+    else:
+        other_equivalence = _resolver_legal_path_equivalence(
+            (("section", "other"),),
+            (("section", "other"),),
+        )
+        assert other_equivalence is not None
+        kwargs["target_equivalence"] = other_equivalence
+    result = build_fi_ordinary_apply_subject_crosswalk(**kwargs)
+    assert type(result) is FiOrdinaryApplySubjectCrosswalkRejection
+    assert result.code in {
+        FiOrdinaryApplySubjectCrosswalkCode.APPLY_SUBJECT_MISMATCH,
+        FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
+        FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
+        FiOrdinaryApplySubjectCrosswalkCode.TARGET_EQUIVALENCE_MISMATCH,
+        FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
+        FiOrdinaryApplySubjectCrosswalkCode.INPUT_SHAPE_INVALID,
+    }
     assert set(FI_ORDINARY_CANDIDATE_FORBIDDEN_SHORTCUTS) >= {
         "canonical_list_position",
         "execution_authorization",
