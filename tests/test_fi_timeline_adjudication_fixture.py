@@ -10,8 +10,11 @@ from typing import Any
 
 import pytest
 
+from lawvm.corpus_store import resolve_farchive_path
+
+
 _FIXTURE = Path(__file__).parent / "data" / "fi_timeline_adjudications_2026-08-12.json"
-_FINLEX_ARCHIVE = Path("data/finlex.farchive")
+_FINLEX_ARCHIVE = resolve_farchive_path("finlex.farchive")[0]
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
