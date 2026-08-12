@@ -1,6 +1,9 @@
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-from lawvm.finland.scope import assign_chapter_scope_from_johtolause
+from lawvm.finland.scope import (
+    _unique_live_chapter_for_base_descendant,
+    assign_chapter_scope_from_johtolause,
+)
 from lawvm.finland.statute import ReplayState
 
 
@@ -31,6 +34,34 @@ def _chapter(label: str, *sections: IRNode) -> IRNode:
         label=label,
         children=tuple(sections),
     )
+
+
+def test_unique_live_descendant_scope_uses_direct_chapter_section_index() -> None:
+    live = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                _chapter("2", _section_with_items("8", "4")),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="3",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.HCONTAINER,
+                            children=(_section_with_items("8", "4"),),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+
+    assert _unique_live_chapter_for_base_descendant(
+        live,
+        "8",
+        (("subsection", "1"), ("item", "4")),
+        base_chapter="2",
+    ) == "2"
 
 
 def test_unscoped_insert_uses_unique_base_chapter_when_live_label_reborn() -> None:

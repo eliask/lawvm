@@ -1072,6 +1072,34 @@ def _unique_live_chapter_for_base_descendant(
     wanted_section = _norm_num_token(section_label)
     wanted_chapter = _norm_num_token(base_chapter)
     wanted_part = _norm_num_token(part_label) if part_label else None
+
+    # The sparse provision index already owns every labeled section path for
+    # this immutable replay snapshot.  Restrict the projection to a direct
+    # ``chapter -> section`` edge before applying the existing typed descendant
+    # proof: the incumbent walk deliberately ignores sections hidden below an
+    # hcontainer/other transparent wrapper when selecting the chapter host.
+    # This is a lookup-only acceleration; the descendant proof and cardinality
+    # rule remain unchanged, and the fallback walk keeps standalone structural
+    # test doubles that do not expose ReplayState indexes working.
+    indexed_matches: set[str] = set()
+    indexed_candidate_seen = False
+    for path in section_paths_for_label(
+        master.provision_index,
+        wanted_section,
+        target_part=wanted_part,
+    ):
+        if len(path) < 2 or path[-2][0] != "chapter":
+            continue
+        chapter = _norm_num_token(path[-2][1])
+        section_node = master.resolve(path)
+        if section_node is None or section_node.kind is not IRNodeKind.SECTION:
+            continue
+        indexed_candidate_seen = True
+        if _descendant_path_exists(section_node, relative_path):
+            indexed_matches.add(chapter)
+    if indexed_candidate_seen:
+        return wanted_chapter if indexed_matches == {wanted_chapter} else None
+
     matches: set[str] = set()
 
     def walk(node: IRNode, current_part: str | None) -> None:
