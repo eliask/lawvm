@@ -6865,7 +6865,14 @@ def test_group_surface_recovers_paired_preceding_cross_heading_without_section_p
         )
     )
 
-    assert result.output.body_ir is None
+    assert result.output.body_ir is not None
+    assert result.output.body_ir.kind is IRNodeKind.SECTION
+    assert result.output.body_ir.label == "70"
+    assert any(
+        child.kind is IRNodeKind.HEADING
+        and irnode_to_text(child) == "SV heading"
+        for child in result.output.body_ir.children
+    )
     assert result.output.cross_heading_ir is not None
     assert irnode_to_text(result.output.cross_heading_ir) == "SV heading"
     finding = next(

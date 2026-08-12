@@ -1056,7 +1056,14 @@ def test_source_model_proves_paired_preceding_cross_heading_payload() -> None:
 
     assert lookup.lookup_status == "unique"
     assert lookup.payload_basis == "preceding_cross_heading"
-    assert lookup.payload_ir is None
+    assert lookup.payload_ir is not None
+    assert lookup.payload_ir.kind is IRNodeKind.SECTION
+    assert lookup.payload_ir.label == "70"
+    assert any(
+        child.kind is IRNodeKind.HEADING
+        and irnode_to_text(child) == "SV arbetstagarens och företagarens ställning"
+        for child in lookup.payload_ir.children
+    )
     assert lookup.cross_heading_ir is not None
     assert irnode_to_text(lookup.cross_heading_ir) == (
         "SV arbetstagarens och företagarens ställning"
@@ -1064,6 +1071,10 @@ def test_source_model_proves_paired_preceding_cross_heading_payload() -> None:
     assert lookup.payload_binding is not None
     assert lookup.payload_binding.binding_status.value == "PROVED"
     assert lookup.payload_binding.payload_source_address.path == (("chapter", "5"), ("section", "72"))
+    assert (
+        "fi.payload.preceding_cross_heading.section_heading_carrier.v1"
+        in lookup.payload_binding.proof_refs
+    )
 
 
 def test_source_model_payload_lookup_converts_only_selected_source_unit(
