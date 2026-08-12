@@ -60,9 +60,11 @@ from lawvm.us_federal.amendatory import (
     lower_plaw_amendatory,
 )
 from lawvm.us_federal.nonpositive import (
+    UscNoteCitation,
     parse_named_act_citation,
     parse_usc_paren_cite,
     parse_usc_paren_cites,
+    parse_usc_note_cite,
 )
 
 
@@ -87,6 +89,9 @@ CLAUSE_AST_SOURCE_TREE_ORDER_RULE_ID = "us_clause_ast_source_tree_source_order"
 CLAUSE_AST_SOURCE_TREE_SCOPE_WITNESS_RULE_ID = "us_clause_ast_source_tree_scope_witness"
 CLAUSE_AST_SOURCE_TREE_NODE_ROLE_RULE_ID = "us_clause_ast_source_tree_node_role"
 CLAUSE_AST_SOURCE_TREE_NAMED_ACT_RULE_ID = "us_clause_ast_source_tree_named_act_unresolved"
+CLAUSE_AST_SOURCE_TREE_NAMED_ACT_UNCODIFIED_RULE_ID = (
+    "us_clause_ast_source_tree_named_act_uncodified"
+)
 CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID = "us_clause_ast_source_tree_invariant"
 CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID = "us_clause_ast_exception_set_unresolved"
 CLAUSE_AST_FANOUT_SCOPE_RESIDUAL_RULE_ID = "us_clause_ast_fanout_scope_projection"
@@ -130,13 +135,15 @@ class ClauseASTSourceNodeRole(StrEnum):
 class ClauseASTUnderlyingActResolution(StrEnum):
     """Codification outcome for a source-owned named-Act citation.
 
-    The outcome is evidence about the Act/codification plane only.  Even a
-    ``CODIFIED`` carrier does not grant replay authority; the ordinary
-    ``ClauseASTTarget`` remains the sole observation of the USC target in this
-    shadow lane.
+    The outcome is evidence about the Act/codification plane only.  A typed
+    ``UNCODIFIED`` note witness is distinct from an ``UNRESOLVED`` Act-to-USC
+    join.  Even a ``CODIFIED`` carrier does not grant replay authority; the
+    ordinary ``ClauseASTTarget`` remains the sole observation of the USC target
+    in this shadow lane.
     """
 
     CODIFIED = "codified"
+    UNCODIFIED = "uncodified"
     UNRESOLVED = "unresolved"
 
 
@@ -278,12 +285,15 @@ class ClauseASTUnderlyingActTarget:
     two claims must remain distinct: an unmapped or note-only Act citation is
     preserved here as a residual instead of being pointed at a guessed USC
     node, and a codified address is only a witness on this observation carrier.
+    A typed note citation records an uncodified destination without pretending
+    that the numbered USC section is an executable target.
     """
 
     act_name: str
     act_section: str
     origin_act_key: str = ""
     codified_address: LegalAddress | None = None
+    note_citation: UscNoteCitation | None = None
     resolution: ClauseASTUnderlyingActResolution = (
         ClauseASTUnderlyingActResolution.UNRESOLVED
     )
@@ -305,9 +315,22 @@ class ClauseASTUnderlyingActTarget:
                 raise ValueError(
                     "codified underlying-Act target must carry a USC address"
                 )
-        elif self.codified_address is not None:
+            if self.note_citation is not None:
+                raise ValueError(
+                    "codified underlying-Act target cannot carry a USC note witness"
+                )
+        elif self.resolution is ClauseASTUnderlyingActResolution.UNCODIFIED:
+            if self.note_citation is None:
+                raise ValueError(
+                    "uncodified underlying-Act target must carry a USC note witness"
+                )
+            if self.codified_address is not None:
+                raise ValueError(
+                    "uncodified underlying-Act target cannot carry a USC address"
+                )
+        elif self.codified_address is not None or self.note_citation is not None:
             raise ValueError(
-                "unresolved underlying-Act target cannot carry a USC address"
+                "unresolved underlying-Act target cannot carry a codified or note witness"
             )
 
     def to_jsonable(self) -> dict[str, JsonValue]:
@@ -317,6 +340,14 @@ class ClauseASTUnderlyingActTarget:
             "origin_act_key": self.origin_act_key,
             "codified_address": (
                 str(self.codified_address) if self.codified_address is not None else ""
+            ),
+            "note_citation": (
+                {
+                    "address": str(self.note_citation.address),
+                    "surface": self.note_citation.surface,
+                }
+                if self.note_citation is not None
+                else None
             ),
             "resolution": self.resolution.value,
             "replay_authorized": False,
@@ -500,6 +531,7 @@ class ClauseASTSourceCoverage:
     underlying_act_targets: int
     underlying_act_codified: int
     underlying_act_unresolved: int
+    underlying_act_uncodified: int
     residual_counts: tuple[tuple[str, int], ...] = ()
 
     def __post_init__(self) -> None:
@@ -520,6 +552,7 @@ class ClauseASTSourceCoverage:
             ("underlying_act_targets", self.underlying_act_targets),
             ("underlying_act_codified", self.underlying_act_codified),
             ("underlying_act_unresolved", self.underlying_act_unresolved),
+            ("underlying_act_uncodified", self.underlying_act_uncodified),
         )
         for name, value in numeric_fields:
             if type(value) is not int or value < 0:
@@ -558,7 +591,9 @@ class ClauseASTSourceCoverage:
                 "exceeds source-tree nodes"
             )
         if (
-            self.underlying_act_codified + self.underlying_act_unresolved
+            self.underlying_act_codified
+            + self.underlying_act_uncodified
+            + self.underlying_act_unresolved
             != self.underlying_act_targets
         ):
             raise ValueError(
@@ -650,6 +685,12 @@ class ClauseASTSourceCoverage:
                 is ClauseASTUnderlyingActResolution.UNRESOLVED
                 for node in node_tuple
             ),
+            underlying_act_uncodified=sum(
+                node.underlying_act_target is not None
+                and node.underlying_act_target.resolution
+                is ClauseASTUnderlyingActResolution.UNCODIFIED
+                for node in node_tuple
+            ),
             residual_counts=tuple(sorted(residual_counts.items())),
         )
 
@@ -695,6 +736,7 @@ class ClauseASTSourceCoverage:
             "underlying_act_targets": self.underlying_act_targets,
             "underlying_act_codified": self.underlying_act_codified,
             "underlying_act_unresolved": self.underlying_act_unresolved,
+            "underlying_act_uncodified": self.underlying_act_uncodified,
             "residual_counts": dict(self.residual_counts),
         }
 
@@ -1022,6 +1064,7 @@ class ClauseASTShadowCensus:
     underlying_act_targets: int
     underlying_act_codified: int
     underlying_act_unresolved: int
+    underlying_act_uncodified: int
     parity_rows: int
     parity_exact: int
     parity_residual: int
@@ -1057,6 +1100,7 @@ class ClauseASTShadowCensus:
             ("underlying_act_targets", self.underlying_act_targets),
             ("underlying_act_codified", self.underlying_act_codified),
             ("underlying_act_unresolved", self.underlying_act_unresolved),
+            ("underlying_act_uncodified", self.underlying_act_uncodified),
             ("parity_rows", self.parity_rows),
             ("parity_exact", self.parity_exact),
             ("parity_residual", self.parity_residual),
@@ -1091,7 +1135,9 @@ class ClauseASTShadowCensus:
                 "target claims"
             )
         if (
-            self.underlying_act_codified + self.underlying_act_unresolved
+            self.underlying_act_codified
+            + self.underlying_act_uncodified
+            + self.underlying_act_unresolved
             != self.underlying_act_targets
         ):
             raise ValueError(
@@ -1172,6 +1218,9 @@ class ClauseASTShadowCensus:
             underlying_act_unresolved=sum(
                 item.underlying_act_unresolved for item in coverage
             ),
+            underlying_act_uncodified=sum(
+                item.underlying_act_uncodified for item in coverage
+            ),
             parity_rows=sum(len(shadow.parity) for shadow in shadow_tuple),
             parity_exact=sum(shadow.exact_count for shadow in shadow_tuple),
             parity_residual=sum(shadow.residual_count for shadow in shadow_tuple),
@@ -1224,6 +1273,7 @@ class ClauseASTShadowCensus:
             "underlying_act_targets": self.underlying_act_targets,
             "underlying_act_codified": self.underlying_act_codified,
             "underlying_act_unresolved": self.underlying_act_unresolved,
+            "underlying_act_uncodified": self.underlying_act_uncodified,
             "parity_rows": self.parity_rows,
             "parity_exact": self.parity_exact,
             "parity_residual": self.parity_residual,
@@ -1494,16 +1544,23 @@ def _source_tree_underlying_act_target(
     citation = parse_named_act_citation(raw_text)
     if citation is None:
         return None
-    resolution = (
-        ClauseASTUnderlyingActResolution.CODIFIED
-        if codified_address is not None
-        else ClauseASTUnderlyingActResolution.UNRESOLVED
-    )
+    note_citation = parse_usc_note_cite(raw_text)
+    if note_citation is not None:
+        # The typed note witness is the stronger source-owned statement: a note
+        # citation is not a codified body landing, even when another recovery
+        # lane happened to supply an address for the same source span.
+        codified_address = None
+        resolution = ClauseASTUnderlyingActResolution.UNCODIFIED
+    elif codified_address is not None:
+        resolution = ClauseASTUnderlyingActResolution.CODIFIED
+    else:
+        resolution = ClauseASTUnderlyingActResolution.UNRESOLVED
     return ClauseASTUnderlyingActTarget(
         act_name=citation.act_name,
         act_section=citation.act_section,
         origin_act_key=citation.origin_act_key,
         codified_address=codified_address,
+        note_citation=note_citation,
         resolution=resolution,
     )
 
@@ -2152,6 +2209,15 @@ def build_clause_ast_source_tree(
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_NODE_ROLE_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_NODE_ROLE_RULE_ID)
         if (
+            underlying_act_target is not None
+            and underlying_act_target.resolution
+            is ClauseASTUnderlyingActResolution.UNCODIFIED
+        ):
+            node_residuals.append(
+                CLAUSE_AST_SOURCE_TREE_NAMED_ACT_UNCODIFIED_RULE_ID
+            )
+            residuals.append(CLAUSE_AST_SOURCE_TREE_NAMED_ACT_UNCODIFIED_RULE_ID)
+        elif (
             underlying_act_target is not None
             and underlying_act_target.resolution
             is ClauseASTUnderlyingActResolution.UNRESOLVED
