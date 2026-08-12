@@ -329,6 +329,47 @@ def test_source_definition_term_context_does_not_authorize_bare_substitution_tar
     )
 
 
+def test_source_definition_entry_for_substitution_accepts_amended_feed_type() -> None:
+    root = ET.fromstring(
+        f"""
+        <Legislation xmlns="{_LEG_NS}">
+          <P1 id="effect"><Pnumber>1</Pnumber><P1para>
+            <Text>In Schedule 1 (definitions), in the entry for “Enactment”, for “old” there shall be substituted the words “new”.</Text>
+          </P1para></P1>
+        </Legislation>
+        """
+    )
+    amended_fragment = source_definition_entry_text_fragments(
+        effect_type="amended",
+        extracted_text=(
+            "In Schedule 1 (definitions), in the entry for “Enactment”, "
+            "for “old” there shall be substituted the words “new”."
+        ),
+    )
+    assert amended_fragment[0]["rule_id"] == (
+        "uk_effect_source_definition_entry_internal_text_substitution"
+    )
+    operations, records = _compile(
+        root,
+        _effect(affected_provisions="Sch. 1", effect_type="words substituted"),
+    )
+    assert len(operations) == 1
+    assert operations[0].target.path == (
+        ("schedule", "1"),
+        ("schedule_entry", "Enactment"),
+    )
+    assert operations[0].text_patch is not None
+    assert operations[0].text_patch.selector.match_text == (
+        "TEXT_IN_DEFINITION_Enactment\x1fREPLACE\x1fold"
+    )
+    assert any(
+        row.get("rule_id")
+        == "uk_effect_source_definition_entry_internal_text_substitution"
+        and row.get("blocking") is False
+        for row in records
+    )
+
+
 def _definition_entry_source_root(source_text: str) -> ET._Element:
     return ET.fromstring(
         f"""
@@ -518,6 +559,19 @@ def test_real_ukpga_2007_28_substitution_lowers_to_named_definition_entry() -> N
     assert any(
         tag == "text_rewrite_rule:uk_effect_source_definition_entry_internal_text_substitution"
         for tag in operation.provenance_tags
+    )
+    entry_for_operation = next(
+        op
+        for op in operations
+        if op.op_id == "key-54c3cde96c738a82cb15221525b0e02d"
+    )
+    assert entry_for_operation.target.path == (
+        ("schedule", "1"),
+        ("schedule_entry", "Enactment"),
+    )
+    assert entry_for_operation.text_patch is not None
+    assert entry_for_operation.text_patch.selector.match_text == (
+        "TEXT_IN_DEFINITION_Enactment\x1fREPLACE\x1fretained direct EU"
     )
 
 

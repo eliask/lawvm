@@ -108,6 +108,20 @@ _SOURCE_DEFINITION_ENTRY_SUBSTITUTION_RE = re.compile(
     r"[\u201c\"'\u2018](?P<anchor>[^\u201d\"'\u2019]{1,500})"
     r"[\u201d\"'\u2019]"
     r"[^.;]{0,120}?(?:there\s+shall\s+be\s+)?substitut(?:e|ed)\s+"
+    r"(?:(?:the\s+)?words?\s+)?"
+    r"[\u201c\"'\u2018](?P<replacement>[^\u201d\"'\u2019]{1,500})"
+    r"[\u201d\"'\u2019]",
+    flags=re.I | re.S,
+)
+_SOURCE_DEFINITION_ENTRY_FOR_SUBSTITUTION_RE = re.compile(
+    r"\bin\s+(?:the\s+)?entry\s+(?:headed|that\s+begins|for)\s+"
+    r"[\u201c\"'\u2018](?P<definition_term>[^\u201d\"'\u2019]{1,240})"
+    r"[\u201d\"'\u2019]"
+    r"[^.;]{0,320}?\bfor\s+(?:the\s+)?(?:words?\s+)?"
+    r"[\u201c\"'\u2018](?P<anchor>[^\u201d\"'\u2019]{1,500})"
+    r"[\u201d\"'\u2019]"
+    r"[^.;]{0,120}?(?:there\s+shall\s+be\s+)?substitut(?:e|ed)\s+"
+    r"(?:(?:the\s+)?words?\s+)?"
     r"[\u201c\"'\u2018](?P<replacement>[^\u201d\"'\u2019]{1,500})"
     r"[\u201d\"'\u2019]",
     flags=re.I | re.S,
@@ -167,6 +181,9 @@ def source_definition_entry_text_fragments(
         "words repealed",
         "word substituted",
         "words substituted",
+        # Some archived P3 rows are typed only as ``amended`` even though the
+        # source clause itself carries the complete quoted substitution.
+        "amended",
     }:
         return ()
     text = " ".join((extracted_text or "").split()).strip()
@@ -212,6 +229,14 @@ def source_definition_entry_text_fragments(
         if "for " in text_casefold and "substitut" in text_casefold
         else None
     )
+    if substitution_match is None and "entry " in text_casefold and "for " in text_casefold:
+        entry_substitution_match = _SOURCE_DEFINITION_ENTRY_FOR_SUBSTITUTION_RE.search(text)
+        if entry_substitution_match is not None and _has_definition_entry_context(
+            text=text,
+            source_root=source_root,
+            extracted_el=extracted_el,
+        ):
+            substitution_match = entry_substitution_match
     if substitution_match is not None:
         trailing_source = text[substitution_match.end() :].strip().strip(".;").strip()
         if not trailing_source or _SOURCE_DEFINITION_ENTRY_TRAILING_CONJUNCTION_RE.fullmatch(

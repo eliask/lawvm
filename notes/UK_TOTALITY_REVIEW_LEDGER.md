@@ -2942,3 +2942,25 @@ This closes the deterministic source-owned substitution classification family;
 it does not claim historical source-chain reconstruction for absent preimages,
 and the remaining ``uk_replay_text_patch_preimage_drift_multi_prior_same_target``
 frontier stays explicitly conservative.
+
+### v371 UK amended/entry-for substitution variants (2026-08-13)
+
+The same source-owned substitution production now also admits archived P3 rows
+whose feed type is the generic ``amended`` label when the source clause itself
+contains the complete quoted substitution, including ``there shall be
+substituted the words``.  A bounded ``in the entry for …`` spelling is accepted
+only with an explicit definitions-context witness; an unscoped entry/table row
+continues through the ordinary lane.  This keeps one parser family while
+covering the older feed's action-type loss.
+
+The real ``ukpga/2023/28`` ``Enactment`` row now lowers to the typed entry and
+replays its exact ``retained direct EU`` anchor (with the existing flat-entry
+physical-parent recovery observation).  The two ``ukpga/1995/40`` rows likewise
+lower to named ``the standard scale``/``statutory maximum`` entries, but their
+old 1975 anchors are absent from the enacted 1978 base and remain explicit
+synthetic-selector chronology residuals.  No missing preimage is widened or
+oracle-filled.
+
+Evidence: the archive-backed source/lowering test now checks both real rows;
+the focused terminology/replay/catalog suite remains green, with the replay
+baseline dropping the multi-prior same-target drift family from 9 to 6 rows.
