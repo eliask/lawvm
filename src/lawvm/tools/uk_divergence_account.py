@@ -49,6 +49,7 @@ from lawvm.uk_legislation.state_coordinate import (
     UKEffectCoordinateDisposition,
     UKEffectTerminal,
 )
+from lawvm.uk_legislation.uk_operation_account import UKApplyTerminal
 from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonDisposition,
     UKComparisonNodeKey,
@@ -194,6 +195,7 @@ class UKDivergenceNodeEvidence:
     receipts: tuple[WriteReceipt, ...] = ()
     write_audits: tuple[ObservedWriteAudit, ...] = ()
     mutation_events: tuple[MutationEvent, ...] = ()
+    apply_terminals: tuple[UKApplyTerminal, ...] = ()
     finding_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -211,6 +213,8 @@ class UKDivergenceNodeEvidence:
             raise TypeError("write_audits must contain ObservedWriteAudit values")
         if any(type(event) is not MutationEvent for event in self.mutation_events):
             raise TypeError("mutation_events must contain MutationEvent values")
+        if any(type(terminal) is not UKApplyTerminal for terminal in self.apply_terminals):
+            raise TypeError("apply_terminals must contain UKApplyTerminal values")
         receipt_ids = tuple(receipt.op_id for receipt in self.receipts)
         if any(not value.strip() for value in receipt_ids):
             raise ValueError("receipt op_id is required for divergence evidence")
@@ -248,6 +252,8 @@ class UKDivergenceRow:
     receipt_op_ids: tuple[str, ...] = ()
     write_audit_op_ids: tuple[str, ...] = ()
     mutation_event_ids: tuple[str, ...] = ()
+    apply_terminal_statuses: tuple[str, ...] = ()
+    apply_terminal_reason_codes: tuple[str, ...] = ()
     finding_ids: tuple[str, ...] = ()
     reason: str = ""
     oracle_suspect_proof_validation: OracleSuspectProofValidation | None = None
@@ -267,6 +273,8 @@ class UKDivergenceRow:
             "receipt_op_ids",
             "write_audit_op_ids",
             "mutation_event_ids",
+            "apply_terminal_statuses",
+            "apply_terminal_reason_codes",
             "finding_ids",
         ):
             values = getattr(self, field_name)
@@ -293,6 +301,7 @@ class UKDivergenceConservation:
     terminal_counts: tuple[UKDivergenceCount, ...]
     duplicate_row_keys: tuple[str, ...] = ()
     duplicate_evidence_keys: tuple[str, ...] = ()
+    orphan_evidence_keys: tuple[str, ...] = ()
     violations: tuple[str, ...] = ()
 
     @property
@@ -301,6 +310,7 @@ class UKDivergenceConservation:
             self.input_row_count == self.accounted_row_count
             and not self.duplicate_row_keys
             and not self.duplicate_evidence_keys
+            and not self.orphan_evidence_keys
             and not self.violations
             and sum(item.count for item in self.disposition_counts)
             == self.accounted_row_count
@@ -395,6 +405,8 @@ class UKDivergenceAccount:
                     "receipt_op_ids": list(row.receipt_op_ids),
                     "write_audit_op_ids": list(row.write_audit_op_ids),
                     "mutation_event_ids": list(row.mutation_event_ids),
+                    "apply_terminal_statuses": list(row.apply_terminal_statuses),
+                    "apply_terminal_reason_codes": list(row.apply_terminal_reason_codes),
                     "finding_ids": list(row.finding_ids),
                     "reason": row.reason,
                     "oracle_suspect_proof_validation": (
@@ -420,6 +432,7 @@ class UKDivergenceAccount:
                 ],
                 "duplicate_row_keys": list(self.conservation.duplicate_row_keys),
                 "duplicate_evidence_keys": list(self.conservation.duplicate_evidence_keys),
+                "orphan_evidence_keys": list(self.conservation.orphan_evidence_keys),
                 "violations": list(self.conservation.violations),
                 "partition_ok": self.conservation.partition_ok,
             },
@@ -851,6 +864,16 @@ def build_uk_divergence_account(
             if evidence is not None
             else ()
         )
+        terminal_statuses = (
+            tuple(terminal.status.value for terminal in evidence.apply_terminals)
+            if evidence is not None
+            else ()
+        )
+        terminal_reason_codes = (
+            tuple(terminal.reason_code for terminal in evidence.apply_terminals)
+            if evidence is not None
+            else ()
+        )
         entries.append(
             UKDivergenceRow(
                 key=row.key,
@@ -868,6 +891,8 @@ def build_uk_divergence_account(
                 receipt_op_ids=receipt_ids,
                 write_audit_op_ids=audit_ids,
                 mutation_event_ids=event_ids,
+                apply_terminal_statuses=terminal_statuses,
+                apply_terminal_reason_codes=terminal_reason_codes,
                 finding_ids=(evidence.finding_ids if evidence is not None else ()),
                 reason=reason,
                 oracle_suspect_proof_validation=proof_validation,
@@ -876,6 +901,7 @@ def build_uk_divergence_account(
 
     disposition_values = tuple(row.disposition.value for row in entries)
     terminal_values = tuple(row.terminal.value for row in entries)
+    row_keys = {row.key for row in row_tuple}
     violations: list[str] = []
     if duplicate_rows:
         violations.append("uk_divergence_account_duplicate_comparison_key")
@@ -883,11 +909,19 @@ def build_uk_divergence_account(
         violations.append("uk_divergence_account_duplicate_evidence_key")
     if evidence_binding_conflict_keys:
         violations.append("uk_divergence_account_evidence_target_binding_mismatch")
+    orphan_evidence = tuple(
+        sorted(
+            _address_identity_text(key.address)
+            for key in evidence_by_key
+            if key not in row_keys
+        )
+    )
+    if orphan_evidence:
+        violations.append("uk_divergence_account_orphan_evidence_key")
     if duplicate_proof_keys:
         violations.append("uk_divergence_account_duplicate_oracle_suspect_proof_key")
     if duplicate_proof_ids:
         violations.append("uk_divergence_account_duplicate_oracle_suspect_claim_id")
-    row_keys = {row.key for row in row_tuple}
     orphan_proof_claims = tuple(
         sorted(
             claim.claim_id
@@ -908,6 +942,7 @@ def build_uk_divergence_account(
         duplicate_evidence_keys=tuple(
             sorted(_address_identity_text(key.address) for key in duplicate_evidence)
         ),
+        orphan_evidence_keys=orphan_evidence,
         violations=tuple(violations),
     )
     root_payload = {
@@ -957,6 +992,8 @@ def build_uk_divergence_account(
                 "receipt_op_ids": list(row.receipt_op_ids),
                 "write_audit_op_ids": list(row.write_audit_op_ids),
                 "mutation_event_ids": list(row.mutation_event_ids),
+                "apply_terminal_statuses": list(row.apply_terminal_statuses),
+                "apply_terminal_reason_codes": list(row.apply_terminal_reason_codes),
                 "finding_ids": list(row.finding_ids),
                 "reason": row.reason,
                 "oracle_suspect_proof_validation": (
@@ -981,11 +1018,12 @@ def build_uk_divergence_account(
                 for item in conservation.terminal_counts
             ],
             "duplicate_row_keys": list(conservation.duplicate_row_keys),
-                "duplicate_evidence_keys": list(conservation.duplicate_evidence_keys),
-                "violations": list(conservation.violations),
-                "orphan_oracle_suspect_claim_ids": list(orphan_proof_claims),
-                "duplicate_oracle_suspect_claim_ids": sorted(duplicate_proof_ids),
-            },
+            "duplicate_evidence_keys": list(conservation.duplicate_evidence_keys),
+            "orphan_evidence_keys": list(conservation.orphan_evidence_keys),
+            "violations": list(conservation.violations),
+            "orphan_oracle_suspect_claim_ids": list(orphan_proof_claims),
+            "duplicate_oracle_suspect_claim_ids": sorted(duplicate_proof_ids),
+        },
     }
     return UKDivergenceAccount(
         statute_id=source.statute_id,

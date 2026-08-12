@@ -26,11 +26,13 @@ from __future__ import annotations
 
 import re
 import hashlib
+from dataclasses import dataclass, field, replace as dc_replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 from lawvm.tools.uk_divergence_account import (
     UKDivergenceAccount,
+    UKDivergenceNodeEvidence,
     UKDivergenceSourceWitness,
     build_uk_divergence_account_for_snapshots,
 )
@@ -53,10 +55,11 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     comparison_counts,
     snapshot_from_ir,
 )
+from lawvm.core.ir import LegalOperation
 from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
-from lawvm.uk_legislation.effect_accounting import _effect_id_for_op
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.statute_tree_paths import rooted_tree_path_from_legal_address
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.uk_legislation.source_state import (
     UKSourceManifestationAssessment,
@@ -71,6 +74,12 @@ from lawvm.uk_legislation.state_coordinate import (
     UKLegalStateCoordinate,
     compare_uk_state_coordinates,
     derive_uk_effect_coordinate_dispositions,
+)
+from lawvm.uk_legislation.uk_operation_account import (
+    UKApplyTerminal,
+    UKApplyTerminalStatus,
+    UKEffectBindingStatus,
+    UKEffectOperationBinding,
 )
 from lawvm.uk_legislation.temporal_extent_totality_probe import (
     derive_uk_temporal_extent_dispositions,
@@ -620,6 +629,210 @@ def _source_assessment_header(
     )
 
 
+@dataclass(slots=True)
+class _CausalEvidenceBucket:
+    """Typed mutable accumulator for one rooted comparison subject."""
+
+    source_effect_ids: list[str] = field(default_factory=list)
+    operation_ids: list[str] = field(default_factory=list)
+    receipts: list[WriteReceipt] = field(default_factory=list)
+    write_audits: list[ObservedWriteAudit] = field(default_factory=list)
+    mutation_events: list[MutationEvent] = field(default_factory=list)
+    apply_terminals: list[UKApplyTerminal] = field(default_factory=list)
+    finding_ids: list[str] = field(default_factory=list)
+
+
+_CausalEvidenceValue = TypeVar("_CausalEvidenceValue")
+
+
+def _append_unique_causal_value(
+    values: list[_CausalEvidenceValue],
+    value: _CausalEvidenceValue,
+    *,
+    identity: Callable[[_CausalEvidenceValue], str] | None = None,
+) -> None:
+    """Append one typed evidence value without collapsing distinct identities."""
+
+    if identity is not None:
+        value_identity = identity(value)
+        if any(value_identity == identity(existing) for existing in values):
+            return
+    if value not in values:
+        values.append(value)
+
+
+def _build_causal_node_evidence(
+    *,
+    statute_id: str,
+    ops: tuple[LegalOperation, ...],
+    effect_bindings: tuple[UKEffectOperationBinding, ...],
+    apply_terminals: tuple[UKApplyTerminal, ...],
+    write_audits: tuple[ObservedWriteAudit, ...],
+    mutation_events: tuple[MutationEvent, ...],
+    rows: tuple[UKComparisonRow, ...],
+) -> tuple[UKDivergenceNodeEvidence, ...]:
+    """Join production binding/terminal evidence to existing comparison rows.
+
+    This is a projection-only join.  It never resolves a target or promotes a
+    binding.  Evidence is admitted to a rooted comparison subject only when
+    the already-emitted operation address is one of the comparison keys; a
+    physical receipt/event that names a different path stays a typed finding
+    instead of being forced into that subject.
+    """
+
+    comparison_keys = {row.key for row in rows}
+    if not comparison_keys:
+        return ()
+    event_rows = list(mutation_events)
+    audit_rows = list(write_audits)
+    by_key: dict[UKComparisonNodeKey, _CausalEvidenceBucket] = {}
+
+    def _bucket(key: UKComparisonNodeKey) -> _CausalEvidenceBucket:
+        return by_key.setdefault(key, _CausalEvidenceBucket())
+
+    for index, op in enumerate(ops):
+        # Comparison snapshots carry the explicit ``body`` compartment root;
+        # compiled body operations retain the historical ``root=None`` default.
+        # Canonicalize only this projection key so the evidence join is exact
+        # without changing the legal operation or replay target.
+        comparison_address = (
+            op.target
+            if op.target.root is not None
+            else dc_replace(op.target, root="body")
+        )
+        key = UKComparisonNodeKey(statute_id=statute_id, address=comparison_address)
+        if key not in comparison_keys:
+            continue
+        bucket = _bucket(key)
+        _append_unique_causal_value(bucket.operation_ids, op.op_id)
+
+        if index < len(effect_bindings):
+            binding = effect_bindings[index]
+            if binding.op_id != op.op_id:
+                _append_unique_causal_value(
+                    bucket.finding_ids,
+                    "uk_divergence_account_effect_binding_operation_mismatch",
+                )
+            elif (
+                binding.status is UKEffectBindingStatus.BOUND
+                and binding.effect_id
+            ):
+                _append_unique_causal_value(
+                    bucket.source_effect_ids,
+                    binding.effect_id,
+                )
+            else:
+                _append_unique_causal_value(
+                    bucket.finding_ids,
+                    binding.reason_code,
+                )
+        else:
+            _append_unique_causal_value(
+                bucket.finding_ids,
+                "uk_divergence_account_effect_binding_missing",
+            )
+
+        terminal: UKApplyTerminal | None = next(
+            (
+                candidate
+                for candidate in apply_terminals
+                if candidate.input_index == index and candidate.op_id == op.op_id
+            ),
+            None,
+        )
+        if terminal is None:
+            _append_unique_causal_value(
+                bucket.finding_ids,
+                "uk_divergence_account_apply_terminal_missing",
+            )
+        else:
+            _append_unique_causal_value(
+                bucket.apply_terminals,
+                terminal,
+                identity=lambda value: f"{value.input_index}:{value.op_id}",
+            )
+            if terminal.status is not UKApplyTerminalStatus.LANDED:
+                _append_unique_causal_value(
+                    bucket.finding_ids,
+                    terminal.reason_code,
+                )
+
+        expected_path = rooted_tree_path_from_legal_address(op.target)
+        if terminal is not None and terminal.write_receipt is not None:
+            receipt = terminal.write_receipt
+            if receipt.bound_target_path == expected_path:
+                _append_unique_causal_value(
+                    bucket.receipts,
+                    receipt,
+                    identity=lambda value: value.op_id,
+                )
+            else:
+                _append_unique_causal_value(
+                    bucket.finding_ids,
+                    "uk_divergence_account_receipt_physical_path_not_logical_target",
+                )
+
+        matching_audit_index = next(
+            (
+                audit_index
+                for audit_index, audit in enumerate(audit_rows)
+                if audit.op_id == op.op_id
+                and expected_path in audit.receipt_declared_paths
+            ),
+            None,
+        )
+        if matching_audit_index is not None:
+            audit = audit_rows.pop(matching_audit_index)
+            _append_unique_causal_value(
+                bucket.write_audits,
+                audit,
+                identity=lambda value: value.op_id,
+            )
+
+        matching_event_index = next(
+            (
+                event_index
+                for event_index, event in enumerate(event_rows)
+                if event.op_id == op.op_id
+                and event.resolved_target_path == expected_path
+                and event.resolved_target_ordinals == op.target.ordinals
+            ),
+            None,
+        )
+        if matching_event_index is not None:
+            event = event_rows.pop(matching_event_index)
+            _append_unique_causal_value(
+                bucket.mutation_events,
+                event,
+                identity=lambda value: value.intrinsic_operation_id or value.op_id,
+            )
+
+    evidence: list[UKDivergenceNodeEvidence] = []
+    for key in sorted(
+        by_key,
+        key=lambda item: (
+            item.root,
+            item.address.path,
+            item.address.ordinals,
+            item.address.special.value if item.address.special is not None else "",
+        ),
+    ):
+        bucket = by_key[key]
+        evidence.append(
+            UKDivergenceNodeEvidence(
+                key=key,
+                source_effect_ids=tuple(bucket.source_effect_ids),
+                operation_ids=tuple(bucket.operation_ids),
+                receipts=tuple(bucket.receipts),
+                write_audits=tuple(bucket.write_audits),
+                mutation_events=tuple(bucket.mutation_events),
+                apply_terminals=tuple(bucket.apply_terminals),
+                finding_ids=tuple(bucket.finding_ids),
+            )
+        )
+    return tuple(evidence)
+
+
 def dump_uk_statute(
     statute_id: str,
     *,
@@ -692,6 +905,11 @@ def dump_uk_statute(
     mutation_events: list[MutationEvent] = []
     write_receipts: list[WriteReceipt] = []
     write_audits: list[ObservedWriteAudit] = []
+    effect_bindings: list[UKEffectOperationBinding] = []
+    apply_terminals: list[UKApplyTerminal] = []
+    collect_operation_evidence = (
+        divergence_account_out is not None or accepted_subset_audit_out is not None
+    )
 
     with Farchive(resolved_db) as archive:
         replay_pit_date = _coordinate_pit_date(replay_coordinate)
@@ -856,6 +1074,7 @@ def dump_uk_statute(
                 or oracle_coordinate is not None
                 else None
             ),
+            effect_bindings_out=(effect_bindings if collect_operation_evidence else None),
         )
 
         # 4. Apply ops
@@ -865,9 +1084,10 @@ def dump_uk_statute(
             eid_map=eid_map,
             text_map=text_map,
             allow_oracle_alignment=regime.allow_oracle_alignment,
-            mutation_events_out=mutation_events if accepted_subset_audit_out is not None else None,
-            write_receipts_out=write_receipts if accepted_subset_audit_out is not None else None,
-            write_audits_out=write_audits if accepted_subset_audit_out is not None else None,
+            mutation_events_out=mutation_events if collect_operation_evidence else None,
+            write_receipts_out=write_receipts if collect_operation_evidence else None,
+            write_audits_out=write_audits if collect_operation_evidence else None,
+            apply_terminals_out=(apply_terminals if collect_operation_evidence else None),
         )
         if (
             replay_coordinate is not None
@@ -885,6 +1105,35 @@ def dump_uk_statute(
                 dimension="effect_account_root",
                 reason="replay effect account root does not match the supplied coordinate checkpoint",
             )
+
+    replay_snapshot = snapshot_from_ir(replayed_ir)
+    oracle_snapshot = snapshot_from_ir(oracle_ir)
+    diagnostic_rows = compare_snapshots(replay_snapshot, oracle_snapshot)
+    coordinate_comparison = _coordinate_guarded_comparison(
+        replay_snapshot,
+        oracle_snapshot,
+        replay_coordinate=replay_coordinate,
+        oracle_coordinate=oracle_coordinate,
+        commensurability=coordinate_commensurability,
+    )
+    rows = (
+        coordinate_comparison.rows
+        if coordinate_comparison is not None
+        else diagnostic_rows
+    )
+    causal_node_evidence = (
+        _build_causal_node_evidence(
+            statute_id=statute_id,
+            ops=tuple(ops),
+            effect_bindings=tuple(effect_bindings),
+            apply_terminals=tuple(apply_terminals),
+            write_audits=tuple(write_audits),
+            mutation_events=tuple(mutation_events),
+            rows=diagnostic_rows,
+        )
+        if divergence_account_out is not None
+        else ()
+    )
 
     if divergence_account_out is not None:
         source = UKDivergenceSourceWitness.from_assessment(
@@ -909,37 +1158,43 @@ def dump_uk_statute(
                 effect_account=effect_accounts[0] if effect_accounts else None,
                 commensurability=coordinate_commensurability,
                 effect_coordinate_dispositions=effect_coordinate_dispositions,
+                node_evidence=causal_node_evidence,
             )
         )
 
     if accepted_subset_audit_out is not None:
         account = effect_accounts[0] if effect_accounts else None
-        source_effect_ids = (
-            tuple(record.effect_id for record in account.records)
-            if account is not None
-            else ()
-        )
         operation_sequence = tuple(ops)
-        unused_indices_by_id: dict[str, list[int]] = {}
-        for index, op in enumerate(operation_sequence):
-            unused_indices_by_id.setdefault(op.op_id, []).append(index)
         receipt_bindings: list[tuple[WriteReceipt, int | None]] = []
-        for receipt in write_receipts:
-            candidates = unused_indices_by_id.get(receipt.op_id, [])
-            selected_index: int | None = None
-            # Prefer the still-unconsumed operation whose typed target matches
-            # the receipt's bound path.  The FIFO fallback is descriptive only
-            # and remains visible as an evidence mismatch if it cannot bind.
-            for candidate_index in candidates:
-                candidate = operation_sequence[candidate_index]
-                if candidate.target.path == receipt.bound_target_path:
-                    selected_index = candidate_index
-                    break
-            if selected_index is None and candidates:
-                selected_index = candidates[0]
-            if selected_index is not None:
-                candidates.remove(selected_index)
-            receipt_bindings.append((receipt, selected_index))
+        terminal_positions = tuple(terminal.input_index for terminal in apply_terminals)
+        terminal_account_complete = terminal_positions == tuple(range(len(operation_sequence)))
+        if terminal_account_complete:
+            for terminal in apply_terminals:
+                if (
+                    terminal.status is UKApplyTerminalStatus.LANDED
+                    and terminal.write_receipt is not None
+                ):
+                    receipt_bindings.append((terminal.write_receipt, terminal.input_index))
+        else:
+            unused_indices_by_id: dict[str, list[int]] = {}
+            for index, op in enumerate(operation_sequence):
+                unused_indices_by_id.setdefault(op.op_id, []).append(index)
+            for receipt in write_receipts:
+                candidates = unused_indices_by_id.get(receipt.op_id, [])
+                selected_index: int | None = None
+                # Legacy compatibility fallback is retained only when the
+                # typed terminal account is absent; production collection above
+                # is positional and never assigns a receipt by op-id order.
+                for candidate_index in candidates:
+                    candidate = operation_sequence[candidate_index]
+                    if candidate.target.path == receipt.bound_target_path:
+                        selected_index = candidate_index
+                        break
+                if selected_index is None and candidates:
+                    selected_index = candidates[0]
+                if selected_index is not None:
+                    candidates.remove(selected_index)
+                receipt_bindings.append((receipt, selected_index))
         accepted_indices = tuple(
             sorted(
                 index
@@ -972,7 +1227,19 @@ def dump_uk_statute(
             op = operation_sequence[operation_index]
             if account is None:
                 continue
-            effect_id = _effect_id_for_op(op, source_effect_ids)
+            binding = (
+                effect_bindings[operation_index]
+                if operation_index < len(effect_bindings)
+                else None
+            )
+            effect_id = (
+                binding.effect_id
+                if binding is not None
+                and binding.op_id == op.op_id
+                and binding.status is UKEffectBindingStatus.BOUND
+                and binding.effect_id
+                else None
+            )
             if effect_id is None:
                 continue
             occurrences = tuple(
@@ -1048,20 +1315,6 @@ def dump_uk_statute(
         )
 
     if comparison_version == "v2":
-        replay_snapshot = snapshot_from_ir(replayed_ir)
-        oracle_snapshot = snapshot_from_ir(oracle_ir)
-        coordinate_comparison = _coordinate_guarded_comparison(
-            replay_snapshot,
-            oracle_snapshot,
-            replay_coordinate=replay_coordinate,
-            oracle_coordinate=oracle_coordinate,
-            commensurability=coordinate_commensurability,
-        )
-        rows = (
-            coordinate_comparison.rows
-            if coordinate_comparison is not None
-            else compare_snapshots(replay_snapshot, oracle_snapshot)
-        )
         counts = comparison_counts(rows)
         n_rejections = (
             len(effect_feed_parse_rejections)

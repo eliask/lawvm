@@ -20,6 +20,7 @@ from lawvm.tools.uk_divergence_account import (
 )
 from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonDisposition,
+    UKComparisonNodeKey,
     UKComparisonProfile,
     compare_snapshots,
     snapshot_from_ir,
@@ -32,6 +33,10 @@ from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurabilityStatus,
     UKEffectCoordinateDisposition,
     UKEffectTerminal,
+)
+from lawvm.uk_legislation.uk_operation_account import (
+    UKApplyTerminal,
+    UKApplyTerminalStatus,
 )
 from lawvm.uk_legislation.uk_assumptions import build_uk_assumption_register
 
@@ -550,6 +555,68 @@ def test_duplicate_keyed_evidence_is_a_visible_partition_violation() -> None:
     assert account.rows[0].terminal is UKDivergenceTerminal.EVIDENCE_CONFLICT
     assert account.accounting_complete is False
     assert "uk_divergence_account_duplicate_evidence_key" in account.conservation.violations
+
+
+def test_apply_terminal_status_and_reason_are_projected_per_row() -> None:
+    snapshot = snapshot_from_ir(_statute(_section("1", "same")))
+    rows = compare_snapshots(snapshot, snapshot)
+    section_key = next(
+        row.key for row in rows if row.key.address.leaf_kind() == "section"
+    )
+    terminal = UKApplyTerminal(
+        input_index=0,
+        op_id="op-no-write",
+        status=UKApplyTerminalStatus.NO_WRITE,
+        before_root="sha256:" + "a" * 64,
+        after_root="sha256:" + "a" * 64,
+        reason_code="uk_apply_terminal_no_write",
+    )
+    account = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+        node_evidence=(
+            UKDivergenceNodeEvidence(
+                key=section_key,
+                apply_terminals=(terminal,),
+            ),
+        ),
+    )
+
+    section = next(row for row in account.rows if row.key == section_key)
+    assert section.apply_terminal_statuses == ("no_write",)
+    assert section.apply_terminal_reason_codes == ("uk_apply_terminal_no_write",)
+    payload = account.to_dict()
+    payload_rows = cast(list[dict[str, object]], payload["rows"])
+    payload_row = next(
+        row for row in payload_rows if row["address"] == str(section_key.address)
+    )
+    assert payload_row["apply_terminal_statuses"] == ["no_write"]
+    assert payload_row["apply_terminal_reason_codes"] == ["uk_apply_terminal_no_write"]
+
+
+def test_orphan_evidence_key_is_a_visible_partition_violation() -> None:
+    snapshot = snapshot_from_ir(_statute(_section("1", "same")))
+    rows = compare_snapshots(snapshot, snapshot)
+    orphan_key = UKComparisonNodeKey(
+        statute_id="ukpga/test/causal",
+        address=LegalAddress(path=(("section", "9"),), root="body"),
+    )
+
+    account = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+        node_evidence=(UKDivergenceNodeEvidence(key=orphan_key),),
+    )
+
+    assert account.accounting_complete is False
+    assert account.conservation.orphan_evidence_keys == (
+        '{"ordinals":[],"path":[{"kind":"section","label":"9"}],"root":"body","special":null}',
+    )
+    assert "uk_divergence_account_orphan_evidence_key" in account.conservation.violations
 
 
 def test_collision_is_not_resolved_by_first_node() -> None:

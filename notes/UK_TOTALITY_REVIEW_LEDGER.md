@@ -2725,3 +2725,34 @@ This closes the missing source-to-operation and operation-to-terminal
 accounting seams without treating evidence as authority.  A terminal with a
 contradictory receipt/root transition is retained as a typed rejection; no
 operation is widened, retried, or invented by the account layer.
+
+### v362 UK structural-review causal evidence join (2026-08-12)
+
+The production ``dump_uk_statute`` seam now collects the canonical source-effect
+bindings and one-per-input apply terminals alongside the existing mutation
+events, write receipts, and write audits.  The typed divergence account joins
+those artifacts to rooted comparison subjects without re-resolving targets or
+re-scanning source prose: rootless body operation addresses are normalized only
+for the projection key, explicit compartments remain distinct, and a physical
+receipt/event that cannot prove the logical target is retained as a finding.
+Each row now carries landed/no-write/rejected/exception terminal statuses and
+reason codes.  Duplicate and orphan evidence keys are conservation violations,
+so a malformed projection cannot appear complete.  Accepted-subset evidence
+uses the positional terminal account when complete and retains the legacy
+op-id path only when that typed account is absent.
+
+Evidence and gates:
+
+- production-path rooted causal-join witness and terminal-reason projection
+  witness; duplicate/orphan evidence conservation witness;
+- focused structural-review, divergence-account, and operation-account tests:
+  46 passed, 4 skipped;
+- affected bounded gate: boundary 47 passed; tools/debug 883 passed, 5
+  skipped, 2 xpassed; UK 5,951 passed, 3 skipped; release hygiene green;
+- all commands ran under the bounded systemd scope with Ruff, Ty, ownership,
+  and boundary checks green.
+
+This is projection/evidence only.  It grants no replay authority, does not
+invent an operation for an unjoined node, and leaves source-binding,
+terminal-account, coordinate, and comparison residuals visible for later
+causal queue work.

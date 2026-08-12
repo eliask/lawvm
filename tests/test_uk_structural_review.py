@@ -18,8 +18,15 @@ from pathlib import Path
 
 import pytest
 
-from lawvm.core.ir import IRNode, IRStatute
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    TextPatchSpec,
+    TextSelector,
+)
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.tools.uk_structural_review import (
     _CLASS_ONLY_ORACLE,
     _CLASS_ONLY_REPLAY,
@@ -28,11 +35,18 @@ from lawvm.tools.uk_structural_review import (
     _bucket_eid,
     _classify_eids,
     _coordinate_guarded_comparison,
+    _build_causal_node_evidence,
     _keeper_pit_date,
     _normalize_text,
     _render_diff,
 )
-from lawvm.tools.uk_structural_comparison_v2 import snapshot_from_ir
+from lawvm.tools.uk_structural_comparison_v2 import compare_snapshots, snapshot_from_ir
+from lawvm.uk_legislation.uk_operation_account import (
+    UKApplyTerminal,
+    UKApplyTerminalStatus,
+    UKEffectBindingStatus,
+    UKEffectOperationBinding,
+)
 from lawvm.uk_legislation.state_coordinate import (
     UKCoordinateDimension,
     UKCoordinateDimensionName,
@@ -205,6 +219,75 @@ def test_coordinate_guard_runs_rows_only_for_matching_exact_coordinates() -> Non
     assert result is not None
     assert result.comparable is True
     assert result.rows
+
+
+def test_causal_join_canonicalizes_body_root_and_keeps_terminal_reason() -> None:
+    """The production evidence join binds rootless body ops to rooted rows."""
+
+    before = IRStatute(
+        statute_id="ukpga/test/review",
+        title="Review",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    after = replace(
+        before,
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="op-1",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "1"),)),
+        text_patch=TextPatchSpec(
+            selector=TextSelector(match_text="old"),
+            replacement="new",
+            kind=TextPatchKindEnum.REPLACE,
+        ),
+    )
+    binding = UKEffectOperationBinding(
+        op_id="op-1",
+        effect_digest=None,
+        effect_id=None,
+        status=UKEffectBindingStatus.MISSING,
+        reason_code="uk_effect_operation_binding_effect_missing",
+        candidate_count=0,
+    )
+    terminal = UKApplyTerminal(
+        input_index=0,
+        op_id="op-1",
+        status=UKApplyTerminalStatus.NO_WRITE,
+        before_root="sha256:" + "a" * 64,
+        after_root="sha256:" + "a" * 64,
+        reason_code="uk_apply_terminal_no_write",
+    )
+
+    rows = compare_snapshots(snapshot_from_ir(before), snapshot_from_ir(after))
+    evidence = _build_causal_node_evidence(
+        statute_id=before.statute_id,
+        ops=(operation,),
+        effect_bindings=(binding,),
+        apply_terminals=(terminal,),
+        write_audits=(),
+        mutation_events=(),
+        rows=rows,
+    )
+
+    section_evidence = next(
+        item for item in evidence if item.key.address.leaf_kind() == "section"
+    )
+    assert section_evidence.key.address.root == "body"
+    assert section_evidence.operation_ids == ("op-1",)
+    assert section_evidence.apply_terminals == (terminal,)
+    assert section_evidence.finding_ids == (
+        "uk_effect_operation_binding_effect_missing",
+        "uk_apply_terminal_no_write",
+    )
 
 
 def test_keeper_pit_date_uses_its_own_typed_date() -> None:
