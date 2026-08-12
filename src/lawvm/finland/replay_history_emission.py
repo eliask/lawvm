@@ -94,6 +94,7 @@ from lawvm.finland.source_normalize import (
     strip_native_source_positional_witnesses,
 )
 from lawvm.finland.source_normalization_kinds import (
+    FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
     EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
     INTRO_LIST_TAIL_MOMENT_SPLIT_RULE_ATTR,
 )
@@ -9465,6 +9466,7 @@ _NON_SEMANTIC_SOURCE_WITNESS_ATTRS = frozenset(
         # exact descendant rows may carry it as evidence, while the recovery
         # covering lane applies the stricter native-witness check below.
         "lawvm_source_positional_label",
+        FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
     }
 )
 _COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS = frozenset(
