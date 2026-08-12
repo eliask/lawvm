@@ -2555,3 +2555,33 @@ Evidence and gates:
   the explicit wrapper-parent recovery and no blocking adjudication;
 - the focused compile/order tests pass, and no target search or replay
   authority is re-derived from the wrapper's raw prose.
+
+### v356 UK structural cross-heading text patches use the sibling carrier (2026-08-12)
+
+After the nested-wrapper placement fix, a later source instruction such as
+`In the italic heading before section 252A, for “terrorist” substitute
+“certain”` still resolved the ordinary section heading carrier. That was a
+semantic facet error: the preceding `cross-heading` instruction owns the
+inserted sibling's text, while the section's own heading is a distinct node.
+
+The replay text lane now admits a narrowly typed sibling recovery only when
+the operation carries one of the source-owned cross-heading rewrite rules and
+the already-resolved `p1group`/`pgroup` parent has an immediately preceding
+`CROSSHEADING` whose structural-insert rule and target kind/label match exactly.
+The recovery follows node identity through the existing parent index; it does
+not scan rendered text, search another label, or broaden the target. It emits
+`uk_replay_crossheading_structural_heading_sibling_recovered` as a nonblocking
+target-resolution observation with the carrier and parent paths.
+
+Evidence and gates:
+
+- synthetic positive replay proves the inserted cross-heading changes to
+  “certain” while the section heading remains “terrorist”;
+- a negative duplicate-target witness proves a structural sibling for 252B
+  cannot service a 252A patch;
+- focused structural tests pass (4), and the UK heading/source-adjudication/
+  schedule-compile suite passes (1,901 tests), with targeted Ruff and Ty clean.
+
+The recovery is evidence-bearing and strict-recorded; it is not a generic
+heading fallback and remains rejectable if the typed source ownership or exact
+placement witness is absent.

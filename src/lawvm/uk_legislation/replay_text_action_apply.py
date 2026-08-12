@@ -26,6 +26,8 @@ from lawvm.uk_legislation.heading_facets import (
     _CROSSHEADING_BEFORE_ANCHOR_REPLACEMENT_RULE,
     _CROSSHEADING_BEFORE_ANCHOR_TEXT_PATCH_RULE,
     UK_CROSSHEADING_INLINE_INSERT_TEXT_PATCH_RULE,
+    UK_CROSSHEADING_STRUCTURAL_HEADING_SIBLING_RECOVERY_RULE_ID,
+    UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
     _heading_facet_carrier_for_target,
 )
 from lawvm.uk_legislation.provenance_notes import (
@@ -85,6 +87,9 @@ from lawvm.uk_legislation.whole_act_text_patch import (
     UK_SIMPLE_WHOLE_ACT_ALL_OCCURRENCES_SUBSTITUTION_RULE_ID,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
+
+if TYPE_CHECKING:
+    from lawvm.uk_legislation.replay_state import ParentIndexEntry
 
 
 _UK_REPLAY_TABLE_ENTRY_INLINE_UNRESOLVED_RULE_ID = "uk_replay_table_entry_inline_text_insertion_unresolved"
@@ -160,6 +165,11 @@ class UKReplayTextActionApplyMixin:
             self,
             node: IRNode,
         ) -> TreePath | None: ...
+
+        def _find_parent_tuple_for_node(
+            self,
+            target_node: IRNode,
+        ) -> ParentIndexEntry: ...
 
         def _declare_uk_recovery_path(
             self,
@@ -658,6 +668,79 @@ class UKReplayTextActionApplyMixin:
             self._applied_text_patch_targets.setdefault(target_key, []).append(op.op_id)
         self._record_invariant_violations(op)
 
+    def _crossheading_sibling_carrier_for_target(
+        self,
+        target: LegalAddress,
+        node: IRNode,
+        parent: IRNode | None,
+    ) -> IRNode | None:
+        """Recover the source-owned structural cross-heading sibling.
+
+        Structural cross-heading insertion is deliberately a sibling of the
+        named section, either directly or immediately before a transparent
+        ``p1group``/``pgroup`` wrapper. A later ``cross-heading before section``
+        text patch therefore cannot use the ordinary parent-heading carrier:
+        that carrier is the section itself (or its local heading child). This
+        helper follows the already resolved node identity and admits only the
+        immediately preceding sibling carrying the structural insertion rule
+        and the same typed target kind/label. It never searches by text or
+        broadens to another cross-heading.
+        """
+        if target.special is not FacetKind.HEADING or parent is None:
+            return None
+        if not target.path:
+            return None
+        target_kind = str(_addr_leaf_kind(target) or "").casefold()
+        target_label = str(target.path[-1][1]).strip().strip("()").casefold()
+
+        def _matching_candidate(candidate: IRNode | None) -> IRNode | None:
+            if candidate is None:
+                return None
+            candidate_kind = str(
+                candidate.kind.value
+                if isinstance(candidate.kind, IRNodeKind)
+                else candidate.kind
+            ).casefold()
+            if candidate_kind != "crossheading" or not candidate.text:
+                return None
+            attrs = candidate.attrs
+            if str(attrs.get("source_rule_id") or "") != UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID:
+                return None
+            candidate_target_kind = str(attrs.get("target_kind") or "").casefold()
+            candidate_target_label = str(attrs.get("target_label") or "").strip().strip("()").casefold()
+            if (
+                candidate_target_kind != target_kind
+                or candidate_target_label != target_label
+            ):
+                return None
+            return candidate
+
+        # First admit the ordinary direct sibling slot (the named target and
+        # the structural cross-heading are siblings under the same parent).
+        try:
+            node_index = parent.children.index(node)
+        except ValueError:
+            node_index = -1
+        if node_index > 0:
+            direct_candidate = _matching_candidate(parent.children[node_index - 1])
+            if direct_candidate is not None:
+                return direct_candidate
+
+        # CLML may instead place the named target below a transparent
+        # p1group/pgroup while the cross-heading is immediately before that
+        # wrapper.  Follow the exact wrapper identity for this second lane.
+        parent_kind = str(
+            parent.kind.value if isinstance(parent.kind, IRNodeKind) else parent.kind
+        ).casefold()
+        if parent_kind not in {"p1group", "pgroup"}:
+            return None
+        parent_entry = self._find_parent_tuple_for_node(parent)
+        wrapper_parent = parent_entry.parent
+        wrapper_index = parent_entry.index
+        if wrapper_parent is None or wrapper_index is None or wrapper_index <= 0:
+            return None
+        return _matching_candidate(wrapper_parent.children[wrapper_index - 1])
+
     def _apply_text_action_op(
         self,
         op: LegalOperation,
@@ -703,12 +786,47 @@ class UKReplayTextActionApplyMixin:
                 }
                 for note in (op.provenance_tags or ())
             )
-            heading_carrier = _heading_facet_carrier_for_target(
+            sibling_carrier = (
+                self._crossheading_sibling_carrier_for_target(target, node, parent)
+                if allow_crossheading_parent
+                else None
+            )
+            heading_carrier = sibling_carrier or _heading_facet_carrier_for_target(
                 target,
                 node,
                 parent,
                 allow_crossheading_parent=allow_crossheading_parent,
             )
+            if sibling_carrier is not None:
+                _append_uk_replay_adjudication(
+                    self.adjudications_out,
+                    kind=UK_CROSSHEADING_STRUCTURAL_HEADING_SIBLING_RECOVERY_RULE_ID,
+                    message=(
+                        "UK replay recovered the source-owned structural "
+                        "cross-heading sibling for a before-anchor heading "
+                        "text patch."
+                    ),
+                    op=op,
+                    detail=_text_patch_detail(
+                        op,
+                        target,
+                        text_patch,
+                        replacement,
+                        blocking=False,
+                        strict_disposition="record",
+                        quirks_disposition=QuirksDisposition.APPLY,
+                        family="target_resolution_recovery",
+                        recovery_rule_id=(
+                            UK_CROSSHEADING_STRUCTURAL_HEADING_SIBLING_RECOVERY_RULE_ID
+                        ),
+                        source_rule_id=UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+                        carrier_path=self._cached_node_tree_path(sibling_carrier),
+                        target_parent_path=self._cached_node_tree_path(parent)
+                        if parent is not None
+                        else None,
+                        placement_mode="immediately_preceding_structural_crossheading_sibling",
+                    ),
+                )
             heading_carrier_path = (
                 self._cached_node_tree_path(heading_carrier)
                 if heading_carrier is not None

@@ -645,6 +645,7 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_crossheading_structural_insert_already_materialized",
         "uk_replay_crossheading_structural_insert_resolved",
         "uk_replay_crossheading_structural_wrapper_parent_recovered",
+        "uk_replay_crossheading_structural_heading_sibling_recovered",
         # Source-parent flattening is an explicitly witnessed, bounded
         # recovery that proceeds after rebuilding the missing carrier; it is
         # an observation, not an unresolved source-shape gap.
