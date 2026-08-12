@@ -65,6 +65,7 @@ from lawvm.uk_legislation.replay_executor import (
 from lawvm.uk_legislation.totalization_table import UK_TOTALIZATION_TABLE
 from lawvm.uk_legislation.uk_write_receipts import emit_uk_op_receipt
 from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.uk_operation_account import UKApplyTerminal
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +101,7 @@ class UKApplyResult:
     write_receipts: tuple["WriteReceipt", ...] = ()
     write_audits: tuple[ObservedWriteAudit, ...] = ()
     migration_events: tuple[MigrationEvent, ...] = ()
+    apply_terminals: tuple[UKApplyTerminal, ...] = ()
 
     def __post_init__(self) -> None:
         assert_filter_conservation_report_matches_result(
@@ -129,6 +131,7 @@ def replay_uk_ops_conserved(
     migration_events_out: Optional[list[MigrationEvent]] = None,
     replay_phase_timings_out: Optional[dict[str, float]] = None,
     emit_receipts: bool = False,
+    apply_terminals_out: Optional[list[UKApplyTerminal]] = None,
     effect_records: Optional[Sequence[UKEffectRecord]] = None,
     effect_diagnostics: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> UKApplyResult:
@@ -230,6 +233,8 @@ def replay_uk_ops_conserved(
     # caller's accumulator gets the full descriptive stream AND a mid-fold raise
     # preserves the witnesses emitted before it.
     applied_op_outcomes: list[bool] = []
+    terminal_sink = apply_terminals_out if apply_terminals_out is not None else []
+    terminal_sink_start = len(terminal_sink)
     applied_statute = replay_uk_ops(
         base,
         ops_list,
@@ -243,6 +248,7 @@ def replay_uk_ops_conserved(
         migration_events_out=migration_sink,
         replay_phase_timings_out=replay_phase_timings_out,
         applied_op_outcomes_out=applied_op_outcomes,
+        apply_terminals_out=terminal_sink,
         effect_records=effect_records,
         effect_diagnostics=effect_diagnostics,
     )
@@ -335,6 +341,7 @@ def replay_uk_ops_conserved(
         write_receipts=write_receipts,
         write_audits=write_audits,
         migration_events=tuple(migration_sink[migration_sink_start:]),
+        apply_terminals=tuple(terminal_sink[terminal_sink_start:]),
     )
 
 

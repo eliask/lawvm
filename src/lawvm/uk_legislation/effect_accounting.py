@@ -26,6 +26,11 @@ from lawvm.core.replay_conservation import (
 )
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.witness_sidecars import _witness_for_op
+from lawvm.uk_legislation.uk_operation_account import (
+    UKEffectBindingStatus,
+    UKEffectOperationBinding,
+    build_uk_effect_operation_bindings,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +39,7 @@ class UKEffectAccounting:
 
     ledger: EffectLedger
     violations: tuple[str, ...] = ()
+    operation_bindings: tuple[UKEffectOperationBinding, ...] = ()
 
     @property
     def clean(self) -> bool:
@@ -53,6 +59,8 @@ def build_uk_effect_accounting(
     effects: Sequence[UKEffectRecord],
     ops: Sequence[LegalOperation],
     diagnostics: Sequence[Mapping[str, Any]],
+    raw_by_artifact: Mapping[str, bytes] | None = None,
+    require_independent_binding: bool = False,
 ) -> UKEffectAccounting:
     """Build the UK source-effect ledger at the compile boundary.
 
@@ -149,7 +157,24 @@ def build_uk_effect_accounting(
         receipts=tuple(receipts),
     )
     violations.extend(conservation_violations(ledger))
-    return UKEffectAccounting(ledger=ledger, violations=tuple(dict.fromkeys(violations)))
+    operation_bindings: tuple[UKEffectOperationBinding, ...] = ()
+    if require_independent_binding:
+        operation_bindings = build_uk_effect_operation_bindings(
+            effects=effects,
+            ops=ops,
+            raw_by_artifact=raw_by_artifact,
+        )
+        for binding in operation_bindings:
+            if binding.status is not UKEffectBindingStatus.BOUND:
+                violations.append(
+                    f"uk_effect_accounting_unbound_operation:{binding.op_id}:"
+                    f"{binding.reason_code}"
+                )
+    return UKEffectAccounting(
+        ledger=ledger,
+        violations=tuple(dict.fromkeys(violations)),
+        operation_bindings=operation_bindings,
+    )
 
 
 def _diagnostic_kind(rows: Sequence[Mapping[str, Any]]) -> str:

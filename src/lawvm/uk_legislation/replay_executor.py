@@ -115,6 +115,12 @@ from lawvm.uk_legislation.replay_text_apply import UKReplayTextApplyMixin
 from lawvm.uk_legislation.phase_discipline import uk_phase_owner_for_diagnostic
 from lawvm.uk_legislation.totalization_table import UK_TOTALIZATION_TABLE
 from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.uk_operation_account import (
+    UKApplyTerminal,
+    UKApplyTerminalStatus,
+    changed_paths_for_transition,
+    uk_statute_root_hash,
+)
 from lawvm.tools.spec_ledger_uk_catalog import _UK_RULE_SPECS
 
 
@@ -2091,6 +2097,7 @@ def replay_uk_ops(
     applied_op_ids_out: Optional[set[str]] = None,
     applied_op_id_counts_out: Optional["Counter[str]"] = None,
     applied_op_outcomes_out: Optional[list[bool]] = None,
+    apply_terminals_out: Optional[list[UKApplyTerminal]] = None,
     seam_observations_out: Optional[list[Finding]] = None,
     effect_records: Optional[Sequence[UKEffectRecord]] = None,
     effect_diagnostics: Optional[Sequence[Mapping[str, Any]]] = None,
@@ -2170,6 +2177,15 @@ def replay_uk_ops(
                     remains unambiguous when duplicate ids have different
                     prepare/apply outcomes. Additive: passing the sink does
                     NOT change the replayed statute.
+        apply_terminals_out:
+                    Optional list receiving exactly one typed actual terminal
+                    per input operation. Landed rows carry the apply-owned
+                    ``WriteReceipt`` and before/after roots; no-write,
+                    preparation-rejected, and exceptional rows carry a typed
+                    reason. This is evidence only and never changes replay
+                    authority. On an exception, the current operation and all
+                    remaining input positions are retained before the original
+                    exception is re-raised.
 
     Returns:
         A new IRStatute with all ops applied (deep copy — base is not mutated).
@@ -2262,6 +2278,13 @@ def replay_uk_ops(
     )
     _mark_replay_phase("replay_prepare")
 
+    # R9a terminal accounting is built around the existing normal-batch seam.
+    # A private receipt sink is used only when the caller asks for terminals so
+    # a landed terminal always carries the exact receipt emitted by apply.
+    terminal_receipts_out = write_receipts_out
+    if apply_terminals_out is not None and terminal_receipts_out is None:
+        terminal_receipts_out = []
+
     executor = UKReplayExecutor(
         base,
         eid_map=(eid_map or {}) if allow_oracle_alignment else {},
@@ -2270,10 +2293,151 @@ def replay_uk_ops(
         lo_ops_out=timeline_snapshot_sink,
         adjudications_out=adjudications_out,
         mutation_events_out=effective_mutation_events_out,
-        write_receipts_out=write_receipts_out,
+        write_receipts_out=terminal_receipts_out,
         write_audits_out=write_audits_out,
     )
     _mark_replay_phase("replay_executor_init")
+    terminal_by_input_index: dict[int, UKApplyTerminal] = {}
+    input_ops = tuple(ops)
+    accepted_input_indices = tuple(prepared_ops.accepted_input_indices)
+    base_root = uk_statute_root_hash(base)
+
+    for input_index, rejected_item in zip(
+        prepared_ops.rejected_input_indices,
+        prepared_ops.filter_result.rejected_items,
+        strict=True,
+    ):
+        terminal_by_input_index[input_index] = UKApplyTerminal(
+            input_index=input_index,
+            op_id=input_ops[input_index].op_id,
+            status=UKApplyTerminalStatus.REJECTED,
+            before_root=base_root,
+            after_root=base_root,
+            reason_code=(
+                rejected_item.reason_code
+                or "uk_apply_terminal_preparation_rejected"
+            ),
+        )
+
+    def _flush_apply_terminals() -> None:
+        if apply_terminals_out is None:
+            return
+        missing = [
+            index for index in range(len(input_ops))
+            if index not in terminal_by_input_index
+        ]
+        if missing:
+            raise RuntimeError(
+                "UK apply terminal account is incomplete at normal replay exit: "
+                + ",".join(str(index) for index in missing)
+            )
+        apply_terminals_out.extend(
+            terminal_by_input_index[index] for index in range(len(input_ops))
+        )
+
+    def _apply_with_terminal(
+        *,
+        input_index: int,
+        accepted_position: int,
+        op: LegalOperation,
+    ) -> AppliedOp[IRStatute]:
+        before = executor.statute
+        before_root = uk_statute_root_hash(before)
+        receipt_start = (
+            len(terminal_receipts_out)
+            if terminal_receipts_out is not None
+            else None
+        )
+        try:
+            applied = executor.seam_apply_op(op)
+        except Exception as exc:
+            after = executor.statute
+            after_root = uk_statute_root_hash(after)
+            changed_paths = changed_paths_for_transition(before, after)
+            terminal_by_input_index[input_index] = UKApplyTerminal(
+                input_index=input_index,
+                op_id=op.op_id,
+                status=UKApplyTerminalStatus.EXCEPTION,
+                before_root=before_root,
+                after_root=after_root,
+                changed_paths=changed_paths,
+                reason_code="uk_apply_terminal_exception",
+                exception_type=type(exc).__name__,
+                exception_detail=(str(exc) or type(exc).__name__)[:400],
+            )
+            # Preserve total accounting for positions that the original fold
+            # cannot reach after the exception.  They are typed rejections,
+            # not silently absent operations; the original exception remains
+            # authoritative and is re-raised below.
+            for future_index in accepted_input_indices[accepted_position + 1 :]:
+                terminal_by_input_index.setdefault(
+                    future_index,
+                    UKApplyTerminal(
+                        input_index=future_index,
+                        op_id=input_ops[future_index].op_id,
+                        status=UKApplyTerminalStatus.REJECTED,
+                        before_root=after_root,
+                        after_root=after_root,
+                        reason_code="uk_apply_terminal_not_attempted_after_exception",
+                    ),
+                )
+            _flush_apply_terminals()
+            raise
+
+        after = executor.statute
+        after_root = uk_statute_root_hash(after)
+        changed_paths = changed_paths_for_transition(before, after)
+        receipt = None
+        if receipt_start is not None and terminal_receipts_out is not None:
+            new_receipts = terminal_receipts_out[receipt_start:]
+            if len(new_receipts) == 1:
+                receipt = new_receipts[0]
+            elif len(new_receipts) > 1:
+                # The seam must emit at most one physical receipt per op. Keep
+                # the replay result intact but surface the accounting defect as
+                # a typed rejection rather than selecting one by list order.
+                terminal_by_input_index[input_index] = UKApplyTerminal(
+                    input_index=input_index,
+                    op_id=op.op_id,
+                    status=UKApplyTerminalStatus.REJECTED,
+                    before_root=before_root,
+                    after_root=after_root,
+                    changed_paths=changed_paths,
+                    reason_code="uk_apply_terminal_multiple_receipts",
+                )
+                return applied
+        if applied.applied:
+            if receipt is None:
+                terminal_by_input_index[input_index] = UKApplyTerminal(
+                    input_index=input_index,
+                    op_id=op.op_id,
+                    status=UKApplyTerminalStatus.REJECTED,
+                    before_root=before_root,
+                    after_root=after_root,
+                    changed_paths=changed_paths,
+                    reason_code="uk_apply_terminal_landed_receipt_missing",
+                )
+            else:
+                terminal_by_input_index[input_index] = UKApplyTerminal(
+                    input_index=input_index,
+                    op_id=op.op_id,
+                    status=UKApplyTerminalStatus.LANDED,
+                    before_root=before_root,
+                    after_root=after_root,
+                    changed_paths=changed_paths,
+                    write_receipt=receipt,
+                )
+        else:
+            terminal_by_input_index[input_index] = UKApplyTerminal(
+                input_index=input_index,
+                op_id=op.op_id,
+                status=UKApplyTerminalStatus.NO_WRITE,
+                before_root=before_root,
+                after_root=after_root,
+                reason_code="uk_apply_terminal_no_write",
+            )
+        return applied
+
     # ── Seam loop (design §3.1, Wave 5): apply each prepared op through the
     # unified per-op kernel. ``executor.seam_apply_op`` wraps UK's verbatim
     # executor dispatch behind the core seam's :class:`Materializer`; the seam
@@ -2285,8 +2449,13 @@ def replay_uk_ops(
     # retired). Op input order is preserved exactly (UK ordering is settled
     # upstream in ``prepared_ops.accepted_ops``; the seam loop does not re-order).
     if replay_phase_timings_out is None:
-        for op in prepared_ops.accepted_ops:
-            applied = executor.seam_apply_op(op)
+        for accepted_position, op in enumerate(prepared_ops.accepted_ops):
+            input_index = accepted_input_indices[accepted_position]
+            applied = _apply_with_terminal(
+                input_index=input_index,
+                accepted_position=accepted_position,
+                op=op,
+            )
             if applied_op_outcomes_out is not None:
                 applied_op_outcomes_out.append(applied.applied)
             if applied.applied:
@@ -2316,9 +2485,14 @@ def replay_uk_ops(
                 op_id=op.op_id,
             )
     else:
-        for op in prepared_ops.accepted_ops:
+        for accepted_position, op in enumerate(prepared_ops.accepted_ops):
             op_t0 = time.perf_counter()
-            applied = executor.seam_apply_op(op)
+            input_index = accepted_input_indices[accepted_position]
+            applied = _apply_with_terminal(
+                input_index=input_index,
+                accepted_position=accepted_position,
+                op=op,
+            )
             if applied_op_outcomes_out is not None:
                 applied_op_outcomes_out.append(applied.applied)
             if applied.applied:
@@ -2340,6 +2514,8 @@ def replay_uk_ops(
                 time.perf_counter() - op_t0
             )
         replay_phase_t0 = time.perf_counter()
+
+    _flush_apply_terminals()
 
     if adjudications_out is not None:
         append_replay_fold_text_duplication_adjudications(
