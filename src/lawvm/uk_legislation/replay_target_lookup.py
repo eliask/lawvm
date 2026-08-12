@@ -199,13 +199,13 @@ def _uk_target_address_shape_error(
         return UKTargetAddressShapeError(
             field="root",
             reason_code="root_path_mismatch_body_schedule",
-            raw_witness=str(target),
+            raw_witness=legal_address_identity_token(target),
         )
     if target.root == "supplements" and path and first_kind != "schedule":
         return UKTargetAddressShapeError(
             field="root",
             reason_code="root_path_mismatch_supplements_non_schedule",
-            raw_witness=str(target),
+            raw_witness=legal_address_identity_token(target),
         )
     ordinals = target.ordinals
     if not isinstance(ordinals, tuple):
@@ -1417,7 +1417,9 @@ class UKReplayTargetLookupMixin:
                                             family="target_resolution_recovery",
                                             recovered_kind=str(res_node.kind) if res_node is not None else "",
                                             recovered_label=str(res_node.label or "") if res_node is not None else "",
-                                            original_target_path=str(target),
+                                            original_target_path=legal_address_identity_token(
+                                                target
+                                            ),
                                             recovered_path_step_kind=str(p_kind),
                                             recovered_path_step_label=str(p_label),
                                             recovered_target=recovered_target,
@@ -1516,7 +1518,9 @@ class UKReplayTargetLookupMixin:
                                             target,
                                             blocking=True,
                                             family="target_resolution_recovery",
-                                            original_target_path=str(target),
+                                            original_target_path=legal_address_identity_token(
+                                                target
+                                            ),
                                             recovered_path_step_kind=str(p_kind),
                                             recovered_path_step_label=str(p_label),
                                             candidate_count=len(all_recursive),

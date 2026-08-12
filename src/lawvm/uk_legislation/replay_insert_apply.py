@@ -1068,7 +1068,7 @@ class UKReplayInsertApplyMixin:
                 inserted_crossheading_identity=identity_key,
                 identity_crosswalk={
                     "source_target_ref": str(attrs.get("target_ref") or ""),
-                    "target_address": str(target),
+                    "target_address": legal_address_identity_token(target),
                     "target_eid": str(
                         target_node.attrs.get("eId") or target_node.attrs.get("id") or ""
                     ),

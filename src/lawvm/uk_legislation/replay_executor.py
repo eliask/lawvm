@@ -37,6 +37,7 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.semantic_types import FacetKind, StructuralAction, legacy_text_action_value
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.totalization import FailureClass, Reject
 from lawvm.uk_legislation.execution_authorization import _uk_execution_authorization
 from lawvm.uk_legislation.canonicalize import (
@@ -1804,7 +1805,9 @@ class UKReplayExecutor(
                                     blocking=False,
                                 ),
                                 "recovery_mode": "source_owned_table_descendant_parent",
-                                "resolved_parent_target": str(parent_target),
+                                "resolved_parent_target": legal_address_identity_token(
+                                    parent_target
+                                ),
                                 "selector_mode": str(
                                     table_selector.get("selector_mode") or ""
                                 ),
@@ -1869,7 +1872,9 @@ class UKReplayExecutor(
                                     "recovery_mode": (
                                         "source_owned_table_descendant_parent_insert"
                                     ),
-                                    "resolved_parent_target": str(parent_target),
+                                    "resolved_parent_target": legal_address_identity_token(
+                                        parent_target
+                                    ),
                                     "selector_mode": str(
                                         row_selector.get("selector_mode") or ""
                                     ),

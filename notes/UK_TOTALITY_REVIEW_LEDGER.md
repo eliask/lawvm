@@ -1765,3 +1765,28 @@ Evidence and gates:
 
 This is static evidence-plane accounting only.  The catalog does not authorize
 any address, operation, or recovery rule.
+
+### v331 UK replay/evidence identity closure (2026-08-12)
+
+The replay target lookup and recovery evidence lane still rendered several
+typed addresses through ``str(LegalAddress)``.  That display form omits sparse
+duplicate-occurrence ordinals, allowing recursive-descent witnesses,
+root-shape diagnostics, resolved parent evidence, cross-heading identity
+crosswalks, and amendment-program fragments to collapse distinct occurrences.
+Those projections now use ``legal_address_identity_token``.  The token is
+evidence-only: it does not broaden lookup, select a candidate, or grant replay
+authority; malformed raw witnesses remain separately typed.
+
+Evidence and gates:
+
+- ordinal-bearing heading-facet lowering emits the lossless target token in a
+  production-shaped observation;
+- recursive-descent and heading-facet replay tests passed, plus the affected
+  UK replay/lowering suites;
+- targeted Ruff/Ty and inventory checks are clean; the inventory now records
+  313 sites under the project runtime;
+- committed as ``pending``.
+
+This closes the replay/evidence projection portion of the W0B identity
+inventory.  Remaining ``str(LegalAddress)`` sites are separately triaged as
+source witnesses, semantic string inputs, or later projection families.

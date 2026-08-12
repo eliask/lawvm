@@ -23,6 +23,7 @@ import pytest
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.heading_facets import (
     UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
@@ -259,6 +260,7 @@ def test_heading_facet_refinement_preserves_root_and_duplicate_path_ordinal() ->
         ordinals=((1, 2),),
         root="supplements",
     )
+    assert observations[0]["target"] == legal_address_identity_token(refined)
 
 
 def test_compiled_schedule_heading_facet_keeps_supplements_root() -> None:
