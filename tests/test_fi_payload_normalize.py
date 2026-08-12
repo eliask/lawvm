@@ -5870,8 +5870,12 @@ def test_elaborate_item_slots_respects_explicit_moment_labels_for_repeated_items
 
     got = elaborate_payload_against_live(ctx, ops, payload, set())
 
-    assert got.subsec_map.for_op(ops[0]).label == "4"
-    assert got.subsec_map.for_op(ops[1]).label == "6"
+    first_binding = got.subsec_map.for_op(ops[0])
+    second_binding = got.subsec_map.for_op(ops[1])
+    assert first_binding is not None
+    assert second_binding is not None
+    assert first_binding.label == "4"
+    assert second_binding.label == "6"
     assert _pathologies(got) == ()
 
 
