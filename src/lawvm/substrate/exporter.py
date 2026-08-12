@@ -143,6 +143,17 @@ _RAIL_TEMPORARY = "temporary"
 _OPEN_END: str | None = None
 
 
+class ExporterOracleReadError(RuntimeError):
+    """Typed failure while reading FI oracle bytes for an optional edge layer."""
+
+    def __init__(self, engine_id: str, exc: Exception) -> None:
+        self.engine_id = engine_id
+        self.detail = f"{type(exc).__name__}: {exc}"[:400]
+        super().__init__(
+            f"exporter_oracle_read_failed:{engine_id}: {self.detail}"
+        )
+
+
 # The directory layout (map §7). Filled layers carry a JSONL file; reserved
 # families are created empty so a whole-family omission is committed to.
 _FILLED_LAYERS: tuple[tuple[str, str, str], ...] = (
@@ -1391,10 +1402,8 @@ def _build_fi_relation_edges(
         # carries the engine id; it is an opaque content-addressed target ref in
         # the edge, so the id flavour does not affect edge legality.
         xml_bytes = store.read_oracle(engine_id)
-    except Exception:
-        # No consolidated oracle text for this work → no body references to
-        # extract. Honest absence (an empty edges layer), never a fabrication.
-        return []
+    except Exception as exc:
+        raise ExporterOracleReadError(engine_id, exc) from exc
     if not xml_bytes:
         return []
 
@@ -1474,9 +1483,8 @@ def _build_fi_transposition_edges(
     store = get_corpus_store()
     try:
         xml_bytes = store.read_oracle(engine_id)
-    except Exception:
-        # No consolidated oracle text → no prose to scan. Honest absence.
-        return []
+    except Exception as exc:
+        raise ExporterOracleReadError(engine_id, exc) from exc
     if not xml_bytes:
         return []
 
@@ -1645,9 +1653,9 @@ def _build_layer_descriptors(
 
 
 def _git_commit() -> str:
-    try:
-        import subprocess
+    import subprocess
 
+    try:
         out = subprocess.run(
             ["git", "rev-parse", "HEAD"],
             capture_output=True,
@@ -1656,7 +1664,7 @@ def _git_commit() -> str:
             cwd=str(Path(__file__).resolve().parent),
         )
         return out.stdout.strip() or "unknown"
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return "unknown"
 
 
