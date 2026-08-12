@@ -436,22 +436,13 @@ def test_export_reference_successors_writes_separate_artifact(
 
 
 @pytest.mark.parametrize(
-    "exporter_name, exporter_kwargs",
-    [
-        ("fi_refs", {}),
-        ("successors", {"successor_edges": (), "successor_as_of": "2026-01-01"}),
-        ("candidates", {}),
-        (
-            "promoted_successors",
-            {"promotion_claims": (), "successor_as_of": "2026-01-01"},
-        ),
-    ],
+    "exporter_name",
+    ("fi_refs", "successors", "candidates", "promoted_successors"),
 )
 def test_projection_export_preserves_store_failure(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     exporter_name: str,
-    exporter_kwargs: dict[str, object],
 ) -> None:
     """An unavailable corpus is not confused with an empty projection."""
     monkeypatch.setattr(
@@ -459,19 +450,31 @@ def test_projection_export_preserves_store_failure(
         "_load_corpus_store",
         lambda: (_ for _ in ()).throw(RuntimeError("store unavailable")),
     )
-    exporter = {
-        "fi_refs": export_fi_refs,
-        "successors": export_fi_reference_successors,
-        "candidates": export_fi_repealed_by_candidates,
-        "promoted_successors": export_fi_reference_successors_from_promoted_candidates,
-    }[exporter_name]
     with pytest.raises(RuntimeError, match="store unavailable"):
-        exporter(
-            [(0, "2099/1")],
-            data_dir=str(tmp_path),
-            use_parquet=False,
-            **exporter_kwargs,
-        )
+        if exporter_name == "fi_refs":
+            export_fi_refs(
+                [(0, "2099/1")], data_dir=str(tmp_path), use_parquet=False
+            )
+        elif exporter_name == "successors":
+            export_fi_reference_successors(
+                [(0, "2099/1")],
+                successor_edges=(),
+                successor_as_of="2026-01-01",
+                data_dir=str(tmp_path),
+                use_parquet=False,
+            )
+        elif exporter_name == "candidates":
+            export_fi_repealed_by_candidates(
+                [(0, "2099/1")], data_dir=str(tmp_path), use_parquet=False
+            )
+        else:
+            export_fi_reference_successors_from_promoted_candidates(
+                [(0, "2099/1")],
+                promotion_claims=(),
+                successor_as_of="2026-01-01",
+                data_dir=str(tmp_path),
+                use_parquet=False,
+            )
 
 
 def test_repealed_by_candidates_are_evidence_not_successor_edges() -> None:
