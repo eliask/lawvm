@@ -2214,6 +2214,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "amendatory action or explicit target; structural wrappers remain visible "
         "scope containers and are not counted as failed target claims."
     ),
+    "us_clause_ast_source_tree_named_act_unresolved": (
+        "A source-owned named-Act section citation whose Table III/registry lane "
+        "cannot prove a USC destination remains a typed ClauseAST residual; the "
+        "amending Public Law classification row cannot hijack that Act target."
+    ),
     "us_clause_ast_source_tree_invariant": (
         "The observation-only U.S. source-tree carrier conserves target/span counts "
         "and validates parent, child, dependency, identity, and source-artifact edges; "

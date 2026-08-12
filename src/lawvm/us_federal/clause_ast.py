@@ -56,6 +56,7 @@ from lawvm.us_federal.amendatory import (
     parse_usc_target_phrase,
     lower_plaw_amendatory,
 )
+from lawvm.us_federal.nonpositive import parse_named_act_citation
 
 
 CLAUSE_AST_SHADOW_CONVERSION_RULE_ID = "us_clause_ast_shadow_conversion"
@@ -74,6 +75,7 @@ CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID = (
 CLAUSE_AST_SOURCE_TREE_ORDER_RULE_ID = "us_clause_ast_source_tree_source_order"
 CLAUSE_AST_SOURCE_TREE_SCOPE_WITNESS_RULE_ID = "us_clause_ast_source_tree_scope_witness"
 CLAUSE_AST_SOURCE_TREE_NODE_ROLE_RULE_ID = "us_clause_ast_source_tree_node_role"
+CLAUSE_AST_SOURCE_TREE_NAMED_ACT_RULE_ID = "us_clause_ast_source_tree_named_act_unresolved"
 CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID = "us_clause_ast_source_tree_invariant"
 CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID = "us_clause_ast_exception_set_unresolved"
 CLAUSE_AST_FANOUT_SCOPE_RESIDUAL_RULE_ID = "us_clause_ast_fanout_scope_projection"
@@ -1320,6 +1322,24 @@ def _source_tree_has_owned_action(element: ET.Element) -> bool:
     )
 
 
+def _source_tree_has_named_act_target(
+    raw_text: str,
+    *,
+    element: ET.Element,
+) -> bool:
+    """Recognize a source-owned named-Act target claim for residual accounting.
+
+    The named-Act parser is the same typed recognizer used by the incumbent
+    non-positive resolver.  This helper only records that the source made such
+    a claim; it never maps the Act section to a USC address and never consults
+    the amending Public Law's classification row.
+    """
+
+    if not raw_text or parse_named_act_citation(raw_text) is None:
+        return False
+    return _source_tree_has_owned_action(element)
+
+
 def _source_tree_target(
     address: LegalAddress | None,
     *,
@@ -1706,6 +1726,10 @@ def build_clause_ast_source_tree(
             element,
             exclude=_amendatory_unit_children(element),
         )
+        named_act_target = _source_tree_has_named_act_target(
+            source_scope_text,
+            element=element,
+        )
         inherited_record = inherited_by_element.get(element)
         inherited_address = inherited_record[0] if inherited_record is not None else None
         parent_id = parent_ids[element]
@@ -1835,6 +1859,9 @@ def build_clause_ast_source_tree(
         ):
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_NODE_ROLE_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_NODE_ROLE_RULE_ID)
+        if named_act_target and target.address is None:
+            node_residuals.append(CLAUSE_AST_SOURCE_TREE_NAMED_ACT_RULE_ID)
+            residuals.append(CLAUSE_AST_SOURCE_TREE_NAMED_ACT_RULE_ID)
         if exception_entries is None:
             node_residuals.append(CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID)
             residuals.append(CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID)
