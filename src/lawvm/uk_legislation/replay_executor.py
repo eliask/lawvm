@@ -70,7 +70,12 @@ from lawvm.uk_legislation.provenance_notes import (
     _malformed_selector_note,
     _malformed_rewrite_witness_note,
     _schedule_list_entry_repeal_selector,
+    _schedule_list_entry_selector,
+    _schedule_list_entry_table_rows_selector,
+    _schedule_table_end_rows_selector,
     _table_cell_selector,
+    _table_cell_child_list_insert_selector,
+    _table_column_insert_selector,
     _table_row_insert_selector,
 )
 from lawvm.uk_legislation.text_rewrite_fragments import (
@@ -102,6 +107,7 @@ from lawvm.uk_legislation.replay_target_lookup import (
     _uk_statute_metadata_shape_error,
     uk_target_lookup_root,
     _target_resolution_address_for_node,
+    uk_body_crossheading_p1group_path_matches_target,
     uk_body_chapter_p1group_path_matches_target,
     uk_body_chapter_p1group_pgroup_path_matches_target,
     uk_body_pgroup_wrapper_path_matches_target,
@@ -247,7 +253,18 @@ def _uk_recovery_allowance_has_replay_witness(
         return False
     return any(
         adjudication.op_id == op.op_id
-        and adjudication.kind in witness_rule_ids
+        and (
+            adjudication.kind in witness_rule_ids
+            or (
+                allowance.rule_id == UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID
+                and adjudication.detail.get("blocking") is False
+                and adjudication.detail.get("family")
+                in {
+                    "source_schedule_list_entry_elaboration",
+                    "source_table_elaboration",
+                }
+            )
+        )
         for adjudication in adjudications
     )
 
@@ -826,7 +843,13 @@ class UKReplayExecutor(
 
         if self.write_receipts_out is not None and before_snapshot is not None:
             after_snapshot = self.statute
-            receipt = emit_uk_op_receipt(before_snapshot, after_snapshot, replay_op)
+            receipt = emit_uk_op_receipt(
+                before_snapshot,
+                after_snapshot,
+                replay_op,
+                declared_recovery_paths=tuple(self._uk_declared_recovery_paths),
+                declared_recovery_rule_ids=tuple(self._uk_declared_recovery_rule_ids),
+            )
             if receipt is not None:
                 self.write_receipts_out.append(receipt)
                 if self.write_audits_out is not None:
@@ -986,6 +1009,14 @@ class UKReplayExecutor(
                 op.target,
             )
         )
+        body_crossheading_p1group_wrapper = (
+            physical_root_kind == "crossheading"
+            and uk_body_crossheading_p1group_path_matches_target(
+                physical_path,
+                op.target,
+                parent=False,
+            )
+        )
         body_chapter_p1group_wrapper = (
             physical_root_kind == "part"
             and uk_body_chapter_p1group_path_matches_target(
@@ -995,6 +1026,7 @@ class UKReplayExecutor(
         )
         if (
             physical_root_kind != "part"
+            and not body_crossheading_p1group_wrapper
             and not schedule_part_wrapper
             and not schedule_p1group_wrapper
             and not schedule_part_p1group_wrapper
@@ -1067,6 +1099,12 @@ class UKReplayExecutor(
                 if str(kind).casefold() == "section"
             )
             boundary_path = physical_path[: section_index + 1]
+        elif body_crossheading_p1group_wrapper:
+            # Some bodies omit the outer part/chapter carrier and store the
+            # selected section below one transparent crossheading and one
+            # anonymous p1group.  The exact physical path is the already
+            # selected write owner; retain it as named recovery evidence.
+            boundary_path = physical_path
         if not boundary_path:
             return
         if not self._declare_uk_recovery_path(
@@ -1092,6 +1130,8 @@ class UKReplayExecutor(
             source_shape = "explicit_target_body_chapter_p1group_storage_parent"
         elif body_pgroup_wrapper:
             source_shape = "explicit_target_body_pgroup_storage_parent"
+        elif body_crossheading_p1group_wrapper:
+            source_shape = "explicit_target_body_crossheading_p1group_storage_parent"
         elif schedule_p1group_wrapper:
             source_shape = "explicit_target_schedule_p1group_wrapper"
         elif schedule_direct_target:
@@ -1136,8 +1176,17 @@ class UKReplayExecutor(
         op: LegalOperation,
         target: LegalAddress,
         parent: IRNode | None,
+        *,
+        emit_adjudication: bool = True,
     ) -> None:
-        """Account for an exact structural-insert parent under a UK Part."""
+        """Account for an exact structural-insert parent under a UK Part.
+
+        Specialized insert lanes may call this before dispatch solely to carry
+        the physical recovery path into the apply receipt.  They own their
+        existing adjudication vocabulary, so that early declaration can opt out
+        of emitting a duplicate observation while the generic inserter retains
+        the historical record when it reaches the same path.
+        """
         if parent is None or not target.path:
             return
         physical_path = self._tree_path_for_mutable_node(parent)
@@ -1162,6 +1211,16 @@ class UKReplayExecutor(
                 physical_path,
                 target,
                 parent=True,
+            )
+        )
+        schedule_root_target = (
+            physical_root_kind == "schedule"
+            and len(physical_path) == 1
+            and len(target.path) == 1
+            and uk_schedule_direct_path_matches_target(
+                physical_path,
+                target,
+                parent=False,
             )
         )
         target_parent = target.parent()
@@ -1196,6 +1255,15 @@ class UKReplayExecutor(
                 target_parent,
             )
         )
+        body_crossheading_p1group_parent = (
+            physical_root_kind == "crossheading"
+            and target_parent is not None
+            and uk_body_crossheading_p1group_path_matches_target(
+                physical_path,
+                target,
+                parent=True,
+            )
+        )
         body_chapter_p1group_pgroup_parent = (
             physical_root_kind == "part"
             and target_parent is not None
@@ -1219,9 +1287,11 @@ class UKReplayExecutor(
         )
         if (
             physical_root_kind != "part"
+            and not body_crossheading_p1group_parent
             and not schedule_part_wrapper
             and not schedule_root_parent
             and not schedule_direct_parent
+            and not schedule_root_target
             and not schedule_p1group_parent
             and not schedule_part_p1group_parent
             and not schedule_partition_paragraph_parent
@@ -1241,6 +1311,11 @@ class UKReplayExecutor(
             boundary_path = physical_path
         elif schedule_direct_parent:
             boundary_path = physical_path
+        elif schedule_root_target:
+            # A single-segment schedule target is the explicit insertion
+            # parent.  Preserve the selected schedule's normalized physical
+            # label as recovery evidence; do not route to another schedule.
+            boundary_path = physical_path
         elif body_chapter_p1group_pgroup_parent:
             # In the nested-pgroup body carrier the transparent chapter owns
             # the CoW insert, even though the selected physical parent is the
@@ -1256,13 +1331,19 @@ class UKReplayExecutor(
                 if str(kind).casefold() == "section"
             )
             boundary_path = physical_path[: section_index + 1]
+        elif body_crossheading_p1group_parent:
+            # The exact selected section is the CoW owner for this direct
+            # crossheading/p1group carrier.  Keep the physical parent path in
+            # the recovery footprint; no sibling or ancestor is admitted.
+            boundary_path = physical_path
         else:
             boundary_path = physical_path
-        if not self._declare_uk_recovery_path(
+        path_added = self._declare_uk_recovery_path(
             boundary_path,
             rule_id=UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID,
             address=target,
-        ):
+        )
+        if not emit_adjudication or not path_added:
             return
         recovery_target = _target_resolution_address_for_node(
             self.statute,
@@ -1281,6 +1362,8 @@ class UKReplayExecutor(
             )
         elif schedule_direct_parent:
             source_shape = "explicit_insert_parent_schedule_label_normalized"
+        elif schedule_root_target:
+            source_shape = "explicit_insert_parent_schedule_root"
         elif body_chapter_p1group_pgroup_parent:
             source_shape = (
                 "explicit_insert_parent_body_chapter_p1group_pgroup_"
@@ -1292,6 +1375,10 @@ class UKReplayExecutor(
             )
         elif body_pgroup_parent:
             source_shape = "explicit_insert_parent_body_pgroup_storage_parent"
+        elif body_crossheading_p1group_parent:
+            source_shape = (
+                "explicit_insert_parent_body_crossheading_p1group_storage_parent"
+            )
         elif schedule_p1group_parent:
             source_shape = "explicit_insert_parent_schedule_p1group_wrapper"
         else:
@@ -1994,6 +2081,31 @@ class UKReplayExecutor(
             self._apply_text_action_op(op, target, node, parent)
             return
         elif legacy_text_action_value(op) == "insert":
+            # Source-owned schedule/table selectors return before the generic
+            # inserter reaches its physical-parent declaration.  Declare the
+            # exact selected parent only for those typed lanes; ordinary/body
+            # inserts retain the generic declaration and its historical
+            # adjudication vocabulary.  Missing parents remain unresolved and
+            # are handled by the specialized resolver, never guessed here.
+            specialized_insert_lane = any(
+                selector(op) is not None
+                for selector in (
+                    _schedule_list_entry_table_rows_selector,
+                    _schedule_table_end_rows_selector,
+                    _schedule_list_entry_selector,
+                    _table_cell_child_list_insert_selector,
+                    _table_column_insert_selector,
+                    _table_row_insert_selector,
+                )
+            )
+            if specialized_insert_lane:
+                insert_parent = parent if parent is not None else node
+                self._declare_uk_insert_parent_boundary(
+                    op,
+                    target,
+                    insert_parent,
+                    emit_adjudication=False,
+                )
             self._apply_insert_op(op, target, node, insert_existing_target_resolution)
             return
         elif legacy_text_action_value(op) == "renumber":

@@ -643,6 +643,57 @@ def uk_body_pgroup_wrapper_path_matches_target(
     return flattened_path == target_path
 
 
+def uk_body_crossheading_p1group_path_matches_target(
+    path: TreePath,
+    target: LegalAddress,
+    *,
+    parent: bool,
+) -> bool:
+    """Prove the direct body ``crossheading/p1group/section`` carrier.
+
+    A small set of enacted UK bodies omits the outer ``part``/``chapter``
+    carrier used by the other body-wrapper predicates.  The source-named
+    section is instead stored below one transparent crossheading and one
+    anonymous ``p1group``.  The target resolver has already selected this
+    physical node (or its exact insertion parent); this predicate only strips
+    those two wrappers and compares the remaining path to the logical target.
+
+    ``parent=True`` is used for structural insertion, where *path* ends at the
+    selected parent and the final target step is the new child.  No recursive
+    search, sibling selection, or target widening occurs here.
+    """
+
+    if not isinstance(target, LegalAddress) or not target.path:
+        return False
+    if target.root not in (None, "body"):
+        return False
+    if len(path) < 3:
+        return False
+    if (
+        str(path[0][0]).casefold() != "crossheading"
+        or str(path[1][0]).casefold() != "p1group"
+        or str(path[1][1]).strip()
+        or str(path[2][0]).casefold() != "section"
+    ):
+        return False
+    expected = target.path[:-1] if parent else target.path
+    if not expected or str(expected[0][0]).casefold() != "section":
+        return False
+    logical_path = tuple((str(kind), str(label)) for kind, label in path[2:])
+    expected_path = tuple((str(kind), str(label)) for kind, label in expected)
+    if len(logical_path) != len(expected_path):
+        return False
+    return all(
+        str(left_kind).casefold() == str(right_kind).casefold()
+        and _clean_num(str(left_label)) == _clean_num(str(right_label))
+        for (left_kind, left_label), (right_kind, right_label) in zip(
+            logical_path,
+            expected_path,
+            strict=True,
+        )
+    )
+
+
 def uk_body_chapter_p1group_path_matches_target(
     path: TreePath,
     target: LegalAddress,

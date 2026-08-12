@@ -82,6 +82,9 @@ def emit_uk_op_receipt(
     before_statute: IRStatute,
     after_statute: IRStatute,
     op: LegalOperation,
+    *,
+    declared_recovery_paths: TreePaths = (),
+    declared_recovery_rule_ids: tuple[str, ...] = (),
 ) -> WriteReceipt | None:
     """Emit a :class:`WriteReceipt` for one applied UK op, or ``None`` when skipped.
 
@@ -122,7 +125,9 @@ def emit_uk_op_receipt(
     replaced_paths: TreePaths = ()
     removed_paths: TreePaths = ()
     renumbered_paths: tuple[tuple[TreePath, TreePath], ...] = ()
-    recovery_rule_ids: tuple[str, ...] = ()
+    recovery_rule_ids: tuple[str, ...] = tuple(
+        dict.fromkeys(str(rule_id) for rule_id in declared_recovery_rule_ids if str(rule_id))
+    )
     migration_rule_ids: tuple[str, ...] = ()
 
     # The table-row selector is a typed provenance carrier.  Use it only to
@@ -179,6 +184,16 @@ def emit_uk_op_receipt(
     else:
         landed_primary_path = changed[0] if changed else None
 
+    # The UK resolver may have selected a source-named leaf whose physical
+    # write is owned by a transparent wrapper/CoW parent.  The replay executor
+    # declares that exact path and rule at the decision site; retain it on the
+    # apply-owned receipt instead of making a later consumer rediscover the
+    # relation from rendered tree paths.  These are additive evidence paths,
+    # not a permission to broaden the mutation boundary.
+    recovery_paths = tuple(dict.fromkeys(declared_recovery_paths))
+    if recovery_paths:
+        replaced_paths = tuple(dict.fromkeys((*replaced_paths, *recovery_paths)))
+
     # pre/post hashes at the covering region of the landed primary path.
     pre_hashes: dict[str, str] = {}
     post_hashes: dict[str, str] = {}
@@ -217,4 +232,10 @@ def emit_uk_op_receipt(
         migration_rule_ids=migration_rule_ids,
         pre_hashes=pre_hashes,
         post_hashes=post_hashes,
+        # The receipt is emitted at the actual write boundary.  Carry the
+        # parser-owned byte anchor through that boundary instead of forcing a
+        # later consumer to re-join a receipt to the producer operation.  The
+        # anchor remains evidence only; replay has already selected and
+        # applied the typed operation before this record is constructed.
+        source_anchor=(op.source.source_anchor if op.source is not None else None),
     )

@@ -31,6 +31,7 @@ from lawvm.core.observed_write_audit import (
     ObservedWriteAudit,
     build_observed_write_audit,
 )
+from lawvm.core.provenance import OperationSource, compute_source_anchor
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.statute_tree_paths import (
     diff_ir_statute_paths_identity_pruned,
@@ -169,6 +170,48 @@ def test_replay_uk_ops_is_grounding_neutral() -> None:
 
     assert with_sink.body == without_sink.body
     assert receipts  # the sink did collect (so the neutrality claim is non-vacuous)
+
+
+def test_uk_write_receipt_carries_apply_owned_source_anchor() -> None:
+    """The landed receipt retains the exact parser-owned byte anchor."""
+    raw = b"old clause"
+    anchor = compute_source_anchor(
+        source_artifact_id="ukpga/2000/1",
+        raw_bytes=raw,
+        clause_text="old clause",
+    )
+    assert anchor is not None
+    op = _text_replace_op("op-anchored", "1", "old", "new")
+    op = dc_replace(
+        op,
+        source=OperationSource(
+            statute_id="ukpga/2000/1",
+            raw_text="old clause",
+            source_anchor=anchor,
+        ),
+    )
+    receipts: list[WriteReceipt] = []
+    replay_uk_ops(_statute(_section("1", "old")), [op], write_receipts_out=receipts)
+    assert len(receipts) == 1
+    assert receipts[0].source_anchor == anchor
+
+
+def test_uk_write_receipt_retains_declared_physical_recovery_boundary() -> None:
+    """A wrapper/CoW path is carried with its named recovery rule."""
+    before = _statute(_section("1", "old"))
+    after = _statute(_section("1", "new"))
+    op = _text_replace_op("op-recovery", "1", "old", "new")
+    physical_path = root_statute_tree_path((('section', '1'),), root=None)
+    receipt = emit_uk_op_receipt(
+        before,
+        after,
+        op,
+        declared_recovery_paths=(physical_path,),
+        declared_recovery_rule_ids=("uk_replay_target_physical_path_bound",),
+    )
+    assert receipt is not None
+    assert physical_path in receipt.declared_footprint
+    assert receipt.recovery_rule_ids == ("uk_replay_target_physical_path_bound",)
 
 
 def test_replay_table_row_insert_receipt_tracks_physical_table_write() -> None:
