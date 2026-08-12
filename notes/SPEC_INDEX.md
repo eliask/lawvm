@@ -171,6 +171,15 @@ in parallel, but shared semantic owners retain one serialized writer.
   dependency-ordered owner, falsifier, stop/bank, agent, test, commit, and
   active-branch integration gates for every remaining or blocked lane.
 
+- [FI_A3_LEGACY_CONSUMER_IDENTITY_INVENTORY_2026-08-12.md](FI_A3_LEGACY_CONSUMER_IDENTITY_INVENTORY_2026-08-12.md) —
+  R1 pinned inventory and freeze artifact for legacy FI source-group consumers,
+  IDs, snapshots, migration/deletion triggers, and the explicit
+  no-production-relation-consumer result.
+
+- [FI_A5_A6_BOUNDED_PROFILE_SUPPORT_MANIFEST_2026-08-12.md](FI_A5_A6_BOUNDED_PROFILE_SUPPORT_MANIFEST_2026-08-12.md) —
+  R0 roots, anchors, bounded test matrix, and explicit archive-recheck
+  availability/qualification limits for the evidence-only FI 2026/87 pair.
+
 - [STORE0_SEMANTIC_STREAM_BOUNDARY_ADR_2026-08-12.md](STORE0_SEMANTIC_STREAM_BOUNDARY_ADR_2026-08-12.md) —
   documentation-only storage boundary proposal; inventories immutable stage,
   source, claim, provenance, API/SQLite, and performance stores and defines
