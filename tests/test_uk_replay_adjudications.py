@@ -12277,6 +12277,69 @@ def test_executor_applies_after_definition_insert_to_unique_definition_text_chil
     assert adjudications[0].detail["source_shape"] == "after_definition_text_insert_selector"
 
 
+def test_executor_applies_before_definition_insert_to_flat_definition_entry() -> None:
+    """A source ``before the entry for`` insertion stays on its entry surface."""
+
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SCHEDULE_ENTRY,
+                        text=(
+                            "Definitions relating to the EU and the United Kingdom's withdrawal "
+                            '“ The Communities ” means Euratom, the Economic Community and '
+                            "the Coal and Steel Community."
+                        ),
+                    ),
+                    IRNode(kind=IRNodeKind.SCHEDULE_ENTRY, text='“Other” means another thing.'),
+                ),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_before_definition_entry_insert",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(
+                path=(("schedule", "1"), ("schedule_entry", "The Communities")),
+                root="supplements",
+            ),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text="TEXT_BEFORE_DEFINITION_The Communities",
+                    occurrence=0,
+                ),
+                replacement='“Assimilated law” means preserved law.',
+            ),
+            source=_source(),
+        )
+    )
+
+    entry = executor.statute.supplements[0].children[0]
+    assert entry.text is not None
+    assert entry.text.startswith(
+        "Definitions relating to the EU and the United Kingdom's withdrawal "
+        '“Assimilated law” means preserved law. “ The Communities ” means'
+    )
+    assert executor.statute.supplements[0].children[1].text == '“Other” means another thing.'
+    assert [finding.kind for finding in adjudications] == [
+        "uk_replay_definition_entry_flat_target_recovered",
+        "uk_replay_before_definition_text_rewrite_applied",
+    ]
+    assert adjudications[1].detail["source_shape"] == "flat_definition_text_selector"
+
+
 def test_executor_records_definition_anchor_education_lexical_variant_recovery() -> None:
     adjudications: list[CompileAdjudication] = []
     statute = IRStatute(

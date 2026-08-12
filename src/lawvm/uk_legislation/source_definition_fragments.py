@@ -61,6 +61,9 @@ UK_SOURCE_DEFINITION_ENTRY_INTERNAL_INSERT_RULE_ID = (
 UK_SOURCE_DEFINITION_ENTRY_AFTER_INSERT_RULE_ID = (
     "uk_effect_source_definition_entry_after_insert"
 )
+UK_SOURCE_DEFINITION_ENTRY_BEFORE_INSERT_RULE_ID = (
+    "uk_effect_source_definition_entry_before_insert"
+)
 UK_SOURCE_DEFINITION_ENTRY_REPEAL_RULE_ID = (
     "uk_effect_source_definition_entry_repeal"
 )
@@ -182,6 +185,16 @@ def source_definition_entry_text_fragments(
             trailing_source
         ):
             insert_match = None
+        # ``after ... in both places where it appears`` is the canonical
+        # all-occurrences construction.  Leave that richer selector to the
+        # existing text-fragment parser instead of collapsing it to one
+        # ordinary ``AFTER`` anchor here.
+        if insert_match is not None and re.search(
+            r"\b(?:both\s+places(?:\s+where\s+it\s+appears)?|each\s+(?:occurrence|occasion))\b",
+            text[insert_match.start() :],
+            flags=re.I,
+        ):
+            insert_match = None
     if insert_match is not None:
         term = " ".join(insert_match.group("term").split()).strip()
         anchor = " ".join(insert_match.group("anchor").split()).strip()
@@ -204,28 +217,53 @@ def source_definition_entry_text_fragments(
                 },
             )
 
-    # ``After the entry that begins X insert— [definition payload]`` is an
-    # entry-level insertion, but its anchor is still a named definition term.
-    after_entry_match = re.search(
-        rf"\bafter\s+(?:the\s+)?entry\s+(?:that\s+begins|headed)\s+"
+    # ``After/before the entry that begins/for X insert— [definition payload]``
+    # is an entry-level insertion, but its anchor is still a named definition
+    # term.  The ``entry for`` form may carry a bounded parenthetical heading
+    # qualifier before ``insert``; that qualifier is source context, not part
+    # of the inserted payload.
+    entry_insert_match = re.search(
+        rf"\b(?P<direction>after|before)\s+(?:the\s+)?entry\s+(?P<entry_form>that\s+begins|headed|for)\s+"
         rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
-        rf"\s+insert(?:ed|ion)?\s*[\u2014\u2013-]\s*(?P<payload>.+?)\s*\.?$",
+        rf".{{0,500}}?\binsert\s*[\u2014\u2013-]\s*(?P<payload>.+?)\s*\.?$",
         text,
         flags=re.I | re.S,
     )
-    if after_entry_match is not None:
-        term = " ".join(after_entry_match.group("term").split()).strip()
-        payload = " ".join(after_entry_match.group("payload").split()).strip()
+    if (
+        entry_insert_match is not None
+        and str(entry_insert_match.group("entry_form") or "").casefold() == "for"
+        and not _has_definition_entry_context(
+            text=text,
+            source_root=source_root,
+            extracted_el=extracted_el,
+        )
+    ):
+        # Generic ``entry for`` rows are usually schedule/table-list edits.
+        # A definition-entry claim needs an explicit definitions witness (in
+        # the clause or its source context); otherwise the ordinary structural
+        # lowerer retains ownership.
+        entry_insert_match = None
+    if entry_insert_match is not None:
+        direction = str(entry_insert_match.group("direction") or "").lower()
+        term = " ".join(entry_insert_match.group("term").split()).strip()
+        payload = " ".join(entry_insert_match.group("payload").split()).strip()
         if term and payload and _looks_like_definition_entry_payload(payload):
+            if direction == "before":
+                selector = f"TEXT_BEFORE_DEFINITION_{term}"
+                rule_id = UK_SOURCE_DEFINITION_ENTRY_BEFORE_INSERT_RULE_ID
+            else:
+                selector = f"TEXT_AFTER_DEFINITION_{term}"
+                rule_id = UK_SOURCE_DEFINITION_ENTRY_AFTER_INSERT_RULE_ID
             return (
                 {
-                    "original": f"TEXT_AFTER_DEFINITION_{term}",
+                    "original": selector,
                     "replacement": payload,
                     "source_definition_term": term,
                     "source_anchor_definition_term": term,
                     "source_definition_inserted_text": payload,
                     "target_refinement": "source_definition_entry",
-                    "rule_id": UK_SOURCE_DEFINITION_ENTRY_AFTER_INSERT_RULE_ID,
+                    "source_definition_insert_direction": direction,
+                    "rule_id": rule_id,
                 },
             )
 

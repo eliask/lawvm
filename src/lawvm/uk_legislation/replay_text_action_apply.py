@@ -6,7 +6,15 @@ import re
 from dataclasses import dataclass, replace as dc_replace
 from typing import TYPE_CHECKING, Any, Optional
 
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, StructuralAction, TextPatchSpec
+from lawvm.core.ir import (
+    IRNode,
+    IRNodeKind,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    StructuralAction,
+    TextPatchSpec,
+)
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.mutation_events import MutationEvent, MutationEventCoordinate
 from lawvm.core.semantic_types import FacetKind, TextPatchKindEnum, legacy_text_action_value
@@ -191,6 +199,7 @@ class UKReplayTextActionApplyMixin:
             *,
             allow_punctuation_spacing: bool = False,
             allow_word_punctuation_elision: bool = False,
+            allow_flat_definition_entry_parent: bool = False,
             recovery_rule_ids_out: Optional[list[str]] = None,
         ) -> tuple[IRNode, bool]: ...
 
@@ -1228,12 +1237,21 @@ class UKReplayTextActionApplyMixin:
                     recovery_rule_ids_out=recovery_rule_ids,
                 )
             else:
+                allow_flat_definition_entry_parent = (
+                    text_patch.selector.match_text.startswith("TEXT_BEFORE_DEFINITION_")
+                    and len(target.path) >= 2
+                    and str(target.path[-1][0]).casefold() == "schedule_entry"
+                    and str(node.kind.value if isinstance(node.kind, IRNodeKind) else node.kind).casefold()
+                    == "schedule"
+                    and str(target.root or "").casefold() == UK_SUPPLEMENTS_ROOT.casefold()
+                )
                 node, applied = self._apply_text_replace_on_subtree(
                     node,
                     text_patch.selector.match_text,
                     replacement,
                     text_patch.selector.occurrence,
                     text_patch.selector.end_occurrence,
+                    allow_flat_definition_entry_parent=allow_flat_definition_entry_parent,
                     recovery_rule_ids_out=recovery_rule_ids,
                 )
             applied_match = text_patch.selector.match_text

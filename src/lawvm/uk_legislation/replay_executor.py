@@ -1912,6 +1912,7 @@ class UKReplayExecutor(
             and str(op.text_patch.selector.match_text).startswith(
                 (
                     "TEXT_IN_DEFINITION_",
+                    "TEXT_BEFORE_DEFINITION_",
                     "TEXT_AFTER_DEFINITION_",
                     "TEXT_DEFINITION_ENTRY_",
                 )

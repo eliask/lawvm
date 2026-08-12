@@ -2463,3 +2463,42 @@ Evidence and gates:
 
 No generic schedule-list anchor fallback or oracle-backed mutation was added;
 the remaining source-shape and preimage-drift rows remain explicit residuals.
+
+### v353 UK source-owned `before the entry for` definition insertion (2026-08-12)
+
+The UK source family now recognizes the drafting form `before the entry for
+<term> (bounded qualifier) insert— <payload>`, including the source's
+italic-heading qualifier and the canonical `is to be read` definition
+predicate.  It lowers to the typed
+`uk_effect_source_definition_entry_before_insert` rule and
+`TEXT_BEFORE_DEFINITION_<term>` selector; arbitrary trailing prose and
+unresolved terms remain residuals.
+
+Replay admits the selector against a flat enacted schedule entry only after
+the executor has proved the explicit logical `schedule_entry` target and
+recovered to its exact schedule parent.  The parent recovery is an explicit
+opt-in to the source selector; ordinary structured parents still block, and
+the rewrite requires one unique definition preimage.  The mutation emits
+`uk_replay_definition_entry_flat_target_recovered` and
+`uk_replay_before_definition_text_rewrite_applied`, preserving sibling
+entries and the logical source target.
+
+Evidence and gates:
+
+- synthetic positive `entry for`/before insertion, comma-qualified
+  `is to be read` predicate, flat-parent production path, and structured-child
+  negative witness;
+- real `ukpga/2023/28` operation `key-385f4206f3e080d9796c8ec5b957c91f`
+  now applies the assimilated-law insertion to `schedule:1/schedule_entry:
+  The Communities`; the prior schedule-anchor residual is absent;
+- source-first `ukpga/1978/30` replay: 121 operations, 257 effects, 124
+  adjudications, 908 compile observations, 7 blocking compile rejections,
+  similarity `0.897196261682243`, and residual families of 100 accepted
+  frontier, 22 source-pathology, and 2 topology/granularity rows;
+- focused UK terminology/replay/catalog suite: 442 passed; the full UK
+  schedule-compile shard also passes (1,508 tests), with targeted Ruff/Ty and
+  `git diff --check` required before commit.
+
+The recognizer remains source-owned and bounded; it does not infer a missing
+entry, broaden a schedule target, or use the official projection as replay
+authority.

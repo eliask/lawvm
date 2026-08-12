@@ -604,6 +604,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A source clause that names one definition entry and a before/after quote anchor lowers to a bounded insertion selector scoped to that entry; replay requires one live anchor preimage.",
     "uk_effect_source_definition_entry_after_insert":
         "A source clause that inserts a definition payload after a named entry lowers to the named-entry text boundary and preserves the payload as a typed insertion rather than an arbitrary schedule append.",
+    "uk_effect_source_definition_entry_before_insert":
+        "A source clause that inserts a definition payload before a named entry lowers to the named-entry text boundary and preserves the payload as a typed insertion rather than an arbitrary schedule prepend.",
     "uk_effect_source_definition_entry_repeal":
         "A source clause that omits one or more named definition entries lowers each term to a typed whole-entry text selector, preserving the schedule and unrelated definitions.",
     "uk_replay_definition_entry_flat_target_recovered":

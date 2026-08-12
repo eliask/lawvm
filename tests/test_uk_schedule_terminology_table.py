@@ -256,11 +256,12 @@ def test_source_carried_appropriate_place_siblings_keep_distinct_payload_terms()
         "TEXT_APPROPRIATE_DEFINITION_ENTRY_Beta service",
     ]
     assert all(op.target.path == (("schedule", "1"),) for op in operations)
-    assert all(
-        op.text_patch is not None
-        and op.text_patch.replacement.startswith(("“ Alpha service", "“ Beta service"))
-        for op in operations
-    )
+    for op in operations:
+        text_patch = op.text_patch
+        assert text_patch is not None
+        replacement = text_patch.replacement
+        assert replacement is not None
+        assert replacement.startswith(("“ Alpha service", "“ Beta service"))
     assert not any(
         row.get("rule_id") == "uk_effect_source_definition_entry_target_refined"
         for row in records
@@ -356,6 +357,21 @@ def test_source_definition_entry_text_actions_bind_named_schedule_entries() -> N
             "uk_effect_source_definition_entry_after_insert",
         ),
         (
+            'Before the entry for “The Communities” (but after the italic heading '
+            '“Definitions relating to the EU and the United Kingdom’s withdrawal”) '
+            'insert— “Assimilated law”, “assimilated direct legislation”, '
+            '“assimilated direct minor legislation” and “assimilated direct principal '
+            'legislation” have the same meaning as in the European Union '
+            '(Withdrawal) Act 2018.',
+            "The Communities",
+            "TEXT_BEFORE_DEFINITION_The Communities",
+            '“Assimilated law”, “assimilated direct legislation”, '
+            '“assimilated direct minor legislation” and “assimilated direct principal '
+            'legislation” have the same meaning as in the European Union '
+            '(Withdrawal) Act 2018',
+            "uk_effect_source_definition_entry_before_insert",
+        ),
+        (
             'In Schedule 1 (definitions), omit the entries for “Retained EU law” and “Retained EU obligation”.',
             "Retained EU law",
             "TEXT_DEFINITION_ENTRY_Retained EU law",
@@ -403,7 +419,8 @@ def test_source_definition_entry_text_classifier_does_not_widen_bare_word_edit()
     assert len(operations) == 1
     assert operations[0].target.path == (("schedule", "1"),)
     assert not any(
-        row.get("rule_id", "").startswith("uk_effect_source_definition_entry_")
+        isinstance(rule_id := row.get("rule_id"), str)
+        and rule_id.startswith("uk_effect_source_definition_entry_")
         for row in records
     )
 

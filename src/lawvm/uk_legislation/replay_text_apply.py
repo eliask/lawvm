@@ -787,6 +787,41 @@ def _insert_after_definition_text(
     )
 
 
+def _insert_before_definition_text(
+    text: str,
+    *,
+    term: str,
+    replacement: str,
+    allow_punctuation_spacing: bool,
+    allow_word_punctuation_elision: bool,
+) -> tuple[str, bool]:
+    """Insert source-owned text immediately before one definition entry.
+
+    The caller proves the logical definition target and applies this helper to
+    one unique text carrier.  The prefix and predicate are bounded so a term
+    in ordinary prose or a duplicate sibling cannot authorize an insertion.
+    """
+    term_pattern = _text_patch_pattern(
+        term,
+        allow_punctuation_spacing=allow_punctuation_spacing,
+        allow_word_punctuation_elision=allow_word_punctuation_elision,
+    )
+    definition_pattern = re.compile(
+        rf"(?P<prefix>^|[;\.—–-]\s*|(?<!\w)\s*)"
+        rf"(?P<body>[“\"'‘]?\s*{term_pattern}\s*[”\"'’]?)"
+        rf"(?:\s*,\s*[^;]{{1,240}}?\s*,|\s*[,;:]?)\s+"
+        rf"(?:{_UK_DEFINITION_PREDICATE_PATTERN})\b",
+        re.I | re.S | re.X,
+    )
+    definition_matches = list(definition_pattern.finditer(text))
+    if len(definition_matches) != 1:
+        return text, False
+    insert_at = definition_matches[0].start("body")
+    joiner = "" if replacement.endswith(" ") else " "
+    new_text = f"{text[:insert_at]}{replacement}{joiner}{text[insert_at:]}"
+    return " ".join(new_text.split()).strip(), True
+
+
 def _rewrite_flat_definition_child_ordinal_text(
     text: str,
     *,
@@ -2863,6 +2898,7 @@ class UKReplayTextApplyMixin:
         *,
         allow_punctuation_spacing: bool = False,
         allow_word_punctuation_elision: bool = False,
+        allow_flat_definition_entry_parent: bool = False,
         recovery_rule_ids_out: Optional[list[str]] = None,
     ) -> tuple[IRNode, bool]:
         """Walk the subtree rooted at *node*, find *match* in text fields, and substitute.
@@ -3917,29 +3953,26 @@ class UKReplayTextApplyMixin:
             term = match[len("TEXT_BEFORE_DEFINITION_") :].strip()
             if not term:
                 return node, False
-            if node.children:
+            # The ordinary selector target must be a flat text carrier.  The
+            # only parent recovery admitted here is the executor's typed
+            # ``schedule_entry``-to-explicit-schedule fallback; it proves the
+            # logical entry and requires this opt-in bit, so a generic parent
+            # target cannot widen into a child mutation.
+            if node.children and not allow_flat_definition_entry_parent:
                 return node, False
-            full_text = " ".join(tn.text.strip() for _, tn in text_nodes if tn.text).strip()
-            if not full_text:
-                return node, False
-            term_pattern = _text_patch_pattern(
-                term,
-                allow_punctuation_spacing=allow_punctuation_spacing,
-                allow_word_punctuation_elision=allow_word_punctuation_elision,
+            rebuilt, applied = self._apply_unique_text_node_rewrite(
+                node,
+                text_nodes,
+                lambda text: _insert_before_definition_text(
+                    text,
+                    term=term,
+                    replacement=replacement,
+                    allow_punctuation_spacing=allow_punctuation_spacing,
+                    allow_word_punctuation_elision=allow_word_punctuation_elision,
+                ),
             )
-            definition_pattern = re.compile(
-                rf"(?P<prefix>^|[;\.—–-]\s*)"
-                rf"(?P<body>[“\"'‘]?\s*{term_pattern}\s*[”\"'’]?(?:\s*[,;:])?\s+)",
-                re.I | re.S,
-            )
-            definition_match = definition_pattern.search(full_text)
-            if definition_match is None:
+            if not applied:
                 return node, False
-            insert_at = definition_match.start("body")
-            joiner = "" if replacement.endswith(" ") else " "
-            new_text = f"{full_text[:insert_at]}{replacement}{joiner}{full_text[insert_at:]}"
-            rebuilt = dc_replace(node, text=" ".join(new_text.split()).strip(), children=[])
-            self._replace_node_in_statute(node, rebuilt)
             if recovery_rule_ids_out is not None:
                 recovery_rule_ids_out.append("uk_replay_before_definition_text_rewrite_applied")
             return rebuilt, True

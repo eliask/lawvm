@@ -40,6 +40,7 @@ _PREDICATES: tuple[tuple[str, str], ...] = (
     (r"has\s+the\s+meaning", "has the meaning"),
     (r"are\s+to\s+be\s+construed", "are to be construed"),
     (r"is\s+to\s+be\s+construed", "is to be construed"),
+    (r"is\s+to\s+be\s+read", "is to be read"),
     (r"shall\s+be\s+construed", "shall be construed"),
     # Negative definition predicates occur in the enacted text as well as
     # the positive ``means``/``includes`` family (for example, ``\"Enactment\"
