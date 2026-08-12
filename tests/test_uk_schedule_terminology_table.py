@@ -575,6 +575,45 @@ def test_real_ukpga_2007_28_substitution_lowers_to_named_definition_entry() -> N
     )
 
 
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_ukpga_2018_16_direct_after_inserts_keep_payload_boundary() -> None:
+    """Direct P3 rows must not inherit their sibling letter/instruction text."""
+    from farchive import Farchive
+
+    archive_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    with Farchive(str(archive_path), readonly=True) as archive:
+        operations = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+            "ukpga/1978/30",
+            archive=archive,
+        )
+
+    expected = {
+        "key-ee9bb012791f68dc429bcad4b662988d": (
+            "Corporation Tax Acts;",
+            "Corporation Tax Acts; E.C.S.C. Treaty; E.E.C. Treaty; ,",
+        ),
+        "key-b533f1a90c997ffba0fd2d0f2fa450c8": (
+            "Income Tax Acts;",
+            'Income Tax Acts; Member (in the expression “member State”);',
+        ),
+        "key-ea4549e861a8ce117704c5798c3aaa43": (
+            "The Tax Acts",
+            "The Tax Acts; The Treaties or the EU Treaties",
+        ),
+    }
+    for op_id, (match_text, replacement) in expected.items():
+        operation = next(op for op in operations if op.op_id == op_id)
+        assert operation.target.path == (("section", "24"), ("subsection", "4"))
+        assert operation.text_patch is not None
+        assert operation.text_patch.selector.match_text == match_text
+        assert operation.text_patch.replacement == replacement
+        assert "after" not in replacement.lower()
+        assert "insert" not in replacement.lower()
+
+
 def test_source_definition_entry_text_classifier_rejects_material_trailing_clause() -> None:
     operations, records = _compile(
         _definition_entry_source_root(

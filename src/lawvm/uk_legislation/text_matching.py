@@ -99,6 +99,16 @@ def _text_patch_pattern(
             lambda _match: r"\s*(?=[\.,;:]|\s|$)",
             pattern,
         )
+        # Archived UK XML also inserts a space immediately before a closing
+        # punctuation mark (for example ``Income Tax Acts ;``) even when the
+        # effect feed quotes ``Income Tax Acts;``.  Permit that one bounded
+        # surface difference in the explicit punctuation-spacing recovery;
+        # the non-punctuation characters and their order remain exact.
+        pattern = re.sub(
+            r"(?<!\\)([\.,;:])",
+            lambda match: r"\s*" + match.group(1),
+            pattern,
+        )
         # Some UK XML text surfaces elide the space before an inline quoted
         # term, e.g. "the“nominated..." while the effect source quotes
         # "the “nominated...".

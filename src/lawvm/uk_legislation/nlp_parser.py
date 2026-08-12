@@ -691,6 +691,21 @@ _AFTER_QUOTED_ANCHOR_DANGLING_INSERT_QUOTE_RE = re.compile(
     rf"(?:\s+(?:the\s+)?words?)?\s+[“\"'‘](?P<inserted>{_NON_QUOTE}{{1,700}})\s*$",
     re.I,
 )
+_AFTER_QUOTED_ANCHOR_NESTED_PAYLOAD_INSERT_RE = re.compile(
+    rf"\bafter\s+(?:(?:the\s+)?words?\s+)?"
+    rf"[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}})[”\"'’]\s+"
+    r"(?:there\s+is\s+inserted|there\s+are\s+inserted|there\s+shall\s+be\s+inserted|insert)"
+    r"\s*(?:[—–-]\s*)?[“\"'‘](?P<inserted>.{1,900})[”\"'’]"
+    r"\s*(?:,\s*(?:and|or))?\s*[.;]?\s*$",
+    re.I | re.S,
+)
+_AFTER_QUOTED_ANCHOR_PUNCTUATED_PAYLOAD_INSERT_RE = re.compile(
+    rf"\bafter\s+(?:(?:the\s+)?words?\s+)?"
+    rf"[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}})[”\"'’]\s+"
+    r"(?:there\s+is\s+inserted|there\s+are\s+inserted|there\s+shall\s+be\s+inserted|insert)"
+    r"\s*(?P<inserted>[;,]\s*[^\"'“”‘’]{1,900}?)\s*\.\s*$",
+    re.I | re.S,
+)
 _FROM_BEGINNING_ACTIVE_COMMA_SUBSTITUTED_RE = re.compile(
     r"(?:for|from)\s+(?:the\s+)?words?\s+from\s+the\s+beginning"
     r"(?:\s+of\s+(?:(?:the|that)\s+)?(?:subsection|paragraph|sub-paragraph|section))?"
@@ -3370,6 +3385,61 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
                     "rule_id": "uk_effect_after_quoted_anchor_definition_entry_block_insert_text_patch",
                 }
             )
+
+    # Some archived P3 rows put a nested quoted expression inside the payload
+    # quote (for example ``“ Member (in the expression “member State”); ”``).
+    # The ordinary quoted-payload recognizer intentionally stops at the inner
+    # quote, and the block recognizer rejects a quoted payload.  This bounded,
+    # whole-row production owns that source shape instead of letting a later
+    # source-carried fallback treat the row label/instruction as payload.
+    for m in _AFTER_QUOTED_ANCHOR_NESTED_PAYLOAD_INSERT_RE.finditer(text):
+        original = m.group("original").strip()
+        inserted = m.group("inserted").strip()
+        nested_quote_pair = (
+            ("“" in inserted and "”" in inserted)
+            or ("‘" in inserted and "’" in inserted)
+            or inserted.count('"') >= 2
+            or inserted.count("'") >= 2
+        )
+        if not original or not inserted or not nested_quote_pair:
+            continue
+        joiner = "" if inserted.startswith((" ", ",", ".", ";", ":", ")")) else " "
+        definition_prefix = re.search(
+            r"in\s+the\s+definition\s+of\s+[“\"'‘](?P<term>[^”\"'’]{1,300})[”\"'’]"
+            r"\s*,?\s*$",
+            text[: m.start()],
+            flags=re.I | re.S,
+        )
+        if definition_prefix is not None:
+            term = definition_prefix.group("term").strip()
+            original = f"TEXT_IN_DEFINITION_{term}{US}AFTER{US}{original}"
+            rule_id = "uk_effect_in_definition_after_anchor_insert_text_patch"
+        else:
+            rule_id = "uk_effect_after_quoted_anchor_insert_text_patch"
+        subs.append(
+            {
+                "original": original,
+                "replacement": f"{m.group('original').strip()}{joiner}{inserted}",
+                "rule_id": rule_id,
+            }
+        )
+
+    # A smaller archived variant starts the inserted payload with punctuation
+    # rather than an em dash (``insert ; The Treaties ... .``).  Keep that
+    # punctuation in the payload; it is legal text, not a separator to discard.
+    for m in _AFTER_QUOTED_ANCHOR_PUNCTUATED_PAYLOAD_INSERT_RE.finditer(text):
+        original = m.group("original").strip()
+        inserted = m.group("inserted").strip()
+        if not original or not inserted:
+            continue
+        joiner = "" if inserted.startswith((" ", ",", ".", ";", ":", ")")) else " "
+        subs.append(
+            {
+                "original": original,
+                "replacement": f"{original}{joiner}{inserted}",
+                "rule_id": "uk_effect_after_quoted_anchor_insert_text_patch",
+            }
+        )
 
     for m in _AFTER_QUOTED_ANCHOR_ORDINAL_BLOCK_INSERT_RE.finditer(text):
         original = m.group("original").strip()

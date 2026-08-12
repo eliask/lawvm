@@ -1856,6 +1856,35 @@ def test_parse_fragment_substitution_handles_after_anchor_block_insert() -> None
     ]
 
 
+def test_parse_fragment_substitution_handles_nested_quoted_after_insert_payload() -> None:
+    subs = parse_fragment_substitution(
+        'd after “Income Tax Acts;” insert— '
+        '“ Member (in the expression “member State”); ” , and'
+    )
+
+    assert subs == [
+        {
+            "original": "Income Tax Acts;",
+            "replacement": 'Income Tax Acts; Member (in the expression “member State”);',
+            "rule_id": "uk_effect_after_quoted_anchor_insert_text_patch",
+        }
+    ]
+
+
+def test_parse_fragment_substitution_handles_punctuated_after_insert_payload() -> None:
+    subs = parse_fragment_substitution(
+        'e after “The Tax Acts” insert ; The Treaties or the EU Treaties .'
+    )
+
+    assert subs == [
+        {
+            "original": "The Tax Acts",
+            "replacement": "The Tax Acts; The Treaties or the EU Treaties",
+            "rule_id": "uk_effect_after_quoted_anchor_insert_text_patch",
+        }
+    ]
+
+
 def test_parse_fragment_substitution_handles_after_anchor_definition_entry_block_insert() -> None:
     subs = parse_fragment_substitution(
         "7 In section 47 (interpretation), after \u201cPart\u2014\u201d insert\u2014 "

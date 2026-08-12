@@ -2964,3 +2964,33 @@ oracle-filled.
 Evidence: the archive-backed source/lowering test now checks both real rows;
 the focused terminology/replay/catalog suite remains green, with the replay
 baseline dropping the multi-prior same-target drift family from 9 to 6 rows.
+
+### v372 UK direct after-anchor payload ownership (2026-08-13)
+
+The canonical UK fragment parser now owns two direct ``after “anchor” insert``
+source shapes that previously fell through to a source-carried parent heuristic:
+nested quoted payloads (including an inner quoted expression) and punctuation-led
+payloads such as ``insert ; The Treaties ...``.  The parser preserves the exact
+anchor and payload boundary, scopes the nested form back to a named definition
+when the clause supplies that context, and never carries the sibling row label or
+instruction prose into the replacement.  The existing named punctuation-spacing
+recovery also admits the archived ``Income Tax Acts ;`` surface against the
+source-owned ``Income Tax Acts;`` preimage; it remains a conservative text-only
+surface normalization and does not widen target scope.
+
+The real ``ukpga/2018/16`` rows for ``Corporation Tax Acts;``, ``Income Tax Acts;``,
+and ``The Tax Acts`` now compile to payload-only patches.  Replay of the direct
+``Income Tax Acts`` and ``The Tax Acts`` witnesses is covered synthetically; the
+``Corporation Tax Acts`` row remains a visible chronology/preimage residual when
+earlier amendments have already moved the semicolon, rather than receiving a
+source-unsupported insertion.  A real archive production-path test asserts all
+three exact selectors/replacements and rejects instruction-text smuggling.
+
+Evidence and gates:
+
+- parser, schedule-source, and replay integration suite: 729 passed;
+- regex safety/performance gate: 66 passed, 1 expected xfail;
+- targeted Ruff/Ty and diff checks clean under bounded 8 GiB systemd scopes.
+
+This closes the direct after-anchor payload classification family; it does not
+promote chronology reconstruction or repair an absent post-amendment preimage.

@@ -12113,6 +12113,77 @@ def test_executor_applies_in_definition_after_anchor_insert_without_global_rewri
     assert adjudications[0].detail["source_shape"] == "definition_after_anchor_selector"
 
 
+def test_executor_applies_direct_after_insert_payload_and_punctuation_spacing() -> None:
+    """Direct P3 inserts must carry only their payload into replay.
+
+    The archived UK 2018/16 rows include both a nested-quoted payload and an
+    XML surface with a space before a semicolon.  The parser owns the payload;
+    replay may use the existing, explicitly named punctuation-spacing recovery
+    for the latter surface difference.
+    """
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/1978/30",
+        title="Interpretation Act 1978",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="24",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="4",
+                            text=(
+                                "The Income Tax Acts ; The Tax Acts,"
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        supplements=(),
+    )
+    operations = (
+        LegalOperation(
+            op_id="uk_test_direct_nested_after_insert",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "24"), ("subsection", "4"))),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="Income Tax Acts;", occurrence=0),
+                replacement='Income Tax Acts; Member (in the expression “member State”);',
+            ),
+            source=_source(),
+        ),
+        LegalOperation(
+            op_id="uk_test_direct_punctuated_after_insert",
+            sequence=2,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "24"), ("subsection", "4"))),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text="The Tax Acts", occurrence=0),
+                replacement="The Tax Acts; The Treaties or the EU Treaties",
+            ),
+            source=_source(),
+        ),
+    )
+
+    replayed = replay_uk_ops(statute, operations, adjudications_out=adjudications)
+    subsection = replayed.body.children[0].children[0]
+    assert subsection.text == (
+        "The Income Tax Acts; Member (in the expression “member State”); "
+        "The Tax Acts; The Treaties or the EU Treaties,"
+    )
+    assert [finding.kind for finding in adjudications].count(
+        "uk_replay_text_match_punctuation_space_normalized"
+    ) == 1
+    assert not any(finding.detail.get("blocking") for finding in adjudications)
+
+
 def test_executor_applies_in_definition_range_to_end_without_global_rewrite() -> None:
     adjudications: list[CompileAdjudication] = []
     statute = IRStatute(
