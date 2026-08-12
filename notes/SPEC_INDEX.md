@@ -176,6 +176,21 @@ in parallel, but shared semantic owners retain one serialized writer.
   IDs, snapshots, migration/deletion triggers, and the explicit
   no-production-relation-consumer result.
 
+- [FI_S2_MEMBER_SLOT_SCOPE_OWNER_AUDIT_2026-08-12.md](FI_S2_MEMBER_SLOT_SCOPE_OWNER_AUDIT_2026-08-12.md) —
+  archive-backed, observation-only 2022/526→2021/978 source/canonical member,
+  sparse-slot, scope, and total-accounting packet; no candidate, apply, or
+  replay authority.
+
+- [FI_R4A_SELECTION_OWNER_FIT_AUDIT_2026-08-12.md](FI_R4A_SELECTION_OWNER_FIT_AUDIT_2026-08-12.md) —
+  real four-cell finite-selection census for 2023/127 sections 3/4 around
+  2026-01-26; typed temporal boundary observed, population/version owner
+  missing, and no selection authority minted.
+
+- [FI_R5A_CNF_OWNER_FIT_AUDIT_2026-08-12.md](FI_R5A_CNF_OWNER_FIT_AUDIT_2026-08-12.md) —
+  CNF owner-fit matrix for the bounded structure/text profile; existing core
+  carriers fit, while selected-state/address/identity/occupancy ownership
+  remains upstream and no FI-local CNF carrier is justified.
+
 - [FI_A5_A6_BOUNDED_PROFILE_SUPPORT_MANIFEST_2026-08-12.md](FI_A5_A6_BOUNDED_PROFILE_SUPPORT_MANIFEST_2026-08-12.md) —
   R0 roots, anchors, bounded test matrix, and explicit archive-recheck
   availability/qualification limits for the evidence-only FI 2026/87 pair.
