@@ -1123,6 +1123,15 @@ PLAW_METADATA_SCOPE_CONFLICT_RULE_ID = "us_amend_plaw_metadata_scope_conflict"
 # (``Subsection (e) of such section, as redesignated by subsection (b)(2)``).
 RULE_EXPLICIT_SUBUNIT_SCOPE = "us_amend_target_explicit_subunit_scope"
 
+# A nested amendatory chapeau may qualify a text edit with a sentence-local
+# parent, for example ``in the first sentence of paragraph (3)—``.  The
+# sentence ordinal is a source witness for the rendered position; the typed
+# structural parent is the part this frontend can safely carry into a
+# LegalAddress.  Keep that refinement distinct from the ordinary leading
+# ``in paragraph (3), ...`` scope so a sentence-position insert is never
+# mistaken for a phrase-level replay operation.
+RULE_SENTENCE_PARENT_SCOPE = "us_amend_target_sentence_parent_scope"
+
 # A text-replace instruction whose enacted text says "each place it appears" /
 # "each place appearing" or the equivalent "both places it appears" — a
 # statutory instruction to apply the replacement to ALL occurrences, not just
@@ -2936,6 +2945,21 @@ _LEADING_SUBUNIT_ANCHOR_RE = re.compile(
     re.IGNORECASE,
 )
 
+# ``in the first sentence of paragraph (3)—`` / ``in the second sentence of
+# subsection (b), by ...``.  This is a scope carrier on a typed source chapeau,
+# not a surface predicate that authorizes replay.  The caller supplies the
+# unquoted chapeau and admits the resulting parent only when it descends from
+# the already-resolved section target.  The ordinal is deliberately captured
+# only as a witness; sentence offsets are not positional LegalAddress identity.
+_SENTENCE_PARENT_SCOPE_RE = compile_classifier_regex(
+    r"\bin[ \t]+(?:the[ ])?"
+    rf"(?P<ordinal>{_SUBUNIT_ORDINAL_WORDS})[ \t]+sentence[ \t]+of[ \t]+"
+    r"(?:the[ ])?(?P<kind>subsection|paragraph|subparagraph|clause|subclause)[ \t]+"
+    r"\((?P<label>[0-9A-Za-z]+)\)[ \t]*(?:,|[—–-]|by\b|$)",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.sentence_parent_scope",
+)
+
 
 # A trailing structural scope in an add-at-end chapeau: ``by adding at the end
 # of subsection (b) ...``.  This is distinct from the leading ``in subsection
@@ -3412,6 +3436,56 @@ def _refine_with_leading_subunit_anchor(address: LegalAddress, raw_text: str) ->
     if match is None:
         return address
     return _apply_subunit_anchor_match(address, match)
+
+
+def _refine_with_sentence_parent_scope(
+    address: LegalAddress, raw_text: str
+) -> tuple[LegalAddress, bool]:
+    """Refine an inherited target to a source-named sentence parent.
+
+    A nested source unit such as PL 114-92 §512(2)(B) carries the target section
+    on its enclosing ``<ref>`` but says ``in the first sentence of paragraph
+    (3)—`` in the typed parent chapeau.  The ordinary leading-anchor grammar
+    cannot consume the intervening sentence ordinal, so without this seam the
+    operation remains at subsection scope and its first matching phrase may be
+    taken from an earlier paragraph.  We retain the ordinal as source evidence
+    (in the operation provenance) but only admit the structural parent into the
+    LegalAddress; sentence offsets are not a stable identity in the USC tree.
+
+    The recognizer is run on the unquoted source prefix.  A quoted operand that
+    happens to contain the same words is therefore never allowed to refine the
+    target.  Multiple or conflicting parent scopes remain unresolved rather than
+    choosing one by text order.
+    """
+    if not raw_text:
+        return address, False
+    unquoted = re.split(r'["“‘]', raw_text, maxsplit=1)[0]
+    matches = tuple(_SENTENCE_PARENT_SCOPE_RE.finditer(unquoted))
+    if len(matches) != 1:
+        return address, False
+    match = matches[0]
+    if not any(kind == "section" for kind, _label in address.path):
+        return address, False
+    kind = match.group("kind").casefold()
+    label = match.group("label")
+    level = _USC_LEVELS.index(kind)
+    path = list(address.path)
+    existing_start = next(
+        (index for index, (existing_kind, _label) in enumerate(path)
+         if existing_kind in _USC_LEVELS),
+        len(path),
+    )
+    existing = path[existing_start:]
+    if existing:
+        existing_level = _USC_LEVELS.index(existing[-1][0])
+        if existing_level > level:
+            return address, False
+        if existing_level == level:
+            if existing[-1] != (kind, label):
+                return address, False
+            return address, True
+    path.append((kind, label))
+    return LegalAddress(path=tuple(path)), True
 
 
 def _refine_with_any_subunit_anchor(address: LegalAddress, raw_text: str) -> LegalAddress:
@@ -11770,6 +11844,7 @@ def _lower_instruction(
         statute_id=statute_id,
     )
     amend_to_read_typed_child_scope: _AmendToReadTypedChildScope | None = None
+    sentence_parent_scope_applied = False
     if address is not None:
         # A nested leaf may inherit the enclosing section from a sibling/ref
         # lane while the intermediate chapeau owns the child scope (for example,
@@ -11783,6 +11858,12 @@ def _lower_instruction(
             if scope_candidate:
                 address, _ = _refine_with_explicit_subunit_scope(
                     address, scope_candidate
+                )
+                address, sentence_scope_applied = _refine_with_sentence_parent_scope(
+                    address, scope_candidate
+                )
+                sentence_parent_scope_applied = (
+                    sentence_parent_scope_applied or sentence_scope_applied
                 )
         if set(actions) == {"amend"}:
             address, amend_to_read_typed_child_scope = (
@@ -16788,6 +16869,20 @@ def _lower_instruction(
             _dc_replace(
                 op_obj,
                 provenance_tags=(*op_obj.provenance_tags, *explicit_scope_provenance),
+            )
+            for op_obj in (op, *extra_ops)
+        )
+        op = stamped[0]
+        extra_ops = list(stamped[1:])
+
+    if sentence_parent_scope_applied and op is not None:
+        stamped = tuple(
+            _dc_replace(
+                op_obj,
+                provenance_tags=(
+                    *op_obj.provenance_tags,
+                    RULE_SENTENCE_PARENT_SCOPE,
+                ),
             )
             for op_obj in (op, *extra_ops)
         )

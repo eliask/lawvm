@@ -62,6 +62,7 @@ from lawvm.us_federal.amendatory import (
     RULE_ACT_SECTION_REFERENCE_MAPPING,
     RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
+    RULE_SENTENCE_PARENT_SCOPE,
     RULE_EXPLICIT_TEXT_OCCURRENCE,
     RULE_FOLLOWING_SECTION_LIST,
     RULE_RELATIVE_PLURAL_SECTION_TARGET,
@@ -1551,6 +1552,74 @@ def test_explicit_subunit_scope_preserves_inherited_subsection_repeal() -> None:
     assert instruction.operation.action is StructuralAction.REPEAL
     assert instruction.operation.target == expected
     assert RULE_EXPLICIT_SUBUNIT_SCOPE in instruction.operation.provenance_tags
+
+
+def test_sentence_parent_chapeau_refines_nested_text_patches_to_named_paragraph() -> None:
+    """A sentence-qualified parent owns the typed paragraph, not its subsection."""
+    body = (
+        '<section identifier="/us/pl/116/900/dA/tV/stB/s512">'
+        '<num value="512">SEC. 512. </num>'
+        '<chapeau><ref href="/us/usc/t10/s14502/b">Section 14502(b) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended'
+        '</amendingAction>—</chapeau>'
+        '<paragraph identifier="/us/pl/116/900/dA/tV/stB/s512/2">'
+        '<num value="2">(2) </num><chapeau>in the first sentence of paragraph (3)—</chapeau>'
+        '<subparagraph identifier="/us/pl/116/900/dA/tV/stB/s512/2/A">'
+        '<num value="A">(A) </num><content>by '
+        '<amendingAction type="delete">striking</amendingAction> “<quotedText>Such board</quotedText>” '
+        'and <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>The special selection board</quotedText>”;</content></subparagraph>'
+        '<subparagraph identifier="/us/pl/116/900/dA/tV/stB/s512/2/B">'
+        '<num value="B">(B) </num><content>by '
+        '<amendingAction type="delete">striking</amendingAction> “<quotedText>selection board</quotedText>” '
+        'and <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>mandatory promotion board</quotedText>”.</content></subparagraph>'
+        '</paragraph></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instructions = [
+        item for item in report.instructions if "/s512/2/" in item.instruction_id
+    ]
+    assert len(instructions) == 2
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "14502"),
+            ("subsection", "b"),
+            ("paragraph", "3"),
+        )
+    )
+    for instruction in instructions:
+        assert instruction.target_address == expected
+        assert instruction.operation is not None
+        assert instruction.operation.target == expected
+        assert RULE_SENTENCE_PARENT_SCOPE in instruction.operation.provenance_tags
+
+
+def test_sentence_parent_scope_does_not_scan_quoted_operand_text() -> None:
+    """A quoted phrase that mentions a sentence parent is not target authority."""
+    body = (
+        '<section identifier="/us/pl/116/900/dA/tV/stB/s512">'
+        '<num value="512">SEC. 512. </num>'
+        '<chapeau><ref href="/us/usc/t10/s14502/b">Section 14502(b) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended'
+        '</amendingAction>—</chapeau>'
+        '<paragraph identifier="/us/pl/116/900/dA/tV/stB/s512/2">'
+        '<num value="2">(2) </num><subparagraph identifier="/us/pl/116/900/dA/tV/stB/s512/2/A">'
+        '<num value="A">(A) </num><content>by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>in the first sentence of paragraph (3)—</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>replacement</quotedText>”.</content></subparagraph>'
+        '</paragraph></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instruction = report.instructions[0]
+    assert instruction.target_address == LegalAddress(
+        path=(("title", "10"), ("section", "14502"), ("subsection", "b"))
+    )
+    assert instruction.operation is not None
+    assert RULE_SENTENCE_PARENT_SCOPE not in instruction.operation.provenance_tags
 
 
 def test_flat_section_catchline_does_not_hide_explicit_subunit_scope() -> None:

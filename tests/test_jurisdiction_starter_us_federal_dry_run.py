@@ -54,6 +54,7 @@ from lawvm.us_federal.amendatory import (
     STRUCTURAL_QUOTE_MARKER_NORMALIZATION_FINDING_RULE_ID,
     RULE_EXPLICIT_SUBUNIT_TARGET_LIST,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
+    RULE_SENTENCE_PARENT_SCOPE,
     RULE_EXPLICIT_TEXT_OCCURRENCE,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
     RULE_REPEAL_SECTION_NUMBER,
@@ -88,6 +89,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID,
     US_DRY_RUN_REFUSED_TARGET_NOT_TITLE_RULE_ID,
     US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID,
+    US_DRY_RUN_REFUSED_SENTENCE_PARENT_ANCHOR_AMBIGUOUS_RULE_ID,
     US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID,
     US_DRY_RUN_REFUSED_EACH_PLACE_NO_APPLICABLE_SECTION_RULE_ID,
     US_DRY_RUN_DEFERRED_OP_INFLATED_AS_MISSING_SOURCE_RULE_ID,
@@ -6733,7 +6735,6 @@ def test_real_title10_2229_nested_paragraph_patch_uses_typed_replacement_payload
             ("paragraph", "1"),
         )
     )
-
     row = {item.section_key: item for item in report.rows}["10:2229"]
     assert row.row_status == USDryRunRowStatus.RESIDUAL
     assert row.disposition == DISPOSITION_ORACLE_SUSPECT
@@ -6742,7 +6743,80 @@ def test_real_title10_2229_nested_paragraph_patch_uses_typed_replacement_payload
     assert "service requirements, support for crisis response elements, and" in row.materialized_text
     assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
     assert "/us/pl/113/291/dA/tIII/stC/s322" in row.op_id
-    assert not any("/us/pl/113/291/dA/tIII/stC/s322" in refusal.op_id for refusal in report.refusals)
+    assert not any(
+        "/us/pl/113/291/dA/tIII/stC/s322" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
+)
+def test_real_title10_14502_sentence_parent_scope_preserves_original_anchor() -> None:
+    """PL 114-92 §512(2) stays in paragraph (3) after a sibling inserts an anchor."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={"PL 114-92": plaw_locator(114, 92)},
+        )
+        pl11492 = read_plaw_locator(archive, plaw_locator(114, 92))
+    finally:
+        archive.close()
+
+    assert pl11492 is not None
+    lowered = lower_plaw_amendatory(
+        pl11492,
+        statute_id="PL 114-92",
+        enacted="2015-11-25",
+        proof_title="10",
+    )
+    sentence_ops = {
+        instruction.instruction_id: instruction.operation
+        for instruction in lowered.instructions
+        if "/s512/2/" in instruction.instruction_id
+    }
+    expected_target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "14502"),
+            ("subsection", "b"),
+            ("paragraph", "3"),
+        )
+    )
+    assert sentence_ops
+    typed_sentence_ops = tuple(
+        operation for operation in sentence_ops.values() if operation is not None
+    )
+    assert len(typed_sentence_ops) == len(sentence_ops)
+    assert all(operation.target == expected_target for operation in typed_sentence_ops)
+    assert all(
+        RULE_SENTENCE_PARENT_SCOPE in operation.provenance_tags
+        for operation in typed_sentence_ops
+    )
+
+    row = {item.section_key: item for item in report.rows}["10:14502"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text == row.oracle_text
+    recoveries = [
+        recovery
+        for recovery in report.text_anchor_recoveries
+        if recovery.op_id.endswith("/s512/2/B")
+    ]
+    assert len(recoveries) == 1
+    assert recoveries[0].reason_code == "sentence_parent_original_occurrence"
 
 
 @pytest.mark.skipif(
@@ -10057,6 +10131,154 @@ def test_subsection_text_patch_preserves_typed_children_through_cross_references
     assert disposition == ""
     assert "(2) identify civilian transition training and placement." in materialized
     assert "(2) identify job training and placement." not in materialized
+
+
+def test_sentence_parent_anchor_tracks_original_occurrence_after_sibling_patch() -> None:
+    """A typed sentence-parent patch follows its before-edition anchor."""
+    before_htm = (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        "<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
+        "<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 14502 -->"
+        '<!-- field-start:head --><h3 class="section-head">&sect;14502. Board review</h3>'
+        "<!-- field-end:head --><!-- field-start:statute -->"
+        '<p class="statutory-body">(b) Board review.</p>'
+        '<p class="statutory-body-1em">(3) Such board shall review the record '
+        "of the officer, the complete administrative file, and every statement "
+        "submitted during the proceeding, together with any supplemental material "
+        "identified by the Secretary before the selection board that considered "
+        "the officer.</p>"
+        "<!-- field-end:statute --></div></body></html>"
+    ).encode("utf-8")
+    section = parse_usc_title_document(before_htm, title=10, year="2014").sections[0]
+    target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "14502"),
+            ("subsection", "b"),
+            ("paragraph", "3"),
+        )
+    )
+    nodes, _findings = split_statutory_subsections(section)
+    node_overrides = {_subsection_segments(node.address): node.text for node in nodes}
+
+    def patch(op_id: str, match_text: str, replacement: str, sequence: int) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=sequence,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text=match_text),
+                replacement=replacement,
+            ),
+            provenance_tags=(RULE_SENTENCE_PARENT_SCOPE,),
+        )
+
+    first = _materialize_one(
+        patch(
+            "synthetic-sentence-parent-A",
+            "Such board",
+            "The special selection board",
+            1,
+        ),
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(first, USDryRunRefusal), first
+    running, rule_id, disposition = first
+    assert rule_id == ""
+    assert disposition == ""
+
+    recoveries: list[USDryRunTextAnchorRecovery] = []
+    second = _materialize_one(
+        patch(
+            "synthetic-sentence-parent-B",
+            "selection board",
+            "mandatory promotion board",
+            2,
+        ),
+        running,
+        before_section=section,
+        node_overrides=node_overrides,
+        text_anchor_recoveries=recoveries,
+    )
+    assert not isinstance(second, USDryRunRefusal), second
+    materialized, rule_id, disposition = second
+    assert rule_id == ""
+    assert disposition == ""
+    assert "The special selection board" in materialized
+    assert "mandatory promotion board that considered" in materialized
+    assert len(recoveries) == 1
+    assert recoveries[0].op_id == "synthetic-sentence-parent-B"
+    assert recoveries[0].reason_code == "sentence_parent_original_occurrence"
+    assert recoveries[0].rule_id == RULE_SENTENCE_PARENT_SCOPE
+
+
+def test_sentence_parent_anchor_refuses_unmappable_duplicate() -> None:
+    """An unmappable duplicate stays a typed refusal, never first-occurrence fallback."""
+    before_htm = (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        "<title>T10</title><!-- AUTHORITIES-USC-TITLE-ENUM:10 --></head><body><div>"
+        "<!-- expcite:TITLE 10!@!CHAPTER 1!@!Sec. 14502 -->"
+        '<!-- field-start:head --><h3 class="section-head">&sect;14502. Board review</h3>'
+        "<!-- field-end:head --><!-- field-start:statute -->"
+        '<p class="statutory-body">(b) Board review.</p>'
+        '<p class="statutory-body-1em">(3) Such board selection board.</p>'
+        "<!-- field-end:statute --></div></body></html>"
+    ).encode("utf-8")
+    section = parse_usc_title_document(before_htm, title=10, year="2014").sections[0]
+    target = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "14502"),
+            ("subsection", "b"),
+            ("paragraph", "3"),
+        )
+    )
+    nodes, _findings = split_statutory_subsections(section)
+    node_overrides = {_subsection_segments(node.address): node.text for node in nodes}
+
+    first = LegalOperation(
+        op_id="synthetic-sentence-parent-ambiguous-A",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=target,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Such board"),
+            replacement="The special selection board",
+        ),
+        provenance_tags=(RULE_SENTENCE_PARENT_SCOPE,),
+    )
+    first_outcome = _materialize_one(
+        first,
+        section.statutory_text,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert not isinstance(first_outcome, USDryRunRefusal), first_outcome
+    running, _rule_id, _disposition = first_outcome
+
+    second = replace(
+        first,
+        op_id="synthetic-sentence-parent-ambiguous-B",
+        sequence=2,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="selection board"),
+            replacement="mandatory promotion board",
+        ),
+    )
+    outcome = _materialize_one(
+        second,
+        running,
+        before_section=section,
+        node_overrides=node_overrides,
+    )
+    assert isinstance(outcome, USDryRunRefusal)
+    assert outcome.rule_id == US_DRY_RUN_REFUSED_SENTENCE_PARENT_ANCHOR_AMBIGUOUS_RULE_ID
 
 
 def test_add_at_end_stays_before_sibling_inserted_after_same_subsection() -> None:

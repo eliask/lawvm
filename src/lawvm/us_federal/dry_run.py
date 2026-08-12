@@ -87,6 +87,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_BEFORE_PREFIX,
     RULE_INSERT_NODE_AFTER,
     RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE,
+    RULE_SENTENCE_PARENT_SCOPE,
     RULE_INSERT_PUNCT_WORD_ANCHOR,
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_TAIL_PUNCT_WORD,
@@ -519,6 +520,13 @@ US_DRY_RUN_REFUSED_APPEND_SELECTOR_RULE_ID = (
 # materialization of the same section. Mirrors the REPEAL absent-node refusal.
 US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID = (
     "us_dry_run_refused_text_or_renumber_target_node_absent_in_before_edition"
+)
+# A sentence-parent-scoped patch saw more than one live occurrence after an
+# earlier typed sibling edit, but the original before-edition occurrence could
+# not be mapped uniquely onto the running node.  Refuse rather than let ordinary
+# first-occurrence semantics silently strike the sibling's newly inserted text.
+US_DRY_RUN_REFUSED_SENTENCE_PARENT_ANCHOR_AMBIGUOUS_RULE_ID = (
+    "us_dry_run_refused_sentence_parent_anchor_ambiguous_after_prior_patch"
 )
 # The instruction carries an effective date after the after-edition snapshot, so
 # it is not yet in force for the dry-run window. It is skipped rather than applied
@@ -7707,6 +7715,72 @@ def _replace_nth_token_in_text(
     return text[: match.start()] + replacement + text[match.end() :]
 
 
+def _token_match_spans(text: str, match_text: str) -> tuple[tuple[int, int], ...]:
+    """Return typed token spans using the same boundary rules as replacement."""
+    if match_text.isalpha():
+        return tuple(
+            (match.start(), match.end())
+            for match in _word_boundary_pattern(match_text).finditer(text)
+        )
+    return tuple(
+        (match.start(), match.end())
+        for match in re.finditer(re.escape(match_text), text)
+    )
+
+
+def _sentence_parent_original_occurrence(
+    operation: LegalOperation,
+    *,
+    before_section: UscSection | None,
+    target_text: str,
+    match_text: str,
+) -> tuple[int | None, bool]:
+    """Map one original sentence-parent anchor onto the running node.
+
+    A sentence-parent scope is structural evidence, but a preceding sibling
+    patch may introduce the same quoted token before the original occurrence
+    (PL 114-92 §512(2)(A)/(B) is the witness).  When the before-edition target
+    contains exactly one match and the running node contains several, use the
+    unchanged typed context immediately around the original match to identify
+    its live ordinal.  ``(None, True)`` means the mapping was ambiguous and the
+    caller must refuse; ordinary first-occurrence replacement is never used as
+    an implicit fallback for this scoped family.
+    """
+    if RULE_SENTENCE_PARENT_SCOPE not in operation.provenance_tags:
+        return None, False
+    if before_section is None or operation.text_patch is None:
+        return None, False
+    original_text = _running_node_text(
+        before_section,
+        operation.target,
+        before_section.statutory_text,
+        None,
+    )
+    if original_text is None:
+        return None, False
+    original_spans = _token_match_spans(original_text, match_text)
+    running_spans = _token_match_spans(target_text, match_text)
+    if len(original_spans) != 1 or len(running_spans) <= 1:
+        return None, False
+    original_start, original_end = original_spans[0]
+    # Keep the context bounded.  It is a source-node witness, not a second
+    # semantic parser, and exact uniqueness is required on both sides.
+    prefix = original_text[max(0, original_start - 96) : original_start]
+    suffix = original_text[original_end : original_end + 128]
+    candidates: list[int] = []
+    for index, (start, end) in enumerate(running_spans):
+        if prefix and not target_text[max(0, start - len(prefix)) : start].endswith(
+            prefix
+        ):
+            continue
+        if suffix and not target_text[end : end + len(suffix)].startswith(suffix):
+            continue
+        candidates.append(index)
+    if len(candidates) == 1:
+        return candidates[0], False
+    return None, True
+
+
 def _replace_token_tail_in_text(text: str, match_text: str, replacement: str, count: int) -> str:
     """Open-ended tail strike: replace from the anchor to the node end.
 
@@ -8718,6 +8792,31 @@ def _materialize_one(
                         return _refuse_absent_text_target(
                             operation, absent_kind="match anchor", absent_text=match_text
                         )
+                sentence_parent_occurrence, sentence_parent_ambiguous = (
+                    _sentence_parent_original_occurrence(
+                        operation,
+                        before_section=before_section,
+                        target_text=node_text,
+                        match_text=effective_match_text,
+                    )
+                    if count == 1 and not last_occurrence
+                    else (None, False)
+                )
+                if sentence_parent_ambiguous:
+                    return USDryRunRefusal(
+                        op_id=op_id,
+                        rule_id=(
+                            US_DRY_RUN_REFUSED_SENTENCE_PARENT_ANCHOR_AMBIGUOUS_RULE_ID
+                        ),
+                        message=(
+                            "sentence-parent-scoped text patch has multiple live "
+                            "anchor occurrences after a prior typed sibling edit, "
+                            "but the unique before-edition occurrence could not "
+                            "be mapped; refusing rather than striking an inserted "
+                            "sibling by first-occurrence accident"
+                        ),
+                        target_address=str(operation.target),
+                    )
                 # First-occurrence (count==1) or each-place (count==-1) replace inside
                 # the RUNNING node text. First-occurrence always takes the LEFTMOST
                 # remaining match: for two SAME-anchor patches on one node, patch 0
@@ -8739,6 +8838,24 @@ def _materialize_one(
                             operation,
                             absent_kind="heading/body duplicate anchor occurrence",
                             absent_text=match_text,
+                        )
+                elif sentence_parent_occurrence is not None:
+                    new_node_text = _replace_nth_token_in_text(
+                        node_text,
+                        match_text=effective_match_text,
+                        replacement=replacement or "",
+                        occurrence=sentence_parent_occurrence,
+                    )
+                    if text_anchor_recoveries is not None:
+                        text_anchor_recoveries.append(
+                            USDryRunTextAnchorRecovery(
+                                op_id=op_id,
+                                target_address=str(operation.target),
+                                original_match_text=effective_match_text,
+                                recovered_match_text=effective_match_text,
+                                reason_code="sentence_parent_original_occurrence",
+                                rule_id=RULE_SENTENCE_PARENT_SCOPE,
+                            )
                         )
                 else:
                     new_node_text = _apply_text_patch_with_tail_dispatch(
