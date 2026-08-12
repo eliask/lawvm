@@ -189,8 +189,17 @@ def source_local_instruction_is_table_context(
         normalized = f"{normalized} {carried}"
     if not normalized:
         return False
-    if "table" in normalized.casefold():
+    lowered = normalized.casefold()
+    if "table" in lowered:
         return True
+    # Every alternative in the structured entry/column/quoted-words grammar
+    # contains these literals.  Keep this necessary-condition gate ahead of
+    # the broad regex: it is a routing prefilter only, never a table-context
+    # proof, and therefore cannot widen source scope or grant replay authority.
+    if "insert" not in lowered or not any(
+        marker in lowered for marker in ("entry", "column", "words")
+    ):
+        return False
     return SOURCE_PARENT_TABLE_ENTRY_INSERT_RE.search(normalized) is not None
 SOURCE_PARENT_TABLE_FIRST_SECOND_COLUMNS_INSERT_RE = re.compile(
     r"(?:"
