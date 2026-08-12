@@ -18,6 +18,7 @@ from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import PhaseResult
 from lawvm.core.source_witness import DigestWitness
 from lawvm.finland.expression_lane import (
+    FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID,
     FI_EXPRESSION_MISSING_PAYLOAD_SECTION_SHELL_RULE_ID,
     ExpressionLaneSourceMalformed,
     ExpressionLaneSourceMissing,
@@ -158,6 +159,58 @@ def test_operation_structure_projection_scaffolds_sv_missing_section_without_fi_
     projected_text = etree.tostring(projected)
     assert b"svensk 159" in projected_text and b"svensk 161" in projected_text
     assert b"finsk operation prose" not in projected_text
+
+
+def test_operation_structure_projection_preserves_existing_payload_part_wrapper() -> None:
+    """A paired payload part is structural evidence, not a shell to duplicate."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    operation = etree.fromstring(
+        """
+        <akomaNtoso><act><body><part><num>2 osa</num><chapter>
+          <num>3 luku</num><section><num>12 §</num>
+            <content><p>finsk operation prose must not cross the seam</p></content>
+          </section>
+        </chapter></part></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+    payload = lane.normalized_payload_tree(
+        """
+        <akomaNtoso><act><body><part><num>2 avdelningen</num><chapter>
+          <num>3 kap.</num><section><num>12 §</num>
+            <content><p>svensk body</p></content>
+          </section>
+        </chapter></part></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+
+    projected, witness = lane.project_operation_structure_onto_payload(
+        operation_bytes=etree.tostring(operation),
+        payload_tree=payload,
+    )
+
+    parts = [
+        element
+        for element in projected.iter()
+        if etree.QName(element).localname == "part"
+    ]
+    assert len(parts) == 1
+    chapters = [
+        element
+        for element in projected.iter()
+        if etree.QName(element).localname == "chapter"
+    ]
+    assert len(chapters) == 1
+    assert etree.QName(chapters[0].getparent()).localname == "part"
+    assert witness.moved_chapter_labels == ()
+    assert witness.preserved_payload_part_labels == ("2",)
+    assert witness.as_detail()["preserved_payload_part_rule_id"] == (
+        FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID
+    )
+    assert b"svensk body" in etree.tostring(projected)
+    assert b"finsk operation prose" not in etree.tostring(projected)
 
 
 def test_paired_base_context_keeps_metadata_and_body_sources_separate() -> None:

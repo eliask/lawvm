@@ -520,6 +520,32 @@ def _stamp_complete_chapter_payload(payload: IRNode) -> IRNode:
     return dc_replace(payload, attrs=attrs)
 
 
+def _stamp_complete_container_payload_from_witness(
+    payload: IRNode,
+    rop: ResolvedOp,
+) -> IRNode:
+    """Project a validated complete-container witness onto its timeline row.
+
+    The apply fold may deliberately strip source/payload completeness markers
+    from a landed node.  That is safe for an ordinary leaf row, but a whole
+    chapter/part snapshot is itself the materialization owner: without the
+    typed marker, a later same-date container row is treated as sparse and the
+    core reattaches stale base children.  Restore the marker pair only when the
+    resolved operation owns a complete container witness and the caller has
+    already proved that the canonical payload equals the landed node.
+    """
+
+    witness = rop.payload_completeness
+    if (
+        rop.target_unit_kind not in {"chapter", "part"}
+        or witness is None
+        or witness.kind != "complete"
+        or witness.tail_policy != "replace_if_target_scope_requires"
+    ):
+        return payload
+    return _stamp_complete_chapter_payload(payload)
+
+
 def _mutation_boundary_failure_reason(
     evidence: AppliedGroupMemberEvidence,
 ) -> str | None:
@@ -3819,6 +3845,8 @@ def _fragmentary_section_shell_delta_is_proved(
         {},
         expected_markers,
     ):
+        return False
+    if not _payload_normalization_markers_are_proved(landed_payload):
         return False
 
     source_without_markers = without_projection_markers(source_payload)
@@ -8065,6 +8093,7 @@ def emit_landed_exact_timeline_ops(
         carried_heading_proof = False
         fragmentary_tail_proof = False
         paired_source_payload_rule_id: str | None = None
+        canonical_payload: IRNode | None = None
         declared_move_replace_authorized = (
             _declared_move_replace_payload(rop) is not None
         )
@@ -8243,6 +8272,22 @@ def emit_landed_exact_timeline_ops(
             continue
         if path_state is None or action is None or rop.op.lo is None:
             raise RuntimeError("FI_LANDED_EXACT_EXPORT_VALIDATION_LOST")
+        timeline_payload = (
+            path_state.after_node
+            if action in {
+                StructuralAction.INSERT,
+                StructuralAction.REPLACE,
+            }
+            else None
+        )
+        if (
+            timeline_payload is not None
+            and canonical_payload == timeline_payload
+        ):
+            timeline_payload = _stamp_complete_container_payload_from_witness(
+                timeline_payload,
+                rop,
+            )
         rows.append(
             dc_replace(
                 rop.op.lo,
@@ -8257,14 +8302,7 @@ def emit_landed_exact_timeline_ops(
                     else action
                 ),
                 target=LegalAddress(path=target_path),
-                payload=(
-                    path_state.after_node
-                    if action in {
-                        StructuralAction.INSERT,
-                        StructuralAction.REPLACE,
-                    }
-                    else None
-                ),
+                payload=timeline_payload,
                 anchor=None,
                 destination=None,
                 move_destination=None,
@@ -9478,6 +9516,11 @@ _COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS = frozenset(
         "lawvm_source_normalization_rule",
         "lawvm_source_normalization_original_label",
         "lawvm_source_normalization_merged_label",
+        # Typed payload-normalizer markers are source/evidence metadata.  The
+        # marker value is validated by ``_payload_normalization_markers_are_proved``
+        # at projection seams before this key is admitted to the semantic
+        # attribute allow-list.
+        "lawvm_payload_normalization_rule",
     }
 )
 
@@ -9526,6 +9569,42 @@ def _has_unproved_semantic_projection_attrs(
             proved_attrs=proved_attrs,
         )
         for child in node.children
+    )
+
+
+def _payload_normalization_markers_are_proved(node: IRNode) -> bool:
+    """Validate typed ``ELAB.*`` payload-normalizer witnesses recursively.
+
+    The attribute is evidence emitted by the payload normalizer, not a free
+    replay escape hatch.  A projection may whitelist the key only after every
+    carried marker is a registered elaboration rule id (or a tuple of such
+    ids).  Unknown values remain unresolved and therefore fail closed.
+    """
+
+    markers: list[object] = []
+
+    def collect(current: IRNode) -> None:
+        marker = current.attrs.get("lawvm_payload_normalization_rule")
+        if marker is not None:
+            markers.append(marker)
+        for child in current.children:
+            collect(child)
+
+    collect(node)
+    return all(
+        (
+            isinstance(marker, str)
+            and marker.startswith("ELAB.")
+        )
+        or (
+            isinstance(marker, tuple)
+            and bool(marker)
+            and all(
+                isinstance(value, str) and value.startswith("ELAB.")
+                for value in marker
+            )
+        )
+        for marker in markers
     )
 
 

@@ -51,6 +51,9 @@ FI_JOHTO_SV_BODY_RULE_ID = "fi.expression_lane.fi_johtolause_sv_body.v1"
 FI_EXPRESSION_MISSING_PAYLOAD_SECTION_SHELL_RULE_ID = (
     "fi.expression_lane.missing_payload_section_structural_shell.v1"
 )
+FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID = (
+    "fi.expression_lane.preserve_existing_payload_part_wrapper.v1"
+)
 class ExpressionLaneSourceMissing(LookupError):
     """An exact expression required by a paired source lane is absent."""
 
@@ -166,6 +169,7 @@ class ExpressionStructureProjection:
 
     moved_chapter_labels: tuple[str, ...] = ()
     operation_part_labels: tuple[str, ...] = ()
+    preserved_payload_part_labels: tuple[str, ...] = ()
     ambiguous_chapter_labels: tuple[str, ...] = ()
     missing_payload_section_shell_labels: tuple[str, ...] = ()
 
@@ -174,6 +178,14 @@ class ExpressionStructureProjection:
             "rule_id": "fi.expression_lane.operation_structure_payload_text.v1",
             "operation_part_labels": list(self.operation_part_labels),
             "moved_chapter_labels": list(self.moved_chapter_labels),
+            "preserved_payload_part_labels": list(
+                self.preserved_payload_part_labels
+            ),
+            "preserved_payload_part_rule_id": (
+                FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID
+                if self.preserved_payload_part_labels
+                else ""
+            ),
             "ambiguous_chapter_labels": list(self.ambiguous_chapter_labels),
             "missing_payload_section_shell_labels": list(
                 self.missing_payload_section_shell_labels
@@ -756,6 +768,7 @@ class FinlandExpressionLane:
             )
         )
         moved: list[str] = []
+        preserved_parts: list[str] = []
         missing_shells: list[str] = []
         projected = copy.deepcopy(payload_tree)
         projected_body = self._single_body(projected, role="payload structure copy")
@@ -765,6 +778,27 @@ class FinlandExpressionLane:
         # pseudo-marker section are not structural siblings and must not be
         # hoisted by this projection.
         for parent in tuple(projected_body.iter()):
+            # A translated expression may already carry the same structural
+            # part wrapper as the FI operation expression.  Its chapters are
+            # already in the correct containment; wrapping them again would
+            # create an illegal ``part:X/part:X/chapter:Y`` path and duplicate
+            # the legal container.  Preserve the existing payload wrapper as
+            # a witnessed source-shape fact and leave its children untouched.
+            if _local_name(parent) == "part":
+                parent_num = _first_child(parent, "num")
+                if parent_num is not None and (parent_num.text or "").strip():
+                    raw_parent_part = _norm_num_token(parent_num.text or "")
+                    raw_parent_part = raw_parent_part.removesuffix("osasto").removesuffix(
+                        "osa"
+                    )
+                    parent_part_label = canonical_structural_label(
+                        "part", raw_parent_part
+                    )
+                    if parent_part_label in {
+                        spec[0] for spec in part_specs
+                    }:
+                        preserved_parts.append(parent_part_label)
+                        continue
             direct_chapters = [
                 child
                 for child in parent
@@ -887,6 +921,7 @@ class FinlandExpressionLane:
         projection = ExpressionStructureProjection(
             moved_chapter_labels=tuple(dict.fromkeys(moved)),
             operation_part_labels=tuple(spec[0] for spec in part_specs),
+            preserved_payload_part_labels=tuple(dict.fromkeys(preserved_parts)),
             ambiguous_chapter_labels=ambiguous,
             missing_payload_section_shell_labels=tuple(dict.fromkeys(missing_shells)),
         )
