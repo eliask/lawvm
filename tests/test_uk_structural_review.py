@@ -286,14 +286,14 @@ def test_causal_join_canonicalizes_body_root_and_keeps_terminal_reason() -> None
         op_id="op-1",
         effect_digest=None,
         effect_id=None,
-        status=UKEffectBindingStatus.MISSING,
+        binding_status=UKEffectBindingStatus.MISSING,
         reason_code="uk_effect_operation_binding_effect_missing",
         candidate_count=0,
     )
     terminal = UKApplyTerminal(
         input_index=0,
         op_id="op-1",
-        status=UKApplyTerminalStatus.NO_WRITE,
+        terminal_status=UKApplyTerminalStatus.NO_WRITE,
         before_root="sha256:" + "a" * 64,
         after_root="sha256:" + "a" * 64,
         reason_code="uk_apply_terminal_no_write",

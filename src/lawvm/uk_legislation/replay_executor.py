@@ -2422,7 +2422,7 @@ def replay_uk_ops(
         terminal_by_input_index[input_index] = UKApplyTerminal(
             input_index=input_index,
             op_id=input_ops[input_index].op_id,
-            status=UKApplyTerminalStatus.REJECTED,
+            terminal_status=UKApplyTerminalStatus.REJECTED,
             before_root=base_root,
             after_root=base_root,
             reason_code=(
@@ -2469,7 +2469,7 @@ def replay_uk_ops(
             terminal_by_input_index[input_index] = UKApplyTerminal(
                 input_index=input_index,
                 op_id=op.op_id,
-                status=UKApplyTerminalStatus.EXCEPTION,
+                terminal_status=UKApplyTerminalStatus.EXCEPTION,
                 before_root=before_root,
                 after_root=after_root,
                 changed_paths=changed_paths,
@@ -2487,7 +2487,7 @@ def replay_uk_ops(
                     UKApplyTerminal(
                         input_index=future_index,
                         op_id=input_ops[future_index].op_id,
-                        status=UKApplyTerminalStatus.REJECTED,
+                        terminal_status=UKApplyTerminalStatus.REJECTED,
                         before_root=after_root,
                         after_root=after_root,
                         reason_code="uk_apply_terminal_not_attempted_after_exception",
@@ -2511,7 +2511,7 @@ def replay_uk_ops(
                 terminal_by_input_index[input_index] = UKApplyTerminal(
                     input_index=input_index,
                     op_id=op.op_id,
-                    status=UKApplyTerminalStatus.REJECTED,
+                    terminal_status=UKApplyTerminalStatus.REJECTED,
                     before_root=before_root,
                     after_root=after_root,
                     changed_paths=changed_paths,
@@ -2523,7 +2523,7 @@ def replay_uk_ops(
                 terminal_by_input_index[input_index] = UKApplyTerminal(
                     input_index=input_index,
                     op_id=op.op_id,
-                    status=UKApplyTerminalStatus.REJECTED,
+                    terminal_status=UKApplyTerminalStatus.REJECTED,
                     before_root=before_root,
                     after_root=after_root,
                     changed_paths=changed_paths,
@@ -2533,7 +2533,7 @@ def replay_uk_ops(
                 terminal_by_input_index[input_index] = UKApplyTerminal(
                     input_index=input_index,
                     op_id=op.op_id,
-                    status=UKApplyTerminalStatus.LANDED,
+                    terminal_status=UKApplyTerminalStatus.LANDED,
                     before_root=before_root,
                     after_root=after_root,
                     changed_paths=changed_paths,
@@ -2543,7 +2543,7 @@ def replay_uk_ops(
             terminal_by_input_index[input_index] = UKApplyTerminal(
                 input_index=input_index,
                 op_id=op.op_id,
-                status=UKApplyTerminalStatus.NO_WRITE,
+                terminal_status=UKApplyTerminalStatus.NO_WRITE,
                 before_root=before_root,
                 after_root=after_root,
                 reason_code="uk_apply_terminal_no_write",

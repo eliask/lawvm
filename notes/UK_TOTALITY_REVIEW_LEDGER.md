@@ -2994,3 +2994,36 @@ Evidence and gates:
 
 This closes the direct after-anchor payload classification family; it does not
 promote chronology reconstruction or repair an absent post-amendment preimage.
+
+### v373 UK composed operation/effect/apply evidence account (2026-08-13)
+
+The conserved UK replay wrapper now has an opt-in, observation-only
+``UKOperationAccountEvidence`` carrier that composes four independently owned
+planes for every input operation: the intrinsic operation-identity projection,
+the source/effect binding with a re-verified byte anchor, the apply-owned
+terminal (landed/no-write/rejected/exception), and the terminal-account
+conservation check.  Rows are retained in input order and carry a namespaced
+``row_status``; qualified rows require matching operation ids, source artifact
+and span/hash identity, and a landed terminal receipt where applicable.  The
+account exposes a canonical projection/digest but has no replay authority or
+mutation-granting flag.  Existing status reads remain compatibility properties;
+constructors and projections use the typed ``binding_status`` and
+``terminal_status`` fields to avoid cross-carrier status collisions.
+
+The account is produced only when ``operation_account_out`` is supplied, so
+legacy replay output is unchanged and evidence cannot silently become an
+execution permit. Missing/ambiguous bindings, tampered source bytes, swapped
+terminals, and incomplete rows remain typed residuals.
+
+Evidence and gates:
+
+- operation-account, structural-review, divergence-account, write-receipt,
+  effect-accounting, witness, and replay-adjudication tests: 516 passed, 4
+  skipped;
+- targeted Ruff and Ty checks clean under bounded 8 GiB systemd scopes;
+- source tree remains mutation-authority neutral: the carrier is explicitly
+  ``replay_authorized=False`` and ``authorizes_mutation=False``.
+
+This closes the UK apply-account composition seam (R9a evidence ownership); it
+does not certify oracle agreement, reconstruct missing historical preimages, or
+promote the account into replay authority.

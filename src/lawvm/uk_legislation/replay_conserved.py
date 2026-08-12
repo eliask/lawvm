@@ -65,7 +65,11 @@ from lawvm.uk_legislation.replay_executor import (
 from lawvm.uk_legislation.totalization_table import UK_TOTALIZATION_TABLE
 from lawvm.uk_legislation.uk_write_receipts import emit_uk_op_receipt
 from lawvm.uk_legislation.effects import UKEffectRecord
-from lawvm.uk_legislation.uk_operation_account import UKApplyTerminal
+from lawvm.uk_legislation.uk_operation_account import (
+    UKApplyTerminal,
+    UKOperationAccountEvidence,
+    build_uk_operation_account_evidence,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,11 +106,14 @@ class UKApplyResult:
     write_audits: tuple[ObservedWriteAudit, ...] = ()
     migration_events: tuple[MigrationEvent, ...] = ()
     apply_terminals: tuple[UKApplyTerminal, ...] = ()
+    operation_account: UKOperationAccountEvidence | None = None
 
     def __post_init__(self) -> None:
         assert_filter_conservation_report_matches_result(
             self.filter_result, self.conservation_report
         )
+        if self.operation_account is not None and type(self.operation_account) is not UKOperationAccountEvidence:
+            raise TypeError("operation_account must be UKOperationAccountEvidence or None")
 
     @property
     def applied_ops(self) -> tuple["LegalOperation", ...]:
@@ -134,6 +141,8 @@ def replay_uk_ops_conserved(
     apply_terminals_out: Optional[list[UKApplyTerminal]] = None,
     effect_records: Optional[Sequence[UKEffectRecord]] = None,
     effect_diagnostics: Optional[Sequence[Mapping[str, Any]]] = None,
+    operation_account_out: Optional[list[UKOperationAccountEvidence]] = None,
+    effect_raw_by_artifact: Optional[Mapping[str, bytes]] = None,
 ) -> UKApplyResult:
     """Apply a UK op set with a typed conservation receipt (§1.8).
 
@@ -330,6 +339,16 @@ def replay_uk_ops_conserved(
         )
         write_audits = tuple(audit_sink)
 
+    operation_account: UKOperationAccountEvidence | None = None
+    if operation_account_out is not None:
+        operation_account = build_uk_operation_account_evidence(
+            effects=tuple(effect_records or ()),
+            ops=ops_list,
+            terminals=tuple(terminal_sink[terminal_sink_start:]),
+            raw_by_artifact=effect_raw_by_artifact,
+        )
+        operation_account_out.append(operation_account)
+
     filter_result = FilterResult(
         accepted_items=tuple(accepted),
         rejected_items=tuple(rejected),
@@ -342,6 +361,7 @@ def replay_uk_ops_conserved(
         write_audits=write_audits,
         migration_events=tuple(migration_sink[migration_sink_start:]),
         apply_terminals=tuple(terminal_sink[terminal_sink_start:]),
+        operation_account=operation_account,
     )
 
 

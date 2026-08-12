@@ -656,7 +656,7 @@ def test_apply_terminal_status_and_reason_are_projected_per_row() -> None:
     terminal = UKApplyTerminal(
         input_index=0,
         op_id="op-no-write",
-        status=UKApplyTerminalStatus.NO_WRITE,
+        terminal_status=UKApplyTerminalStatus.NO_WRITE,
         before_root="sha256:" + "a" * 64,
         after_root="sha256:" + "a" * 64,
         reason_code="uk_apply_terminal_no_write",
