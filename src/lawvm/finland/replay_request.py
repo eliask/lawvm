@@ -35,7 +35,10 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossierResult,
     )
-    from lawvm.finland.fi_s2_member_account import FiS2MemberSlotScopeAccount
+    from lawvm.finland.fi_s2_member_account import (
+        FiS2GroupApplyAccount,
+        FiS2MemberSlotScopeAccount,
+    )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
     )
@@ -128,6 +131,9 @@ class ReplayXmlSinks:
     ] = None
     # Evidence-only fixed S2 member/slot/scope account sink.
     fi_s2_member_accounts_out: Optional[list["FiS2MemberSlotScopeAccount"]] = None
+    # Evidence-only group-local S2 apply account. It composes the existing
+    # member account with apply-owned occurrences and never authorizes replay.
+    fi_s2_group_apply_accounts_out: Optional[list["FiS2GroupApplyAccount"]] = None
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
     ] = None
@@ -195,6 +201,7 @@ class ResolvedReplayXmlCall:
         list["FiOrdinaryCandidateDossierResult"]
     ]
     fi_s2_member_accounts_out: Optional[list["FiS2MemberSlotScopeAccount"]]
+    fi_s2_group_apply_accounts_out: Optional[list["FiS2GroupApplyAccount"]]
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
     ]
@@ -276,6 +283,7 @@ def _call_replay_xml_unsuppressed(
         or sinks.source_group_binding_results_out is not None
         or sinks.ordinary_candidate_dossiers_out is not None
         or sinks.fi_s2_member_accounts_out is not None
+        or sinks.fi_s2_group_apply_accounts_out is not None
         or sinks.source_witness_projections_out is not None
         or sinks.promotion_apply_occurrences_out is not None
         or sinks.ordinary_operation_account_results_out is not None
@@ -380,6 +388,7 @@ def resolve_replay_xml_request(
         ),
         ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
         fi_s2_member_accounts_out=sinks.fi_s2_member_accounts_out,
+        fi_s2_group_apply_accounts_out=sinks.fi_s2_group_apply_accounts_out,
         source_witness_projections_out=sinks.source_witness_projections_out,
         promotion_apply_occurrences_out=sinks.promotion_apply_occurrences_out,
         ordinary_operation_account_results_out=(
