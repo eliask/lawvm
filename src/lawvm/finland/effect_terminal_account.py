@@ -40,6 +40,12 @@ FI_SV_EFFECT_TERMINAL_COVERAGE_RULE_ID = "fi.sv.effect_terminal_account.coverage
 FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID = (
     "fi.sv.payload_binding.source_live_scope_crosswalk.v1"
 )
+# Evidence-plane precedence for a proved scoped source container versus a
+# separate non-proving bare-leaf observation.  This never resolves a legal
+# target or suppresses the bare-leaf residual.
+FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID = (
+    "fi.sv.payload_binding.scoped_proof_precedence.v1"
+)
 
 
 class FiSvEffectTerminalStatus(StrEnum):
@@ -129,6 +135,7 @@ class PayloadBindingJoinMode(StrEnum):
     """How the typed payload witness was joined to the FI target occurrence."""
 
     EXACT_TARGET = "EXACT_TARGET"
+    SCOPED_SOURCE_CONTAINER = "SCOPED_SOURCE_CONTAINER"
     UNSCOPED_SOURCE_CONTAINER = "UNSCOPED_SOURCE_CONTAINER"
     SOURCE_SCOPE_RECONCILED = "SOURCE_SCOPE_RECONCILED"
     AMBIGUOUS = "AMBIGUOUS"
@@ -485,7 +492,11 @@ def _payload_binding_evidence(
                         else (
                             PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
                             if unscoped_container and not exact_or_prefix
-                            else PayloadBindingJoinMode.EXACT_TARGET
+                            else (
+                                PayloadBindingJoinMode.SCOPED_SOURCE_CONTAINER
+                                if exact_or_prefix and legal_target != target_address
+                                else PayloadBindingJoinMode.EXACT_TARGET
+                            )
                         )
                     ),
                     join_rule_id=(
@@ -535,11 +546,12 @@ def _payload_binding_evidence(
         for _address, evidence in candidates
         if evidence.join_mode is PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
     ]
-    if len(unscoped) == 1:
-        # A unique unscoped leaf is a more specific source subject than a
-        # generic chapter/container binding.  This is the same exact-subject
-        # precedence used above, expressed for the source body's suffix
-        # coordinate; duplicate unscoped leaves remain ambiguous.
+    # A unique proved bare leaf remains the most specific source subject, as
+    # before.  A bare leaf that is itself ambiguous or contradictory must not
+    # shadow a proved scoped container for the same target occurrence: the
+    # bare observation belongs to a different, unscoped FI effect target and
+    # its residual remains visible in the findings ledger.
+    if len(unscoped) == 1 and unscoped[0].status is PayloadRealizationBindingStatus.PROVED:
         return unscoped[0]
     if len(unscoped) > 1:
         return _PayloadBindingEvidence(
@@ -549,6 +561,42 @@ def _payload_binding_evidence(
             binding_ref="",
             join_mode=PayloadBindingJoinMode.AMBIGUOUS,
         )
+    scoped_proved = [
+        (address, evidence)
+        for address, evidence in candidates
+        if evidence.join_mode is PayloadBindingJoinMode.SCOPED_SOURCE_CONTAINER
+        and evidence.status is PayloadRealizationBindingStatus.PROVED
+    ]
+    if scoped_proved:
+        # Prefer the nearest proved scoped source container over one
+        # non-proving bare-leaf candidate.  Multiple equally-near scoped
+        # proofs remain ambiguous; Python/list order is never a precedence
+        # rule for legal evidence.
+        deepest = max(len(address.path) for address, _evidence in scoped_proved)
+        nearest = [
+            evidence
+            for address, evidence in scoped_proved
+            if len(address.path) == deepest
+        ]
+        if len(nearest) == 1:
+            selected = nearest[0]
+            return _PayloadBindingEvidence(
+                status=selected.status,
+                relation=selected.relation,
+                source_address=selected.source_address,
+                binding_ref=selected.binding_ref,
+                join_mode=selected.join_mode,
+                join_rule_id=FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID,
+            )
+        return _PayloadBindingEvidence(
+            status=PayloadRealizationBindingStatus.AMBIGUOUS,
+            relation=PayloadRealizationRelation.AMBIGUOUS,
+            source_address=None,
+            binding_ref="",
+            join_mode=PayloadBindingJoinMode.AMBIGUOUS,
+        )
+    if len(unscoped) == 1:
+        return unscoped[0]
     prefix = [
         (address, evidence)
         for address, evidence in candidates
@@ -1651,6 +1699,7 @@ __all__ = [
     "FI_SV_EFFECT_TERMINAL_KIND",
     "FI_SV_EFFECT_TERMINAL_RULE_ID",
     "FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID",
+    "FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID",
     "FiSvEffectTerminal",
     "FiSvEffectTerminalStatus",
     "PayloadBindingJoinMode",
