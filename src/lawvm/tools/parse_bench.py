@@ -790,6 +790,7 @@ def _uk_scan_one(statute_id: str) -> _UkResult | None:
                 fallback_for_missing_extracted_source=True,
                 lowering_rejections_out=rejections,
             )
+        # lawvm-failloud: typed lowering_rejections_out preserves the failure.
         except Exception:
             ops = []
             rejections.append({"rule_id": "uk_lowering_raised_exception"})

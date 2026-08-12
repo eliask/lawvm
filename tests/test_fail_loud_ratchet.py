@@ -116,6 +116,7 @@ class TestFailLoudRatchet:
         expected = {
             "src/lawvm/tools/build.py": 4,
             "src/lawvm/tools/freshness.py": 5,
+            "src/lawvm/tools/parse_bench.py": 1,
         }
         for rel_path, waived_count in expected.items():
             source = (_REPO_ROOT / rel_path).read_text(encoding="utf-8")
