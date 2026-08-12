@@ -45,6 +45,7 @@ from typing import Any, Dict, Iterator, List, Mapping
 
 from lawvm.tools.spec_ledger import (
     DivergenceRow,
+    LedgerInputDiagnostic,
     LedgerAdapter,
     Mode,
     RuleRole,
@@ -143,7 +144,8 @@ def eu_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
     fixed compare as-of. Firings come from ``op.witness_rule_id`` over the compiled ops
     plus the per-op adjudication reason codes; divergences come from the per-article
     ``compare_replay_to_consolidation`` ledger. A CELEX whose replay or consolidation
-    cannot be acquired is skipped (counted as an error by ``run_ledger``).
+    cannot be acquired yields a blocking diagnostic (counted as an error by
+    ``run_ledger``) while preserving any firings already observed.
     """
     from lawvm.eu.eu_consolidation_oracle import build_consolidation_oracle
     from lawvm.eu.pipeline import EUReplayPipeline
@@ -155,9 +157,36 @@ def eu_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
     for sid in sids:
         try:
             replay = pipeline.replay_statute(sid, cutoff_date=_EU_COMPARE_AS_OF)
-        except Exception:
-            continue  # Cellar acquisition / replay failure: caller counts errors
+        except Exception as exc:
+            yield StatuteLedgerInput(
+                sid=sid,
+                rule_firings={},
+                divergences=[],
+                diagnostics=(
+                    LedgerInputDiagnostic(
+                        rule_id="eu_spec_ledger_replay_failed",
+                        sid=sid,
+                        stage="replay",
+                        detail=f"{type(exc).__name__}: {exc}",
+                    ),
+                ),
+            )
+            continue
         if replay.error or replay.replayed is None:
+            detail = str(replay.error) if replay.error else "replay returned no body"
+            yield StatuteLedgerInput(
+                sid=sid,
+                rule_firings={},
+                divergences=[],
+                diagnostics=(
+                    LedgerInputDiagnostic(
+                        rule_id="eu_spec_ledger_replay_unavailable",
+                        sid=sid,
+                        stage="replay",
+                        detail=detail,
+                    ),
+                ),
+            )
             continue
 
         firings: Dict[str, int] = defaultdict(int)
@@ -177,12 +206,22 @@ def eu_ledger_inputs(sids: List[str], mode: Mode) -> Iterator[StatuteLedgerInput
                 as_of=_EU_COMPARE_AS_OF,
                 fetch_consolidation=fetch_consolidation,
             )
-        except Exception:
+        except Exception as exc:
             # No consolidation oracle acquired (offline / 5xx / parse failure): emit
             # the firings without divergences rather than dropping the whole statute,
             # so the grammar-rule firing account is still recorded.
             yield StatuteLedgerInput(
-                sid=sid, rule_firings=dict(firings), divergences=[]
+                sid=sid,
+                rule_firings=dict(firings),
+                divergences=[],
+                diagnostics=(
+                    LedgerInputDiagnostic(
+                        rule_id="eu_spec_ledger_oracle_failed",
+                        sid=sid,
+                        stage="consolidation_oracle",
+                        detail=f"{type(exc).__name__}: {exc}",
+                    ),
+                ),
             )
             continue
 

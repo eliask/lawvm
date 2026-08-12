@@ -1,6 +1,6 @@
 """Witness-attribution ledger — the spec-discovery loop, closed.
 
-Reframing (see notes_internal/SPEC_DISCOVERY_DESIGN.md): LawVM compiles a hostile
+Reframing: LawVM compiles a hostile
 source with a missing spec — amendment laws transform statutes by rules nobody wrote
 down.  The bench % is a *proxy*; the deliverable is the *discovered spec*.  Every
 transformation the compiler makes is a named, falsifiable hypothesis about that spec,
@@ -157,7 +157,7 @@ def frontier_score(
         * expected_information_gain(contradicted, corroborated)
     )
 
-# §3.5 of notes_internal/FABLE_SPEC_RECONSTRUCTION.md: every catalogued rule is one of
+# §3.5 of : every catalogued rule is one of
 # two sorts, and conflating them is the main way a published "reconstructed spec" smuggles
 # in implementation detail.
 #   S = a hypothesis ABOUT THE LAW (the drafting language's semantics) — belongs in the
@@ -227,12 +227,48 @@ class DivergenceRow:
 
 
 @dataclass(frozen=True)
+class LedgerInputDiagnostic:
+    """Bounded witness for a statute that could not be fully classified.
+
+    Adapters may retain useful firings alongside a blocking acquisition/replay
+    failure.  The diagnostic is evidence only; ``build_ledger`` uses its
+    ``blocking`` bit to account for the statute without granting replay
+    authority to the failure row.
+    """
+
+    rule_id: str
+    sid: str
+    stage: str
+    detail: str
+    blocking: bool = True
+    strict_disposition: str = "block"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+        object.__setattr__(self, "sid", self.sid[:200])
+        object.__setattr__(self, "stage", self.stage[:100])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "strict_disposition", self.strict_disposition[:40])
+
+    def to_dict(self) -> Dict[str, object]:
+        return {
+            "rule_id": self.rule_id,
+            "statute": self.sid,
+            "stage": self.stage,
+            "detail": self.detail,
+            "blocking": self.blocking,
+            "strict_disposition": self.strict_disposition,
+        }
+
+
+@dataclass(frozen=True)
 class StatuteLedgerInput:
-    """Neutral per-statute input: how often each rule fired + its divergences."""
+    """Neutral per-statute input: firings, divergences, and typed diagnostics."""
 
     sid: str
     rule_firings: Mapping[str, int]      # witness_rule_id -> firing count
     divergences: List[DivergenceRow]
+    diagnostics: Tuple[LedgerInputDiagnostic, ...] = ()
 
 
 @dataclass
@@ -331,6 +367,9 @@ class SpecLedger:
     # per-statute count of falsifying (real-bug-suspect) divergences = efficient
     # mining targets: statutes where real bugs concentrate, vs the diffuse per-rule view
     statute_real_bugs: Dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    # Adapter boundary failures are retained as typed evidence instead of being
+    # silently dropped from the input stream.
+    input_diagnostics: List[LedgerInputDiagnostic] = field(default_factory=list)
 
     def _rule(
         self,
@@ -405,6 +444,7 @@ class SpecLedger:
             "mode": self.mode,
             "statutes": self.statutes,
             "statute_errors": self.statute_errors,
+            "input_diagnostics": [d.to_dict() for d in self.input_diagnostics],
             "n_rules": len(self.rules),
             "n_unattributed": len(self.unattributed),
             "role_counts": self.role_counts(),
@@ -439,11 +479,13 @@ def build_ledger(
     are OPTIONAL read-only sidecars (rule_id -> ``"S"|"P"`` and rule_id -> falsifier
     sentence): supplying neither reproduces the pre-enrichment ledger byte-for-byte.
     They annotate the S/P sort and the Popper-falsifier per §3.5 / §3.2(4) of
-    ``notes_internal/FABLE_SPEC_RECONSTRUCTION.md`` without any replay/apply change.
+     without any replay/apply change.
     """
     ledger = SpecLedger(jurisdiction=jurisdiction, mode=mode)
     for inp in inputs:
-        ledger.statutes += 1
+        ledger.input_diagnostics.extend(inp.diagnostics)
+        if not any(diagnostic.blocking for diagnostic in inp.diagnostics):
+            ledger.statutes += 1
         for rule_id, count in inp.rule_firings.items():
             entry = ledger._rule(rule_id, catalog, roles, falsifiers)
             entry.firings += count

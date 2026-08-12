@@ -54,6 +54,12 @@ _EU_RULE_SPECS: Dict[str, str] = {
     # diagnostic is emitted so the skip is observable downstream, never silent.
     "eu_cellar_manifestation_option_skipped": "An EU Cellar manifestation option whose expression language, manifestation link URI, or URI value is missing is a typed acquisition skip, not a silent drop.",
     "eu_cellar_manifest_request_failed": "An EU Cellar manifest request HTTP/URL failure surfaces as a typed source-pathology diagnostic (blocking) carrying the notice URL + accept header + error_type, not a silent empty buffer; source-lane-selection evidence records the attempt and the no-source-lane-selected fallback.",
+    "eu_cellar_inspection_failed": "An EU Cellar XML/payload inspection failure is a bounded read-only diagnostic for the affected file, not a silent omission or an invented source fact.",
+
+    # --- Spec-ledger adapter boundary --------------------------------------------------
+    "eu_spec_ledger_replay_failed": "An EU replay/acquisition exception while building the spec ledger is a blocking per-statute diagnostic, not a dropped CELEX; no replay authority is inferred from the failed lane.",
+    "eu_spec_ledger_replay_unavailable": "An EU replay result with an error or no reconstructed body is a blocking per-statute diagnostic, not a silent skip; any available evidence remains attached to the ledger input.",
+    "eu_spec_ledger_oracle_failed": "An EU consolidation-oracle acquisition or parse exception is a blocking per-statute diagnostic while already observed witness firings remain aggregable; no divergence is fabricated from an unavailable oracle.",
 
     # --- Affecting-act discovery (cellar search) ---------------------------------------
     "eu_affecting_candidate_celex_rejected": "An EU Cellar affecting-act candidate whose CELEX is invalid (leading-zero / non-digit prefix) OR points back to the affected act itself is a typed source-pathology diagnostic, not a silent filter; the rejection is observable with the candidate CELEX and relation tag.",

@@ -196,12 +196,17 @@ def test_eu_ledger_inputs_records_firings_when_oracle_unreachable(monkeypatch):
     inp = next(iter(eu_ledger_inputs(["32001R0044"], "official_consolidation")))
     assert inp.rule_firings == {"EU_FMX4.WHOLE_ARTICLE_REPEAL": 1}
     assert inp.divergences == []
+    assert [d.rule_id for d in inp.diagnostics] == ["eu_spec_ledger_oracle_failed"]
+    assert inp.diagnostics[0].blocking is True
 
 
 def test_eu_ledger_inputs_skips_errored_replay(monkeypatch):
     replay = _FakeReplay(ops=[], adjudications=[], replayed=None, error="apply raise")
     _install_fake_eu_surface(monkeypatch, replay=replay, comparison=None)
-    assert list(eu_ledger_inputs(["32001R0044"], "official_consolidation")) == []
+    inputs = list(eu_ledger_inputs(["32001R0044"], "official_consolidation"))
+    assert len(inputs) == 1
+    assert inputs[0].diagnostics[0].rule_id == "eu_spec_ledger_replay_unavailable"
+    assert inputs[0].diagnostics[0].detail == "apply raise"
 
 
 def test_eu_ledger_inputs_skips_when_replay_raises(monkeypatch):
@@ -214,7 +219,10 @@ def test_eu_ledger_inputs_skips_when_replay_raises(monkeypatch):
 
     monkeypatch.setattr("lawvm.eu.pipeline.EUReplayPipeline", _RaisingPipeline)
     monkeypatch.setattr(spec_ledger_adapter, "_make_consolidation_fetcher", lambda: (lambda _c: b""))
-    assert list(eu_ledger_inputs(["32001R0044"], "official_consolidation")) == []
+    inputs = list(eu_ledger_inputs(["32001R0044"], "official_consolidation"))
+    assert len(inputs) == 1
+    assert inputs[0].diagnostics[0].rule_id == "eu_spec_ledger_replay_failed"
+    assert "Cellar 5xx" in inputs[0].diagnostics[0].detail
 
 
 # --------------------------------------------------------------------------
@@ -227,6 +235,11 @@ def test_run_ledger_dispatches_eu_offline_yields_errors():
     assert led.jurisdiction == "eu"
     # No network -> the single statute is skipped and counted as an error.
     assert led.statutes + led.statute_errors == 1
+    assert led.input_diagnostics
+    assert led.input_diagnostics[0].blocking is True
+    assert led.to_dict()["input_diagnostics"] == [
+        diagnostic.to_dict() for diagnostic in led.input_diagnostics
+    ]
 
 
 def test_run_ledger_dispatches_eu_with_fake_inputs():
