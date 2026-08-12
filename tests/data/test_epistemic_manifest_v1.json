@@ -211,6 +211,86 @@
       "proposition": "a successful staged apply cannot omit either conservation account",
       "independence": "liveness evidence only; the witness does not independently reconstruct legal state",
       "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the typed proposal-lowering entrypoint rejects an appendix target with a named unsupported-granularity residual",
+      "source_or_reviewer": "E2 lowering witness inspected by complexity-reduction/test-evidence",
+      "proposition": "an unsupported appendix target remains a witnessed residual and cannot be consumed as a section operation",
+      "independence": "synthetic typed lowering contract; no rendered oracle or shared-parser fallback supplies the expected residual",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary",
+      "phase": "commencement",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the typed proposal-lowering entrypoint preserves an unresolved commencement placeholder as an ambiguous wrapper-boundary residual",
+      "source_or_reviewer": "E2 temporal witness inspected by complexity-reduction/test-evidence",
+      "proposition": "an unresolved commencement placeholder cannot authorize a wrapper operation or fixed temporal boundary",
+      "independence": "synthetic typed temporal contract; the residual is asserted directly and does not come from an oracle projection",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the typed chapter-scoped lowering path refuses an explicit chapter mismatch instead of selecting a unique live label",
+      "source_or_reviewer": "E2 target-resolution witness inspected by complexity-reduction/test-evidence",
+      "proposition": "explicit source scope remains authoritative and an unresolved chapter target emits a residual without a fallback operation",
+      "independence": "synthetic chapter-scoped witness; expected residual and absent operation follow the target-resolution contract, not oracle text",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the typed chapter-target grammar distinguishes a chapter heading/new chapter from its descendant sections",
+      "source_or_reviewer": "E2 target-granularity witness inspected by complexity-reduction/test-evidence",
+      "proposition": "a chapter-title claim cannot silently widen into descendant section operations and leaves each unsupported target witnessed",
+      "independence": "synthetic structural contract; no oracle or sibling parser determines the expected residual partition",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes",
+      "phase": "lowering",
+      "categories": ["independent_differential", "production_path_liveness"],
+      "basis": "the independent-promotion entrypoint rejects a deliberately swapped action family with a typed apply-disagreement disposition",
+      "source_or_reviewer": "E2 action-family mutation witness inspected by complexity-reduction/test-evidence",
+      "proposition": "an INSERT target cannot be promoted when the candidate claims REPLACE, even when payload text matches",
+      "independence": "genuinely independent source/reference action comparison; the witness is the named negative differential row in the mutation matrix",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted",
+      "phase": "lowering",
+      "categories": ["independent_differential", "production_path_liveness"],
+      "basis": "the independent-promotion entrypoint fail-closes when one section is claimed by incompatible coordinated action spans",
+      "source_or_reviewer": "E2 ambiguity mutation witness inspected by complexity-reduction/test-evidence",
+      "proposition": "an ambiguous section claim yields a typed path-unavailable disposition and never a promoted operation",
+      "independence": "genuinely independent source/reference span comparison; the witness does not use rendered oracle agreement as authority",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the promotion gate rejects a candidate-only lowering result unless the independent proof lane supplies the authorized result",
+      "source_or_reviewer": "E2 authority-promotion witness inspected by complexity-reduction/test-evidence",
+      "proposition": "candidate lowering evidence alone cannot cross the proof-promotion boundary or mint a ReferenceExact",
+      "independence": "the typed promotion contract is exercised directly; candidate and proof identities are distinct and no overlay flag grants authority",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_apply_whole_section_replace_preserves_unstated_live_subsection_tail",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the production whole-section apply seam preserves live subsections omitted by a fragmentary payload under its declared tail policy",
+      "source_or_reviewer": "E2 sibling-preservation witness inspected by complexity-reduction/test-evidence",
+      "proposition": "a fragmentary section replacement changes the stated subsection and preserves every unstated live sibling tail",
+      "independence": "synthetic typed mutation-boundary witness; expected preservation follows the payload-completeness contract rather than a rendered oracle",
+      "reviewed_on": "2026-08-12"
     }
   ]
 }
