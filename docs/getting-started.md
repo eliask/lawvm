@@ -1,6 +1,8 @@
 # Getting Started
 
-LawVM uses Python 3.11+ and `uv`.
+LawVM uses Python 3.14+ and `uv`. The repository and package metadata pin the
+supported runtime to Python 3.14; older interpreters are not a supported
+installation target.
 
 ## Install
 
