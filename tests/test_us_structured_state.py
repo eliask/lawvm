@@ -232,6 +232,85 @@ def test_structured_text_patch_uses_core_tree_ops_and_real_subtree_receipt() -> 
     assert result.observations
 
 
+def test_structured_text_patch_declares_parent_section_composition_path() -> None:
+    state = source_document_to_ir(_source_document()).root
+    operation = LegalOperation(
+        op_id="us-structured-parent-composition",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "10"),
+                ("section", "1"),
+                ("subsection", "a"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Old text"),
+            replacement="New text",
+        ),
+    )
+    result = apply_us_structured_operation(state, operation)
+    assert result.applied
+    section = result.state.children[0]
+    assert "(a) New text." in section.text
+    assert "(a) Old text." not in section.text
+    assert result.receipt is not None
+    assert result.receipt.replaced_paths == ((("section", "1"),),)
+    assert result.invariant_account is not None
+    assert result.invariant_account.recovery_declaration_status == "validated"
+    assert result.invariant_account.mutation_boundary_status == "proved"
+
+
+def test_structured_text_patch_refuses_ambiguous_parent_composition() -> None:
+    subsection = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="a",
+        text="(a) Old.",
+        attrs={"source_kind": "subsection"},
+    )
+    other = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="b",
+        text="(b) Other.",
+        attrs={"source_kind": "subsection"},
+    )
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        text="(a) Old. (b) Other. (a) Old. (b) Other.",
+        attrs={"source_kind": "section"},
+        children=(subsection, other),
+    )
+    state = IRNode(
+        kind=IRNodeKind.BODY,
+        label="10",
+        attrs={"title": "10"},
+        children=(section,),
+    )
+    operation = LegalOperation(
+        op_id="us-structured-parent-composition-ambiguous",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("title", "10"), ("section", "1"), ("subsection", "a"))
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Old."),
+            replacement="New.",
+        ),
+    )
+    result = apply_us_structured_operation(state, operation)
+    assert result.status is StructuredApplyStatus.REFUSED
+    assert result.finding is not None
+    assert result.finding.rule_id == (
+        "us_structured_state_parent_text_composition_unresolved"
+    )
+    assert result.state == state
+
+
 def test_structured_text_patch_applies_typed_bounded_through_selector() -> None:
     state = source_document_to_ir(_source_document()).root
     operation = LegalOperation(
@@ -784,6 +863,10 @@ def test_real_title11_1222_bounded_through_selector_applies() -> None:
     assert "unless—" not in paragraph.text
     assert not paragraph.children
     assert "of a particular claim agrees to a different treatment" in paragraph.text
+    assert "unless the holder" in section.text
+    assert "unless—" not in section.text
+    assert result.invariant_account is not None
+    assert result.invariant_account.recovery_declaration_status == "validated"
 
 
 def test_structured_renumber_and_move_emit_migration_receipts() -> None:

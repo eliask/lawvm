@@ -32,6 +32,7 @@ from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
 from lawvm.core.operation_calculus import OperationOutcome
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath, diff_ir_paths_identity_pruned
+from lawvm.core.mutation_events import DeclaredMutationAllowance
 from lawvm.core.phase_result import Finding
 from lawvm.core.tree_ops import (
     MissingPathError,
@@ -91,6 +92,15 @@ STRUCTURED_CHILD_APPEND_REJECTED_RULE_ID = "us_structured_state_child_append_rej
 STRUCTURED_PAYLOAD_PROJECTION_RULE_ID = "us_structured_state_payload_projection"
 STRUCTURED_APPLY_SEAM_REJECTED_RULE_ID = "us_structured_state_apply_seam_rejected"
 STRUCTURED_APPLY_NOOP_RULE_ID = "us_structured_state_apply_noop"
+STRUCTURED_PARENT_TEXT_COMPOSITION_RULE_ID = (
+    "us_structured_state_parent_text_composition"
+)
+STRUCTURED_PARENT_TEXT_COMPOSITION_UNRESOLVED_RULE_ID = (
+    "us_structured_state_parent_text_composition_unresolved"
+)
+STRUCTURED_PARENT_TEXT_COMPOSITION_PARTIAL_RULE_ID = (
+    "us_structured_state_parent_text_composition_partial_source"
+)
 STRUCTURED_PARITY_RULE_ID = "us_structured_state_parity"
 STRUCTURED_PARITY_BLOCKED_RULE_ID = "us_structured_state_parity_blocked"
 STRUCTURED_PARITY_PROJECTION_RULE_ID = "us_structured_state_parity_source_footing_projection"
@@ -247,6 +257,16 @@ class StructuredApplyResult:
             "observations": [_finding_to_jsonable(observation) for observation in self.observations],
             "outcome": _apply_outcome_to_jsonable(self.outcome),
         }
+
+
+@dataclass(frozen=True, slots=True)
+class _StructuredParentComposition:
+    """Typed result of synchronizing a source-owned section aggregate."""
+
+    state: IRNode
+    allowances: tuple[DeclaredMutationAllowance, ...] = ()
+    finding: StructuredFinding | None = None
+    observations: tuple[StructuredFinding, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1197,6 +1217,242 @@ def _find_all_literal(text: str, needle: str) -> tuple[int, ...]:
         start = found + len(needle)
 
 
+def _nodes_at_path(root: IRNode, path: TreePath) -> tuple[IRNode, ...]:
+    """Resolve every exact path occurrence without label broadening."""
+
+    current: tuple[IRNode, ...] = (root,)
+    for kind, label in path:
+        current = tuple(
+            child
+            for parent in current
+            for child in parent.children
+            if child.kind.value == kind and (child.label or "") == label
+        )
+        if not current:
+            break
+    return current
+
+
+def _composed_node_surface(node: IRNode) -> str:
+    """Return the parser's source-order, whitespace-normalized node surface.
+
+    Annual USC section text is a typed aggregate while child ``IRNode.text``
+    values retain their own markers.  This helper compares those two typed
+    representations; it never scans amendment prose or derives legal action.
+    """
+
+    parts = tuple(
+        candidate.text.strip()
+        for path, candidate in _subtree_nodes(node)
+        if path and candidate.text.strip()
+    )
+    return " ".join(parts)
+
+
+def _section_aggregate_path(path: Sequence[tuple[str, str]]) -> TreePath | None:
+    """Return the strict section ancestor of a body-relative operation path."""
+
+    for index, (kind, _label) in enumerate(path):
+        if kind == IRNodeKind.SECTION.value and index + 1 < len(path):
+            return tuple(path[: index + 1])
+    return None
+
+
+def _composition_section_paths(operation: LegalOperation) -> tuple[TreePath, ...]:
+    """Collect exact section ancestors affected by one typed operation."""
+
+    paths: list[TreePath] = []
+    for address in (operation.target, operation.anchor, operation.destination):
+        if address is None:
+            continue
+        section_path = _section_aggregate_path(address.path)
+        if section_path is not None and section_path not in paths:
+            paths.append(section_path)
+    return tuple(paths)
+
+
+def _parent_composition_finding(
+    section_path: TreePath,
+    reason: str,
+    *,
+    detail: Mapping[str, str],
+) -> StructuredFinding:
+    """Build the blocking residual for an unproved aggregate-text rewrite."""
+
+    return StructuredFinding(
+        rule_id=STRUCTURED_PARENT_TEXT_COMPOSITION_UNRESOLVED_RULE_ID,
+        message=(
+            f"{STRUCTURED_PARENT_TEXT_COMPOSITION_UNRESOLVED_RULE_ID}: "
+            f"{reason}"
+        ),
+        section_key=str(section_path),
+        detail=dict(detail),
+    )
+
+
+def _synchronize_parent_section_text(
+    before: IRNode,
+    candidate: IRNode,
+    operation: LegalOperation,
+) -> _StructuredParentComposition:
+    """Synchronize source-owned section aggregate text after child writes.
+
+    ``UscSection.statutory_text`` is retained on the section node in addition
+    to typed descendants.  A child operation therefore has one declared
+    target and one derived section-text projection.  The projection is
+    admitted only when the exact old composed surface occurs once in the
+    source-owned section text; ambiguity or missing composition is a blocking
+    finding, never a first-match repair.
+    """
+
+    if operation.action is not StructuralAction.TEXT_PATCH:
+        return _StructuredParentComposition(state=candidate)
+    current = candidate
+    allowances: list[DeclaredMutationAllowance] = []
+    for section_path in _composition_section_paths(operation):
+        before_nodes = _nodes_at_path(before, section_path)
+        candidate_nodes = _nodes_at_path(current, section_path)
+        if len(before_nodes) != 1 or len(candidate_nodes) != 1:
+            return _StructuredParentComposition(
+                state=before,
+                finding=_parent_composition_finding(
+                    section_path,
+                    "section aggregate path is absent or ambiguous",
+                    detail={
+                        "before_occurrences": str(len(before_nodes)),
+                        "candidate_occurrences": str(len(candidate_nodes)),
+                    },
+                ),
+            )
+        before_section = before_nodes[0]
+        candidate_section = candidate_nodes[0]
+        old_surface = _composed_node_surface(before_section)
+        new_surface = _composed_node_surface(candidate_section)
+        if old_surface == new_surface:
+            continue
+        if not old_surface:
+            return _StructuredParentComposition(
+                state=before,
+                finding=_parent_composition_finding(
+                    section_path,
+                    "old composed surface is empty",
+                    detail={"new_surface_length": str(len(new_surface))},
+                ),
+            )
+        occurrences = before_section.text.count(old_surface)
+        if occurrences == 0 and before_section.text.strip() and old_surface.startswith(
+            before_section.text.strip()
+        ):
+            return _StructuredParentComposition(
+                state=current,
+                observations=(
+                    StructuredFinding(
+                        rule_id=STRUCTURED_PARENT_TEXT_COMPOSITION_PARTIAL_RULE_ID,
+                        message=(
+                            f"{STRUCTURED_PARENT_TEXT_COMPOSITION_PARTIAL_RULE_ID}: "
+                            "section text is a typed partial source witness; "
+                            "ancestor projection is not admitted"
+                        ),
+                        section_key=str(section_path),
+                        detail={
+                            "section_text_length": str(len(before_section.text)),
+                            "composed_surface_length": str(len(old_surface)),
+                        },
+                    ),
+                ),
+            )
+        if occurrences != 1:
+            return _StructuredParentComposition(
+                state=before,
+                finding=_parent_composition_finding(
+                    section_path,
+                    "old composed surface is not unique in section text",
+                    detail={
+                        "occurrences": str(occurrences),
+                        "surface_excerpt": old_surface[:360],
+                    },
+                ),
+            )
+        composed_text = before_section.text.replace(old_surface, new_surface, 1)
+        try:
+            outcome = replace_at_witnessed(
+                current,
+                section_path,
+                _replace_text(candidate_section, composed_text),
+                op_id=operation.op_id,
+                helper="us_structured_state.apply.parent_text_composition",
+            )
+        except (MissingPathError, ValueError) as exc:
+            return _StructuredParentComposition(
+                state=before,
+                finding=_parent_composition_finding(
+                    section_path,
+                    "section aggregate rewrite could not be witnessed",
+                    detail={"error": str(exc)},
+                ),
+            )
+        current = outcome.tree
+        allowances.append(
+            DeclaredMutationAllowance(
+                kind="recovery_path",
+                paths=(section_path,),
+                rule_id=STRUCTURED_PARENT_TEXT_COMPOSITION_RULE_ID,
+                note=(
+                    "typed section aggregate projection from exact child surface; "
+                    f"old/new lengths {len(old_surface)}/{len(new_surface)}"
+                ),
+            )
+        )
+    return _StructuredParentComposition(
+        state=current,
+        allowances=tuple(allowances),
+    )
+
+
+def _structured_parent_composition_allowance_valid(
+    operation: LegalOperation,
+    allowance: DeclaredMutationAllowance,
+    before: IRNode,
+    candidate: IRNode,
+) -> bool:
+    """Validate one section aggregate allowance against exact state paths."""
+
+    if (
+        allowance.kind != "recovery_path"
+        or allowance.rule_id != STRUCTURED_PARENT_TEXT_COMPOSITION_RULE_ID
+        or len(allowance.paths) != 1
+    ):
+        return False
+    section_path = allowance.paths[0]
+    if not section_path or section_path[-1][0] != IRNodeKind.SECTION.value:
+        return False
+    candidate_addresses = tuple(
+        address
+        for address in (operation.target, operation.anchor, operation.destination)
+        if address is not None
+    )
+    if not any(
+        len(section_path) < len(address.path)
+        and tuple(address.path[: len(section_path)]) == section_path
+        for address in candidate_addresses
+    ):
+        return False
+    before_nodes = _nodes_at_path(before, section_path)
+    candidate_nodes = _nodes_at_path(candidate, section_path)
+    if len(before_nodes) != 1 or len(candidate_nodes) != 1:
+        return False
+    before_section = before_nodes[0]
+    candidate_section = candidate_nodes[0]
+    old_surface = _composed_node_surface(before_section)
+    new_surface = _composed_node_surface(candidate_section)
+    if not old_surface or old_surface == new_surface:
+        return False
+    if before_section.text.count(old_surface) != 1:
+        return False
+    expected_text = before_section.text.replace(old_surface, new_surface, 1)
+    return candidate_section.text == expected_text
+
+
 def _apply_text_patch(node: IRNode, operation: LegalOperation) -> IRNode:
     patch = operation.text_patch
     if patch is None:
@@ -1877,14 +2133,21 @@ def _structured_materializer(
             findings=findings,
             applied=False,
         )
+    composed = _synchronize_parent_section_text(state, direct.state, operation)
+    if composed.finding is not None:
+        return MaterializeResult(
+            new_state=state,
+            findings=(*findings, composed.finding),
+            applied=False,
+        )
     changed = tuple(
         path
-        for path in _changed_paths(state, direct.state)
+        for path in _changed_paths(state, composed.state)
     )
     if not changed:
         return MaterializeResult(
             new_state=state,
-            findings=findings,
+            findings=(*findings, *composed.observations),
             applied=False,
             no_op=NoOpRecord(
                 rule_id=STRUCTURED_APPLY_NOOP_RULE_ID,
@@ -1892,9 +2155,10 @@ def _structured_materializer(
             ),
         )
     return MaterializeResult(
-        new_state=direct.state,
-        findings=findings,
+        new_state=composed.state,
+        findings=(*findings, *composed.observations),
         applied=True,
+        declared_recovery_allowances=composed.allowances,
     )
 
 
@@ -1934,6 +2198,7 @@ def _structured_apply_profile() -> ApplyProfile[IRNode]:
         jurisdiction="us_federal",
         materializer=_structured_materializer,
         boundary_mode="block",
+        recovery_allowance_validator=_structured_parent_composition_allowance_valid,
         renumber_migration_rule_ids=(STRUCTURED_MIGRATION_RULE_ID,),
         receipt_helper_prefix="us_structured_state.apply",
         receipt_landed_path_resolver=_structured_receipt_landed_path,

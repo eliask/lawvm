@@ -2244,6 +2244,20 @@ _US_RULE_SPECS: Dict[str, str] = {
         "or SECTION payload for INSERT or REPLACE only when the source kind exactly "
         "matches the named destination kind; multi-child carriers remain refused."
     ),
+    "us_structured_state_parent_text_composition": (
+        "A child TEXT_PATCH may project its exact normalized descendant surface into "
+        "the source-owned section aggregate only through a validated recovery path "
+        "whose old surface occurs uniquely."
+    ),
+    "us_structured_state_parent_text_composition_unresolved": (
+        "An absent, ambiguous, or unwitnessed section aggregate composition remains "
+        "a typed structured refusal instead of selecting a first matching parent "
+        "surface."
+    ),
+    "us_structured_state_parent_text_composition_partial_source": (
+        "A section whose text is only a typed partial source witness emits a visible "
+        "non-authorizing observation and does not invent an aggregate projection."
+    ),
     "us_structured_state_apply_seam_rejected": (
         "A structured candidate rejected by the universal apply seam remains a "
         "typed refusal with its invariant rejection codes instead of being returned "
