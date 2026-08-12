@@ -645,6 +645,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_diff_pdf_xml_corrigenda_fail_loud.py",
         "test_fi_guard_liveness.py",
         "test_fi_apply_guard_envelope.py",
+        "test_fi_apply_guard_mutation_witness.py",
+        "test_fi_apply_guard_mutation_runner.py",
         "test_filter_conservation_ratchet.py",
         "test_scope_source_ratchet.py",
         "test_fi_post_process_repeal_consolidation.py",
@@ -2050,6 +2052,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/fi_semantic_mutation_runner.py": ("core_surface_semantic",),
     "scripts/fi_apply_sibling_mutation_runner.py": ("core_tree_apply",),
     "scripts/fi_receipt_coverage_mutation_runner.py": ("core_tree_apply",),
+    "scripts/fi_apply_guard_mutation_runner.py": ("finland_replay_rules",),
     "scripts/fi_precedence_mutation_runner.py": ("core_replay_timeline",),
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
     "tests/data/fail_loud_ratchet_baseline.json": ("core_discipline_gates",),
@@ -2589,6 +2592,7 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/fi_semantic_mutation_matrix_v1.json": ("core_surface_semantic",),
     "tests/data/fi_f1_whole_section_mutation_matrix_v1.json": ("core_surface_semantic",),
     "tests/data/fi_apply_guard_envelopes_v1.json": ("finland_replay_rules",),
+    "tests/data/fi_apply_guard_mutation_run_v1.json": ("finland_replay_rules",),
     # FI↔SV bench-corpus curation is a source census input and a bench input;
     # keep both bounded owners explicit when the generator changes.
     "scripts/curate_sv_bench_corpus.py": (
