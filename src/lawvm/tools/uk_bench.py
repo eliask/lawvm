@@ -3055,6 +3055,7 @@ def _score_statute(
                         )
                     )
                 _mark_phase("commencement")
+            # lawvm-failloud: typed commencement_error remains on the bench result.
             except Exception as comm_exc:
                 print(
                     f"  COMMENCEMENT ERROR {sid}: {type(comm_exc).__name__}: {comm_exc}",
@@ -3228,6 +3229,7 @@ def _score_statute(
             phase_timings=dict(phase_timings),
         )
 
+    # lawvm-failloud: typed _BenchResult exception observations preserve the failure.
     except Exception as exc:
         bench_exception_observations: tuple[dict[str, Any], ...] = ()
         if not source_parse_observations:
@@ -3338,6 +3340,7 @@ def _score_statute_worker(entry: dict[str, Any]) -> _BenchResult:
     row_t0 = time.perf_counter()
     try:
         archive = open_farchive_immutable(Path(_WORKER_DB_PATH))
+    # lawvm-failloud: typed worker archive-open result preserves the failure.
     except Exception as exc:
         result = _bench_exception_result(
             entry,
@@ -3367,6 +3370,7 @@ def _score_statute_worker(entry: dict[str, Any]) -> _BenchResult:
             record_replay_subphases=_WORKER_RECORD_REPLAY_SUBPHASES,
             require_effect_accounting=_WORKER_REQUIRE_EFFECT_ACCOUNTING,
         )
+    # lawvm-failloud: typed worker score result preserves the failure.
     except Exception as exc:
         result = _bench_exception_result(
             entry,
@@ -3949,6 +3953,7 @@ def _run_bench_parallel_entries(
                 )
             try:
                 future_to_entry[pool.submit(_score_statute_worker, entry)] = entry
+            # lawvm-failloud: typed submit result preserves the worker failure.
             except Exception as exc:
                 return _bench_exception_result(
                     entry,
@@ -3978,6 +3983,7 @@ def _run_bench_parallel_entries(
             entry = future_to_entry.pop(future)
             try:
                 r = future.result()
+            # lawvm-failloud: typed future result preserves the worker failure.
             except Exception as exc:
                 r = _bench_exception_result(
                     entry,
@@ -4084,6 +4090,7 @@ def _run_bench(
                 record_replay_subphases=record_replay_subphases,
                 require_effect_accounting=require_effect_accounting,
             )
+        # lawvm-failloud: typed sequential result preserves the worker failure.
         except Exception as exc:
             r = _bench_exception_result(
                 entry,
