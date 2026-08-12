@@ -5636,6 +5636,69 @@ def test_end_punct_strike_insert_with_quoted_anchor_and_word_insert():
     assert str(op.target) == "title:11/section:364/subsection:b/paragraph:2"
 
 
+@pytest.mark.parametrize("surface", ("at the end the period", "the period at the ending"))
+def test_end_punct_strike_insert_accepts_source_order_variants(surface: str):
+    """PL 117-263-style terminal punctuation order stays one typed patch."""
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s364">Section 364 of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        f"{surface} and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>; and</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body)))
+    assert instr.action == "strike_insert_end_punct"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    patch = _patch(instr)
+    assert patch.selector.match_text == "."
+    assert patch.selector.occurrence == -1
+    assert patch.replacement == "; and"
+
+
+def test_end_punct_strike_insert_accepts_hyphenated_semicolon_word():
+    """The source spelling ``a semi-colon`` maps to the typed ``;`` operand."""
+
+    body = (
+        '<section identifier="/us/pl/115/141/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s364">Section 364 of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the period and '
+        '<amendingAction type="insert">inserting</amendingAction> a semi-colon;'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body)))
+    assert instr.action == "strike_insert_end_punct"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    patch = _patch(instr)
+    assert patch.selector.match_text == "."
+    assert patch.replacement == ";"
+
+
+def test_end_punct_strike_insert_rejects_unmapped_dash_word():
+    """An unsupported punctuation word remains the generic typed residual."""
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s364">Section 364 of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the period and '
+        '<amendingAction type="insert">inserting</amendingAction> an em dash;'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(_synthetic_plaw(body)).instructions[0]
+    assert instr.action == "strike_insert"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID
+
+
 def test_end_punct_strike_insert_post_position_word_lowers_and_replays():
     # PL 116-283 §347(a)(4)(B): the source puts the positional scope first and
     # describes the quoted terminal conjunction before the insertion clause:

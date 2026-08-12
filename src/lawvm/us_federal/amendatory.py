@@ -3875,6 +3875,8 @@ def _join_insert_after(anchor: str, insert: str) -> str:
 
 _PUNCTUATION_WORD_MAP: dict[str, str] = {
     "semicolon": ";",
+    "semi-colon": ";",
+    "semi colon": ";",
     "comma": ",",
     "period": ".",
     "colon": ":",
@@ -5498,8 +5500,9 @@ _FUTURE_EFFECTIVE_RE = compile_classifier_regex(
 # paragraph (2) and inserting a period; and".
 _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     r"(?:"
-    r"striking\s+(?:the\s+)?(?P<struck_punct>period|semicolon|comma|colon)"
-    r"(?:\s+at\s+the\s+end)?"
+    r"striking\s+(?:at\s+the\s+end(?:ing)?\s+)?"
+    r"(?:the\s+)?(?P<struck_punct>period|semicolon|comma|colon)"
+    r"(?:\s+at\s+the\s+end(?:ing)?)?"
     r"(?:\s+of\s+(?:such\s+)?(?P<punct_subunit_kind>section|subsection|paragraph|subparagraph|clause|subclause)"
     r"\s+\((?P<punct_subunit_label>[0-9A-Za-z]+)\)(?P<punct_subunit_extra>(?:\([0-9A-Za-z]+\))*))?"
     # A bare colon may sit directly after ``inserting`` (``inserting: “…”``),
@@ -5507,7 +5510,7 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     # same typed terminal-punctuation proof for the quoted replacement.
     r"(?:,\s+as\s+so\s+redesignated)?\s*,?\s+and\s+inserting"
     r"(?:[ \t]{0,3}:[ \t]*|[ \t]+)"
-    r"(?:the\s+following:\s*)?(?:[\"“”'](?P<quoted_ins>[^\"“”']{0,1500})[\"“”']|(?P<word_ins>a\s+(?:semicolon|comma|period)))"
+    r"(?:the\s+following:\s*)?(?:[\"“”'](?P<quoted_ins>[^\"“”']{0,1500})[\"“”']|(?P<word_ins>a\s+(?:semi[- ]?colon|comma|period)))"
     # Pattern B: the struck anchor is a QUOTED literal (e.g. ``"; and"``), not a
     # named punctuation word. We capture parallel groups ``punct_subunit_kind_b``
     # / ``_label_b`` / ``_extra_b`` (Python's re forbids redefining a group name
@@ -5517,11 +5520,11 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     r"|striking\s+[\"“”'](?P<quoted_old_end>[^\"“”']{0,300})[\"“”']\s+at\s+the\s+end"
     r"(?:\s+of\s+(?:such\s+)?(?P<punct_subunit_kind_b>section|subsection|paragraph|subparagraph|clause|subclause)"
     r"\s+\((?P<punct_subunit_label_b>[0-9A-Za-z]+)\)(?P<punct_subunit_extra_b>(?:\([0-9A-Za-z]+\))*))?"
-    r"[^\"“”']{0,400}?and\s+inserting\s+(?:[\"“”'](?P<quoted_new_end>[^\"“”']{0,1500})[\"“”']|(?P<word_ins_end>a\s+(?:semicolon|comma|period)))"
+    r"[^\"“”']{0,400}?and\s+inserting\s+(?:[\"“”'](?P<quoted_new_end>[^\"“”']{0,1500})[\"“”']|(?P<word_ins_end>a\s+(?:semi[- ]?colon|comma|period)))"
     # Variant B2: the old quoted punctuation is implicitly terminal because
     # the inserted punctuation is explicitly described as "at the end".
     r"|striking\s+[\"“”'](?P<quoted_old_post_end>[^\"“”']{0,300})[\"“”']\s+and\s+"
-    r"inserting\s+(?P<word_ins_post_end>a\s+(?:semicolon|comma|period))\s+at\s+the\s+end"
+    r"inserting\s+(?P<word_ins_post_end>a\s+(?:semi[- ]?colon|comma|period))\s+at\s+the\s+end"
     # Variant C: a named punctuation anchor is applied to a list of structural
     # siblings: ``striking the semicolon at the end of paragraphs (1), (2), and
     # (3) ... and inserting a period``. The lowerer emits one patch per named
@@ -5529,7 +5532,7 @@ _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     rf"|striking\s+(?:the\s+)?(?P<struck_punct_list>period|semicolon|comma)\s+at\s+the\s+end\s+of\s+"
     rf"(?P<punct_list_kind>section|subsection|paragraph|subparagraph|clause|subclause|item)s\s+(?P<punct_list_labels>{_LABEL_LIST})"
     r"(?:,\s+as\s+so\s+redesignated)?\s*,?\s+and\s+inserting\s+"
-    r"(?P<word_ins_list>a\s+(?:semicolon|comma|period))"
+    r"(?P<word_ins_list>a\s+(?:semi[- ]?colon|comma|period))"
     r")"
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
@@ -5717,7 +5720,7 @@ _PUNCT_WORD_RE = re.compile(
     r"\s+place(?:\s+where)?\s+(?:it|they)\s+(?:appears?|occurs?)(?:\s*,)?"
     r"|\s*,?\s+(?:each|both)\s+places?\s+(?:where\s+)?(?:it|they|such\s+term)\s+(?:appears?|occurs?)(?:\s*,)?"
     r")?"
-    r"\s+and\s+inserting\s+(?:a\s+)?(?P<ins_word>semicolon|comma|period)\b"
+    r"\s+and\s+inserting\s+(?:a\s+)?(?P<ins_word>semi[- ]?colon|comma|period)\b"
     + _STRUCTURAL_ACTION_TRAIL,
     re.IGNORECASE,
 )

@@ -1764,6 +1764,24 @@ re-scanned, and cannot authorize target selection or replay.  The archive
 PLAW-116publ283 §1811(d)(4)(D)(iii)(II) nested-scope fixture covers the positive
 leaf and the top-level no-witness negative.
 
+## F101 — terminal strike-insert order and punctuation-word variants lower — RESOLVED (lowering)
+
+The archive-backed lowering census contains terminal edits written as `striking
+at the end the period`, `striking the period at the ending`, and `inserting a
+semi-colon` (PL 117-263 and PL 115-141 witnesses).  These are the same typed
+last-occurrence punctuation boundary as the established `period at the end`
+family; the source-order and `semi-colon` spellings previously fell into the
+generic `us_amendatory_strike_insert_missing_operands` residual.
+
+The existing terminal-punctuation recognizer now admits only those bounded
+lexical variants, maps `semi-colon`/`semi colon` through the shared typed
+punctuation table, and emits the existing `us_amend_strike_insert_end_punctuation`
+TEXT_PATCH.  The selector remains the target's last typed punctuation occurrence;
+no section-wide fallback or raw-text authorization is added.  Synthetic
+production-path positives cover both order forms and the hyphenated spelling;
+an `em dash` negative remains the generic missing-operands finding.  No corpus
+accuracy headline is claimed without a canonical archive rerun.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the
