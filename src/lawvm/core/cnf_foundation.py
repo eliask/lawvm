@@ -2190,10 +2190,11 @@ class CNFOneSidedDiagnostic:
             raise CNFOneSidedDiagnosticError(
                 "diagnostic.status must be CNFOneSidedDiagnosticStatus"
             )
-        if type(self.check_status) is not str or not self.check_status.strip():
-            raise CNFOneSidedDiagnosticError(
-                "diagnostic.check_status must be non-empty text"
-            )
+        object.__setattr__(
+            self,
+            "check_status",
+            _closed_value(self.check_status, CNFCheckStatus, "diagnostic.check_status"),
+        )
         for field_name in (
             "selected_state_root",
             "projection_selected_state_root",
@@ -2219,6 +2220,23 @@ class CNFOneSidedDiagnostic:
             raise CNFOneSidedDiagnosticError(
                 "diagnostic.population must be exactly CNFOneSidedPopulationAccount"
             )
+        disposition_total = sum(
+            (
+                self.population.retained_units,
+                self.population.normalized_units,
+                self.population.structurally_collapsed_units,
+                self.population.explicitly_elided_units,
+                self.population.blocked_units,
+            )
+        )
+        if self.population.input_units != disposition_total:
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.population dispositions must total input_units"
+            )
+        if self.population.output_units > self.population.input_units:
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.population.output_units cannot exceed input_units"
+            )
         for field_name in ("issue_codes", "residual_codes", "residual_ids"):
             codes = tuple(getattr(self, field_name))
             if any(type(code) is not str or not code.strip() for code in codes):
@@ -2237,6 +2255,29 @@ class CNFOneSidedDiagnostic:
         if self.authority != "diagnostic_only":
             raise CNFOneSidedDiagnosticError(
                 "diagnostic.authority must be diagnostic_only"
+            )
+        if self.status is CNFOneSidedDiagnosticStatus.COMPLETE and (
+            self.check_status != CNFCheckStatus.VALID.value
+            or self.issue_codes
+            or self.residual_ids
+            or self.population.blocked_units
+        ):
+            raise CNFOneSidedDiagnosticError(
+                "complete diagnostic must have a valid, residual-free population"
+            )
+        if self.status is CNFOneSidedDiagnosticStatus.BLOCKED and (
+            self.check_status != CNFCheckStatus.VALID_BLOCKED.value
+            or not self.residual_ids
+            or not self.population.blocked_units
+        ):
+            raise CNFOneSidedDiagnosticError(
+                "blocked diagnostic must retain a valid_blocked residual population"
+            )
+        if self.status is CNFOneSidedDiagnosticStatus.MISMATCH and (
+            self.check_status != CNFCheckStatus.INVALID.value or not self.issue_codes
+        ):
+            raise CNFOneSidedDiagnosticError(
+                "mismatch diagnostic must retain invalid checker issues"
             )
         object.__setattr__(
             self,
