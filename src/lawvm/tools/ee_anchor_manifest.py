@@ -2,7 +2,7 @@
 the touch-relation attribution engine (#183/#205).
 
 This is the Estonia analogue of :mod:`lawvm.tools.fi_anchor_manifest`, extending
-the drift-robust #183 metric (``notes_internal/FABLE_CORRECTNESS_METRIC.md`` §3 /
+the drift-robust #183 metric ( §3 /
 §5.4) from Finland to a second jurisdiction. It is ADDITIVE: it never mutates the
 EE corpus, replay, or the existing ``ee-bench`` scoring; the default EE bench
 stays byte-identical.
@@ -228,6 +228,41 @@ class Anchor:
         }
 
 
+class EEAnchorProjectionError(RuntimeError):
+    """Typed per-section projection failure for an EE anchor."""
+
+    def __init__(self, section_key: str, cause: Exception) -> None:
+        self.section_key = section_key
+        self.cause = cause
+        super().__init__(
+            f"section {section_key}: {type(cause).__name__}: {cause}"
+        )
+
+
+def _record_anchor_manifest_failure(existing: str, exc: Exception) -> str:
+    """Append a bounded anchor failure witness to its manifest reason."""
+    detail = f"{type(exc).__name__}: {exc}"[:400]
+    return (existing + f"; error:{detail}").strip("; ")
+
+
+def _record_anchor_observation_failure(
+    ref: EEAnchorRef, exc: Exception
+) -> AnchorObservation:
+    """Build the typed observation emitted when EE replay cannot be scored."""
+    return AnchorObservation(
+        version_tag=ref.akt_viide,
+        amendment_id=ref.akt_viide,
+        as_of=ref.as_of,
+        struct_sim=-1.0,
+        n_sections=0,
+        n_penalized=0,
+        penalized_keys=frozenset(),
+        replay_text={},
+        oracle_suspect=None,
+        status=f"ERROR:{type(exc).__name__}: {exc}"[:400],
+    )
+
+
 @dataclass(frozen=True)
 class StatuteManifest:
     grupi_id: str
@@ -287,7 +322,7 @@ def build_statute_manifest(grupi_id: str, *, archive: Any) -> StatuteManifest:
                 cnf_hash = _cnf_hash_of_map(cnf_map)
                 n_sections = len(cnf_map)
         except Exception as exc:  # noqa: BLE001 — a bad anchor must not sink the manifest
-            reason = (reason + f"; error:{exc}").strip("; ")
+            reason = _record_anchor_manifest_failure(reason, exc)
         anchors.append(
             Anchor(
                 grupi_id=grupi_id,
@@ -347,8 +382,8 @@ def _replay_section_structure(body: Any) -> dict[str, str]:
     for key, node in extract_ir_sections(body).items():
         try:
             out[str(key)] = _ir_structure_signature(node)
-        except Exception:  # noqa: BLE001
-            out[str(key)] = ""
+        except Exception as exc:  # noqa: BLE001
+            raise EEAnchorProjectionError(str(key), exc) from exc
     return out
 
 
@@ -395,18 +430,7 @@ def score_anchor(
             oracle_id=ref.akt_viide,
         )
     except Exception as exc:  # noqa: BLE001
-        return AnchorObservation(
-            version_tag=ref.akt_viide,
-            amendment_id=ref.akt_viide,
-            as_of=ref.as_of,
-            struct_sim=-1.0,
-            n_sections=0,
-            n_penalized=0,
-            penalized_keys=frozenset(),
-            replay_text={},
-            oracle_suspect=None,
-            status=f"ERROR:{exc}",
-        )
+        return _record_anchor_observation_failure(ref, exc)
 
     r_secs = _get_sections(r.replayed.body) if r.replayed else {}
     o_secs = _get_sections(r.oracle.body) if r.oracle else {}
@@ -443,6 +467,13 @@ def score_anchor(
     adj = r.source_adjudication
     oracle_suspect = (adj.oracle_suspect or None) if adj is not None else None
 
+    try:
+        replay_structure = _replay_section_structure(
+            r.replayed.body if r.replayed else None
+        )
+    except EEAnchorProjectionError as exc:
+        return _record_anchor_observation_failure(ref, exc)
+
     return AnchorObservation(
         version_tag=ref.akt_viide,
         amendment_id=ref.akt_viide,
@@ -454,7 +485,7 @@ def score_anchor(
         replay_text=dict(r_secs),
         oracle_suspect=oracle_suspect,
         status="OK",
-        replay_structure=_replay_section_structure(r.replayed.body if r.replayed else None),
+        replay_structure=replay_structure,
         # EE section comparison is byte-exact (no structure-only sub-verdict), so we
         # do not populate ``structural_only_penalized_keys`` — every EE penalized key
         # is a wording-level divergence, and the wording-level touch relation governs.
