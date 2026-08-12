@@ -64,6 +64,28 @@ def _load_baseline() -> dict[str, Any]:
 
 
 class TestFailLoudRatchet:
+    def test_repository_observation_scope_is_explicit_and_non_authorizing(self) -> None:
+        files = _INV.iter_scanned_files(_REPO_ROOT, scope="all")
+        assert "src/lawvm/tools/accepted_unit_audit.py" in files
+        assert files
+        assert all("/tests/" not in f"/{path}" for path in files)
+        state = _INV.scan_fail_loud_ratchet(_REPO_ROOT, scope="all")
+        assert state["scope"] == "all"
+        assert state["scanned_file_count"] == len(files)
+
+    def test_repository_scope_cannot_rewrite_scoped_baseline(self) -> None:
+        with pytest.raises(SystemExit) as excinfo:
+            _INV.main(
+                [
+                    "--ratchet",
+                    "failloud",
+                    "--scope",
+                    "all",
+                    "--update-baseline",
+                ]
+            )
+        assert excinfo.value.code == 2
+
     def test_no_new_silent_broad_except(self) -> None:
         baseline = _load_baseline()
         state = _INV.scan_fail_loud_ratchet(_REPO_ROOT)
