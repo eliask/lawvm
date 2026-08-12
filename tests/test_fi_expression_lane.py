@@ -770,7 +770,6 @@ def test_expression_payload_projects_one_positional_subsection_onto_fi_target() 
     )
     payload = model.lookup_payload_ir("section", "1").payload_ir
     assert payload is not None
-
     projection = model.project_expression_payload_operation_structure(
         "section", "1", None, None, "2", payload
     )
@@ -787,6 +786,49 @@ def test_expression_payload_projects_one_positional_subsection_onto_fi_target() 
     )
     assert subsection.label == "2"
     assert "SV two." in irnode_to_text(subsection)
+
+
+def test_expression_payload_projects_one_positional_content_slot_onto_fi_target() -> None:
+    """A positional subsection carrying direct content keeps FI identity."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    fi = """
+    <akomaNtoso><act>
+      <preamble><formula name="enactingClause"><p>Muutetaan 1 §:n 2 momentti seuraavasti:</p></formula></preamble>
+      <body><section><num>1 §</num><hcontainer name="omission"/>
+        <subsection><content><p>2. FI direct content.</p></content></subsection>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode()
+    sv = """
+    <akomaNtoso><act>
+      <preamble><formula name="enactingClause"><p>1 § ändras som följer:</p></formula></preamble>
+      <body><section><num>1 §</num><hcontainer name="omission"/>
+        <subsection><content><p>2. SV direct content.</p></content></subsection>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode()
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2099/438",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    payload = model.lookup_payload_ir("section", "1").payload_ir
+    assert payload is not None
+    projection = model.project_expression_payload_operation_structure(
+        "section", "1", None, None, "2", payload
+    )
+
+    assert projection.status == "proved"
+    assert projection.projection_rule_id == EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID
+    assert projection.payload_ir is not None
+    assert "SV direct content." in irnode_to_text(projection.payload_ir)
+    assert "FI direct content." not in irnode_to_text(projection.payload_ir)
 
 
 def test_real_2019_437_projects_positional_swedish_subsection_onto_fi_target() -> None:
@@ -841,6 +883,45 @@ def test_real_2019_437_projects_positional_swedish_subsection_onto_fi_target() -
         assert subsection.label == "2"
         assert "sex månader" in irnode_to_text(subsection)
         assert "Työnantajan" not in irnode_to_text(projection.payload_ir)
+    finally:
+        store.close()
+
+
+def test_real_1993_530_projects_positional_swedish_slots_with_lettered_items() -> None:
+    """The FI slot projection also accepts an exact lettered item run."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "1993/530")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1993/530 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="1993/530",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        payload = model.lookup_payload_ir(
+            "section", "273", target_chapter="17"
+        ).payload_ir
+        assert payload is not None
+        projection = model.project_expression_payload_operation_structure(
+            "section", "273", "17", None, "1", payload
+        )
+        assert projection.status == "proved"
+        assert projection.payload_ir is not None
+        assert "Bilregistercentralens" in irnode_to_text(projection.payload_ir)
+        assert "Autorekisterikeskuksen" not in irnode_to_text(projection.payload_ir)
     finally:
         store.close()
 

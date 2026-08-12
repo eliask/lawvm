@@ -3580,8 +3580,10 @@ class AmendmentSourceModel:
         if (
             len(operation_subsections) != 1
             or len(payload_subsections) != 1
-            or operation_subsections[0].attrs.get("lawvm_source_positional_label")
-            != operation_subsections[0].label
+            # This marker is the source-order witness for an unlabelled slot,
+            # not the subsection's legal label.  It may therefore differ from
+            # the FI subsection label (for example source slot 1 -> FI 2 mom.).
+            or not operation_subsections[0].attrs.get("lawvm_source_positional_label")
             or not payload_subsections[0].attrs.get(
                 EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR
             )
@@ -3643,7 +3645,26 @@ class AmendmentSourceModel:
         payload_intros = tuple(
             child for child in payload_children if child.kind is IRNodeKind.INTRO
         )
-        if (
+        direct_content_shape = (
+            not operation_intros
+            and not payload_intros
+            and len(operation_children) == len(payload_children) == 1
+            and operation_children[0].kind is IRNodeKind.CONTENT
+            and payload_children[0].kind is IRNodeKind.CONTENT
+        )
+        if direct_content_shape:
+            projected_subsection_children = [
+                IRNode(
+                    kind=IRNodeKind.CONTENT,
+                    label=operation_children[0].label,
+                    text=payload_children[0].text,
+                    attrs=_expression_payload_projection_attrs(
+                        payload_children[0].attrs
+                    ),
+                    children=payload_children[0].children,
+                )
+            ]
+        elif (
             len(operation_intros) != 1
             or len(payload_intros) != 1
             or len(operation_paragraphs) != len(payload_paragraphs)
@@ -3653,84 +3674,90 @@ class AmendmentSourceModel:
                 "unresolved",
                 residual="unlabelled subsection requires one intro and aligned item paragraphs",
             )
-
-        operation_labels = tuple(str(child.label or "") for child in operation_paragraphs)
-        payload_labels = tuple(str(child.label or "") for child in payload_paragraphs)
-        if operation_labels != payload_labels or any(
-            not label.isdigit() for label in operation_labels
-        ):
-            return result(
-                "unresolved",
-                residual="unlabelled subsection item labels are not aligned",
-            )
-
-        projected_paragraphs: dict[str, IRNode] = {}
-        for operation_paragraph, payload_paragraph in zip(
-            operation_paragraphs,
-            payload_paragraphs,
-            strict=True,
-        ):
-            operation_nums = tuple(
-                child for child in operation_paragraph.children if child.kind is IRNodeKind.NUM
-            )
-            payload_contents = tuple(
-                child
-                for child in payload_paragraph.children
-                if child.kind is IRNodeKind.CONTENT
-            )
-            if (
-                len(operation_nums) != 1
-                or len(payload_contents) != 1
-                or any(
-                    child.kind not in {IRNodeKind.NUM, IRNodeKind.CONTENT}
-                    for child in operation_paragraph.children
-                )
-                or any(
-                    child.kind not in {IRNodeKind.NUM, IRNodeKind.CONTENT}
-                    for child in payload_paragraph.children
-                )
+        else:
+            operation_labels = tuple(str(child.label or "") for child in operation_paragraphs)
+            payload_labels = tuple(str(child.label or "") for child in payload_paragraphs)
+            if operation_labels != payload_labels or any(
+                not label.isdigit() and re.fullmatch(r"[a-z]", label, re.I) is None
+                for label in operation_labels
             ):
                 return result(
                     "unresolved",
-                    residual="unlabelled subsection items are not typed NUM/CONTENT pairs",
+                    residual="unlabelled subsection item labels are not aligned",
                 )
-            projected_paragraphs[str(operation_paragraph.label or "")] = IRNode(
-                kind=IRNodeKind.PARAGRAPH,
-                label=operation_paragraph.label,
-                text=operation_paragraph.text,
-                attrs=_expression_payload_projection_attrs(operation_paragraph.attrs),
-                children=(operation_nums[0], payload_contents[0]),
-            )
-
-        projected_subsection_children: list[IRNode] = []
-        for operation_child, payload_child in zip(
-            operation_children,
-            payload_children,
-            strict=True,
-        ):
-            if operation_child.kind is IRNodeKind.INTRO:
-                projected_subsection_children.append(
-                    IRNode(
-                        kind=IRNodeKind.INTRO,
-                        text=payload_child.text,
-                        attrs=_expression_payload_projection_attrs(payload_child.attrs),
-                        children=payload_child.children,
+            projected_paragraphs: dict[str, IRNode] = {}
+            for operation_paragraph, payload_paragraph in zip(
+                operation_paragraphs,
+                payload_paragraphs,
+                strict=True,
+            ):
+                operation_nums = tuple(
+                    child
+                    for child in operation_paragraph.children
+                    if child.kind is IRNodeKind.NUM
+                )
+                payload_contents = tuple(
+                    child
+                    for child in payload_paragraph.children
+                    if child.kind is IRNodeKind.CONTENT
+                )
+                if (
+                    len(operation_nums) != 1
+                    or len(payload_contents) != 1
+                    or any(
+                        child.kind not in {IRNodeKind.NUM, IRNodeKind.CONTENT}
+                        for child in operation_paragraph.children
                     )
-                )
-            elif operation_child.kind is IRNodeKind.PARAGRAPH:
-                projected_subsection_children.append(
-                    projected_paragraphs[str(operation_child.label or "")]
-                )
-            elif operation_child.kind is IRNodeKind.OMISSION:
-                projected_subsection_children.append(operation_child)
-            else:
-                return result(
-                    "unresolved",
-                    residual=(
-                        "unlabelled subsection contains unsupported child "
-                        f"{operation_child.kind.value}"
+                    or any(
+                        child.kind not in {IRNodeKind.NUM, IRNodeKind.CONTENT}
+                        for child in payload_paragraph.children
+                    )
+                ):
+                    return result(
+                        "unresolved",
+                        residual="unlabelled subsection items are not typed NUM/CONTENT pairs",
+                    )
+                projected_paragraphs[str(operation_paragraph.label or "")] = IRNode(
+                    kind=IRNodeKind.PARAGRAPH,
+                    label=operation_paragraph.label,
+                    text=operation_paragraph.text,
+                    attrs=_expression_payload_projection_attrs(
+                        operation_paragraph.attrs
                     ),
+                    children=(operation_nums[0], payload_contents[0]),
                 )
+
+            projected_subsection_children = []
+            for operation_child, payload_child in zip(
+                operation_children,
+                payload_children,
+                strict=True,
+            ):
+                if operation_child.kind is IRNodeKind.INTRO:
+                    projected_subsection_children.append(
+                        IRNode(
+                            kind=IRNodeKind.INTRO,
+                            text=payload_child.text,
+                            attrs=_expression_payload_projection_attrs(
+                                payload_child.attrs
+                            ),
+                            children=payload_child.children,
+                        )
+                    )
+                elif operation_child.kind is IRNodeKind.PARAGRAPH:
+                    projected_subsection_children.append(
+                        projected_paragraphs[str(operation_child.label or "")]
+                    )
+                elif operation_child.kind is IRNodeKind.OMISSION:
+                    projected_subsection_children.append(operation_child)
+                else:
+                    return result(
+                        "unresolved",
+                        residual=(
+                            "unlabelled subsection contains unsupported child "
+                            f"{operation_child.kind.value}"
+                        ),
+                    )
 
         projected_subsection = IRNode(
             kind=IRNodeKind.SUBSECTION,
@@ -4432,9 +4459,6 @@ class AmendmentSourceModel:
                 return True
             return any(carries_nested_split_witness(child) for child in node.children)
 
-        if not carries_nested_split_witness(payload_ir):
-            return result("not_applicable")
-
         operation_subsections = tuple(
             child
             for child in operation_ir.children
@@ -4445,6 +4469,9 @@ class AmendmentSourceModel:
             for child in payload_ir.children
             if child.kind is IRNodeKind.SUBSECTION
         )
+        if not carries_nested_split_witness(payload_ir):
+            return result("not_applicable")
+
         if not operation_subsections or not payload_subsections:
             return result(
                 "unresolved",
