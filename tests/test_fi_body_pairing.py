@@ -147,6 +147,32 @@ class TestBuildObservedBodyInventory:
         assert wrapper is not None
         assert [child.tag.rsplit("}", 1)[-1] for child in wrapper] == ["section", "subsection", "section"]
 
+    def test_non_section_source_text_can_be_structurally_omitted(self) -> None:
+        xml = _make_amendment_xml(
+            """
+      <part>
+        <num>V osa</num>
+        <chapter>
+          <num>2 luku</num>
+          <section><num>5 §</num><content><p>Section payload.</p></content></section>
+        </chapter>
+      </part>"""
+        )
+
+        full = build_observed_body_inventory(xml)
+        structural = build_observed_body_inventory(
+            xml,
+            include_non_section_source_text=False,
+        )
+
+        full_by_kind = {unit.kind: unit.source_text for unit in full}
+        structural_by_kind = {unit.kind: unit.source_text for unit in structural}
+        assert full_by_kind[IRNodeKind.PART.value]
+        assert full_by_kind[IRNodeKind.CHAPTER.value]
+        assert structural_by_kind[IRNodeKind.PART.value] == ""
+        assert structural_by_kind[IRNodeKind.CHAPTER.value] == ""
+        assert structural_by_kind[IRNodeKind.SECTION.value] == full_by_kind[IRNodeKind.SECTION.value]
+
     def test_nested_subsections_use_no_orphan_clone_path(self, monkeypatch) -> None:
         """A normal section body must not pay for the orphan-only deep copy."""
         xml = _make_amendment_xml(

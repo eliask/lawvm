@@ -244,13 +244,19 @@ def _body_with_orphan_subsections_attached(body: etree._Element) -> etree._Eleme
 
 def build_observed_body_inventory(
     muutos_tree: etree._Element,
+    *,
+    include_non_section_source_text: bool = True,
 ) -> List[ObservedBodyUnit]:
     """Extract all operative body units from amendment XML.
 
     Enumerates all sections and chapters in the amendment body,
     producing a typed inventory.  Similar to extract_body_coverage
     but producing ObservedBodyUnit objects with explicit chapter
-    context.
+    context.  Section text is always retained because the source-model
+    section-text witness owns fixed-term payload checks.  Callers that only
+    need structural labels may set ``include_non_section_source_text=False``
+    to avoid materializing the full descendant text of part/chapter units;
+    the default keeps the public inventory payload unchanged.
     """
     body = muutos_tree if _localname(muutos_tree) == "body" else muutos_tree.find(".//{*}body")
     if body is None:
@@ -287,7 +293,11 @@ def build_observed_body_inventory(
                 chapter_label=chapter_label,
                 part_label=part_label,
                 source_tag=_localname(xml_element),
-                source_text=_direct_text(xml_element),
+                source_text=(
+                    _direct_text(xml_element)
+                    if include_non_section_source_text or kind == "section"
+                    else ""
+                ),
             )
         )
 
