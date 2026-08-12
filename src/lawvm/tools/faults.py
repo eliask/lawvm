@@ -636,6 +636,7 @@ def _cmd_export(args: argparse.Namespace) -> None:
                 f.write(json.dumps(bundle, ensure_ascii=False))
                 f.write("\n")
                 count += 1
+            # lawvm-failloud: per-row evidence-build failure is emitted as a stderr warning.
             except Exception as e:
                 print(f"  WARN: {row['statute_id']} §{row['section']}: {e}", file=sys.stderr)
             if (i + 1) % 500 == 0:

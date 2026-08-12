@@ -251,6 +251,7 @@ class RepealNoteCauseOracle:
             return cached
         try:
             xml = self._store.read_oracle(statute_id)
+        # lawvm-failloud: unreadable oracle is conservatively classified as UNDETERMINED, never as repealed.
         except Exception:
             xml = None
         if xml is None:

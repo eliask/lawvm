@@ -371,6 +371,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # remain evidence while the durable source-account/universe owner is
         # explicitly blocked.
         "test_fi_source_history_qualification.py",
+        # R3 S2 member/slot/scope total-account and residual-bearing group
+        # qualification; keep this evidence-plane packet with FI sources.
+        "test_fi_s2_member_account.py",
         # Anchored FI historical-source bundle adapter: source/evidence-plane
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.
@@ -812,7 +815,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_he_branch_fail_loud.py",
         "test_fi_he_payload_adjudicate_fail_loud.py",
         "test_fi_he_rx_audit_packet_fail_loud.py",
-        "test_fi_s2_member_account.py",
     ),
     "evidence_claims": (
         "test_evidence.py",
@@ -1844,6 +1846,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_audit.py",
         "test_fi_annotation_witness.py",
         "test_fi_audit_channels.py",
+        "test_tool_fail_loud_carriers.py",
         "test_fi_audit_scripts.py",
         "test_ci_shards.py",
         "test_fi_failures.py",

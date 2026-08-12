@@ -11,6 +11,8 @@ skips when the ``pdf`` extra is absent (never a hard dep in the test gate).
 """
 from __future__ import annotations
 
+import importlib
+
 import pytest
 
 from lawvm.core.source_document.anchors import BBox
@@ -214,6 +216,34 @@ def test_attach_typography_degrades_when_no_spans() -> None:
     assert out == lines  # unchanged (typo.* absent)
     assert out[0].font is None
     assert notes  # a typed note, never a crash
+
+
+def test_typography_read_failure_is_retained_as_typed_witness(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _BrokenPdfplumber:
+        @staticmethod
+        def open(_stream):
+            raise ValueError("malformed page")
+
+    real_import = importlib.import_module
+
+    def _import(name: str):
+        if name == "pdfplumber":
+            return _BrokenPdfplumber
+        return real_import(name)
+
+    monkeypatch.setattr(importlib, "import_module", _import)
+    prod = PageElementProducer()
+
+    spans, note = prod._typography_spans(b"not a pdf", 4)
+
+    assert spans == ()
+    assert note == "page 4: typography read failed (ValueError)"
+    assert len(prod.typography_failures) == 1
+    failure = prod.typography_failures[0]
+    assert failure.rule_id == "lawvm_typography_read_failed"
+    assert failure.detail == "ValueError: malformed page"
 
 
 # --------------------------------------------------------------------------- #

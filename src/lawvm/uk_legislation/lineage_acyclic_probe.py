@@ -80,6 +80,7 @@ def probe_uk_lineage_acyclic(
     try:
         migration_events = derive_uk_migration_events(mutation_events)
         result: LineageAcyclicityResult = check_lineage_acyclic(migration_events)
+    # lawvm-failloud: probe failure emits a typed make_probe_skip_adjudication.
     except Exception as exc:  # noqa: BLE001 — fail-loud-as-no-op, never strict
         # A probe failure (e.g. emitter or walker drift) is itself an
         # observation, never a fail-stop — silently dropping the probe would

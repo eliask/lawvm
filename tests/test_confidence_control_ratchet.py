@@ -57,6 +57,12 @@ def _load_baseline() -> dict[str, Any]:
 
 
 class TestConfidenceControlRatchet:
+    def test_repository_wide_source_scope_has_no_unwaived_thresholds(self) -> None:
+        """The all-source observation scope stays free of raw control thresholds."""
+        state = _INV.scan_confidence_control_ratchet(_REPO_ROOT, scope="all")
+        assert state["total_unwaived"] == 0
+        assert state["unwaived_counts"] == {}
+
     def test_no_new_confidence_threshold_branch(self) -> None:
         baseline = _load_baseline()
         state = _INV.scan_confidence_control_ratchet(_REPO_ROOT)

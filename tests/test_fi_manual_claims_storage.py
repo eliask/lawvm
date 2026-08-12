@@ -36,7 +36,9 @@ from lawvm.core.manual_claims.storage import (
     MANUAL_CLAIM_PAIR_SHAPE_RULE_ID,
     MANUAL_CLAIM_REQUIRED_FIELD_RULE_ID,
     ClaimStore,
+    ManualClaimStorageCodec,
 )
+from lawvm.core.manual_claims.state import project_state
 
 
 # Re-use helper from primitive tests
@@ -409,3 +411,122 @@ class TestClaimStore:
         store.write_state(state)
         ids = store.list_state_ids()
         assert claim.claim_id in ids
+
+
+class TestManualClaimStorageCodec:
+    def test_codec_backed_store_roundtrip_rebuild_and_legacy_read(
+        self, tmp_path: Path
+    ) -> None:
+        claim = _make_claim()
+        first = _make_event(claim.claim_id, "proposed", "proposed")
+        second = replace(
+            _make_event(claim.claim_id, "accepted", "accepted"),
+            old_status="proposed",
+        )
+        state = replace(
+            _make_state(claim.claim_id, ClaimStatus.ACCEPTED),
+            review_status=ReviewStatus.VERIFIED_MANUAL,
+        )
+
+        legacy_store = ClaimStore(tmp_path / "legacy")
+        legacy_store.write_claim(claim)
+        legacy_store.append_event(first)
+        legacy_store.append_event(second)
+        legacy_store.write_state(state)
+
+        codec = ManualClaimStorageCodec()
+        codec_store = ClaimStore(tmp_path / "codec", codec=codec)
+        codec_store.write_claim(claim)
+        codec_store.append_event(first)
+        codec_store.append_event(second)
+        codec_store.write_state(state)
+
+        assert codec_store.read_claim(claim.claim_id) == claim
+        events = tuple(codec_store.read_events(claim.claim_id))
+        assert events == (first, second)
+        assert codec_store.read_state(claim.claim_id) == state
+        assert project_state(claim.claim_id, events) == state
+
+        # A codec-backed reader must accept the pre-codec raw objects and
+        # events without rewriting or reinterpreting the domain payload.
+        legacy_reader = ClaimStore(tmp_path / "legacy", codec=codec)
+        legacy_claim = legacy_reader.read_claim(claim.claim_id)
+        assert legacy_claim.claim_id == claim.claim_id
+        assert legacy_claim.claim_kind == claim.claim_kind
+        assert legacy_claim.value == claim.value
+        assert tuple(legacy_reader.read_events(claim.claim_id)) == (first, second)
+        assert legacy_reader.read_state(claim.claim_id) == state
+
+        envelope = json.loads(
+            (tmp_path / "codec" / "objects" / "sha256" / f"{claim.claim_id}.json")
+            .read_text()
+        )
+        assert envelope["schema"] == "lawvm.manual_claims.codec.v1"
+        assert envelope["kind"] == "claim"
+        assert envelope["payload_length"] == len(
+            codec._canonical_payload_bytes(envelope["payload"])
+        )
+
+    def test_codec_is_deterministic_and_rejects_schema_shape_and_integrity_tamper(
+        self, tmp_path: Path
+    ) -> None:
+        del tmp_path
+        claim = _make_claim()
+        codec = ManualClaimStorageCodec()
+        encoded = codec.encode_claim(claim)
+        assert encoded == codec.encode_claim(claim)
+        assert codec.decode_claim(encoded) == claim
+
+        envelope = json.loads(encoded)
+        envelope["schema"] = "lawvm.manual_claims.codec.attacker.v1"
+        with pytest.raises(ValueError, match="codec schema"):
+            codec.decode_claim(json.dumps(envelope).encode())
+
+        envelope = json.loads(encoded)
+        del envelope["payload_hash"]
+        with pytest.raises(ValueError, match="missing or extra fields"):
+            codec.decode_claim(json.dumps(envelope).encode())
+
+        envelope = json.loads(encoded)
+        envelope["unexpected"] = True
+        with pytest.raises(ValueError, match="missing or extra fields"):
+            codec.decode_claim(json.dumps(envelope).encode())
+
+        envelope = json.loads(encoded)
+        envelope["payload_hash"] = "sha256:" + "0" * 64
+        with pytest.raises(ValueError, match="payload hash mismatch"):
+            codec.decode_claim(json.dumps(envelope).encode())
+
+        envelope = json.loads(encoded)
+        envelope["payload_length"] += 1
+        with pytest.raises(ValueError, match="payload length mismatch"):
+            codec.decode_claim(json.dumps(envelope).encode())
+
+        payload = envelope["payload"]
+        payload["claim_layer"] = "unknown-layer"
+        legacy_payload = json.dumps(payload).encode()
+        with pytest.raises(ValueError, match=MANUAL_CLAIM_ENUM_SHAPE_RULE_ID):
+            codec.decode_claim(legacy_payload)
+
+    def test_codec_decoded_event_stream_rejects_reorder_and_duplicate_transition(
+        self, tmp_path: Path
+    ) -> None:
+        claim = _make_claim()
+        first = _make_event(claim.claim_id, "proposed", "proposed")
+        second = replace(
+            _make_event(claim.claim_id, "accepted", "accepted"),
+            old_status="proposed",
+        )
+        store = ClaimStore(tmp_path / "codec", codec=ManualClaimStorageCodec())
+        store.append_event(first)
+        store.append_event(second)
+        events = tuple(store.read_events(claim.claim_id))
+
+        with pytest.raises(ValueError, match="predecessor mismatch"):
+            project_state(claim.claim_id, (events[1], events[0]))
+        duplicate = replace(events[1], old_status="accepted")
+        with pytest.raises(ValueError, match="Invalid status transition"):
+            project_state(claim.claim_id, events + (duplicate,))
+        broken = replace(events[1], old_status="rejected")
+        with pytest.raises(ValueError, match="predecessor mismatch"):
+            project_state(claim.claim_id, (events[0], broken))

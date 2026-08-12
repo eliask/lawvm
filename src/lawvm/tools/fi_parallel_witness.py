@@ -237,6 +237,7 @@ def _witness_one(
     try:
         fin_text = _read_text(archive_path, pair.fin_locator, source=source)
         swe_text = _read_text(archive_path, pair.swe_locator, source=source)
+    # lawvm-failloud: unreadable language pair is retained as the typed PairRecord status.
     except Exception:  # a bad read is a typed record, not a crash (§1.8)
         return PairRecord(pair.pair_id, "unreadable", 0, None)
 

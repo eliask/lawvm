@@ -105,7 +105,7 @@ import re
 from dataclasses import dataclass
 from dataclasses import replace as dc_replace
 from enum import StrEnum
-from typing import List, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Tuple
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
@@ -164,6 +164,10 @@ from lawvm.finland.source_normalization_kinds import (
     TABLE_CONTINUATION_SUBSECTION_MERGE_RULE_ATTR,
     UNNUMBERED_PEER_REPARENT,
 )
+
+if TYPE_CHECKING:
+    from lawvm.core.ir import LegalOperation
+    from lawvm.finland.ops import ResolvedOp
 
 # ---------------------------------------------------------------------------
 # Internal helpers

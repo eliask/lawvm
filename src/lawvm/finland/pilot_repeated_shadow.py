@@ -103,7 +103,6 @@ from lawvm.finland.pilot_candidate_apply_join import (
     FiPilotCandidateApplyJoin,
 )
 from lawvm.finland.pilot_candidate_account import (
-    _source_semantic_resolved_op,
     _temporal_authority_projection,
 )
 from lawvm.finland.pilot_authorization_assessment import (

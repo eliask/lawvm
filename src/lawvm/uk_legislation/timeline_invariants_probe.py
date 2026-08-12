@@ -2330,6 +2330,7 @@ def probe_uk_timeline_invariants(
                 families=None,
             )
         )
+    # lawvm-failloud: probe failure emits a typed make_probe_skip_adjudication.
     except Exception as exc:  # noqa: BLE001 — fail-loud-as-no-op, never strict
         if adjudications_out is not None:
             adjudications_out.append(

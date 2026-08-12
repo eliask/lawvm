@@ -332,6 +332,7 @@ def run_corpus_holdout(
     for sid in sorted(set(sids)):
         try:
             attribution = attribute_statute(sid, corpus=corpus)
+        # lawvm-failloud: per-statute attribution failure is retained in CorpusHoldout.errors.
         except Exception as exc:  # noqa: BLE001 — one bad statute must not sink the sweep
             errors.append((sid, f"attribute-error:{exc}"))
             continue

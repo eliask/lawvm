@@ -545,16 +545,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger="Delete or wire the manifest through the canonical benchmark runner before the expiry date.",
     ),
     FrontierOwnership(
-        module="lawvm.new_zealand.source_history_adapter",
-        classification="dead",
-        owner="new-zealand/source-history",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop expanding the archive adapter until the NZ production source-history consumer is selected.",
-        banked_artifact="tests/test_new_zealand_source_history_adapter.py",
-        parity_or_replacement="The adapter emits source/evidence-plane history only; it has no operation or replay authority.",
-        deletion_trigger="Wire the adapter through the canonical NZ acquisition path or delete it with its archive-history tests before expiry.",
-    ),
-    FrontierOwnership(
         module="lawvm.tools.fi_pipeline_gold_batch",
         classification="dead",
         owner="complexity-reduction/fi-batch-accounting",

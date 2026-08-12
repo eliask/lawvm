@@ -135,6 +135,34 @@ class TypographySpan:
 
 
 @dataclass(frozen=True, slots=True)
+class TypographyReadFailure:
+    """Bounded witness for an optional pdfplumber typography-read failure."""
+
+    page_num: int
+    exception_type: str
+    detail: str
+    rule_id: str = "lawvm_typography_read_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "exception_type", self.exception_type[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_note(self) -> str:
+        # Preserve the established human-facing note while retaining the full
+        # typed detail on ``PageElementProducer.typography_failures``.
+        return f"page {self.page_num}: typography read failed ({self.exception_type})"
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "rule_id": self.rule_id,
+            "page_num": self.page_num,
+            "exception_type": self.exception_type,
+            "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class PageElements:
     """A page's numbered reading-order text lines + numbered embedded images.
 
@@ -866,6 +894,12 @@ class PageElementProducer:
 
     def __init__(self, *, rasterize_dpi: int = RASTERIZE_DPI) -> None:
         self._dpi = rasterize_dpi
+        self._typography_failures: list[TypographyReadFailure] = []
+
+    @property
+    def typography_failures(self) -> Tuple[TypographyReadFailure, ...]:
+        """Typed failures retained by the optional typography side lane."""
+        return tuple(self._typography_failures)
 
     def page_elements(self, pdf_bytes: bytes, page_num: int) -> PageElements:
         """Reading-order text lines + per-line geometry + embedded/rasterized images.
@@ -956,8 +990,14 @@ class PageElementProducer:
                 chars = list(page.chars)
         # pdfplumber / pdfminer can raise a broad range on a malformed page; a
         # typography read is best-effort → degrade to no spans + a typed note.
-        except Exception as exc:  # noqa: BLE001 (best-effort optional lane)
-            return (), f"page {page_num}: typography read failed ({type(exc).__name__})"
+        except Exception as exc:  # best-effort optional lane, retained as a witness
+            failure = TypographyReadFailure(
+                page_num=page_num,
+                exception_type=type(exc).__name__,
+                detail=f"{type(exc).__name__}: {exc}",
+            )
+            self._typography_failures.append(failure)
+            return (), failure.to_note()
         spans = _spans_from_chars(chars, page_h)
         if not spans:
             return (), f"page {page_num}: no typography chars extracted"

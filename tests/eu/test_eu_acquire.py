@@ -18,7 +18,9 @@ from farchive import Farchive
 from lawvm.eu import cellar
 from lawvm.eu.eu_acquire import (
     CelexAcquisitionFailure,
+    CelexIngestRun,
     CelexAcquisitionMetadata,
+    _store_ingest_run,
     acquire_celex,
     celex_locator,
     default_universe,
@@ -301,6 +303,38 @@ def test_idempotent_dedup(tmp_path: Path) -> None:
     assert len(hist2) == 1  # history length unchanged
     assert hist2[-1].digest == digest1  # digest stable
     archive.close()
+
+
+def test_ingest_history_failure_is_recorded_before_provenance_store() -> None:
+    class _HistoryBrokenArchive:
+        def __init__(self) -> None:
+            self.stored: list[tuple[str, bytes, dict[str, object]]] = []
+
+        def history(self, _locator: str) -> list[object]:
+            raise OSError("history index unavailable")
+
+        def store(self, locator: str, data: bytes, **kwargs: object) -> None:
+            self.stored.append((locator, data, kwargs))
+
+    archive = _HistoryBrokenArchive()
+    run = CelexIngestRun(
+        celex=GDPR,
+        consolidation_date=CONSOLIDATION,
+        expression_language=LANG,
+        fetched_at=FETCHED_AT,
+        farchive_path="memory",
+    )
+
+    _store_ingest_run(archive, run)
+
+    assert len(run.failures) == 1
+    failure = run.failures[0]
+    assert isinstance(failure, CelexAcquisitionFailure)
+    assert failure.rule_id == "EU_ACQ.INGEST_HISTORY_UNAVAILABLE"
+    assert failure.strict_disposition == "record"
+    assert len(archive.stored) == 1
+    payload = archive.stored[0][1].decode("utf-8")
+    assert "EU_ACQ.INGEST_HISTORY_UNAVAILABLE" in payload
 
 
 def test_two_languages_same_fetched_at_do_not_collide(tmp_path: Path) -> None:

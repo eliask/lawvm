@@ -112,6 +112,7 @@ def _build_ee_inspect_source_payload(
 
     try:
         ops = parse_ee_amendment_ops(source_xml, f"ee/{source_id}", resolved_target_title)
+    # lawvm-failloud: parser failure is returned in the inspect payload's explicit error field.
     except Exception as exc:  # pragma: no cover - diagnostic surface
         return {
             "source_id": source_id,

@@ -121,6 +121,12 @@ def project_state(
             )
 
         new_status = event.new_status
+        if event.old_status is not None and event.old_status != current_status:
+            raise ValueError(
+                "Event predecessor mismatch: "
+                f"event declares {event.old_status!r}, "
+                f"but projected state is {current_status!r}"
+            )
         if new_status is not None:
             _validate_transition(current_status, new_status)
             current_status = new_status

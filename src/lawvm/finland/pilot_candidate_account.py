@@ -36,7 +36,7 @@ from lawvm.core.clause_ast import (
     VerbGroup,
 )
 from lawvm.core.filter_result import FilterResult
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.parse_witness import (
     ParseWitness,
     ResolutionWitness,

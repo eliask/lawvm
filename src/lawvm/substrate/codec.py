@@ -40,7 +40,7 @@ def zstd_available() -> bool:
     """True iff the optional ``zstandard`` library can be imported."""
     try:
         import zstandard  # noqa: F401
-    except Exception:  # pragma: no cover - import-environment dependent
+    except ImportError:  # pragma: no cover - optional dependency environment
         return False
     return True
 

@@ -488,8 +488,33 @@ def _store_ingest_run(farchive: Any, run: CelexIngestRun) -> None:
     try:
         if farchive.history(ingest_locator):
             return
-    except Exception:  # pragma: no cover - history errors are non-fatal here
-        pass
+    except Exception as exc:  # provenance lookup is non-fatal but must be owned
+        failure = CelexAcquisitionFailure(
+            rule_id="EU_ACQ.INGEST_HISTORY_UNAVAILABLE",
+            phase="acquisition",
+            family="transport_cleanup",
+            celex=run.celex,
+            expression_language=run.expression_language,
+            fmt=None,
+            locator=ingest_locator,
+            reason="ingest-run history lookup failed; attempted provenance store",
+            detail=f"{type(exc).__name__}: {exc}",
+            strict_disposition="record",
+        )
+        run.failures.append(failure)
+        run_data["failures"].append(
+            {
+                "rule_id": failure.rule_id,
+                "phase": failure.phase,
+                "family": failure.family,
+                "celex": failure.celex,
+                "expression_language": failure.expression_language,
+                "format": failure.fmt,
+                "locator": failure.locator,
+                "reason": failure.reason,
+                "detail": failure.detail,
+            }
+        )
     farchive.store(
         ingest_locator,
         json.dumps(run_data, ensure_ascii=False).encode("utf-8"),

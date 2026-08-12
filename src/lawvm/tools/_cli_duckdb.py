@@ -79,6 +79,7 @@ def _check_freshness(data_dir: str, stem: str) -> None:
         from lawvm.tools.projection_freshness import warn_if_stale
 
         warn_if_stale(stem, data_dir)
+    # lawvm-failloud: advisory freshness guard must not break projection reads; warning path is optional.
     except Exception:
         return
 

@@ -36,6 +36,7 @@ from lawvm.core.manual_claims.kind_registry import (
 
 
 from lawvm.core.manual_claims.composer import derive_composition_decision
+from lawvm.core.manual_claims.storage import ManualClaimStorageCodec
 from lawvm.core.manual_claims.precedence import (
     AmbiguousClaimSet,
     ClaimPrecedenceInput,
@@ -87,6 +88,7 @@ __all__ = [
     "LayerPrecedenceRule",
     "PrecedenceRegistry",
     "derive_composition_decision",
+    "ManualClaimStorageCodec",
     "load_precedence_registry",
     "resolve_precedence",
     # v3 graph-native

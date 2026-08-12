@@ -3,7 +3,7 @@ touch-relation attribution engine (#183/#205, THIRD jurisdiction).
 
 This is the UK analogue of :mod:`lawvm.tools.ee_anchor_manifest` (Estonia) and
 :mod:`lawvm.tools.fi_anchor_manifest` (Finland), extending the drift-robust #183
-metric (``notes_internal/FABLE_CORRECTNESS_METRIC.md`` §3 / §5.4) to a third
+metric to a third
 jurisdiction. It is ADDITIVE: it never mutates the UK corpus, replay, or the
 existing ``uk-bench`` scoring; the default UK bench stays byte-identical.
 
@@ -309,6 +309,7 @@ def build_statute_manifest(statute_id: str, *, archive: Any) -> StatuteManifest:
                         cnf_map = _current_text_map(raw)
                     cnf_hash = _cnf_hash_of_map(cnf_map)
                     n_sections = len(cnf_map)
+        # lawvm-failloud: anchor failure is retained in the Anchor.reason field.
         except Exception as exc:  # noqa: BLE001 — a bad anchor must not sink the manifest
             reason = (reason + f"; error:{exc}").strip("; ")
         anchors.append(

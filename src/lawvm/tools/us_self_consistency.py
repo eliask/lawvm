@@ -64,6 +64,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 
@@ -155,6 +156,30 @@ def _get_classification_index_for_self_consistency() -> Any:
 _NONPOSITIVE_HOLDOUT_RULE_IDS = frozenset(
     {NONPOSITIVE_UNMAPPED_RULE_ID, NONPOSITIVE_NOTE_ONLY_RULE_ID}
 )
+
+
+@dataclass(frozen=True, slots=True)
+class USSelfConsistencyFailure:
+    """Bounded witness for one U.S. self-consistency boundary failure."""
+
+    statute_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_us_self_consistency_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "statute_id": self.statute_id,
+            "rule_id": self.rule_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -306,6 +331,12 @@ def project_us_self_consistency(
                                        classification_index=_get_classification_index_for_self_consistency())
     except Exception as exc:  # an unparseable law is itself a finding
         err = f"{type(exc).__name__}: {exc}"
+        failure = USSelfConsistencyFailure(
+            statute_id=locator,
+            stage="lower_plaw_amendatory",
+            detail=err,
+            rule_id="lawvm_us_self_consistency_lowering_failed",
+        )
         row = {
             "statute_id": locator,
             "amendment_id": locator,
@@ -315,9 +346,10 @@ def project_us_self_consistency(
             "target_scope": "",
             "reason": err,
         }
-        return [row], [{"statute_id": locator, "error": err}]
+        return [row], [{**failure.to_dict(), "error": failure.detail}]
 
     rows: List[Dict[str, Any]] = []
+    error_rows: List[Dict[str, Any]] = []
 
     # Amendatory findings: an instruction the lowerer could not handle / resolve.
     for instr in report.instructions:
@@ -364,12 +396,19 @@ def project_us_self_consistency(
                 "target_scope": (target_phrase or note_href)[:200],
                 "reason": str({"target_phrase": target_phrase, "note_href": note_href})[:300],
             })
-    except Exception:
+    except Exception as exc:
         # The holdout scan is a best-effort secondary surface; its failure must
         # never lose the primary amendatory findings already harvested above.
-        pass
+        err = f"{type(exc).__name__}: {exc}"
+        failure = USSelfConsistencyFailure(
+            statute_id=locator,
+            stage="nonpositive_holdouts",
+            detail=err,
+            rule_id="lawvm_us_self_consistency_holdout_scan_failed",
+        )
+        error_rows.append({**failure.to_dict(), "error": failure.detail})
 
-    return rows, []
+    return rows, error_rows
 
 
 # ---------------------------------------------------------------------------

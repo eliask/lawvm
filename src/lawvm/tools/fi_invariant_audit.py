@@ -224,6 +224,7 @@ def audit_one_statute(norm_id: str) -> list[dict[str, str]]:
             oracle_suspect=oracle_suspect,
         )
 
+    # lawvm-failloud: invariant worker returns a serialized ERROR audit row.
     except Exception:
         tb = traceback.format_exc().strip().splitlines()
         short_err = " | ".join(line.strip() for line in tb[-2:] if line.strip())

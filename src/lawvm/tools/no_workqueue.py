@@ -27,6 +27,7 @@ def _attach_candidate_split(
                 limit=3,
                 direct_only=False,
             )
+        # lawvm-failloud: candidate scan failure is retained in the work-item error fields.
         except Exception as exc:
             item["candidate_scan_error"] = str(exc)
             item["candidate_source_counts"] = {"local_corpus": 0, "statsrad": 0}

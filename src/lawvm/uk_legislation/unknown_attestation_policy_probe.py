@@ -109,6 +109,7 @@ def probe_uk_unknown_attestation_policy(
     rows = list(proof_rows) if proof_rows else []
     try:
         gaps = audit_attestation_policy_gap(reg, rows)
+    # lawvm-failloud: probe failure emits a typed make_probe_skip_adjudication.
     except Exception as exc:  # noqa: BLE001 — fail-loud-as-no-op, never strict
         if adjudications_out is not None:
             adjudications_out.append(

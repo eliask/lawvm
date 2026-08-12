@@ -15,6 +15,7 @@ from lawvm.new_zealand.source_history_qualification import (
     NZ_SOURCE_HISTORY_QUALIFICATION_SCHEMA,
     qualify_nz_source_history,
 )
+from lawvm.new_zealand.source_history_adapter import NZSourceHistoryTransitionCodec
 
 __all__ = [
     "NZObservedChangeKind",
@@ -30,4 +31,5 @@ __all__ = [
     "NZ_SOURCE_HISTORY_QUALIFICATION_RULE_ID",
     "NZ_SOURCE_HISTORY_QUALIFICATION_SCHEMA",
     "qualify_nz_source_history",
+    "NZSourceHistoryTransitionCodec",
 ]

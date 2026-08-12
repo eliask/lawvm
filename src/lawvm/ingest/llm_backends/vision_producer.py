@@ -601,8 +601,14 @@ class VisionPageProducer:
         # makes the firewall total: no meter fault can perturb the returned content.
         try:
             token_meter.METER.observe(out, wall_ms)
-        except Exception:
-            pass
+        except Exception as exc:
+            token_meter.METER.record_failure(
+                token_meter.TokenMeterFailure(
+                    stage="vision_post_chat_meter_observe",
+                    detail=f"{type(exc).__name__}: {exc}",
+                    unit_tags=token_meter.current_unit(),
+                )
+            )
         # Durable model-I/O log (opt-in via LAWVM_MODEL_IO_LOG): the full prompt +
         # completion (images as metadata, never blobs) so calls are auditable +
         # replayable offline without re-inference. Inert + fully guarded — another

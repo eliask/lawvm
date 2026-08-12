@@ -883,6 +883,7 @@ def _score_publication_pair(row: dict[str, str], archive: Any) -> tuple[dict[str
             verbose=False,
             oracle_id=oracle_id,
         )
+    # lawvm-failloud: publication pair failure is retained as an EXC pair-status row.
     except Exception as exc:
         return (
             {

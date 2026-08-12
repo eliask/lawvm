@@ -33,6 +33,7 @@ def _build_ee_explain_payload(base_id: str, oracle_id: str, verbose: bool = Fals
     # Resolve as_of from the oracle effective date
     try:
         archive = open_rt_archive(readonly=True)
+    # lawvm-failloud: optional archive acquisition delegates the unavailable source to the typed replay result.
     except Exception:
         archive = None
     try:

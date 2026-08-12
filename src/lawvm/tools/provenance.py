@@ -363,6 +363,7 @@ def build_statute_provenance(
     # 2. One replay → per-amendment commencement (enacted/effective/status).
     try:
         replay_sources = _amendment_sources_from_replay(statute_id)
+    # lawvm-failloud: replay failure is retained in the provenance notes field.
     except Exception as exc:
         replay_sources = {}
         notes.append(

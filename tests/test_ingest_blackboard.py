@@ -266,6 +266,46 @@ def test_dispatch_view_no_crop_module_is_noop() -> None:
     assert ctx.view_bytes == []
 
 
+def test_dispatch_view_failure_is_retained_as_typed_witness() -> None:
+    def _broken_crop(*_args):
+        raise OSError("rasterizer unavailable")
+
+    ctx = _ctx(crop_fn=_broken_crop)
+    dispatch_affordance(ctx, AffordanceRequest(kind=AffordanceKind.VIEW, page_num=2))
+
+    assert ctx.view_bytes == []
+    assert len(ctx.view_failures) == 1
+    failure = ctx.view_failures[0]
+    assert failure.rule_id == "lawvm_blackboard_view_failed"
+    assert failure.page_num == 2
+    assert failure.detail == "OSError: rasterizer unavailable"
+
+
+def test_controller_projects_view_failure_from_real_dispatch_path() -> None:
+    pages = _seam_pages()
+    workspace = preseed_workspace(pages)
+
+    class _ViewSource(KnowledgeSource):
+        source_id = "view-source"
+
+        def run(self, workspace, region, simulacra):
+            return SourceOutput(
+                affordances=(
+                    AffordanceRequest(kind=AffordanceKind.VIEW, page_num=1),
+                )
+            )
+
+    def _broken_crop(*_args):
+        raise RuntimeError("view failed")
+
+    result = BlackboardController([_ViewSource()], budget=BlackboardBudget(max_rounds=1), crop_fn=_broken_crop).run(
+        pages, workspace
+    )
+
+    assert len(result.view_failures) == 1
+    assert result.view_failures[0].detail == "RuntimeError: view failed"
+
+
 def test_dispatch_expand_and_note_and_defer() -> None:
     ws = Workspace()
     region = (SpanRef(1, (1,)),)
