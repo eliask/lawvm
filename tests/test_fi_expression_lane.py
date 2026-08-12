@@ -47,8 +47,10 @@ from lawvm.finland.source_model import (
     AmendmentSourceModel,
     EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_SUBSECTION_BOUNDARY_PROJECTION_RULE_ID,
+    EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID,
 )
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef
+from lawvm.finland.effect_terminal_account import FiSvEffectTerminalStatus
 from lawvm.finland.source_coordinate_lexer import lex_finlex_source_coordinates
 from lawvm.finland.source_normalize import (
     SourceNormalizationProfile,
@@ -666,6 +668,123 @@ def test_expression_payload_numeric_item_split_requires_typed_fi_witness() -> No
     assert projection.status == "unresolved"
     assert projection.payload_ir is None
     assert "lacks a FI split witness" in projection.residual
+
+
+def test_expression_payload_projects_one_positional_subsection_onto_fi_target() -> None:
+    """A positional body slot may take its subsection label only from FI."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    fi = """
+    <akomaNtoso><act>
+      <preamble><formula name="enactingClause"><p>Muutetaan 1 §:n 2 momentti seuraavasti:</p></formula></preamble>
+      <body><section><num>1 §</num><heading>FI heading</heading>
+        <hcontainer name="omission"/>
+        <subsection><intro><p>FI intro</p></intro>
+          <paragraph><num>1)</num><content><p>FI one.</p></content></paragraph>
+          <paragraph><num>2)</num><content><p>FI two.</p></content></paragraph>
+          <hcontainer name="omission"/>
+        </subsection>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    sv = """
+    <akomaNtoso><act>
+      <preamble><formula name="enactingClause"><p>1 § ändras som följer:</p></formula></preamble>
+      <body><section><num>1 §</num><heading>SV heading</heading>
+        <hcontainer name="omission"/>
+        <subsection><intro><p>SV intro</p></intro>
+          <paragraph><num>1)</num><content><p>SV one.</p></content></paragraph>
+          <paragraph><num>2)</num><content><p>SV two.</p></content></paragraph>
+          <hcontainer name="omission"/>
+        </subsection>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2099/437",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    payload = model.lookup_payload_ir("section", "1").payload_ir
+    assert payload is not None
+
+    projection = model.project_expression_payload_operation_structure(
+        "section", "1", None, None, "2", payload
+    )
+    assert projection.status == "proved"
+    assert (
+        projection.projection_rule_id
+        == EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID
+    )
+    assert projection.payload_ir is not None
+    subsection = next(
+        child
+        for child in projection.payload_ir.children
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    assert subsection.label == "2"
+    assert "SV two." in irnode_to_text(subsection)
+
+
+def test_real_2019_437_projects_positional_swedish_subsection_onto_fi_target() -> None:
+    """The unlabelled 2019/437 body slot takes its identity from FI only."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "2019/437")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2019/437 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="2019/437",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        payload = model.lookup_payload_ir(
+            "section",
+            "79",
+            target_chapter="5",
+        ).payload_ir
+        assert payload is not None
+        projection = model.project_expression_payload_operation_structure(
+            "section",
+            "79",
+            "5",
+            None,
+            "2",
+            payload,
+        )
+        assert projection.status == "proved"
+        assert (
+            projection.projection_rule_id
+            == EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID
+        )
+        assert projection.payload_ir is not None
+        subsection = next(
+            child
+            for child in projection.payload_ir.children
+            if child.kind is IRNodeKind.SUBSECTION
+        )
+        assert subsection.label == "2"
+        assert "sex månader" in irnode_to_text(subsection)
+        assert "Työnantajan" not in irnode_to_text(projection.payload_ir)
+    finally:
+        store.close()
 
 
 def test_native_profile_retains_fi_tail_repair_contract() -> None:
@@ -2067,6 +2186,19 @@ def test_real_301_2004_sv_replay_keeps_2011_item_four_under_fi_item_three() -> N
             sinks=ReplayXmlSinks(),
         )
         assert result.timelines is not None
+        terminal_rows = tuple(result.products.fi_sv_effect_terminal_account or ())
+        assert not any(
+            row.source_statute == "2019/437"
+            and row.status
+            in {
+                FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING,
+                FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
+            }
+            for row in terminal_rows
+        )
+        terminal_coverage = result.products.fi_sv_effect_terminal_coverage
+        assert terminal_coverage is not None
+        assert terminal_coverage.complete
         p3_address = LegalAddress(
             path=(
                 ("chapter", "3"),
