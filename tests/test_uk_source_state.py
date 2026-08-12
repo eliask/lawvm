@@ -227,6 +227,67 @@ def test_source_manifestation_assessment_types_malformed_xml() -> None:
     assert assessment.findings[0].blocking is True
 
 
+def test_source_manifestation_rejects_locator_for_wrong_requested_manifestation() -> None:
+    body = b"""<?xml version=\"1.0\"?>
+<Legislation xmlns=\"http://www.legislation.gov.uk/namespaces/legislation\"
+    NumberOfProvisions=\"1\">
+  <Body><P1 id=\"section-1\"><Pnumber>1</Pnumber><P1para>Text.</P1para></P1></Body>
+</Legislation>"""
+
+    latest_at_enacted_path = assess_uk_source_manifestation(
+        work_id="ukpga/test",
+        requested_manifestation="latest_revised",
+        source_locator="https://example.test/ukpga/test/enacted/data.xml",
+        blob=body,
+    )
+    assert (
+        latest_at_enacted_path.legal_tree_status
+        is UKStatuteLegalTreeStatus.WRONG_MANIFESTATION
+    )
+    assert latest_at_enacted_path.source_quality_tier is UKSourceQualityTier.WRONG_MANIFESTATION
+    assert latest_at_enacted_path.replay_base_admissible is False
+    assert latest_at_enacted_path.findings[0].rule_id == (
+        "uk_source_manifestation.wrong_manifestation"
+    )
+    assert latest_at_enacted_path.replay_base_block_reason(require_nonempty=False) == (
+        "oracle_manifestation_not_legal_tree:wrong_manifestation"
+    )
+
+    pit_at_latest_path = assess_uk_source_manifestation(
+        work_id="ukpga/test",
+        requested_manifestation="point_in_time:2009-12-02",
+        source_locator="https://example.test/ukpga/test/data.xml",
+        blob=body,
+    )
+    assert pit_at_latest_path.legal_tree_status is UKStatuteLegalTreeStatus.WRONG_MANIFESTATION
+
+
+def test_source_manifestation_accepts_matching_enacted_latest_and_pit_paths() -> None:
+    body = b"""<?xml version=\"1.0\"?>
+<Legislation xmlns=\"http://www.legislation.gov.uk/namespaces/legislation\"
+    NumberOfProvisions=\"1\">
+  <Body><P1 id=\"section-1\"><Pnumber>1</Pnumber><P1para>Text.</P1para></P1></Body>
+</Legislation>"""
+
+    for requested, locator in (
+        ("enacted", "https://example.test/ukpga/test/enacted/data.xml"),
+        ("latest_revised", "https://example.test/ukpga/test/data.xml"),
+        (
+            "point_in_time:2009-12-02",
+            "https://example.test/ukpga/test/2009-12-02/data.xml",
+        ),
+    ):
+        assessment = assess_uk_source_manifestation(
+            work_id="ukpga/test",
+            requested_manifestation=requested,
+            source_locator=locator,
+            blob=body,
+        )
+        assert assessment.legal_tree_status is UKStatuteLegalTreeStatus.PARSED_NONEMPTY
+        assert assessment.source_quality_tier is UKSourceQualityTier.STRUCTURED_XML
+        assert assessment.replay_base_admissible is True
+
+
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 
 

@@ -133,6 +133,56 @@ def test_coordinate_guard_blocks_rows_when_keeper_coordinate_is_missing() -> Non
     assert result.rows == ()
 
 
+def test_structural_review_production_path_blocks_wrong_enacted_manifestation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A locator mismatch is rejected before an enacted body enters replay."""
+
+    import farchive
+
+    from lawvm.tools import uk_replay
+    from lawvm.tools.uk_structural_review import dump_uk_statute
+
+    body = b"""<?xml version=\"1.0\"?>
+<Legislation xmlns=\"http://www.legislation.gov.uk/namespaces/legislation\"
+    NumberOfProvisions=\"1\">
+  <Body><P1 id=\"section-1\"><Pnumber>1</Pnumber><P1para>Text.</P1para></P1></Body>
+</Legislation>"""
+
+    class _FakeArchive:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        def __enter__(self) -> "_FakeArchive":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def get(self, _locator: str) -> bytes:
+            return body
+
+        def locators(self, *_patterns: str) -> tuple[str, ...]:
+            return ()
+
+    archive_path = tmp_path / "fake.farchive"
+    archive_path.touch()
+    monkeypatch.setattr(farchive, "Farchive", _FakeArchive)
+    monkeypatch.setattr(
+        uk_replay,
+        "_archive_url_for_statute",
+        lambda statute_id, *, pit_date, enacted: (
+            f"https://example.test/{statute_id}/data.xml"
+        ),
+    )
+
+    output = dump_uk_statute("ukpga/test", db_path=archive_path)
+
+    assert "SOURCE_BLOCKED" in output
+    assert "wrong_manifestation" in output
+
+
 def test_coordinate_guard_runs_rows_only_for_matching_exact_coordinates() -> None:
     statute = IRStatute(
         statute_id="ukpga/test/review",

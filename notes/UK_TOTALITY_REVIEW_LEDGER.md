@@ -2585,3 +2585,29 @@ Evidence and gates:
 The recovery is evidence-bearing and strict-recorded; it is not a generic
 heading fallback and remains rejectable if the typed source ownership or exact
 placement witness is absent.
+
+### v357 UK source-manifestation identity mismatch gate (2026-08-12)
+
+The post-parse source assessment already exposed a closed
+``wrong_manifestation`` terminal, but no production classifier could reach it:
+an enacted request paired with a latest-revised or point-in-time locator was
+treated as an ordinary parsed tree.  The source-plane assessment now validates
+the three canonical UK manifestation requests emitted by structural review
+(``enacted``, ``latest_revised``, and ``point_in_time:YYYY-MM-DD``) against the
+final ``data.xml`` path segment.  Recognizable mismatches become the blocking
+``uk_source_manifestation.wrong_manifestation`` finding and are not admitted as
+a replay base or oracle manifestation.  Opaque storage locators remain
+unclassified rather than receiving a guessed interpretation.
+
+Evidence and gates:
+
+- matching enacted/latest/PIT paths and mismatched latest/enacted and PIT/latest
+  paths through ``assess_uk_source_manifestation``;
+- production ``dump_uk_statute`` guard-liveness witness with a mismatched
+  enacted locator, which stops before XML replay;
+- source-state, structural-review, and divergence-account tests: 72 passed,
+  4 skipped; targeted Ruff/Ty clean.
+
+This closes the remaining Wave 0C manifestation-identity gap.  It does not
+infer legal content from a URL, classify opaque storage keys, or change the
+intentional typed-empty/current-manifestation lane.

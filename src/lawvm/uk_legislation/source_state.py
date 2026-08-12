@@ -4,6 +4,7 @@ from typing_extensions import override
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
 import hashlib
 from html.parser import HTMLParser
@@ -137,6 +138,7 @@ class UKSourceQualityTier(StrEnum):
     METADATA_ONLY = "metadata_only"
     SCHEMA_UNSUPPORTED = "schema_unsupported"
     MALFORMED = "malformed"
+    WRONG_MANIFESTATION = "wrong_manifestation"
     SOURCE_UNAVAILABLE = "source_unavailable"
 
 
@@ -584,6 +586,22 @@ def assess_uk_source_manifestation(
     else:
         byte_status = UKStatuteXmlAcquisitionStatus.AVAILABLE
 
+    manifestation_mismatch = (
+        byte_status is UKStatuteXmlAcquisitionStatus.AVAILABLE
+        and content_state.xml_content_status is UKStatuteXmlContentStatus.AVAILABLE
+        and _uk_manifestation_locator_mismatch(
+            requested_manifestation,
+            source_locator,
+        )
+    )
+    legal_tree_status = content_state.legal_tree_status
+    if manifestation_mismatch:
+        # The parsed tree may be perfectly well formed, but it is not the
+        # manifestation the caller asked for.  Keep that distinction in the
+        # source plane instead of allowing a latest/revised or PIT body to be
+        # mistaken for an enacted base (or vice versa).
+        legal_tree_status = UKStatuteLegalTreeStatus.WRONG_MANIFESTATION
+
     if byte_status in {
         UKStatuteXmlAcquisitionStatus.NON_XML,
         UKStatuteXmlAcquisitionStatus.XML_PARSE_ERROR,
@@ -607,11 +625,15 @@ def assess_uk_source_manifestation(
         quality = UKSourceQualityTier.SCHEMA_UNSUPPORTED
         finding_rule = "uk_source_manifestation.schema_unsupported"
         finding_blocking = True
+    elif manifestation_mismatch:
+        quality = UKSourceQualityTier.WRONG_MANIFESTATION
+        finding_rule = "uk_source_manifestation.wrong_manifestation"
+        finding_blocking = True
     else:
         quality = UKSourceQualityTier.STRUCTURED_XML
         finding_rule = (
             "uk_source_manifestation.typed_empty_legal_state"
-            if content_state.legal_tree_status
+            if legal_tree_status
             is UKStatuteLegalTreeStatus.PARSED_EMPTY_TYPED_LEGAL_STATE
             else "uk_source_manifestation.parsed_nonempty"
         )
@@ -628,7 +650,7 @@ def assess_uk_source_manifestation(
         schema_identity=content_state.schema_identity,
         byte_status=byte_status,
         content_status=content_state.xml_content_status,
-        legal_tree_status=content_state.legal_tree_status,
+        legal_tree_status=legal_tree_status,
         root_counts=content_state.root_counts,
         source_quality_tier=quality,
         findings=(
@@ -639,6 +661,53 @@ def assess_uk_source_manifestation(
             ),
         ),
     )
+
+
+def _uk_manifestation_locator_mismatch(
+    requested_manifestation: str,
+    source_locator: str,
+) -> bool:
+    """Return whether a recognizable UK XML locator contradicts its request.
+
+    This is a source-identity check, not a legal-state predicate.  It only
+    judges the canonical legislation.gov.uk-style ``.../data.xml`` paths (and
+    equivalent test locators); opaque storage locators remain unclassified
+    rather than being guessed.  The recognized requests are the three values
+    emitted by the structural-review loader: ``enacted``, ``latest_revised``,
+    and ``point_in_time:YYYY-MM-DD``.
+    """
+
+    requested = requested_manifestation.strip().lower()
+    path = urlsplit(source_locator).path.rstrip("/")
+    if not path.endswith("/data.xml"):
+        return False
+    segments = tuple(segment for segment in path.split("/") if segment)
+    if len(segments) < 2 or segments[-1] != "data.xml":
+        return False
+    manifestation_segment = segments[-2]
+
+    if requested == "enacted":
+        return manifestation_segment != "enacted"
+    if requested == "latest_revised":
+        return manifestation_segment == "enacted" or _is_iso_date_segment(
+            manifestation_segment
+        )
+    if requested.startswith("point_in_time:"):
+        expected = requested.removeprefix("point_in_time:")
+        if not _is_iso_date_segment(expected):
+            return True
+        return manifestation_segment != expected
+    return False
+
+
+def _is_iso_date_segment(value: str) -> bool:
+    """Recognize the canonical date segment without a surface regex guess."""
+
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return len(value) == 10
 
 
 def _uk_root_is_metadata_only(
