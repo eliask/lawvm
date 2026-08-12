@@ -226,6 +226,7 @@ def _se_archive_fetch(
             )
             with urllib.request.urlopen(req, timeout=30) as resp:
                 data = resp.read()
+        # lawvm-failloud: acquisition boundary emits a typed named_swallow finding with URL witness.
         except Exception as exc:
             # Unexpected fetch failure (HTTP error, network reset, etc.):
             # previously ``return None`` silently swallowed; now route through

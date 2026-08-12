@@ -225,6 +225,7 @@ def run_actors(
             duckdb_query=query,
             duckdb_con=con,
         )
+    # lawvm-failloud: CLI query boundary emits stderr error and exits nonzero.
     except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)
         sys.exit(1)
