@@ -442,6 +442,50 @@ def test_ensure_amendment_index_rebuilds_old_two_column_schema(tmp_path: Path) -
     assert header == ",".join(amendment_index._CSV_HEADER)
 
 
+def test_parent_views_share_one_source_csv_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    csv_path = tmp_path / "amendment_parents.csv"
+    csv_path.write_text(
+        ",".join(amendment_index._CSV_HEADER)
+        + "\n"
+        + "2020/2,1990/1,oracle_amendedBy,source_vts_title_date_v2\n"
+        + "2021/3,1990/1,,source_vts_title_date_v2\n",
+        encoding="utf-8",
+    )
+    source_key = amendment_index._AmendmentIndexSourceKey(
+        corpus_path="/tmp/finlex.farchive",
+        corpus_size=10,
+        corpus_mtime_ns=20,
+        cache_csv_path=str(csv_path),
+    )
+    ensure_calls: list[Path] = []
+
+    def record_ensure(*, cs: object, csv_path: Path) -> None:
+        del cs
+        ensure_calls.append(csv_path)
+
+    monkeypatch.setattr(amendment_index, "ensure_amendment_index", record_ensure)
+    amendment_index._get_amendment_mappings_for_source_key.cache_clear()
+    amendment_index._get_amendment_children_for_source_key.cache_clear()
+    amendment_index._get_amendment_child_edges_for_source_key.cache_clear()
+
+    assert amendment_index._get_amendment_children_for_source_key(source_key) == {
+        "1990/1": ["2020/2", "2021/3"]
+    }
+    assert amendment_index._get_amendment_child_edges_for_source_key(source_key) == {
+        "1990/1": [
+            ("2020/2", "oracle_amendedBy"),
+            ("2021/3", "oracle_amendedBy"),
+        ]
+    }
+    assert ensure_calls == [csv_path]
+    cache_info = amendment_index._get_amendment_mappings_for_source_key.cache_info()
+    assert cache_info.misses == 1
+    assert cache_info.hits == 1
+
+
 def test_default_amendment_index_cache_uses_canonical_data_root(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

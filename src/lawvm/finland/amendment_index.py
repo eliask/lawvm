@@ -59,6 +59,20 @@ class _AmendmentIndexSourceKey:
 
 
 @dataclass(frozen=True, slots=True)
+class _AmendmentIndexMappings:
+    """Both parent views parsed from one source-fingerprinted CSV read.
+
+    The public accessors intentionally keep their historical dictionary return
+    types and cache seams. This carrier only owns the shared I/O boundary so
+    selection cannot parse the same immutable cache file twice when it needs
+    both the child list and edge-kind view.
+    """
+
+    children_by_parent: Dict[str, List[str]]
+    child_edges_by_parent: Dict[str, List[Tuple[str, str]]]
+
+
+@dataclass(frozen=True, slots=True)
 class _ParentTitleDateCandidate:
     statute_id: str
     title: str
@@ -902,36 +916,41 @@ def _cache_csv_for_source_key(source_key: _AmendmentIndexSourceKey | None) -> Pa
 
 
 @lru_cache(maxsize=256)
-def _get_amendment_children_for_source_key(
+def _get_amendment_mappings_for_source_key(
     source_key: _AmendmentIndexSourceKey | None,
-) -> Dict[str, List[str]]:
-    """Inner impl keyed on farchive fingerprint so DB changes invalidate in-process."""
+) -> _AmendmentIndexMappings:
+    """Read both parent views once, keyed on the farchive fingerprint."""
     csv_path = _cache_csv_for_source_key(source_key)
     ensure_amendment_index(cs=None, csv_path=csv_path)
-    mapping: Dict[str, List[str]] = {}
+    children_by_parent: Dict[str, List[str]] = {}
+    child_edges_by_parent: Dict[str, List[Tuple[str, str]]] = {}
     with open(csv_path, "r", encoding="utf-8") as f:
         for row in csv.reader(f):
             if len(row) < 2 or row[0] == "amendment_id":
                 continue
-            mapping.setdefault(row[1], []).append(row[0])
-    return mapping
+            children_by_parent.setdefault(row[1], []).append(row[0])
+            edge_kind = row[2] if len(row) >= 3 and row[2] else "oracle_amendedBy"
+            child_edges_by_parent.setdefault(row[1], []).append((row[0], edge_kind))
+    return _AmendmentIndexMappings(
+        children_by_parent=children_by_parent,
+        child_edges_by_parent=child_edges_by_parent,
+    )
+
+
+@lru_cache(maxsize=256)
+def _get_amendment_children_for_source_key(
+    source_key: _AmendmentIndexSourceKey | None,
+) -> Dict[str, List[str]]:
+    """Return children from the shared source-fingerprinted CSV read."""
+    return _get_amendment_mappings_for_source_key(source_key).children_by_parent
 
 
 @lru_cache(maxsize=256)
 def _get_amendment_child_edges_for_source_key(
     source_key: _AmendmentIndexSourceKey | None,
 ) -> Dict[str, List[Tuple[str, str]]]:
-    """Return cached {parent_statute_id: [(amendment_id, edge_kind), ...]} mapping."""
-    csv_path = _cache_csv_for_source_key(source_key)
-    ensure_amendment_index(cs=None, csv_path=csv_path)
-    mapping: Dict[str, List[Tuple[str, str]]] = {}
-    with open(csv_path, "r", encoding="utf-8") as f:
-        for row in csv.reader(f):
-            if len(row) < 2 or row[0] == "amendment_id":
-                continue
-            edge_kind = row[2] if len(row) >= 3 and row[2] else "oracle_amendedBy"
-            mapping.setdefault(row[1], []).append((row[0], edge_kind))
-    return mapping
+    """Return edges from the shared source-fingerprinted CSV read."""
+    return _get_amendment_mappings_for_source_key(source_key).child_edges_by_parent
 
 
 def get_amendment_children() -> Dict[str, List[str]]:
