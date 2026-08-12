@@ -123,6 +123,13 @@ _USER_AGENT = "LawVM/0.1 (+https://lawvm.org)"
 #   fin@20210680/
 _PIT_DIR_ENTRY_RE = re.compile(r'\bfin@(\d{8})\b')
 
+# The unversioned Finnish source locator is used by corpus enumeration and
+# missing-source validation.  Compile it once: both paths may inspect tens of
+# thousands of locators during a corpus run, and this is routing syntax only.
+_FINLEX_SOURCE_LOCATOR_RE = re.compile(
+    r"finlex://sd/(\d{4}/[^/]+)/fin/main\.xml$"
+)
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -879,7 +886,7 @@ class TransparentCorpusStore(CorpusStore):
         ).fetchall()
 
         for locator, digest in rows:
-            m = re.match(r"finlex://sd/(\d{4}/[^/]+)/fin/main\.xml$", str(locator))
+            m = _FINLEX_SOURCE_LOCATOR_RE.match(str(locator))
             if m is None:
                 continue
             sid = m.group(1)
@@ -906,7 +913,7 @@ class TransparentCorpusStore(CorpusStore):
         ).fetchall()
         known_rows: list[tuple[str, str, str]] = []
         for locator, digest in rows:
-            match = re.match(r"finlex://sd/(\d{4}/[^/]+)/fin/main\.xml$", str(locator))
+            match = _FINLEX_SOURCE_LOCATOR_RE.match(str(locator))
             if match is None or match.group(1) not in _KNOWN_MISSING_SOURCES:
                 continue
             known_rows.append((match.group(1), str(locator), str(digest)))

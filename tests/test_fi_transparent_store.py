@@ -30,6 +30,7 @@ from lawvm.finland.corpus import (
 )
 from lawvm.finland.finlex_api import store_consolidated_xml
 from lawvm.finland.transparent_store import (
+    _FINLEX_SOURCE_LOCATOR_RE,
     KnownMissingSourceRegistryInvalid,
     TransparentCorpusStore,
     is_known_missing_source,
@@ -584,6 +585,13 @@ class TestListStatuteIds:
         sids = store.list_statute_ids()
         assert "2002/738" in sids
         assert "2018/1121" in sids
+
+
+def test_source_locator_match_preserves_exact_xml_suffix() -> None:
+    """Corpus routing accepts the owned source locator shape only."""
+    assert _FINLEX_SOURCE_LOCATOR_RE.match("finlex://sd/2002/738/fin/main.xml")
+    assert _FINLEX_SOURCE_LOCATOR_RE.match("finlex://sd/2002/738/fin/mainXxml") is None
+    assert _FINLEX_SOURCE_LOCATOR_RE.match("finlex://sd/2002/738/swe/main.xml") is None
 
 
 def _canonical_finlex_archive_path() -> Path:
