@@ -28,6 +28,7 @@ from lawvm.core.statute_tree_paths import (
     statute_forest_root_path,
 )
 from lawvm.core.mutation_events import DeclaredMutationAllowance, MutationEvent
+from lawvm.core.operation_calculus import StateHeadMemo
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
@@ -345,6 +346,15 @@ class UKReplayExecutor(
         self._recursive_match_cache = {}
         self._recursive_match_all_cache = {}
         self._node_tree_path_index = None
+        # State-head projections are additive evidence.  Reusing this bounded
+        # carrier across the fold lets the next seam call reuse the immutable
+        # predecessor's digest without making the cache a legal-state owner.
+        self._state_head_memo = StateHeadMemo()
+
+    def clear_state_head_memo(self) -> None:
+        """Release the fold-local state-head evidence cache explicitly."""
+
+        self._state_head_memo.clear()
 
     @override
     def _log(self, message: str) -> None:
@@ -1619,6 +1629,7 @@ class UKReplayExecutor(
             provenance=op.source,
             profile=self._uk_seam_apply_profile(),
             source_statute=self.statute.statute_id,
+            state_head_memo=self._state_head_memo,
         )
 
     def _apply_op_with_context(self, op: LegalOperation) -> None:
@@ -2223,18 +2234,23 @@ def replay_uk_ops(
             mutation_event_start:
         ]
         migration_events_out.extend(derive_uk_migration_events(current_mutation_events))
-    _run_uk_fold_exit_guard_liveness(
-        base=base,
-        replayed=replayed,
-        accepted_ops=prepared_ops.accepted_ops,
-        mutation_events=effective_mutation_events_out,
-        adjudications_out=adjudications_out,
-        fold_exit_adjudication_start=fold_exit_adjudication_start,
-        pit_date=_uk_fold_guard_pit_date(base, prepared_ops.accepted_ops),
-        effect_records=effect_records,
-        effect_diagnostics=effect_diagnostics or (),
-        replay_snapshots=timeline_snapshot_sink,
-    )
+    try:
+        _run_uk_fold_exit_guard_liveness(
+            base=base,
+            replayed=replayed,
+            accepted_ops=prepared_ops.accepted_ops,
+            mutation_events=effective_mutation_events_out,
+            adjudications_out=adjudications_out,
+            fold_exit_adjudication_start=fold_exit_adjudication_start,
+            pit_date=_uk_fold_guard_pit_date(base, prepared_ops.accepted_ops),
+            effect_records=effect_records,
+            effect_diagnostics=effect_diagnostics or (),
+            replay_snapshots=timeline_snapshot_sink,
+        )
+    finally:
+        # Do not let an executor retained by a caller keep replay roots alive
+        # after the fold's evidence has been consumed.
+        executor.clear_state_head_memo()
     _mark_replay_phase("replay_to_ir")
     return replayed
 

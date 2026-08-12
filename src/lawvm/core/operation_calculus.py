@@ -55,14 +55,14 @@ OperationStateCarrier: TypeAlias = IRNode | IRStatute | CharSpanState
 
 @dataclass(slots=True)
 class StateHeadMemo:
-    """Call-local cache for canonical IR state-head projections.
+    """Bounded cache for canonical IR state-head projections.
 
     The cache is deliberately identity-checked and owns no global/process
-    lifetime: :func:`lawvm.core.apply_seam.apply_op` creates one per attempt and
-    passes it to the outcome and independent-observation lanes.  Keeping the
+    lifetime.  The default apply seam creates one per attempt; a replay driver
+    may explicitly share one across adjacent immutable states.  Keeping each
     object alongside its ``id`` key prevents an ``id`` reuse from returning a
-    digest for a different state, while the call-local lifetime prevents this
-    evidence optimization from retaining an entire replay root.
+    digest for a different state, while the two-entry bound prevents an
+    evidence-only optimization from retaining a complete replay history.
     """
 
     _entries: dict[int, tuple[IRNode | IRStatute, str]] = field(default_factory=dict)
@@ -74,7 +74,23 @@ class StateHeadMemo:
         return entry[1]
 
     def remember(self, state: IRNode | IRStatute, head: str) -> None:
-        self._entries[id(state)] = (state, head)
+        key = id(state)
+        current = self._entries.get(key)
+        if current is not None and current[0] is state:
+            # Keep the most recently used entry at the insertion-order tail so
+            # the bounded eviction below retains the adjacent predecessor.
+            self._entries.pop(key)
+        elif len(self._entries) >= 2:
+            # A replay fold only needs the current and immediately preceding
+            # immutable states.  This explicit bound is also the cache
+            # lifecycle guard for callers that reuse a memo across a fold.
+            self._entries.pop(next(iter(self._entries)))
+        self._entries[key] = (state, head)
+
+    def clear(self) -> None:
+        """Release retained state roots at an explicit replay-lifecycle seam."""
+
+        self._entries.clear()
 
 
 class OperationIdentityResidualCode(StrEnum):
