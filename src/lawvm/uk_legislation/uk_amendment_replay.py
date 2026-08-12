@@ -43,6 +43,7 @@ from lawvm.core.ir import (
 )
 from lawvm.core.provenance import MigrationEvent, SourceAnchor, unique_byte_run_text_positions
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.uk_grafter import _LEG_NS as _LEG_NS
 
@@ -1081,7 +1082,7 @@ class UKReplayPipeline:
                     "owner_phase": "effect_metadata_frontend",
                     "blocking": True,
                     "strict_disposition": "block",
-                    "quirks_disposition": "record",
+                    "quirks_disposition": QuirksDisposition.RECORD,
                     "reason_code": "bound_effect_missing_from_effect_feed",
                     "reason": (
                         "The authored manual claim names an effect id that is not "

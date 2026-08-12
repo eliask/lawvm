@@ -151,10 +151,6 @@ def test_producer_set_equals_consumer_enum_set() -> None:
     assert produced == enum_members
 
 
-@pytest.mark.xfail(
-    reason='Pre-existing: free-string quirks_disposition producers remain in FI/UK frontends; not the bilingual work.',
-    strict=False,
-)
 def test_no_bare_string_quirks_disposition_producer_remains() -> None:
     """No producer may write a free string into a ``quirks_disposition`` slot."""
     offenders = _bare_string_quirks_disposition_producers()
