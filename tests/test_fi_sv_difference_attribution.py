@@ -435,6 +435,52 @@ def test_source_ingest_positional_label_does_not_explain_wording() -> None:
     assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
 
 
+def test_proved_expression_projection_reclassifies_structural_pair_shape() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1992/1256",
+            address="chapter:6/section:94",
+            source_pathology_codes=(
+                "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+                "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION:proved",
+            ),
+        ),
+        events=(
+            {
+                "kind": "unit_missing_right",
+                "semantic_path": ["section:94", "subsection:1"],
+                "left_text": "payload",
+                "right_text": "",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+
+
+def test_proved_expression_projection_does_not_explain_wording() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1992/1256",
+            address="chapter:6/section:94",
+            source_pathology_codes=(
+                "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+                "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION:proved",
+            ),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["section:94", "subsection:1"],
+                "left_text": "old wording",
+                "right_text": "new wording",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.UNCLASSIFIED
+
+
 def test_abridged_base_witness_classifies_source_incomplete() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(
