@@ -68,95 +68,6 @@ _TEXT_EXCLUDE_TAGS = {"notes", "history", "history-note", "summary", "graphic", 
 _EXCLUDED_WILDCARD_TAGS = tuple(f"{{*}}{name}" for name in _TEXT_EXCLUDE_TAGS)
 
 
-@dataclass(frozen=True, slots=True)
-class _NZTextSpan:
-    """Half-open text-tape spans for one parsed XML element.
-
-    ``nonroot_*`` includes the element's own ``text``; ``root_*`` starts after
-    that leading piece, matching the historical ``_legal_text(..., is_root=True)``
-    contract. Spans index the tape's normalized flow pieces, not raw XML bytes.
-    The carrier is deliberately private and ephemeral: it never crosses the
-    detached :class:`NZSourceDocument` boundary or carries replay authority.
-    """
-
-    nonroot_start: int
-    nonroot_end: int
-    root_start: int
-    root_end: int
-
-
-class _NZSourceTextTape:
-    """One-pass normalized flow text for a single live XML root.
-
-    The incumbent extractor asks lxml to walk every structural subtree with
-    ``itertext()``. On a deeply nested NZ source that repeats the same descendant
-    walk for each ancestor. This tape walks the root once, records the exact
-    normalized piece span for every element, and materializes only the strings
-    requested by the source walker. Excluded subtrees and their trailing tails
-    are skipped exactly as ``_collect_legal_text`` does.
-
-    The tape is intentionally call-local to a full source-document parse.
-    Callers must not retain it after extraction returns; keeping a tape alive
-    would also keep its lxml root alive and violate the source-root cache
-    lifecycle rule. Small detached amend payloads deliberately retain the
-    incumbent C-level path because constructing a separate tape for each such
-    payload costs more than it saves.
-    """
-
-    __slots__ = ("_pieces", "_spans")
-
-    def __init__(self, root: etree._Element) -> None:
-        self._pieces: list[str] = []
-        self._spans: dict[etree._Element, _NZTextSpan] = {}
-        self._walk(root)
-
-    def _append_normalized(self, raw: str | None) -> None:
-        if not raw:
-            return
-        normalized = _normalize_text(raw)
-        if normalized:
-            self._pieces.append(normalized)
-
-    def _walk(self, node: etree._Element) -> None:
-        tag = node.tag
-        if not isinstance(tag, str) or _localname_of_tag(tag) in _TEXT_EXCLUDE_TAGS:
-            self._spans[node] = _NZTextSpan(0, 0, 0, 0)
-            return
-
-        nonroot_start = len(self._pieces)
-        self._append_normalized(node.text)
-        root_start = len(self._pieces)
-        for child in node:
-            child_tag = child.tag
-            if not isinstance(child_tag, str) or _localname_of_tag(child_tag) in _TEXT_EXCLUDE_TAGS:
-                # The incumbent exclusion contract drops both the excluded
-                # subtree and the tail that follows it.
-                continue
-            self._walk(child)
-            self._append_normalized(child.tail)
-        nonroot_end = len(self._pieces)
-        self._spans[node] = _NZTextSpan(
-            nonroot_start=nonroot_start,
-            nonroot_end=nonroot_end,
-            root_start=root_start,
-            root_end=nonroot_end,
-        )
-
-    def contains(self, node: etree._Element) -> bool:
-        return node in self._spans
-
-    def _join(self, start: int, end: int) -> str:
-        return " ".join(self._pieces[start:end])
-
-    def root_text(self, node: etree._Element) -> str:
-        span = self._spans[node]
-        return self._join(span.root_start, span.root_end)
-
-    def nonroot_text(self, node: etree._Element) -> str:
-        span = self._spans[node]
-        return self._join(span.nonroot_start, span.nonroot_end)
-
-
 def _itertext_unsafe_nodes(root: etree._Element) -> frozenset[etree._Element]:
     """Return nodes whose flow text cannot use the ``itertext`` fast path.
 
@@ -394,7 +305,6 @@ def _parse_nz_source_document_uncached(
     attached_history_note_nodes: set[etree._Element] = set()
     legal_text_cache: dict[tuple[etree._Element, bool], str] = {}
     itertext_unsafe_nodes = _itertext_unsafe_nodes(root)
-    text_tape = _NZSourceTextTape(root)
     amend_instruction_text_nodes_by_candidate = (
         _amend_instruction_candidate_nodes(root)
         if b"amend.in" in xml_bytes
@@ -410,7 +320,6 @@ def _parse_nz_source_document_uncached(
             legal_text_cache=legal_text_cache,
             amend_instruction_text_nodes_by_candidate=amend_instruction_text_nodes_by_candidate,
             itertext_unsafe_nodes=itertext_unsafe_nodes,
-            text_tape=text_tape,
         )
 
     # lxml's wildcard QName iterator performs the local-name match in C while
@@ -483,7 +392,6 @@ def _walk_source_nodes(
     legal_text_cache: dict[tuple[etree._Element, bool], str],
     amend_instruction_text_nodes_by_candidate: Mapping[etree._Element, tuple[etree._Element, ...]],
     itertext_unsafe_nodes: frozenset[etree._Element] | None = None,
-    text_tape: _NZSourceTextTape | None = None,
 ) -> None:
     # The per-document invariants (the output list, the two caches, the
     # candidate map) are threaded through millions of recursive calls unchanged.
@@ -499,7 +407,6 @@ def _walk_source_nodes(
         legal_text_cache,
         amend_instruction_text_nodes_by_candidate,
         itertext_unsafe_nodes,
-        text_tape,
     )
 
 
@@ -511,7 +418,6 @@ def _walk_source_subtree(
     legal_text_cache: dict[tuple[etree._Element, bool], str],
     amend_instruction_text_nodes_by_candidate: Mapping[etree._Element, tuple[etree._Element, ...]],
     itertext_unsafe_nodes: frozenset[etree._Element] | None,
-    text_tape: _NZSourceTextTape | None,
 ) -> None:
     tag = node.tag
     if not isinstance(tag, str):
@@ -560,7 +466,6 @@ def _walk_source_subtree(
                 node,
                 cache=legal_text_cache,
                 itertext_unsafe_nodes=itertext_unsafe_nodes,
-                text_tape=text_tape,
             ),
             history=history_witnesses,
             amend_instructions=(
@@ -591,7 +496,6 @@ def _walk_source_subtree(
                 legal_text_cache,
                 amend_instruction_text_nodes_by_candidate,
                 itertext_unsafe_nodes,
-                text_tape,
             )
         return
     for child in node:
@@ -611,7 +515,6 @@ def _walk_source_subtree(
             legal_text_cache,
             amend_instruction_text_nodes_by_candidate,
             itertext_unsafe_nodes,
-            text_tape,
         )
 
 
@@ -1033,7 +936,6 @@ def _legal_text(
     *,
     cache: dict[tuple[etree._Element, bool], str] | None = None,
     itertext_unsafe_nodes: frozenset[etree._Element] | None = None,
-    text_tape: _NZSourceTextTape | None = None,
 ) -> str:
     if isinstance(node.tag, str) and _localname_of_tag(node.tag) == "def-para":
         # Bound a packed multi-definition ``def-para`` to its first definition so
@@ -1051,11 +953,7 @@ def _legal_text(
                 continue
             if _localname_of_tag(child.tag) in _TEXT_EXCLUDE_TAGS:
                 continue
-            text = (
-                text_tape.nonroot_text(child)
-                if text_tape is not None and text_tape.contains(child)
-                else _collect_legal_text(child, is_root=False, cache=cache)
-            )
+            text = _collect_legal_text(child, is_root=False, cache=cache)
             if text:
                 pieces.append(text)
             if child.tail:
@@ -1063,16 +961,6 @@ def _legal_text(
                 if tail:
                     pieces.append(tail)
         return " ".join(pieces)
-    if text_tape is not None and text_tape.contains(node):
-        key = (node, True)
-        if cache is not None:
-            cached = cache.get(key)
-            if cached is not None:
-                return cached
-        text = text_tape.root_text(node)
-        if cache is not None:
-            cache[key] = text
-        return text
     # ``_collect_legal_text(is_root=True)`` historically drops non-whitespace
     # text directly owned by a structural root.  When the root has only blank
     # leading text and no excluded descendant, lxml's C-level ``itertext`` is
@@ -1137,7 +1025,6 @@ def _trailing_table_continuation_text(
     *,
     cache: dict[tuple[etree._Element, bool], str] | None = None,
     itertext_unsafe_nodes: frozenset[etree._Element] | None = None,
-    text_tape: _NZSourceTextTape | None = None,
 ) -> str:
     """Flow text of label-less table ``<para>`` siblings trailing a leaf element.
 
@@ -1161,7 +1048,6 @@ def _trailing_table_continuation_text(
             sibling,
             cache=cache,
             itertext_unsafe_nodes=itertext_unsafe_nodes,
-            text_tape=text_tape,
         )
         if text:
             parts.append(text)
