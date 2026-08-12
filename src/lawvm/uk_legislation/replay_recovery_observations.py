@@ -596,6 +596,15 @@ UK_REPLAY_RECOVERY_OBSERVATIONS: dict[str, UKReplayRecoveryObservation] = {
         strict_disposition="record",
         source_shape="definition_after_anchor_selector",
     ),
+    "uk_replay_in_definition_anchor_text_rewrite_applied": UKReplayRecoveryObservation(
+        message=(
+            "UK replay replaced a source-owned anchor inside one named "
+            "definition entry after proving a unique entry and preimage."
+        ),
+        family="text_rewrite_recovery",
+        strict_disposition="record",
+        source_shape="definition_anchor_replace_selector",
+    ),
     "uk_replay_in_definition_quoted_word_delete_applied": UKReplayRecoveryObservation(
         message=(
             "UK replay applied a definition-scoped quoted-word delete after "

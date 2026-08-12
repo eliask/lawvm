@@ -90,12 +90,27 @@ UK_SOURCE_DEFINITION_ENTRY_BEFORE_INSERT_RULE_ID = (
 UK_SOURCE_DEFINITION_ENTRY_REPEAL_RULE_ID = (
     "uk_effect_source_definition_entry_repeal"
 )
+UK_SOURCE_DEFINITION_ENTRY_INTERNAL_SUBSTITUTION_RULE_ID = (
+    "uk_effect_source_definition_entry_internal_text_substitution"
+)
 
 _SOURCE_DEFINITION_ENTRY_QUOTED_TERM = r"[\u201c\"'\u2018](?P<term>[^\u201d\"'\u2019]{1,240})[\u201d\"'\u2019]"
 _SOURCE_DEFINITION_ENTRY_QUOTED_TEXT = r"[\u201c\"'\u2018](?P<text>[^\u201d\"'\u2019]{1,500})[\u201d\"'\u2019]"
 _SOURCE_DEFINITION_ENTRY_TRAILING_CONJUNCTION_RE = re.compile(
     r"^(?:[,;]\s*)?(?:and|or)$",
     flags=re.I,
+)
+_SOURCE_DEFINITION_ENTRY_SUBSTITUTION_RE = re.compile(
+    r"(?:\bin\s+(?:the\s+)?definition\s+of|\bof\s+the\s+definition\s+of)\s+"
+    r"[\u201c\"'\u2018](?P<definition_term>[^\u201d\"'\u2019]{1,240})"
+    r"[\u201d\"'\u2019]"
+    r"[^.;]{0,320}?\bfor\s+(?:the\s+)?(?:words?\s+)?"
+    r"[\u201c\"'\u2018](?P<anchor>[^\u201d\"'\u2019]{1,500})"
+    r"[\u201d\"'\u2019]"
+    r"[^.;]{0,120}?(?:there\s+shall\s+be\s+)?substitut(?:e|ed)\s+"
+    r"[\u201c\"'\u2018](?P<replacement>[^\u201d\"'\u2019]{1,500})"
+    r"[\u201d\"'\u2019]",
+    flags=re.I | re.S,
 )
 
 
@@ -150,6 +165,8 @@ def source_definition_entry_text_fragments(
         "words omitted",
         "word repealed",
         "words repealed",
+        "word substituted",
+        "words substituted",
     }:
         return ()
     text = " ".join((extracted_text or "").split()).strip()
@@ -182,6 +199,40 @@ def source_definition_entry_text_fragments(
                 "rule_id": UK_SOURCE_DEFINITION_ENTRY_INTERNAL_OMISSION_RULE_ID,
             },
         )
+
+    # ``in the definition of X, for Y substitute Z`` (including the OPC
+    # ``for words Y there shall be substituted Z`` spelling) is an exact
+    # source-owned edit inside one named definition entry.  Keep this
+    # production separate from the generic substitution parser: the named
+    # term and quoted preimage are the proof that the broad feed target may be
+    # refined, while replay still proves one live entry and one anchor.
+    text_casefold = text.casefold()
+    substitution_match = (
+        _SOURCE_DEFINITION_ENTRY_SUBSTITUTION_RE.search(text)
+        if "for " in text_casefold and "substitut" in text_casefold
+        else None
+    )
+    if substitution_match is not None:
+        trailing_source = text[substitution_match.end() :].strip().strip(".;").strip()
+        if not trailing_source or _SOURCE_DEFINITION_ENTRY_TRAILING_CONJUNCTION_RE.fullmatch(
+            trailing_source
+        ):
+            term = " ".join(substitution_match.group("definition_term").split()).strip()
+            anchor = " ".join(substitution_match.group("anchor").split()).strip()
+            replacement = " ".join(
+                substitution_match.group("replacement").split()
+            ).strip()
+            if term and anchor and replacement:
+                return (
+                    {
+                        "original": f"TEXT_IN_DEFINITION_{term}{US}REPLACE{US}{anchor}",
+                        "replacement": replacement,
+                        "source_definition_term": term,
+                        "source_definition_anchor": anchor,
+                        "target_refinement": "source_definition_entry",
+                        "rule_id": UK_SOURCE_DEFINITION_ENTRY_INTERNAL_SUBSTITUTION_RULE_ID,
+                    },
+                )
 
     # ``in the definition/entry X, before|after Y insert Z``.  The paragraph
     # qualifier, when present, is source context; replay still proves the

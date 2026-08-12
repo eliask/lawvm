@@ -11936,6 +11936,62 @@ def test_executor_applies_definition_entry_substitution_without_phrase_deletion(
     assert adjudications[0].detail["source_shape"] == "definition_entry_selector"
 
 
+def test_executor_applies_named_definition_anchor_substitution() -> None:
+    """The source-owned REPLACE selector reaches the real replay seam."""
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2021/3",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="42",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="2",
+                            text='"London borough" means old wording;',
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_definition_anchor_substitution",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "42"), ("subsection", "2"))),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text=(
+                        "TEXT_IN_DEFINITION_London borough\x1fREPLACE\x1fold wording"
+                    )
+                ),
+                replacement="new wording",
+            ),
+            source=_source(),
+        )
+    )
+
+    assert executor.statute.body.children[0].children[0].text == (
+        '"London borough" means new wording;'
+    )
+    assert [finding.kind for finding in adjudications] == [
+        "uk_replay_in_definition_anchor_text_rewrite_applied"
+    ]
+    assert adjudications[0].detail["blocking"] is False
+    assert adjudications[0].detail["source_shape"] == (
+        "definition_anchor_replace_selector"
+    )
+
+
 def test_executor_applies_definition_entry_repeal_with_shall_be_construed_predicate() -> None:
     adjudications: list[CompileAdjudication] = []
     statute = IRStatute(

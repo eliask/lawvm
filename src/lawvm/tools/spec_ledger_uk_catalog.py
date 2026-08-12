@@ -606,6 +606,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A source clause that names one definition entry and quotes omitted words lowers to a DELETE selector scoped to that entry; it cannot repeal the containing schedule or a sibling entry.",
     "uk_effect_source_definition_entry_internal_text_insertion":
         "A source clause that names one definition entry and a before/after quote anchor lowers to a bounded insertion selector scoped to that entry; replay requires one live anchor preimage.",
+    "uk_effect_source_definition_entry_internal_text_substitution":
+        "A source clause that names one definition entry and quotes an old/new word pair lowers to a bounded REPLACE selector scoped to that entry; replay requires one live entry and one exact old-text preimage.",
     "uk_effect_source_definition_entry_after_insert":
         "A source clause that inserts a definition payload after a named entry lowers to the named-entry text boundary and preserves the payload as a typed insertion rather than an arbitrary schedule append.",
     "uk_effect_source_definition_entry_before_insert":

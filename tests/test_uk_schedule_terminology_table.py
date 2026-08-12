@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import time
+
 from lxml import etree as ET
+import pytest
 
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
@@ -19,7 +23,9 @@ from lawvm.uk_legislation.replay_text_apply import (
 )
 from lawvm.uk_legislation.source_definition_fragments import (
     _looks_like_complete_schedule_payload,
+    source_definition_entry_text_fragments,
 )
+from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
@@ -271,8 +277,8 @@ def test_source_carried_appropriate_place_siblings_keep_distinct_payload_terms()
     )
 
 
-def test_source_definition_term_context_does_not_authorize_generic_substitution_target() -> None:
-    """A quoted definition formula is evidence until a typed carrier owns it."""
+def test_source_definition_term_context_refines_named_substitution_target() -> None:
+    """A complete named-entry substitution becomes a typed text operation."""
     root = ET.fromstring(
         f"""
         <Legislation xmlns="{_LEG_NS}">
@@ -284,9 +290,41 @@ def test_source_definition_term_context_does_not_authorize_generic_substitution_
     )
     operations, records = _compile(root, _effect(affected_provisions="Sch. 1"))
     assert len(operations) == 1
+    operation = operations[0]
+    assert operation.target.path == (
+        ("schedule", "1"),
+        ("schedule_entry", "Alpha service"),
+    )
+    assert operation.text_patch is not None
+    assert operation.text_patch.selector.match_text == (
+        "TEXT_IN_DEFINITION_Alpha service\x1fREPLACE\x1fold"
+    )
+    assert operation.text_patch.replacement == "new"
+    assert any(
+        row.get("rule_id")
+        == "uk_effect_source_definition_entry_internal_text_substitution"
+        and row.get("blocking") is False
+        for row in records
+    )
+
+
+def test_source_definition_term_context_does_not_authorize_bare_substitution_target() -> None:
+    """A bare quoted substitution has no named-entry ownership witness."""
+    root = ET.fromstring(
+        f"""
+        <Legislation xmlns="{_LEG_NS}">
+          <P1 id="effect"><Pnumber>1</Pnumber><P1para>
+            <Text>In Schedule 1, for “old” substitute “new”.</Text>
+          </P1para></P1>
+        </Legislation>
+        """
+    )
+    operations, records = _compile(root, _effect(affected_provisions="Sch. 1"))
+    assert len(operations) == 1
     assert operations[0].target.path == (("schedule", "1"),)
     assert not any(
-        row.get("rule_id") == "uk_effect_source_definition_entry_target_refined"
+        row.get("rule_id")
+        == "uk_effect_source_definition_entry_internal_text_substitution"
         for row in records
     )
 
@@ -331,6 +369,14 @@ def test_source_definition_entry_text_actions_bind_named_schedule_entries() -> N
             "TEXT_IN_DEFINITION_enactment\x1fBEFORE\x1fdoes",
             "includes any retained direct EU legislation but",
             "uk_effect_source_definition_entry_internal_text_insertion",
+        ),
+        (
+            'In Schedule 1, in the definition of “enactment”, for “old” substitute '
+            '“new”.',
+            "enactment",
+            "TEXT_IN_DEFINITION_enactment\x1fREPLACE\x1fold",
+            "new",
+            "uk_effect_source_definition_entry_internal_text_substitution",
         ),
         (
             'd in the definition of “enactment”, before “does” insert '
@@ -383,7 +429,13 @@ def test_source_definition_entry_text_actions_bind_named_schedule_entries() -> N
         ),
     )
     for source_text, term, selector, replacement, rule_id in cases:
-        effect_type = "words omitted" if "omit" in source_text.lower() else "words inserted"
+        source_lower = source_text.lower()
+        if "substitut" in source_lower:
+            effect_type = "words substituted"
+        elif "omit" in source_lower:
+            effect_type = "words omitted"
+        else:
+            effect_type = "words inserted"
         operations, records = _compile(
             _definition_entry_source_root(source_text),
             _effect(affected_provisions="Sch. 1", effect_type=effect_type),
@@ -428,6 +480,47 @@ def test_source_definition_entry_text_classifier_does_not_widen_bare_word_edit()
     )
 
 
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_ukpga_2007_28_substitution_lowers_to_named_definition_entry() -> None:
+    """The real London-borough clause keeps its source-owned target and preimage.
+
+    The enacted 1978 base predates the Local Government Act 1992 wording, so
+    replay remains a visible chronology residual; this regression proves the
+    source phase no longer widens the operation back to the whole Schedule.
+    """
+    from farchive import Farchive
+
+    archive_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    diagnostics: list[dict[str, object]] = []
+    with Farchive(str(archive_path), readonly=True) as archive:
+        operations = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+            "ukpga/1978/30",
+            archive=archive,
+            effect_diagnostics_out=diagnostics,
+        )
+    operation = next(
+        op
+        for op in operations
+        if op.op_id == "key-2f73543cb8a3858c9fc3fbf2e414a67f"
+    )
+    assert operation.target.path == (
+        ("schedule", "1"),
+        ("schedule_entry", "London borough"),
+    )
+    assert operation.text_patch is not None
+    assert operation.text_patch.selector.match_text == (
+        "TEXT_IN_DEFINITION_London borough\x1fREPLACE\x1f"
+        "or Part II of the Local Government Act 1992"
+    )
+    assert any(
+        tag == "text_rewrite_rule:uk_effect_source_definition_entry_internal_text_substitution"
+        for tag in operation.provenance_tags
+    )
+
+
 def test_source_definition_entry_text_classifier_rejects_material_trailing_clause() -> None:
     operations, records = _compile(
         _definition_entry_source_root(
@@ -443,6 +536,22 @@ def test_source_definition_entry_text_classifier_rejects_material_trailing_claus
         row.get("rule_id") == "uk_effect_source_definition_entry_internal_text_insertion"
         for row in records
     )
+
+
+def test_source_definition_substitution_classifier_is_bounded_on_adversarial_text() -> None:
+    """The named-entry substitution recognizer stays linear on long near-misses."""
+    adversarial = (
+        "In Schedule 1, "
+        + ("in the definition of “" + ("x" * 480) + " for “old" ) * 24
+    )
+    started = time.perf_counter()
+    fragments = source_definition_entry_text_fragments(
+        effect_type="words substituted",
+        extracted_text=adversarial,
+    )
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    assert fragments == ()
+    assert elapsed_ms < 100, f"definition substitution classifier took {elapsed_ms:.1f} ms"
 
 
 def test_complete_schedule_payload_stays_structural_not_definition_leaf() -> None:

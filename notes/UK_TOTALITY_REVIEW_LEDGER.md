@@ -2907,3 +2907,38 @@ This closes the coordinate-to-projection subject-binding seam only.  It does
 not claim that any omitted coordinate dimension, effect checkpoint, or keeper
 manifestation is source-proven; those remain governed by the existing typed
 commensurability gate.
+
+### v370 UK source-owned named-definition substitutions (2026-08-13)
+
+The UK source-definition parser now owns the complete ``for “old” substitute
+“new”`` family when one clause names a definition entry (including the OPC
+``for words … there shall be substituted …`` spelling).  The typed fragment
+records the definition term, exact old-text preimage, replacement, and stable
+rule ``uk_effect_source_definition_entry_internal_text_substitution``.  The
+lowerer refines only a broad supplements Schedule target to that named
+``schedule_entry``; a bare quoted substitution remains with the ordinary
+structural lane and cannot authorize a schedule-wide patch.  Replay consumes a
+``TEXT_IN_DEFINITION … REPLACE …`` selector only after proving one live entry
+and one exact anchor, emitting the nonblocking
+``uk_replay_in_definition_anchor_text_rewrite_applied`` recovery observation.
+
+The real ``ukpga/2007/28`` paragraph 14 witness now compiles to
+``schedule:1/schedule_entry:London borough`` with the exact ``or Part II of
+the Local Government Act 1992`` preimage.  The enacted 1978 base does not yet
+contain that 1992 wording, so replay retains a visible chronology/preimage
+residual rather than widening to the whole Schedule or borrowing the oracle.
+An executor production-path witness proves the same selector applies when the
+typed live preimage exists; a bare-substitution negative, material-trailing-
+clause negative, and adversarial regex timing test protect the boundary.
+
+Evidence and gates:
+
+- source/lowering/replay/catalog suite: 446 passed;
+- named-definition source suite including the archive witness: 18 passed;
+- regex safety/performance gate: 65 passed, 1 expected xfail;
+- targeted Ruff and Ty checks clean under bounded 8 GiB systemd scopes.
+
+This closes the deterministic source-owned substitution classification family;
+it does not claim historical source-chain reconstruction for absent preimages,
+and the remaining ``uk_replay_text_patch_preimage_drift_multi_prior_same_target``
+frontier stays explicitly conservative.
