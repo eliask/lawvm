@@ -217,7 +217,15 @@ def _state_head(
         cached = state_head_memo.lookup(state)
         if cached is not None:
             return cached
-    head = semantic_hash(cast(JsonValue, state.to_jsonable_dict()))
+    if state_head_memo is not None:
+        try:
+            head = state_head_memo.canonical_head(state)
+        except TypeError:
+            # Preserve the incumbent projection for malformed/tampered IR
+            # shapes; the bounded cache is only an exact mechanical fast path.
+            head = semantic_hash(cast(JsonValue, state.to_jsonable_dict()))
+    else:
+        head = semantic_hash(cast(JsonValue, state.to_jsonable_dict()))
     if state_head_memo is not None:
         state_head_memo.remember(state, head)
     return head

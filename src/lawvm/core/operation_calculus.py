@@ -20,11 +20,14 @@ one generic failure.
 from __future__ import annotations
 
 import hashlib
+import json
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Literal, TypeAlias, cast
 
 from lawvm.core.char_span_metric import CharSpanState
+from lawvm.core.frozen_values import _jsonable_value
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -50,7 +53,119 @@ OPERATION_IDENTITY_CROSSWALK_SCHEMA = (
     "lawvm.operation_identity_crosswalk.internal.v0"
 )
 
+_MAX_STATE_HEAD_NODE_CACHE_BYTES = 64 * 1024 * 1024
+
 OperationStateCarrier: TypeAlias = IRNode | IRStatute | CharSpanState
+
+
+@dataclass(slots=True)
+class _CanonicalNodeBytesCache:
+    """Bounded identity cache for complete canonical IR subtree bytes.
+
+    This cache is a mechanical aid for the evidence-only state-head projection.
+    It is deliberately owned by one :class:`StateHeadMemo`, never global or
+    serialized, and carries each node object beside its ``id`` key so an object
+    id can never return a digest for a recycled object.  A byte bound, rather
+    than an unbounded node count, prevents a large legal tree from retaining a
+    quadratic collection of encoded subtree strings.  LRU eviction only loses
+    an acceleration fact; the next request rebuilds the bytes from the
+    immutable ``IRNode``.
+    """
+
+    entries: OrderedDict[int, tuple[IRNode, bytes]] = field(default_factory=OrderedDict)
+    encoded_bytes: int = 0
+    max_bytes: int = _MAX_STATE_HEAD_NODE_CACHE_BYTES
+
+    @staticmethod
+    def _quote(value: str | None) -> bytes:
+        return json.dumps(value, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+
+    def _remember(self, node: IRNode, encoded: bytes) -> None:
+        key = id(node)
+        previous = self.entries.pop(key, None)
+        if previous is not None:
+            self.encoded_bytes -= len(previous[1])
+        if len(encoded) > self.max_bytes:
+            return
+        while self.entries and self.encoded_bytes + len(encoded) > self.max_bytes:
+            _old_key, (_old_node, old_encoded) = self.entries.popitem(last=False)
+            self.encoded_bytes -= len(old_encoded)
+        self.entries[key] = (node, encoded)
+        self.encoded_bytes += len(encoded)
+
+    def bytes_for(self, node: IRNode) -> bytes:
+        key = id(node)
+        cached = self.entries.get(key)
+        if cached is not None and cached[0] is node:
+            self.entries.move_to_end(key)
+            return cached[1]
+        # A stale entry can only occur after an explicit cache eviction and
+        # object-id reuse; identity-checking keeps that case fail-closed.
+        if cached is not None:
+            self.entries.pop(key)
+            self.encoded_bytes -= len(cached[1])
+
+        attrs = cast(JsonValue, _jsonable_value(node.attrs, path="IRNode.attrs"))
+        children = b",".join(self.bytes_for(child) for child in node.children)
+        encoded = (
+            b'{"attrs":'
+            + canonical_json_bytes(attrs)
+            + b',"children":['
+            + children
+            + b'],"kind":'
+            + self._quote(str(node.kind))
+            + b',"label":'
+            + self._quote(node.label)
+            + b',"text":'
+            + self._quote(node.text)
+            + b"}"
+        )
+        self._remember(node, encoded)
+        return encoded
+
+    def state_bytes(self, state: IRNode | IRStatute) -> bytes:
+        if type(state) is IRNode:
+            # The ordinary IR constructor guarantees these exact shapes.  If a
+            # caller has bypassed it with object.__setattr__, let the incumbent
+            # projection path handle the malformed state instead of silently
+            # changing its diagnostic/error surface.
+            if (
+                type(state.label) not in (str, type(None))
+                or type(state.text) is not str
+                or type(state.children) is not tuple
+            ):
+                raise TypeError("incremental state-head projection requires a canonical IRNode shape")
+            return self.bytes_for(state)
+        if type(state) is not IRStatute:
+            raise TypeError(f"unsupported incremental state type: {type(state).__name__}")
+        if (
+            type(state.statute_id) is not str
+            or type(state.title) is not str
+            or type(state.supplements) is not tuple
+        ):
+            raise TypeError("incremental state-head projection requires a canonical IRStatute shape")
+        metadata = cast(
+            JsonValue,
+            _jsonable_value(state.metadata, path="IRStatute.metadata"),
+        )
+        supplements = b",".join(self.bytes_for(item) for item in state.supplements)
+        return (
+            b'{"body":'
+            + self.bytes_for(state.body)
+            + b',"metadata":'
+            + canonical_json_bytes(metadata)
+            + b',"statute_id":'
+            + self._quote(state.statute_id)
+            + b',"supplements":['
+            + supplements
+            + b'],"title":'
+            + self._quote(state.title)
+            + b"}"
+        )
+
+    def clear(self) -> None:
+        self.entries.clear()
+        self.encoded_bytes = 0
 
 
 @dataclass(slots=True)
@@ -66,6 +181,7 @@ class StateHeadMemo:
     """
 
     _entries: dict[int, tuple[IRNode | IRStatute, str]] = field(default_factory=dict)
+    _node_cache: _CanonicalNodeBytesCache = field(default_factory=_CanonicalNodeBytesCache)
 
     def lookup(self, state: IRNode | IRStatute) -> str | None:
         entry = self._entries.get(id(state))
@@ -87,10 +203,23 @@ class StateHeadMemo:
             self._entries.pop(next(iter(self._entries)))
         self._entries[key] = (state, head)
 
+    def canonical_head(self, state: IRNode | IRStatute) -> str:
+        """Compute an exact canonical state head, reusing immutable subtrees.
+
+        The returned digest is byte-identical to
+        ``semantic_hash(state.to_jsonable_dict())`` for canonical IR shapes.
+        The caller retains ownership of residual/error mapping; this method is
+        only the bounded mechanical projection used after the normal memo miss.
+        """
+
+        encoded = self._node_cache.state_bytes(state)
+        return "sha256:" + hashlib.sha256(encoded).hexdigest()
+
     def clear(self) -> None:
         """Release retained state roots at an explicit replay-lifecycle seam."""
 
         self._entries.clear()
+        self._node_cache.clear()
 
 
 class OperationIdentityResidualCode(StrEnum):
@@ -763,38 +892,39 @@ def _state_head(
         cached = state_head_memo.lookup(value)
         if cached is not None:
             return cached, None
-    body: JsonValue
-    if type(value) is IRNode:
-        try:
-            body = cast(JsonValue, value.to_jsonable_dict())
-        except TypeError as exc:
-            return "", OperationOutcomeResidual(
-                code="state_head_unavailable",
-                detail=f"{role} IRNode state cannot be projected: {exc}",
-                source="state",
-            )
-    elif type(value) is IRStatute:
-        try:
-            body = cast(JsonValue, value.to_jsonable_dict())
-        except TypeError as exc:
-            return "", OperationOutcomeResidual(
-                code="state_head_unavailable",
-                detail=f"{role} IRStatute state cannot be projected: {exc}",
-                source="state",
-            )
-    elif type(value) is CharSpanState:
-        body = {
-            "section_text": value.section_text,
-            "located_node_text": value.located_node_text,
-        }
-    else:
-        return "", OperationOutcomeResidual(
-            code="state_head_unavailable",
-            detail=f"{role} state type {type(value).__name__} has no canonical head projection",
-            source="state",
-        )
     try:
-        head = semantic_hash(body)
+        if state_head_memo is not None and is_tree_state:
+            # The node-byte cache is a bounded evidence-projection aid.  The
+            # ordinary ``to_jsonable_dict`` path remains the fallback for any
+            # malformed shape, preserving the incumbent diagnostic surface.
+            try:
+                head = state_head_memo.canonical_head(value)
+            except TypeError:
+                head = semantic_hash(cast(JsonValue, value.to_jsonable_dict()))
+        elif type(value) is IRNode or type(value) is IRStatute:
+            try:
+                body = cast(JsonValue, value.to_jsonable_dict())
+            except TypeError as exc:
+                return "", OperationOutcomeResidual(
+                    code="state_head_unavailable",
+                    detail=(
+                        f"{role} {type(value).__name__} state cannot be projected: {exc}"
+                    ),
+                    source="state",
+                )
+            head = semantic_hash(body)
+        elif type(value) is CharSpanState:
+            body = {
+                "section_text": value.section_text,
+                "located_node_text": value.located_node_text,
+            }
+            head = semantic_hash(body)
+        else:
+            return "", OperationOutcomeResidual(
+                code="state_head_unavailable",
+                detail=f"{role} state type {type(value).__name__} has no canonical head projection",
+                source="state",
+            )
         if state_head_memo is not None and is_tree_state:
             state_head_memo.remember(value, head)
         return head, None
