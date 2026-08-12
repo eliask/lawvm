@@ -31,6 +31,7 @@ from lawvm.us_federal.nonpositive import (
     is_positive_law_title,
     measure_nonpositive_resolve_rate,
     parse_usc_paren_cite,
+    parse_usc_paren_cites,
     parse_usc_structural_href,
     resolve_nonpositive_target,
 )
@@ -77,6 +78,16 @@ def test_paren_cite_with_sub_segments() -> None:
     )
 
 
+def test_paren_cite_preserves_hyphenated_section_suffix() -> None:
+    addr = parse_usc_paren_cite("(42 U.S.C. 247d-7f(b))")
+    assert addr is not None
+    assert addr.path == (
+        ("title", "42"),
+        ("section", "247d-7f"),
+        ("subsection", "b"),
+    )
+
+
 def test_paren_cite_app_form() -> None:
     addr = parse_usc_paren_cite("(50 U.S.C. App. 2401)")
     assert addr is not None
@@ -85,6 +96,21 @@ def test_paren_cite_app_form() -> None:
 
 def test_paren_cite_absent_returns_none() -> None:
     assert parse_usc_paren_cite("Section 5 of the Securities Act of 1933") is None
+
+
+def test_paren_cites_preserves_multiplicity_and_deduplicates_addresses() -> None:
+    cites = parse_usc_paren_cites(
+        "Section 371 (42 U.S.C. 273(b)) and section 374 (42 U.S.C. 274b(c)); "
+        "section 371 again (42 U.S.C. 273(b))."
+    )
+    assert tuple(str(address) for address in cites) == (
+        "title:42/section:273/subsection:b",
+        "title:42/section:274b/subsection:c",
+    )
+
+
+def test_paren_cites_excludes_note_form() -> None:
+    assert parse_usc_paren_cites("Section 1 (42 U.S.C. 123 note)") == ()
 
 
 # ---------------------------------------------------------------------------

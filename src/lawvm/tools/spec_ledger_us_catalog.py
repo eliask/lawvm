@@ -2199,6 +2199,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "unresolved ClauseAST residual; no list member is selected by order or promoted "
         "to replay authority."
     ),
+    "us_clause_ast_source_tree_parenthetical_targets": (
+        "An unquoted U.S. source USC parenthetical is reused through the typed citation "
+        "parser: one candidate may resolve the source claim, while multiple candidates "
+        "remain an explicit unresolved ClauseAST set and note citations stay residual."
+    ),
     "us_clause_ast_source_tree_structural_targets": (
         "Bounded U.S. structural range/list recognizers preserve every proved child "
         "target beside the enclosing ClauseAST scope; no member is selected, widened, "

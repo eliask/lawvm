@@ -127,7 +127,7 @@ _USC_LEVELS = ("subsection", "paragraph", "subparagraph", "clause", "subclause",
 # Captures title, section, and the parenthesized sub-segment tail.
 _PAREN_CITE_RE = re.compile(
     r"\(\s*(?P<title>\d+)\s+U\.?\s*S\.?\s*C\.?\s+(?:App\.\s+)?"
-    r"(?P<section>\d+[A-Za-z]*(?:[-‐‑‒–]\d+)?)"
+    r"(?P<section>\d+[A-Za-z]*(?:[-‐‑‒–]\d+[A-Za-z]*)?)"
     # The section number must end at a non-alphanumeric boundary (so greedy
     # backtracking cannot split "9999 note" into section "999" + " note").
     r"(?![0-9A-Za-z])"
@@ -147,7 +147,7 @@ _NOTE_PAREN_CITE_RE = re.compile(
     # the typed USC token rather than requiring it to be the first parenthetical
     # member.
     r"(?<![0-9A-Za-z])(?P<title>\d+)\s+U\.?\s*S\.?\s*C\.?\s+(?:App\.\s+)?"
-    r"(?P<section>\d+[A-Za-z]*(?:[-‐‑‒–]\d+)?)"
+    r"(?P<section>\d+[A-Za-z]*(?:[-‐‑‒–]\d+[A-Za-z]*)?)"
     r"(?![0-9A-Za-z])"
     r"(?P<segments>(?:\s*\([0-9A-Za-z]+\))*)"
     r"\s+note\b",
@@ -292,6 +292,32 @@ def parse_usc_paren_cite(text: str) -> LegalAddress | None:
     for i, seg in enumerate(_SEGMENT_RE.findall(match.group("segments") or "")):
         path.append((_label_level(seg, i), seg))
     return LegalAddress(path=tuple(path))
+
+
+def parse_usc_paren_cites(text: str) -> tuple[LegalAddress, ...]:
+    """Parse every codified inline ``(N U.S.C. M(...))`` citation.
+
+    The singular parser is intentionally convenient for the incumbent resolver,
+    which asks for one already-scoped target phrase.  Source-tree accounting also
+    needs to distinguish one exact citation from a flat technical amendment that
+    names several sections.  This companion keeps that multiplicity typed rather
+    than making a caller re-scan the surface with a second regex.  Note-bearing
+    citations are excluded by the same negative lookahead as
+    :func:`parse_usc_paren_cite` and remain owned by :func:`parse_usc_note_cite`.
+    """
+
+    addresses: list[LegalAddress] = []
+    for match in _PAREN_CITE_RE.finditer(text or ""):
+        path: list[tuple[str, str]] = [
+            ("title", str(int(match.group("title")))),
+            ("section", match.group("section")),
+        ]
+        for i, seg in enumerate(_SEGMENT_RE.findall(match.group("segments") or "")):
+            path.append((_label_level(seg, i), seg))
+        address = LegalAddress(path=tuple(path))
+        if address not in addresses:
+            addresses.append(address)
+    return tuple(addresses)
 
 
 def parse_usc_note_cite(text: str) -> UscNoteCitation | None:

@@ -59,7 +59,11 @@ from lawvm.us_federal.amendatory import (
     parse_usc_target_phrase,
     lower_plaw_amendatory,
 )
-from lawvm.us_federal.nonpositive import parse_named_act_citation, parse_usc_paren_cite
+from lawvm.us_federal.nonpositive import (
+    parse_named_act_citation,
+    parse_usc_paren_cite,
+    parse_usc_paren_cites,
+)
 
 
 CLAUSE_AST_SHADOW_CONVERSION_RULE_ID = "us_clause_ast_shadow_conversion"
@@ -73,6 +77,9 @@ CLAUSE_AST_SOURCE_TREE_RULE_ID = "us_clause_ast_source_tree_parser"
 CLAUSE_AST_SOURCE_TREE_PARENT_RULE_ID = "us_clause_ast_source_tree_parent_scope"
 CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID = "us_clause_ast_source_tree_sibling_scope"
 CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID = "us_clause_ast_source_tree_target_list"
+CLAUSE_AST_SOURCE_TREE_PARENTHETICAL_RULE_ID = (
+    "us_clause_ast_source_tree_parenthetical_targets"
+)
 CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID = (
     "us_clause_ast_source_tree_structural_targets"
 )
@@ -1547,6 +1554,21 @@ def _source_tree_resolve_typed_own_target(
     return address
 
 
+def _source_tree_parenthetical_candidates(
+    source_scope_text: str,
+) -> tuple[LegalAddress, ...]:
+    """Carry unquoted USC parenthetical targets proved by the source parser.
+
+    ``source_scope_text`` is the owning unit's shallow, quoted-payload-free
+    surface.  The non-positive parser owns citation multiplicity; this helper
+    only transports its typed result into the observation tree.  A single
+    candidate is safe to admit as the unit's explicit source target.  A set of
+    candidates remains unresolved and is carried for later adjudication.
+    """
+
+    return parse_usc_paren_cites(source_scope_text)
+
+
 def _source_tree_target(
     address: LegalAddress | None,
     *,
@@ -1935,6 +1957,9 @@ def build_clause_ast_source_tree(
             element,
             exclude=_amendatory_unit_children(element),
         )
+        parenthetical_candidates = _source_tree_parenthetical_candidates(
+            source_scope_text
+        )
         if own_target is None:
             typed_own_target = _source_tree_resolve_typed_own_target(
                 element,
@@ -1943,6 +1968,15 @@ def build_clause_ast_source_tree(
             )
             if typed_own_target is not None:
                 own_target = typed_own_target
+        if (
+            own_target is None
+            and len(parenthetical_candidates) == 1
+            and _source_tree_has_owned_action(element)
+        ):
+            # The citation is in this unit's own unquoted scope and is the only
+            # codified USC witness.  Admit it as a source-tree observation; the
+            # shadow tree never grants replay authority.
+            own_target = parenthetical_candidates[0]
         source_owned_target = own_target
         underlying_act_target = _source_tree_underlying_act_target(
             source_scope_text,
@@ -2027,23 +2061,31 @@ def build_clause_ast_source_tree(
             source_scope_text,
             base_address=base_address,
         )
+        combined_candidates = tuple(
+            dict.fromkeys((*sibling_candidates, *target_list_candidates, *parenthetical_candidates))
+        )
         if len(target_list_candidates) > 1:
             # A plural/list grammar proves the candidate set but not one target;
             # retain every address as an unresolved source residual.
             target = ClauseASTTarget(
                 address=None,
-                candidates=tuple(
-                    dict.fromkeys((*sibling_candidates, *target_list_candidates))
-                ),
+                candidates=combined_candidates,
                 origin=ClauseASTScopeOrigin.UNRESOLVED,
                 resolution_rule_id=CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID,
             )
         elif sibling_candidates:
             target = ClauseASTTarget(
                 address=None,
-                candidates=sibling_candidates,
+                candidates=combined_candidates,
                 origin=ClauseASTScopeOrigin.UNRESOLVED,
                 resolution_rule_id=CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID,
+            )
+        elif len(parenthetical_candidates) > 1:
+            target = ClauseASTTarget(
+                address=None,
+                candidates=parenthetical_candidates,
+                origin=ClauseASTScopeOrigin.UNRESOLVED,
+                resolution_rule_id=CLAUSE_AST_SOURCE_TREE_PARENTHETICAL_RULE_ID,
             )
         structural_targets = _source_tree_structural_targets(
             source_scope_text,
@@ -2085,6 +2127,9 @@ def build_clause_ast_source_tree(
         if target_list_candidates:
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID)
+        if parenthetical_candidates:
+            node_residuals.append(CLAUSE_AST_SOURCE_TREE_PARENTHETICAL_RULE_ID)
+            residuals.append(CLAUSE_AST_SOURCE_TREE_PARENTHETICAL_RULE_ID)
         if sibling_candidates:
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID)
