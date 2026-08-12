@@ -1154,6 +1154,24 @@ def _single_structural_payload_child(payload: IRNode) -> IRNode | None:
     return child if child.label and _payload_source_kind(child) in _STRUCTURAL_CHILD_PARENT_KINDS else None
 
 
+def _single_section_payload_child(payload: IRNode) -> IRNode | None:
+    """Unwrap one source-owned SECTION from a quoted content carrier.
+
+    Whole-section INSERT/REPLACE instructions use the same typed ``CONTENT``
+    carrier as child inserts, but a section is a root-level payload rather than
+    a child under ``_STRUCTURAL_CHILD_PARENT_KINDS``.  Admit exactly one
+    labelled section; multiple children remain refused so a broad carrier can
+    never smuggle siblings into a single destination.
+    """
+
+    if payload.kind is not IRNodeKind.CONTENT or len(payload.children) != 1:
+        return None
+    child = payload.children[0]
+    if child.kind is not IRNodeKind.SECTION or not child.label:
+        return None
+    return child if _payload_source_kind(child) == IRNodeKind.SECTION.value else None
+
+
 def _append_child_operation(
     state: IRNode,
     operation: LegalOperation,
@@ -1249,6 +1267,8 @@ def _project_insert_payload(
 
     if payload.kind is IRNodeKind.CONTENT:
         child = _single_structural_payload_child(payload)
+        if child is None:
+            child = _single_section_payload_child(payload)
         if child is None or _payload_source_kind(child) != target_kind:
             return None
         return child

@@ -1596,6 +1596,20 @@ phrase can authorize a replay mutation. The exact archive-backed Title 10
 §482 chain plus synthetic positive/body-change/no-renumber witnesses pin the
 rule and keep the materialized text free of the oracle-only phrase.
 
+## F90 — fresh-section CONTENT payload enters structured state — RESOLVED (structured execution)
+
+PL 115-72 §1005(a)'s new positive-law Title 11 §1232 is lowered as a typed
+whole-section `INSERT` whose USLM payload is a `CONTENT` carrier containing one
+`SECTION` child. The structured execution seam now admits that exact carrier
+for a fresh section, applies it through the universal core/tree-ops path, and
+emits the normal subtree receipt. The admission is deliberately narrow: an
+occupied destination, a multi-section carrier, or a child with a mismatched
+source kind remains a typed `us_structured_state_payload_projection` refusal;
+the carrier cannot widen into sibling state. Synthetic positive/multi-child
+witnesses and the archive-backed 2016→2018 Title 11 §1232 operation pin the
+boundary. This changes only structured-state candidate execution; the dry-run
+and replay-authority gates remain unchanged.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

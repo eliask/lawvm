@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 import hashlib
+import os
+from pathlib import Path
 
 import pytest
 
@@ -79,6 +81,13 @@ def _coordinate(
         role=role,
         incorporation=incorporation or IncorporationAccount(),
     )
+
+
+def _canonical_archive_available() -> bool:
+    root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
+    if not root:
+        return False
+    return (Path(root) / "data" / "us_federal.farchive").exists()
 
 
 def test_source_document_to_ir_preserves_section_and_nested_source_nodes() -> None:
@@ -475,6 +484,110 @@ def test_structured_replace_projects_typed_child_without_escalating_granularity(
     assert refused.status is StructuredApplyStatus.REFUSED
     assert refused.finding is not None
     assert refused.finding.rule_id == STRUCTURED_PAYLOAD_PROJECTION_RULE_ID
+
+
+def test_structured_section_insert_projects_one_typed_section_from_content() -> None:
+    """A whole-section CONTENT carrier lands one SECTION and never widens."""
+
+    state = source_document_to_ir(_source_document()).root
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        text="§ 2. New section.",
+        attrs={"source_kind": "section"},
+    )
+    operation = LegalOperation(
+        op_id="us-structured-section-insert",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "10"), ("section", "2"))),
+        payload=IRNode(kind=IRNodeKind.CONTENT, children=(section,)),
+    )
+    result = apply_us_structured_operation(state, operation)
+    assert result.applied
+    assert result.receipt is not None
+    assert [child.label for child in result.state.children] == ["1", "2"]
+    assert result.state.children[-1].text == "§ 2. New section."
+
+    replacement = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        text="§ 1. Replaced section.",
+        attrs={"source_kind": "section"},
+    )
+    replaced = apply_us_structured_operation(
+        state,
+        replace(
+            operation,
+            op_id="us-structured-section-replace",
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("title", "10"), ("section", "1"))),
+            payload=IRNode(kind=IRNodeKind.CONTENT, children=(replacement,)),
+        ),
+    )
+    assert replaced.applied
+    assert replaced.state.children[0].text == "§ 1. Replaced section."
+
+    smuggled = replace(
+        operation,
+        op_id="us-structured-section-insert-multi-child",
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            children=(section, replace(section, label="3")),
+        ),
+    )
+    refused = apply_us_structured_operation(state, smuggled)
+    assert refused.status is StructuredApplyStatus.REFUSED
+    assert refused.finding is not None
+    assert refused.finding.rule_id == STRUCTURED_PAYLOAD_PROJECTION_RULE_ID
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_title11_1232_insert_lands_through_structured_state_seam() -> None:
+    """PL 115-72 §1005(a)'s fresh positive-law section is structurally admitted."""
+
+    from lawvm.us_federal.amendatory import lower_plaw_amendatory
+    from lawvm.us_federal.source_tree import parse_usc_title_document
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw, read_usc_annual
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        before = read_usc_annual(archive, 2016, 11)
+        plaw = read_plaw(archive, 115, 72)
+    finally:
+        archive.close()
+    assert before is not None
+    assert plaw is not None
+
+    document = parse_usc_title_document(
+        before,
+        title=11,
+        year="2016",
+        locator="us://usc/2016/title11.htm",
+    )
+    state = source_document_to_ir(document).root
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 115-72",
+        enacted="2017-10-26",
+        proof_title="11",
+    )
+    instruction = next(
+        item
+        for item in lowered.instructions
+        if item.operation is not None
+        and item.operation.target.path == (("title", "11"), ("section", "1232"))
+    )
+    assert instruction.operation is not None
+    result = apply_us_structured_operation(state, instruction.operation)
+    assert result.applied
+    assert result.receipt is not None
+    section = next(child for child in result.state.children if child.label == "1232")
+    assert section.kind is IRNodeKind.SECTION
+    assert "debtor" in section.text
 
 
 def test_structured_renumber_and_move_emit_migration_receipts() -> None:
