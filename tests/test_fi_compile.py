@@ -88,7 +88,10 @@ def _source_metadata_test_op() -> tuple[AmendmentOp, LegalOperation]:
         target=LegalAddress(path=(("chapter", "1"), ("section", "2"))),
         source=OperationSource(statute_id="old/1", raw_text="old"),
     )
-    return AmendmentOp(op_id="source-metadata", op_type=OpType.REPLACE, lo=lo), lo
+    return (
+        AmendmentOp(op_id="source-metadata", op_type=OpType.REPLACE, lo=lo),
+        lo,
+    )
 
 
 def test_amendment_op_source_metadata_fast_path_matches_replace() -> None:
