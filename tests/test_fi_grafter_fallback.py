@@ -21299,6 +21299,56 @@ def test_retime_cited_version_reuses_frozen_operation_without_dependency(
     assert patched[0].lo.target_version_dependency is None
 
 
+def test_retime_cited_version_copies_shell_when_effective_date_advances(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Retiming source metadata preserves every shell-derived carrier."""
+
+    from lawvm.finland import frontend_compile as frontend_compile_module
+
+    cited_id = "2025/195"
+    monkeypatch.setitem(
+        frontend_compile_module._cited_effective_date_cache,
+        cited_id,
+        "2025-01-01",
+    )
+    target = LegalAddress(path=(("chapter", "4"), ("section", "23")))
+    operation = LegalOperation(
+        op_id="replace-23",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        source=OperationSource(
+            statute_id="2020/1",
+            effective="2020-01-01",
+        ),
+        provenance_tags=("chapter_scope_from_explicit_chunk",),
+    )
+    op = AmendmentOp(
+        op_id="replace-23",
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_chapter="4",
+        target_unit_kind="section",
+        target_version_statute_id=cited_id,
+        lo=operation,
+    )
+
+    patched = _retime_ops_from_cited_version_effective_dates([op])
+
+    assert len(patched) == 1
+    assert patched[0] is not op
+    assert patched[0].target_selector == op.target_selector
+    assert patched[0].scope_confidence == op.scope_confidence
+    assert patched[0].lo is not operation
+    assert patched[0].lo is not None
+    assert patched[0].lo.source is not None
+    assert patched[0].lo.source.effective == "2025-01-01"
+    assert patched[0].lo.provenance_tags[-1] == (
+        "target_version_effective_from:2025/195"
+    )
+
+
 def test_attach_target_version_selectors_preserves_ambiguous_historical_provenance() -> None:
     parse_result = SimpleNamespace(
         target_version_bindings=(

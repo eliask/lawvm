@@ -2297,6 +2297,42 @@ def _with_target_version_dependency_if_changed(
     return dc_replace(operation, target_version_dependency=dependency)
 
 
+def _with_retimed_lo_if_derived_state_unchanged(
+    operation: AmendmentOp,
+    retimed_lo: LegalOperation,
+    *,
+    appended_provenance_tag: str | None = None,
+) -> AmendmentOp:
+    """Carry a retimed LO without rebuilding an unchanged mutable shell.
+
+    Retime changes are limited to the typed source/dependency carriers.  The
+    ``AmendmentOp`` constructor derives its selector, move facet, and LO-backed
+    scope side channels from ``target``, ``move_destination``,
+    ``scope_confidence``, and the LO provenance tags.  Guard those exact
+    derived inputs before using a shallow shell copy; any unexpected shape
+    falls back to the constructor so it remains the authority.
+    """
+
+    original_lo = operation.lo
+    if original_lo is None:
+        return dc_replace(operation, lo=retimed_lo)
+    expected_tags = (
+        tuple(original_lo.provenance_tags)
+        if appended_provenance_tag is None
+        else tuple(original_lo.provenance_tags) + (appended_provenance_tag,)
+    )
+    if (
+        original_lo.target != retimed_lo.target
+        or original_lo.move_destination != retimed_lo.move_destination
+        or original_lo.scope_confidence != retimed_lo.scope_confidence
+        or tuple(retimed_lo.provenance_tags) != expected_tags
+    ):
+        return dc_replace(operation, lo=retimed_lo)
+    cloned = copy.copy(operation)
+    cloned.lo = retimed_lo
+    return cloned
+
+
 def _restore_heading_facet_for_mixed_scope_section_replaces(
     ops: List[AmendmentOp],
     *,
@@ -4918,10 +4954,12 @@ def _retime_ops_from_cited_version_effective_dates(
                         blocking=False,
                     )
                 )
-            patched.append(
-                dc_replace(
-                    op,
-                    lo=_with_target_version_dependency_if_changed(lo, None),
+            if dependency is not None:
+                patched.append(
+                    _with_retimed_lo_if_derived_state_unchanged(
+                        op,
+                        dc_replace(lo, target_version_dependency=None),
+                    )
                 )
             else:
                 patched.append(op)
@@ -4944,7 +4982,7 @@ def _retime_ops_from_cited_version_effective_dates(
             patched.append(
                 _with_retimed_lo_if_derived_state_unchanged(
                     op,
-                    lo=_with_target_version_dependency_if_changed(lo, None),
+                    _with_target_version_dependency_if_changed(lo, None),
                 )
             )
             continue
