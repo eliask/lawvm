@@ -75,6 +75,48 @@ def test_finnish_work_ids_accept_both_publisher_and_engine_orderings() -> None:
     assert exporter._canonical_fi_work_id("2023/9") == "9/2023"
 
 
+def test_swedish_viewer_runner_uses_fi_johtolause_sv_payload_lane(monkeypatch) -> None:
+    """The viewer's SV artifact must use FI effects with an SV body.
+
+    This is a production-path guard rather than a constructor-only assertion:
+    invoking the runner must pass the typed expression lane into the replay
+    seam.  Without it, a regenerated viewer DB can silently revert to the
+    native-FI runner or a raw-SV structural replay, recreating the stale
+    one-sided addresses in the bundled 301/2004 artifact.
+    """
+
+    from lawvm.finland import transition_graph_replay
+    from lawvm.finland.expression_lane import FinlandExpressionLane
+    from lawvm.finland.language import FinlandExpressionLanguage
+
+    marker = object()
+    observed: dict[str, object] = {}
+
+    def fake_replay(statute_id: str, *, profile, expression_lane=None):
+        observed["statute_id"] = statute_id
+        observed["profile"] = profile
+        observed["expression_lane"] = expression_lane
+        return marker
+
+    monkeypatch.setattr(
+        transition_graph_replay,
+        "run_fi_transition_graph_replay",
+        fake_replay,
+    )
+
+    runner = exporter._fi_runner_for("sv")
+    profile = object()
+    assert runner("2004/301", profile=profile) is marker
+    assert observed["statute_id"] == "2004/301"
+    assert observed["profile"] is profile
+    lane = observed["expression_lane"]
+    assert isinstance(lane, FinlandExpressionLane)
+    assert lane.operation_language is FinlandExpressionLanguage.FI
+    assert lane.payload_language is FinlandExpressionLanguage.SV
+    assert lane.rule_id == "fi.expression_lane.fi_johtolause_payload_body.v1"
+    assert lane.allow_missing_payload_source is True
+
+
 def test_artifact_paths_are_sharded_by_jurisdiction_and_year() -> None:
     assert exporter._artifact_db_path(
         Path("/tmp/viewer-data"),
