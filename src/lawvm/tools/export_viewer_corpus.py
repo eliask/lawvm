@@ -1241,8 +1241,6 @@ def _export_job_worker(job: ViewerExportJob) -> ViewerExportOutcome:
                 ),
             )
     except Exception as exc:  # noqa: BLE001 - every job receives a ledger row
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
         return ViewerExportOutcome(
             job=job,
             failure=ViewerExportFailure(
@@ -1252,6 +1250,12 @@ def _export_job_worker(job: ViewerExportJob) -> ViewerExportOutcome:
                 str(exc),
             ),
         )
+    finally:
+        # ``finally`` also covers worker interruption (KeyboardInterrupt or a
+        # cancellation propagated by the process supervisor), so aborted
+        # exports cannot accumulate misleading temporary database files.
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 def _available_memory_mib() -> int | None:

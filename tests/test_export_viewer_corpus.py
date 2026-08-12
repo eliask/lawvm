@@ -991,3 +991,35 @@ def test_export_worker_does_not_publish_partial_artifact_on_failure(
     assert outcome.failure is not None
     assert not job.db_path.exists()
     assert not list(job.db_path.parent.glob(f".{job.db_path.name}.*.tmp"))
+
+
+def test_export_worker_cleans_temp_artifact_on_interrupt(
+    tmp_path: Path, monkeypatch
+) -> None:
+    adapter = exporter._adapter_for("fi")
+    monkeypatch.setattr(
+        exporter,
+        "_profile_for_jurisdiction",
+        lambda *_args: (adapter, adapter.profile),
+    )
+    monkeypatch.setattr(exporter, "_runner_for_jurisdiction", lambda *_args: object())
+
+    def interrupted_export(_work_id, out_path, **_kwargs):
+        Path(out_path).write_bytes(b"partial")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(exporter, "export_transition_graph", interrupted_export)
+    job = exporter.ViewerExportJob(
+        work_id="2000/1",
+        language="sv",
+        jurisdiction="fi",
+        db_path=tmp_path / "sv-2000-1.db",
+        manifest_path=tmp_path / "manifest.json",
+        granularity="subsection",
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        exporter._export_job_worker(job)
+
+    assert not job.db_path.exists()
+    assert not list(job.db_path.parent.glob(f".{job.db_path.name}.*.tmp"))
