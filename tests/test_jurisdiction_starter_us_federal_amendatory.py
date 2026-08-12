@@ -3155,6 +3155,9 @@ def test_act_section_reference_mapping_comes_from_parent_chapeau_and_ref():
     assert mapping.target == LegalAddress(
         path=(("title", "50"), ("section", "98e"))
     )
+    # The parent chapeau owns the mapping while the child paragraph owns the
+    # operation; no operation edge is invented across that source boundary.
+    assert mapping.operation_ids == ()
     assert report.coverage()["reference_mappings_total"] == 1
     assert report.to_jsonable()["reference_mappings"] == [mapping.to_jsonable()]
 

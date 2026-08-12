@@ -43,6 +43,7 @@ Two honest proofs are produced and projected onto the shared core objects:
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping as MappingABC
 from dataclasses import dataclass, field
@@ -158,6 +159,21 @@ from lawvm.us_federal.temporal_overlays import (
     build_us_sunset_overlay,
     build_us_temporal_account,
     materialize_us_temporary_overlay,
+)
+from lawvm.us_federal.codification_ledger import (
+    USCodificationRelation,
+    USCodificationRelationLedger,
+    USCodificationSourceJoin,
+    USOriginatingWorkId,
+    USUnderlyingActCoordinate,
+    USCodificationWitnessClaim,
+    build_us_codification_relation_ledger,
+    build_us_underlying_act_replay,
+    relation_from_nonpositive_witness,
+)
+from lawvm.us_federal.nonpositive import (
+    NonPositiveResolveStatus,
+    NonPositiveTargetWitness,
 )
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.us_federal.us_write_receipts import emit_us_op_receipt
@@ -3179,6 +3195,161 @@ def build_us_dry_run_source_occurrences(
     )
 
 
+def _build_us_codification_source_join(
+    *,
+    plaw_blobs: Mapping[str, bytes],
+    mappings: Sequence[USActSectionReferenceMapping],
+    operations: Sequence[LegalOperation],
+) -> tuple[USCodificationSourceJoin | None, tuple[str, ...]]:
+    """Join explicit Act-section mappings to their typed source operations.
+
+    ``USActSectionReferenceMapping.operation_ids`` is the only admissible
+    association.  A mapping with no such association remains a projection
+    relation and is reported in ``unresolved_mapping_ids``; it is never
+    attached to a sibling operation by title, target text, or list order.  The
+    resulting join is evidence-only and therefore cannot authorize replay.
+    """
+
+    if not mappings:
+        return None, ()
+    operation_members: dict[str, list[LegalOperation]] = {}
+    for operation in operations:
+        operation_members.setdefault(operation.op_id, []).append(operation)
+
+    work_cache: dict[str, USOriginatingWorkId] = {}
+
+    def work_for(mapping: USActSectionReferenceMapping) -> USOriginatingWorkId | None:
+        existing = work_cache.get(mapping.source_statute_id)
+        if existing is not None:
+            return existing
+        blob = plaw_blobs.get(mapping.source_statute_id)
+        if blob is None:
+            return None
+        work = USOriginatingWorkId(
+            work_ref=mapping.source_statute_id,
+            source_artifact_id=mapping.source_statute_id,
+            source_digest="sha256:" + hashlib.sha256(blob).hexdigest(),
+        )
+        work_cache[mapping.source_statute_id] = work
+        return work
+
+    def mapping_key(mapping: USActSectionReferenceMapping) -> str:
+        return (
+            f"{mapping.source_statute_id}:{mapping.source_instruction_id}:"
+            f"{mapping.act_section}:{mapping.target}"
+        )
+
+    # First collect the source-owned mapping candidates for each operation.  A
+    # one-to-many association is intentionally unresolved: choosing one Act
+    # section would erase a codification branch.
+    mapping_candidates_by_operation: dict[
+        str, list[USActSectionReferenceMapping]
+    ] = {}
+    for mapping in mappings:
+        for operation_id in mapping.operation_ids:
+            mapping_candidates_by_operation.setdefault(operation_id, []).append(mapping)
+
+    claims: list[USCodificationWitnessClaim] = []
+    coordinates: dict[str, USUnderlyingActCoordinate] = {}
+    relations: list[USCodificationRelation] = []
+    unresolved: list[str] = []
+    claimed_mapping_keys: set[str] = set()
+    selected_operations: dict[str, LegalOperation] = {}
+
+    for mapping in mappings:
+        key = mapping_key(mapping)
+        work = work_for(mapping)
+        witness = (
+            NonPositiveTargetWitness(
+                resolve_status=NonPositiveResolveStatus.HREF,
+                rule_id=mapping.rule_id,
+                address=mapping.target,
+                target_phrase=mapping.source_text,
+            )
+            if work is not None
+            else None
+        )
+        if not mapping.operation_ids or work is None:
+            unresolved.append(key)
+        elif any(
+            len(operation_members.get(operation_id, ())) != 1
+            for operation_id in mapping.operation_ids
+        ):
+            unresolved.append(key)
+        elif any(
+            not (
+                (source := operation_members[operation_id][0].source) is not None
+                and source.statute_id == mapping.source_statute_id
+            )
+            for operation_id in mapping.operation_ids
+        ):
+            unresolved.append(key)
+        elif any(
+            len(mapping_candidates_by_operation.get(operation_id, ())) != 1
+            for operation_id in mapping.operation_ids
+        ):
+            unresolved.append(key)
+        else:
+            for operation_id in mapping.operation_ids:
+                operation = operation_members[operation_id][0]
+                selected_operations[operation_id] = operation
+                claim = USCodificationWitnessClaim(
+                    operation_id=operation_id,
+                    originating_work=work,
+                    act_key=mapping.source_statute_id,
+                    act_section=mapping.act_section,
+                    source_citation=mapping.source_text,
+                    nonpositive=witness,
+                    valid_from=operation.source.effective if operation.source else "",
+                    valid_until=operation.source.expires if operation.source else "",
+                )
+                claims.append(claim)
+            claimed_mapping_keys.add(key)
+
+        if work is not None and key not in claimed_mapping_keys:
+            relations.append(
+                relation_from_nonpositive_witness(
+                    work,
+                    witness
+                    or NonPositiveTargetWitness(
+                        resolve_status=NonPositiveResolveStatus.UNMAPPED,
+                        rule_id=mapping.rule_id,
+                        address=None,
+                        target_phrase=mapping.source_text,
+                    ),
+                    act_key=mapping.source_statute_id,
+                    act_section=mapping.act_section,
+                )
+            )
+
+    # Claims are operation-keyed; duplicate mappings for one operation are
+    # withheld above, so a coordinate cannot be selected by iteration order.
+    for claim in claims:
+        coordinates[claim.operation_id] = claim.coordinate()
+        relations.append(claim.relation())
+    relation_by_id = {relation.relation_id: relation for relation in relations}
+    relation_ledger: USCodificationRelationLedger = build_us_codification_relation_ledger(
+        tuple(relation_by_id.values())
+    )
+    selected = tuple(
+        selected_operations[operation_id]
+        for operation_id in sorted(selected_operations)
+    )
+    underlying_replay = build_us_underlying_act_replay(
+        selected,
+        {operation_id: coordinate for operation_id, coordinate in coordinates.items()},
+    )
+    join = USCodificationSourceJoin(
+        claims=tuple(claims),
+        underlying_replay=underlying_replay,
+        relation_ledger=relation_ledger,
+        operation_coordinates=tuple(
+            sorted(coordinates.items(), key=lambda item: item[0])
+        ),
+    )
+    return join, tuple(sorted(set(unresolved)))
+
+
 @dataclass(frozen=True, slots=True)
 class USDryRunDuplicateSectionWitness:
     """Typed source-shape witness for one duplicate annual-edition label.
@@ -3586,6 +3757,12 @@ class USDryRunReport:
     # projection lane. Keep them at the dry-run waist so the row rule remains
     # auditable without re-running lowering or consulting leaf raw text.
     act_section_reference_mappings: tuple[USActSectionReferenceMapping, ...] = ()
+    # Stage 8 source-to-state join. Only mappings carrying an explicit
+    # operation association enter the underlying-Act replay account; all other
+    # mappings remain projection relations and are named in the unresolved list.
+    # This carrier is evidence-only and never grants replay authority.
+    codification_source_join: USCodificationSourceJoin | None = None
+    codification_unresolved_mapping_ids: tuple[str, ...] = ()
     # F2: temporal sunset reclassification of otherwise-missing_source sections
     # and source-proven claimed temporary overlays.
     # ``sunset_reversions`` maps a section_key ("11:109") to its temporal witness;
@@ -4100,6 +4277,27 @@ class USDryRunReport:
                 mapping.to_jsonable()
                 for mapping in self.act_section_reference_mappings
             ],
+            "codification_source_join_status": (
+                "present" if self.codification_source_join is not None else "missing"
+            ),
+            "codification_unresolved_mapping_count": len(
+                self.codification_unresolved_mapping_ids
+            ),
+            "codification_underlying_effect_count": (
+                self.codification_source_join.underlying_replay.input_count
+                if self.codification_source_join is not None
+                else 0
+            ),
+            "codification_underlying_unresolved_count": (
+                self.codification_source_join.unresolved_effect_count
+                if self.codification_source_join is not None
+                else 0
+            ),
+            "codification_relation_count": (
+                len(self.codification_source_join.relation_ledger.relations)
+                if self.codification_source_join is not None
+                else 0
+            ),
             "sunset_reversion_count": len(self.sunset_reversions),
             "sunset_reversion_sections": [
                 f"{self.title}:{c.section}" for c in self.sunset_reversions
@@ -4205,6 +4403,14 @@ class USDryRunReport:
             mapping.to_jsonable()
             for mapping in self.act_section_reference_mappings
         ]
+        payload["codification_source_join"] = (
+            self.codification_source_join.to_jsonable()
+            if self.codification_source_join is not None
+            else None
+        )
+        payload["codification_unresolved_mapping_ids"] = list(
+            self.codification_unresolved_mapping_ids
+        )
         payload["mutation_boundary_proof"] = self.boundary_proof.to_dict()
         payload["agreement_surface"] = self.agreement_surface()
         payload["sunset_reversions"] = [c.to_jsonable() for c in self.sunset_reversions]
@@ -4287,6 +4493,8 @@ class USDryRunConservedAccount:
     effect_execution_authorization: bool
     lowering_findings: tuple[USAmendatoryFinding, ...] = ()
     act_section_reference_mappings: tuple[USActSectionReferenceMapping, ...] = ()
+    codification_source_join: USCodificationSourceJoin | None = None
+    codification_unresolved_mapping_ids: tuple[str, ...] = ()
     sunset_findings: tuple[SunsetFinding, ...] = ()
     sunset_overlay_materializations: tuple[USOverlayMaterialization, ...] = ()
     temporal_account: USTemporalAccount | None = None
@@ -4326,6 +4534,30 @@ class USDryRunConservedAccount:
         return len(self.temporal_duplicate_operation_ids)
 
     @property
+    def codification_underlying_effect_count(self) -> int:
+        return (
+            self.codification_source_join.underlying_replay.input_count
+            if self.codification_source_join is not None
+            else 0
+        )
+
+    @property
+    def codification_underlying_unresolved_count(self) -> int:
+        return (
+            self.codification_source_join.unresolved_effect_count
+            if self.codification_source_join is not None
+            else 0
+        )
+
+    @property
+    def codification_relation_count(self) -> int:
+        return (
+            len(self.codification_source_join.relation_ledger.relations)
+            if self.codification_source_join is not None
+            else 0
+        )
+
+    @property
     def same_moment_finding_count(self) -> int:
         return len(self.same_moment_findings)
 
@@ -4347,6 +4579,8 @@ def build_us_dry_run_conserved_account(report: USDryRunReport) -> USDryRunConser
         effect_execution_authorization=report.effect_execution_authorization,
         lowering_findings=report.lowering_findings,
         act_section_reference_mappings=report.act_section_reference_mappings,
+        codification_source_join=report.codification_source_join,
+        codification_unresolved_mapping_ids=report.codification_unresolved_mapping_ids,
         sunset_findings=report.sunset_findings,
         sunset_overlay_materializations=report.sunset_overlay_materializations,
         temporal_account=report.temporal_account,
@@ -9954,6 +10188,18 @@ def build_us_dry_run(
     source_operations.extend(plan.operation for plan in section_rekey_plans)
     source_occurrences = build_us_dry_run_source_occurrences(source_operations)
 
+    # Stage 8: join only explicit source-tree Act mappings to their emitted
+    # operations.  The lowerer has already owned the mapping and operation
+    # identity; this projection performs no raw Public Law re-scan and never
+    # promotes a U.S.C. target into replay authority.
+    codification_source_join, codification_unresolved_mapping_ids = (
+        _build_us_codification_source_join(
+            plaw_blobs=plaw_blobs,
+            mappings=tuple(act_section_reference_mappings),
+            operations=tuple(flat_ops),
+        )
+    )
+
     unique_target_recoveries = _deduplicate_target_recovery_observations(
         target_recoveries
     )
@@ -9970,6 +10216,8 @@ def build_us_dry_run(
         source_occurrences=source_occurrences,
         lowering_findings=tuple(lowering_findings),
         act_section_reference_mappings=tuple(act_section_reference_mappings),
+        codification_source_join=codification_source_join,
+        codification_unresolved_mapping_ids=codification_unresolved_mapping_ids,
         sunset_reversions=sunset_reversions,
         sunset_findings=sunset_findings,
         sunset_overlay_materializations=sunset_overlay_materializations,

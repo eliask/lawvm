@@ -2640,6 +2640,12 @@ class USActSectionReferenceMapping:
     source_text: str
     act_section: str
     target: LegalAddress
+    # Source-owned association to the typed operations emitted from the same
+    # amendatory unit.  The association is populated only when the instruction
+    # identity is explicit and survives lowering; an empty tuple is an honest
+    # projection-only mapping rather than permission to guess which sibling op
+    # it describes.
+    operation_ids: tuple[str, ...] = ()
     rule_id: str = RULE_ACT_SECTION_REFERENCE_MAPPING
 
     def __post_init__(self) -> None:
@@ -2663,6 +2669,15 @@ class USActSectionReferenceMapping:
             raise ValueError(
                 "USActSectionReferenceMapping.target must end at a USC section"
             )
+        operation_ids = tuple(dict.fromkeys(self.operation_ids))
+        if any(
+            type(operation_id) is not str or not operation_id.strip()
+            for operation_id in operation_ids
+        ):
+            raise TypeError(
+                "USActSectionReferenceMapping.operation_ids must contain non-blank strings"
+            )
+        object.__setattr__(self, "operation_ids", operation_ids)
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
@@ -2671,6 +2686,7 @@ class USActSectionReferenceMapping:
             "source_text": self.source_text,
             "act_section": self.act_section,
             "target": str(self.target),
+            "operation_ids": list(self.operation_ids),
             "rule_id": self.rule_id,
         }
 
@@ -2727,6 +2743,9 @@ class USAmendatoryReport:
             "finding_rule_counts": dict(sorted(finding_rule_counts.items())),
             "findings_total": len(self.findings),
             "reference_mappings_total": len(self.reference_mappings),
+            "reference_mapping_operation_edge_count": sum(
+                len(mapping.operation_ids) for mapping in self.reference_mappings
+            ),
             "replay_claims": False,
             "candidate_claims": True,
         }
@@ -18572,6 +18591,37 @@ def _lower_plaw_amendatory_body(
         statute_id=statute_id,
     )
     findings.extend(operation_identity_findings)
+    # Bind an Act-section mapping to the operations emitted from the exact
+    # source unit when that identity is available.  This is deliberately a
+    # source-tree join, not a target/title search: a mapping whose chapeau has
+    # no matching instruction remains projection-only and must not smuggle its
+    # Act coordinate onto a sibling operation.
+    instruction_operations = {
+        instruction.instruction_id: tuple(
+            operation.op_id
+            for operation in (
+                instruction.operation,
+                *instruction.extra_operations,
+            )
+            if operation is not None
+        )
+        for instruction in instructions
+    }
+    associated_mappings: list[USActSectionReferenceMapping] = []
+    for mapping in reference_mappings:
+        matching_ids: list[str] = []
+        for instruction_id, operation_ids in instruction_operations.items():
+            if instruction_id == mapping.source_instruction_id or instruction_id.startswith(
+                mapping.source_instruction_id + "@"
+            ):
+                matching_ids.extend(operation_ids)
+        associated_mappings.append(
+            _dc_replace(
+                mapping,
+                operation_ids=tuple(dict.fromkeys(matching_ids)),
+            )
+        )
+    reference_mappings = associated_mappings
     # A source instruction may already have a more specific primary finding
     # (for example the Statutes-at-Large catchline projection) while the same
     # typed payload also required structural-marker normalization.  Keep both

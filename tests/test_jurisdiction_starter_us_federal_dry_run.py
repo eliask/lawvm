@@ -11918,6 +11918,133 @@ def test_source_witnessed_act_section_reference_rekey_is_oracle_projection(
     assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
 
 
+def test_explicit_act_mapping_enters_codification_account_without_replay_authority(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only a source-owned operation association may enter Stage 8 accounting."""
+
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->"
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></div></body></html>"
+        ).encode("utf-8")
+
+    operation_id = "PL 99-406#act-reference"
+    operation = LegalOperation(
+        op_id=operation_id,
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old", occurrence=1),
+            replacement="section 6(a)(5)",
+        ),
+        source=OperationSource(statute_id="PL 99-406", enacted="2024-01-01"),
+    )
+    mapping = USActSectionReferenceMapping(
+        source_statute_id="PL 99-406",
+        source_instruction_id="PL 99-406#parent-chapeau",
+        source_text="Section 6 of such Act (99 U.S.C. 98e) is amended—",
+        act_section="6",
+        target=LegalAddress(path=(("title", "99"), ("section", "98e"))),
+        operation_ids=(operation_id,),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+        reference_mappings = (mapping,)
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("The source carries old."),
+        after_htm=_htm("The source carries section 98e(a)(5) of this title."),
+        plaw_blobs={"PL 99-406": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+
+    join = report.codification_source_join
+    assert join is not None
+    assert join.underlying_replay.input_count == 1
+    assert join.underlying_replay.unresolved_count == 0
+    assert len(join.relation_ledger.relations) == 1
+    relation = join.relation_ledger.relations[0]
+    assert relation.projection_only
+    assert relation.target_keys == ("title:99/section:98e",)
+    assert not join.replay_authorized
+    assert report.codification_unresolved_mapping_ids == ()
+    assert report.summary()["codification_underlying_effect_count"] == 1
+    assert report.summary()["codification_underlying_unresolved_count"] == 0
+    assert report.to_jsonable()["codification_source_join"]["replay_authorized"] is False
+    assert report.effect_execution_authorization is False
+
+
+def test_unassociated_act_mapping_remains_projection_residual(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A mapping without an explicit operation edge never smuggles a sibling op."""
+
+    operation = LegalOperation(
+        op_id="PL 99-407#sibling",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old", occurrence=1),
+            replacement="new",
+        ),
+        source=OperationSource(statute_id="PL 99-407", enacted="2024-01-01"),
+    )
+    mapping = USActSectionReferenceMapping(
+        source_statute_id="PL 99-407",
+        source_instruction_id="PL 99-407#parent-chapeau",
+        source_text="Section 6 of such Act (99 U.S.C. 98e) is amended—",
+        act_section="6",
+        target=LegalAddress(path=(("title", "99"), ("section", "98e"))),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+        reference_mappings = (mapping,)
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=b"<html/>",
+        after_htm=b"<html/>",
+        plaw_blobs={"PL 99-407": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert report.codification_source_join is not None
+    assert report.codification_source_join.underlying_replay.input_count == 0
+    assert report.codification_unresolved_mapping_ids
+    assert report.codification_source_join.relation_ledger.branch_count == 1
+    assert not report.codification_source_join.replay_authorized
+
+
 def test_source_witnessed_act_reference_rekey_with_inserted_catchline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
