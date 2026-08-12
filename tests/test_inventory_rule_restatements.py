@@ -10,6 +10,7 @@ from scripts.inventory_rule_restatements import (
     DEFAULT_FINDING_CODES,
     SURFACE_PROBES,
     SurfaceProbe,
+    build_generated_view,
     build_inventory,
     measure_surface,
 )
@@ -84,3 +85,30 @@ def test_a2_derived_disposition_matches_the_canonical_registry() -> None:
         expected = "blocks" if envelope.expected_blocking else "permits"
         assert matrix[envelope.finding_code][PROFILE_ID] == expected
         assert spec.default_enforcement in {"hard_fail", "strict_fail", "warn", "info"}
+
+
+def test_a2_generated_view_is_exact_registry_projection() -> None:
+    """The generated view is a mechanical projection, not a second owner."""
+
+    view = build_generated_view()
+    projected = view.to_jsonable()
+
+    assert view.generated is True
+    assert view.authority == "observation_only"
+    assert view.canonical_owner == CANONICAL_OWNER
+    assert projected["generated"] is True
+    assert "replay_authorized" not in projected
+    assert projected["finding_codes"] == list(DEFAULT_FINDING_CODES)
+    rows = projected["rows"]
+    assert isinstance(rows, list)
+    assert {row["finding_code"] for row in rows if isinstance(row, dict)} == set(
+        DEFAULT_FINDING_CODES
+    )
+    for row in view.rows:
+        spec = FINDING_REGISTRY[row.finding_code]
+        assert row.phase == spec.phase
+        assert row.family == spec.family
+        assert row.default_enforcement == spec.default_enforcement
+        assert row.owner == spec.owner
+        assert row.proof_categories == spec.proof_categories
+        assert row.role == spec.role

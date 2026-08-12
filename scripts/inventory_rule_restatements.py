@@ -122,11 +122,64 @@ class RuleRestatementInventory:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class GeneratedRuleViewRow:
+    """Mechanical, non-authoritative view of one canonical finding row."""
+
+    finding_code: str
+    phase: str
+    family: str
+    default_enforcement: str
+    owner: str
+    proof_categories: tuple[str, ...]
+    role: str
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        """Return a generated projection, never an execution carrier."""
+
+        return {
+            "finding_code": self.finding_code,
+            "phase": self.phase,
+            "family": self.family,
+            "default_enforcement": self.default_enforcement,
+            "owner": self.owner,
+            "proof_categories": list(self.proof_categories),
+            "role": self.role,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class GeneratedRuleView:
+    """Generated A2 view derived solely from ``FINDING_REGISTRY``."""
+
+    schema_id: str
+    schema_version: int
+    generated: bool
+    authority: Literal["observation_only"]
+    canonical_owner: str
+    finding_codes: tuple[str, ...]
+    rows: tuple[GeneratedRuleViewRow, ...]
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        return {
+            "schema_id": self.schema_id,
+            "schema_version": self.schema_version,
+            "generated": self.generated,
+            "authority": self.authority,
+            "canonical_owner": self.canonical_owner,
+            "finding_codes": list(self.finding_codes),
+            "rows": [row.to_jsonable() for row in self.rows],
+        }
+
+
 DEFAULT_FINDING_CODES: tuple[str, ...] = (
     "APPLY.GRANULARITY_ESCALATION_AT_OP",
     "APPLY.PAYLOAD_SMUGGLING_AT_OP",
     "APPLY.UNSTATED_MIGRATION_AT_OP",
 )
+
+GENERATED_VIEW_SCHEMA_ID = "lawvm.rule_restatement_generated_view"
+GENERATED_VIEW_SCHEMA_VERSION = 1
 
 
 # This is an observation probe list, not a registry.  It records the existing
@@ -286,6 +339,35 @@ def build_inventory(
     )
 
 
+def build_generated_view(
+    *, finding_codes: Sequence[str] = DEFAULT_FINDING_CODES
+) -> GeneratedRuleView:
+    """Project canonical registry rows without introducing another owner."""
+
+    codes = _validated_codes(finding_codes)
+    rows = tuple(
+        GeneratedRuleViewRow(
+            finding_code=code,
+            phase=FINDING_REGISTRY[code].phase,
+            family=FINDING_REGISTRY[code].family,
+            default_enforcement=FINDING_REGISTRY[code].default_enforcement,
+            owner=FINDING_REGISTRY[code].owner,
+            proof_categories=tuple(FINDING_REGISTRY[code].proof_categories),
+            role=FINDING_REGISTRY[code].role,
+        )
+        for code in codes
+    )
+    return GeneratedRuleView(
+        schema_id=GENERATED_VIEW_SCHEMA_ID,
+        schema_version=GENERATED_VIEW_SCHEMA_VERSION,
+        generated=True,
+        authority="observation_only",
+        canonical_owner=CANONICAL_OWNER,
+        finding_codes=codes,
+        rows=rows,
+    )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -305,16 +387,34 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="emit the observation-only report as deterministic JSON",
     )
+    parser.add_argument(
+        "--generated-view",
+        action="store_true",
+        help="emit the generated observation-only registry view instead of the census",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    finding_codes = args.finding_codes or DEFAULT_FINDING_CODES
+    if args.generated_view:
+        try:
+            generated_view = build_generated_view(finding_codes=finding_codes)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(generated_view.to_jsonable(), ensure_ascii=True, sort_keys=True))
+        else:
+            print(
+                f"schema={generated_view.schema_id}.v{generated_view.schema_version}; "
+                f"generated={generated_view.generated}; authority={generated_view.authority}; "
+                f"rows={len(generated_view.rows)}; canonical_owner={generated_view.canonical_owner}"
+            )
+        return 0
     try:
-        inventory = build_inventory(
-            repo_root=args.repo_root,
-            finding_codes=args.finding_codes or DEFAULT_FINDING_CODES,
-        )
+        inventory = build_inventory(repo_root=args.repo_root, finding_codes=finding_codes)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
