@@ -2035,6 +2035,35 @@ _CleanedNodeSimilarityKey = tuple[str, str, str]
 _NodeTextIndex = dict[tuple[str, ...], NZSourceNode]
 
 
+@dataclass(slots=True)
+class _SimilarityMemo:
+    """Run-local evidence memo keyed by stable string-object identities.
+
+    The NZ similarity curve deliberately reuses only evidence computations;
+    this carrier never crosses into operation selection, replay, or legal state.
+    The old ratio cache used ``(lhs, rhs)`` string keys.  On the large chain the
+    same long strings were hashed millions of times even though the cleaned
+    strings were already retained by ``cleaned_text_cache``.  Interning the
+    live string objects to small integer keys keeps the exact same ratio values
+    while avoiding repeated long-string hashing.  Strong references in
+    ``_texts`` make object-id keys safe for the lifetime of one chain run.
+    """
+
+    _object_to_id: dict[int, int] = field(default_factory=dict)
+    _texts: list[str] = field(default_factory=list)
+    ratios: dict[tuple[int, int], float] = field(default_factory=dict)
+
+    def key_for(self, text: str) -> int:
+        object_id = id(text)
+        cached = self._object_to_id.get(object_id)
+        if cached is not None and self._texts[cached] is text:
+            return cached
+        key = len(self._texts)
+        self._object_to_id[object_id] = key
+        self._texts.append(text)
+        return key
+
+
 def _cached_cleaned_node_similarity_text(
     node: NZSourceNode,
     cache: dict[_CleanedNodeSimilarityKey, str] | None,
@@ -2056,6 +2085,7 @@ def _cached_section_similarity_cleaned(
     cache: dict[tuple[str, str], float] | None,
     *,
     score_cutoff: float | None = None,
+    similarity_memo: _SimilarityMemo | None = None,
 ) -> float:
     """Memoized :func:`section_similarity_cleaned` over already-cleaned strings.
 
@@ -2069,6 +2099,22 @@ def _cached_section_similarity_cleaned(
     unmemoized path.
     """
 
+    if similarity_memo is not None:
+        # The equality fast path is exact and avoids even the tiny integer-key
+        # dispatch for the dominant carry-forward case.
+        if lhs == rhs:
+            return 1.0
+        key = (similarity_memo.key_for(lhs), similarity_memo.key_for(rhs))
+        cached = similarity_memo.ratios.get(key)
+        if cached is not None:
+            return cached
+        if score_cutoff is None:
+            score = section_similarity_cleaned(lhs, rhs)
+        else:
+            score = section_similarity_cleaned(lhs, rhs, score_cutoff=score_cutoff)
+        if score_cutoff is None or score >= score_cutoff:
+            similarity_memo.ratios[key] = score
+        return score
     if cache is None:
         if score_cutoff is None:
             return section_similarity_cleaned(lhs, rhs)
@@ -2099,6 +2145,7 @@ def _cached_best_section_similarity_cleaned(
     cleaned_replay: list[str],
     cleaned_oracle: list[str],
     cache: dict[tuple[str, str], float] | None,
+    similarity_memo: _SimilarityMemo | None = None,
 ) -> float:
     """Memoized analogue of :func:`best_section_similarity_cleaned`.
 
@@ -2110,7 +2157,7 @@ def _cached_best_section_similarity_cleaned(
     for prior versions). ``cache is None`` falls back to the pruned kernel.
     """
 
-    if cache is None:
+    if cache is None and similarity_memo is None:
         return best_section_similarity_cleaned(cleaned_replay, cleaned_oracle)
     best = -1.0
     for lhs in cleaned_replay:
@@ -2128,6 +2175,7 @@ def _cached_best_section_similarity_cleaned(
                 rhs,
                 cache,
                 score_cutoff=cutoff,
+                similarity_memo=similarity_memo,
             )
             if score > best:
                 best = score
@@ -2147,6 +2195,7 @@ def _similarity_point(
     cleaned_text_cache: dict[_CleanedNodeSimilarityKey, str] | None = None,
     ratio_cache: dict[tuple[str, str], float] | None = None,
     oracle_index_cache: dict[str, _NodeTextIndex] | None = None,
+    similarity_memo: _SimilarityMemo | None = None,
 ) -> NZChainSimilarityPoint:
     replayed_index = _node_text_index(replayed)
     oracle_index = (
@@ -2176,7 +2225,10 @@ def _similarity_point(
             union_scores.append(0.0)
             continue
         score = _cached_section_similarity_cleaned(
-            cleaned_text_by_node[replayed_node], cleaned_text_by_node[oracle_node], ratio_cache
+            cleaned_text_by_node[replayed_node],
+            cleaned_text_by_node[oracle_node],
+            ratio_cache,
+            similarity_memo=similarity_memo,
         )
         union_scores.append(score)
         shared_scores.append(score)
@@ -2207,6 +2259,7 @@ def _similarity_point(
             [cleaned_text_by_node[r] for r in replayed_nodes],
             [cleaned_text_by_node[o] for o in oracle_nodes],
             ratio_cache,
+            similarity_memo,
         )
         stable_union_scores.append(best)
     combined_stable = (
@@ -2285,6 +2338,7 @@ def _op_local_divergence(
     oracle_index_cache: dict[str, _NodeTextIndex] | None = None,
     cleaned_text_cache: dict[_CleanedNodeSimilarityKey, str] | None = None,
     ratio_cache: dict[tuple[str, str], float] | None = None,
+    similarity_memo: _SimilarityMemo | None = None,
 ) -> "NZChainDivergence | None":
     """Op-local honesty check for a content-producing op (or ``None`` if it agrees).
 
@@ -2338,6 +2392,7 @@ def _op_local_divergence(
             materialized_text,
             oracle_text,
             ratio_cache,
+            similarity_memo=similarity_memo,
         )
     if local_similarity >= _OP_LOCAL_DIVERGENCE_THRESHOLD:
         return None
@@ -2647,12 +2702,14 @@ def build_chain_replay(
     divergences: list[NZChainDivergence] = []
     write_receipts: list[WriteReceipt] = []
     cleaned_similarity_text_cache: dict[_CleanedNodeSimilarityKey, str] = {}
-    # Run-scoped memo of Levenshtein ratios over cleaned-text pairs. The
-    # similarity curve re-scores the same (replayed_text, oracle_text) pairs at
-    # nearly every version (the replayed tree barely changes step-to-step), so
-    # this collapses the ~O(versions*nodes) redundant ratio calls to one per
-    # distinct pair. The cached value is byte-identical to a fresh call.
-    similarity_ratio_cache: dict[tuple[str, str], float] = {}
+    # Run-scoped evidence memo of Levenshtein ratios over cleaned-text pairs.
+    # The similarity curve re-scores the same (replayed_text, oracle_text) pairs
+    # at nearly every version (the replayed tree barely changes step-to-step),
+    # so this collapses the ~O(versions*nodes) redundant ratio calls to one per
+    # distinct pair.  Integer keys avoid hashing the same long cleaned strings
+    # millions of times; the memo is evidence-only and never becomes replay
+    # authority.
+    similarity_memo = _SimilarityMemo()
     # Archived oracle documents are immutable within this chain and the same
     # version is consulted by the per-op divergence lane and the similarity
     # curve.  Keep one typed path index per version id instead of rebuilding the
@@ -2705,7 +2762,7 @@ def build_chain_replay(
                     materialized_index=tree.node_index(),
                     oracle_index_cache=oracle_index_cache,
                     cleaned_text_cache=cleaned_similarity_text_cache,
-                    ratio_cache=similarity_ratio_cache,
+                    similarity_memo=similarity_memo,
                 )
                 if divergence is not None:
                     divergences.append(divergence)
@@ -2735,7 +2792,7 @@ def build_chain_replay(
                 repeals_applied=ops_applied,
                 repeals_skipped=len(all_skips),
                 cleaned_text_cache=cleaned_similarity_text_cache,
-                ratio_cache=similarity_ratio_cache,
+                similarity_memo=similarity_memo,
                 oracle_index_cache=oracle_index_cache,
             )
         )
