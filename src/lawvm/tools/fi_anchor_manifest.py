@@ -58,11 +58,26 @@ MANIFEST_SCHEMA = "lawvm.fi_anchor_manifest.v1"
 _CNF_PROJECTION_ERROR_RULE = "fi_anchor_manifest_cnf_projection_error"
 _PLAN_SNAPSHOT_ERROR_RULE = "fi_anchor_manifest_plan_snapshot_error"
 _ANCHOR_SCORE_ERROR_RULE = "fi_anchor_manifest_anchor_score_error"
+_REPLAY_TEXT_PROJECTION_ERROR_RULE = "fi_anchor_manifest_replay_text_projection_error"
+_REPLAY_STRUCTURE_PROJECTION_ERROR_RULE = (
+    "fi_anchor_manifest_replay_structure_projection_error"
+)
+_ORACLE_SUSPECT_ERROR_RULE = "fi_anchor_manifest_oracle_suspect_lookup_error"
 
 
 def _exception_witness(exc: Exception) -> str:
     """Bound an exception to a stable diagnostic witness for projection rows."""
     return f"{type(exc).__name__}:{str(exc)[:360]}"
+
+
+class AnchorProjectionFailure(RuntimeError):
+    """Typed failure for an anchor projection that cannot be safely completed."""
+
+    def __init__(self, rule_id: str, subject: str, cause: Exception) -> None:
+        self.rule_id = rule_id
+        self.subject = subject
+        self.cause_witness = _exception_witness(cause)
+        super().__init__(f"{rule_id}:{subject}:{self.cause_witness}")
 
 
 # ---------------------------------------------------------------------------
@@ -142,8 +157,12 @@ def _cnf_section_map(oracle_root: Any) -> dict[str, str]:
         # feeds the FI editorial-quotient normalizer — NOT the IRNode extractor.
         try:
             text = _clean_oracle_section_text(xml_element_to_text(node))
-        except Exception:  # noqa: BLE001 — a mangled node must not sink the manifest
-            text = ""
+        except Exception as exc:  # noqa: BLE001
+            raise AnchorProjectionFailure(
+                _CNF_PROJECTION_ERROR_RULE,
+                str(key),
+                exc,
+            ) from exc
         out[str(key)] = text
     return out
 
@@ -406,14 +425,22 @@ def _replay_section_text(replay_master: Any) -> dict[str, str]:
 
     try:
         replay_ir = _comparison_ir(replay_master)
-    except Exception:  # noqa: BLE001
-        return {}
+    except Exception as exc:  # noqa: BLE001
+        raise AnchorProjectionFailure(
+            _REPLAY_TEXT_PROJECTION_ERROR_RULE,
+            "replay_root",
+            exc,
+        ) from exc
     out: dict[str, str] = {}
     for key, node in extract_ir_sections(replay_ir).items():
         try:
             out[str(key)] = _clean(irnode_to_text(node))
-        except Exception:  # noqa: BLE001
-            out[str(key)] = ""
+        except Exception as exc:  # noqa: BLE001
+            raise AnchorProjectionFailure(
+                _REPLAY_TEXT_PROJECTION_ERROR_RULE,
+                str(key),
+                exc,
+            ) from exc
     return out
 
 
@@ -448,14 +475,22 @@ def _replay_section_structure(replay_master: Any) -> dict[str, str]:
 
     try:
         replay_ir = _comparison_ir(replay_master)
-    except Exception:  # noqa: BLE001
-        return {}
+    except Exception as exc:  # noqa: BLE001
+        raise AnchorProjectionFailure(
+            _REPLAY_STRUCTURE_PROJECTION_ERROR_RULE,
+            "replay_root",
+            exc,
+        ) from exc
     out: dict[str, str] = {}
     for key, node in extract_ir_sections(replay_ir).items():
         try:
             out[str(key)] = _ir_structure_signature(node)
-        except Exception:  # noqa: BLE001
-            out[str(key)] = ""
+        except Exception as exc:  # noqa: BLE001
+            raise AnchorProjectionFailure(
+                _REPLAY_STRUCTURE_PROJECTION_ERROR_RULE,
+                str(key),
+                exc,
+            ) from exc
     return out
 
 
@@ -565,8 +600,12 @@ def score_anchor(
 
     try:
         suspect = get_consolidated_oracle_suspect(sid, corpus=corpus, selector=selector)
-    except Exception:  # noqa: BLE001
-        suspect = None
+    except Exception as exc:  # noqa: BLE001
+        raise AnchorProjectionFailure(
+            _ORACLE_SUSPECT_ERROR_RULE,
+            sid,
+            exc,
+        ) from exc
 
     return AnchorObservation(
         version_tag=version_tag,
