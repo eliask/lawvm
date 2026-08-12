@@ -35,6 +35,7 @@ from lawvm.us_federal.amendatory import (
     _iter_instruction_units,
     _is_each_place_instruction,
     _following_section_list_items,
+    _inherited_title_from_section_classification,
     _localname,
     _multi_section_head_items,
     _parse_explicit_subunit_target_list,
@@ -57,6 +58,7 @@ from lawvm.us_federal.amendatory import (
     _resolve_target,
     _parse_uslm_xml,
     parse_usc_target_phrase,
+    parse_relative_usc_target,
     lower_plaw_amendatory,
 )
 from lawvm.us_federal.nonpositive import (
@@ -85,6 +87,9 @@ CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID = "us_clause_ast_source_tree_sibling_scop
 CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID = "us_clause_ast_source_tree_target_list"
 CLAUSE_AST_SOURCE_TREE_PARENTHETICAL_RULE_ID = (
     "us_clause_ast_source_tree_parenthetical_targets"
+)
+CLAUSE_AST_SOURCE_TREE_CLASSIFICATION_RULE_ID = (
+    "us_clause_ast_source_tree_classification_target"
 )
 CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID = (
     "us_clause_ast_source_tree_structural_targets"
@@ -1663,6 +1668,30 @@ def _source_tree_named_act_witness(
     )
 
 
+def _source_tree_classification_target(
+    element: ET.Element,
+    *,
+    section: ET.Element | None,
+    source_scope_text: str,
+) -> LegalAddress | None:
+    """Thread one source-section classification title into a relative head.
+
+    A USLM section may carry a typed ``/us/usc/tN/sM`` classification ref while
+    its prose says ``Section M ... of the Internal Revenue Code`` rather than
+    ``of title N``.  The incumbent classifier already owns this exact
+    same-section join.  Reuse it as a source-tree observation; a missing or
+    multi-title classification remains unresolved and no live-tree or first
+    match fallback is introduced.
+    """
+
+    if section is None:
+        return None
+    title = _inherited_title_from_section_classification(section, source_scope_text)
+    if not title:
+        return None
+    return parse_relative_usc_target(source_scope_text, inherited_title=title)
+
+
 def _source_tree_resolve_typed_own_target(
     element: ET.Element,
     *,
@@ -2115,6 +2144,7 @@ def build_clause_ast_source_tree(
         parenthetical_candidates = _source_tree_parenthetical_candidates(
             source_scope_text
         )
+        classification_target_admitted = False
         if own_target is None:
             typed_own_target = _source_tree_resolve_typed_own_target(
                 element,
@@ -2123,6 +2153,15 @@ def build_clause_ast_source_tree(
             )
             if typed_own_target is not None:
                 own_target = typed_own_target
+        if own_target is None:
+            classified_target = _source_tree_classification_target(
+                element,
+                section=section_by_element.get(element),
+                source_scope_text=source_scope_text,
+            )
+            if classified_target is not None:
+                own_target = classified_target
+                classification_target_admitted = True
         if (
             own_target is None
             and len(parenthetical_candidates) == 1
@@ -2157,6 +2196,11 @@ def build_clause_ast_source_tree(
         declared_target = _source_tree_target(
             declared_address,
             origin=ClauseASTScopeOrigin.EXPLICIT,
+            resolution_rule_id=(
+                CLAUSE_AST_SOURCE_TREE_CLASSIFICATION_RULE_ID
+                if classification_target_admitted
+                else ""
+            ),
         )
         if declared_address is not None:
             target = declared_target
@@ -2290,6 +2334,9 @@ def build_clause_ast_source_tree(
         if parenthetical_candidates:
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_PARENTHETICAL_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_PARENTHETICAL_RULE_ID)
+        if classification_target_admitted:
+            node_residuals.append(CLAUSE_AST_SOURCE_TREE_CLASSIFICATION_RULE_ID)
+            residuals.append(CLAUSE_AST_SOURCE_TREE_CLASSIFICATION_RULE_ID)
         if sibling_candidates:
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID)

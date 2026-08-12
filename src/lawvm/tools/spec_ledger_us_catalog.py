@@ -2204,6 +2204,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "parser: one candidate may resolve the source claim, while multiple candidates "
         "remain an explicit unresolved ClauseAST set and note citations stay residual."
     ),
+    "us_clause_ast_source_tree_classification_target": (
+        "A U.S. source section head that omits its USC title is admitted only when "
+        "the same source section carries one typed classification title for the "
+        "named section; missing or conflicting classifications remain unresolved."
+    ),
     "us_clause_ast_source_tree_structural_targets": (
         "Bounded U.S. structural range/list recognizers preserve every proved child "
         "target beside the enclosing ClauseAST scope; no member is selected, widened, "
