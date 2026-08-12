@@ -2090,6 +2090,10 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # constructor/ordinal ratchet; route edits through the production UK shard
     # so the catalog cannot be changed without exercising its consumers.
     "scripts/inventory_uk_legal_addresses.py": ("uk",),
+    # The manual-claim carrier inventory is the typed authority-boundary
+    # ratchet; route edits through the UK shard so catalog changes exercise the
+    # production claim store consumers.
+    "scripts/inventory_uk_manual_claim_carriers.py": ("uk",),
     # The source-first causal baseline is a typed UK evidence producer; route
     # edits through the UK shard so its production review seam remains live.
     "scripts/uk_source_first_causal_baseline.py": ("uk",),

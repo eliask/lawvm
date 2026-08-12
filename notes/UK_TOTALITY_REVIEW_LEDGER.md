@@ -159,7 +159,7 @@ reproduction assigns one of these states:
 | UK-TOT-024 | high | closed | legal-state / source and table target carriers | Letter-suffix anchors, pseudo-definition parents/children, mixed repeal-table parents/children, and fee-table refinements now preserve compartment roots and surviving duplicate-label ordinal witnesses through typed replacement, prefix filtering, and extension inheritance. Remaining source/table projections are explicitly classified. | Closed by the rooted/ordinal source/table witnesses, focused schedule/replay suites, and the complete inventory ratchet. |
 | UK-TOT-025 | high | closed | legal-state / replay and lowering target reductions | Schedule-parent retargets, schedule-part payload normalization, table-marker parent reductions, mixed repeal-table splits, table-cell text context, and source-carried sibling extensions now preserve the complete root/ordinal frame through typed replacement. The remaining path-derived displays are explicitly non-authoritative wrappers. | Closed by the rooted/ordinal source-sibling witness, schedule/replay suites, and the complete inventory ratchet. |
 | UK-TOT-026 | high | closed | evidence / replay recovery projections | Recursive descent, source-parent schedule-item recovery, table ancestor-candidate diagnostics, and nested-renumber child derivation now carry the selected target root and ordinal frame. All remaining diagnostic/display projections are classified as typed identity tokens or intentional path-only output. | Closed by the target-resolution and replay suites plus the zero-forbidden/unclassified inventory ratchet. |
-| UK-TOT-027 | medium | in_progress | evidence → legal-state / manual claim lowering | A validated appropriate-place table-row claim could name a `schedule-*` container but still emitted a rootless target, deferring the compartment proof to replay's legacy stamp. The claim gate now emits an explicit supplements root for schedule containers while preserving body-section behavior. A separate deterministic subfamily is now admitted: canonical definition-entry parsing accepts the corpus form `at the appropriate place, insert—`, lowers a typed alphabetical-list marker, and replay inserts only into a source-marked structured Definition list after proving one unique live boundary; generic/list claims and ambiguous or unmarked targets remain on the manual frontier. | Partial closure: appropriate-place claim/realization plus source-adjudication tests (58 passed); parser/structured replay/real-corpus Windsor Framework witnesses; full schedule compiler (1,482 passed); targeted Ruff/Ty. The broader manual-claim carrier inventory remains open. |
+| UK-TOT-027 | medium | closed | evidence → legal-state / manual claim lowering | A validated appropriate-place table-row claim could name a `schedule-*` container but still emitted a rootless target, deferring the compartment proof to replay's legacy stamp. The claim gate now emits an explicit supplements root for schedule containers while preserving body-section behavior. A separate deterministic subfamily is now admitted: canonical definition-entry parsing accepts the corpus form `at the appropriate place, insert—`, lowers a typed alphabetical-list marker, and replay inserts only into a source-marked structured Definition list after proving one unique live boundary; generic/list claims and ambiguous or unmarked targets remain on the manual frontier. | Closed for the named carrier-accounting question by the 15-carrier AST inventory/catalog ratchet: every primary UK claim dataclass and every manual-store claim kind has reviewed authority and target-boundary metadata; field, kind, authority, boundary, and target-field drift fail CI. Generic/list claims and ambiguous placement remain conserved manual frontiers, not replay authority. |
 | UK-TOT-028 | medium | closed | source → evidence / schedule-note target carrier | The explicit UK `Schedule + Group + Note` parser now stamps `root="supplements"` directly while preserving the non-executable `subparagraph` carrier; ordinary schedule canonicalization remains unchanged. Its rejection and diagnostic projections are included in the complete identity inventory. | Closed by direct helper, `affected_provisions` production path, child-item, and multi-child negative witnesses; full schedule compiler and the inventory ratchet. |
 | UK-TOT-029 | medium | closed | legal-state / replay preparation address carriers | UK point-alias preparation now normalizes operation targets, anchors, destinations, and the neutral `move_destination` rider through one typed alias carrier, preserving roots and ordinal frames. The no-current-producer rider remains explicitly covered rather than silently dropped. | Closed by the production prepare-path rooted/ordinal move-destination witness, replay/adjudication regressions, and the complete inventory ratchet. |
 | UK-TOT-030 | high | closed | legal-state / replay target resolution | UK target lookup cached only the path and resolver flags, then used an EID or first candidate even when a typed `LegalAddress.ordinals` frame selected a duplicate sibling. Lookup now bypasses EID for ordinal-bearing targets, selects ordinal schedule roots and child/recovery candidates, and keys the cache by root plus ordinals; out-of-range ordinals remain unresolved. | Closed by production-path duplicate body-section REPLACE, duplicate schedule-root rooted/rootless lookup, cache-separation assertions, full replay/adjudication and schedule suites, and the complete address-carrier inventory. |
@@ -2767,3 +2767,33 @@ compartments remain byte-for-byte unchanged, and the typed
 the Wave 0B guard-liveness gap without widening lookup or treating a seam-only
 observation as authority.  No replay semantics changed; the focused root-scope
 suite passed 4 tests with Ruff and Ty green under the bounded systemd scope.
+
+### v364 UK manual-claim carrier inventory (2026-08-12)
+
+The UK frontend now has a static AST inventory of all 15 primary manual-claim
+dataclasses, including the proof-only oracle-suspect carrier and the imported
+same-moment claim kind.  The checked-in catalog records the reviewed authority
+kind (effect/ordering selection, evidence-only finding, effect builder, typed
+target-or-evidence, or proof-only), the target-boundary phase, load-bearing
+fields, and the reason the carrier cannot silently authorize replay.  Historical
+effect builders are marked as parsed-at-gate; replayable appropriate-place
+carriers require a typed address; evidence/proof carriers remain non-authority
+planes.
+
+The inventory ratchet fails on a new or disappeared carrier and on any field,
+claim-kind, authority, target-boundary, target-field, or review-reason drift.
+Manual-store claim kinds are required to appear in the inventory, while the
+catalog remains descriptive evidence rather than an execution permit.  Focused
+inventory tests cover clean-catalog, new-carrier, metadata-drift, target-field
+loss, and claim-kind coverage witnesses.
+
+Evidence and gates:
+
+- 15-carrier inventory/catalog with strict JSON shape validation;
+- inventory and manual-store coverage tests: 6 passed;
+- script ownership routed through the UK shard; targeted Ruff/Ty and bounded
+  focused pytest green.
+
+This closes the carrier-inventory accounting question in UK-TOT-027.  It does
+not promote generic appropriate-place claims, self-declared paths, or any
+manual claim without its typed validation/effect gate into replay authority.
