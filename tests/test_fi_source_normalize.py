@@ -31,6 +31,7 @@ from lawvm.finland.source_normalize import (
     SourceNormalizationProfile,
     normalize_source_ir,
     source_normalization_fact_finding_kind,
+    strip_native_source_positional_witnesses,
 )
 from lawvm.finland.source_normalization_kinds import (
     BASE_DIGIT_RESET_SPLIT,
@@ -128,6 +129,38 @@ def _plain_subsection_node() -> IRNode:
             IRNode(kind=IRNodeKind.CONTENT, text="Normaali momentti."),
         ),
     )
+
+
+def test_strip_native_source_positional_witnesses_shares_untouched_subtrees() -> None:
+    """The source-plane projection strips only native markers it owns."""
+
+    untouched = IRNode(kind=IRNodeKind.CONTENT, text="no positional witness")
+    native_marker = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="7",
+        attrs={"lawvm_source_positional_label": "7"},
+    )
+    expression_marker = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label=None,
+        attrs={
+            "lawvm_source_positional_label": "8",
+            "lawvm_expression_payload_source_positional_witness": True,
+        },
+    )
+    root = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(untouched, native_marker, expression_marker),
+    )
+
+    projected = strip_native_source_positional_witnesses(root)
+
+    assert projected is not root
+    assert projected.children[0] is untouched
+    assert projected.children[1].attrs.get("lawvm_source_positional_label") is None
+    assert projected.children[2] is expression_marker
+    assert strip_native_source_positional_witnesses(untouched) is untouched
 
 
 # ---------------------------------------------------------------------------

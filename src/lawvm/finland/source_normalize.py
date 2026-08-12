@@ -5470,28 +5470,59 @@ def strip_native_source_positional_witnesses(node: IRNode) -> IRNode:
     identity or replay-history payload.
     """
 
-    stripped_children = tuple(
-        strip_native_source_positional_witnesses(child)
-        for child in node.children
-    )
-    attrs = dict(node.attrs)
-    if (
-        "lawvm_source_positional_label" in attrs
-        and attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+    projected, _changed = _strip_native_source_positional_witnesses(node)
+    return projected
+
+
+def _strip_native_source_positional_witnesses(
+    node: IRNode,
+) -> tuple[IRNode, bool]:
+    """Return a projected node plus whether its subtree changed.
+
+    Most native FI trees carry no positional witness at all.  Keep those
+    subtrees structurally shared: the old implementation copied every attrs
+    mapping and child tuple before discovering that nothing changed.  The
+    change bit lets callers allocate only along paths that actually contain a
+    stripped marker, without caching or retaining a source/state root.
+    """
+
+    strips_local_marker = (
+        "lawvm_source_positional_label" in node.attrs
+        and node.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
         is not True
-    ):
+    )
+    projected_children: list[IRNode] | None = None
+    for index, child in enumerate(node.children):
+        projected_child, child_changed = _strip_native_source_positional_witnesses(
+            child
+        )
+        if child_changed:
+            if projected_children is None:
+                projected_children = list(node.children)
+            projected_children[index] = projected_child
+
+    if not strips_local_marker and projected_children is None:
+        return node, False
+
+    if strips_local_marker:
+        attrs = dict(node.attrs)
         attrs.pop("lawvm_source_positional_label", None)
-    if attrs == dict(node.attrs) and all(
-        child is original
-        for child, original in zip(stripped_children, node.children, strict=True)
-    ):
-        return node
-    return IRNode(
-        kind=node.kind,
-        label=node.label,
-        text=node.text,
-        attrs=attrs,
-        children=stripped_children,
+    else:
+        attrs = node.attrs
+    children = (
+        tuple(projected_children)
+        if projected_children is not None
+        else node.children
+    )
+    return (
+        IRNode(
+            kind=node.kind,
+            label=node.label,
+            text=node.text,
+            attrs=attrs,
+            children=children,
+        ),
+        True,
     )
 
 
