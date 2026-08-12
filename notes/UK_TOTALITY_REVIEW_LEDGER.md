@@ -2502,3 +2502,27 @@ Evidence and gates:
 The recognizer remains source-owned and bounded; it does not infer a missing
 entry, broaden a schedule target, or use the official projection as replay
 authority.
+
+### v354 UK complete schedule substitutions stay structural (2026-08-12)
+
+The source-carried definition-entry recovery lane now rejects a complete
+schedule payload before its ancestor-context walk.  A clause such as `for
+Schedule 13 ... substitute the Schedule set out in Schedule 6` contains
+quoted `means` definitions, but its typed owner is the schedule structural
+replacement family, not a leaf `TEXT_DEFINITION_ENTRY_*` patch.  The named
+shape guard is `_looks_like_complete_schedule_payload`; it is a pre-admission
+classifier only, and the ordinary structural lowerer emits the owned `REPLACE`
+operation.
+
+Evidence and gates:
+
+- synthetic positive/negative guard witness in
+  `tests/test_uk_schedule_terminology_table.py`;
+- production compile witness `ukpga/2020/17`, effect
+  `key-ae9f90effa03225eb5530c9dab259c7d` (`ukpga/2021/11`): the operation is
+  now `REPLACE @supplements schedule:13` with typed `PART 1`/`PART 2` payload;
+- direct replay emits one rooted physical snapshot, and the full
+  `ukpga/2020/17` physical-snapshot/timeline production test passes (391.97s,
+  one test), preserving rootless legacy aliases and both inserted parts;
+- no raw-text fallback or oracle alignment is used; definition-entry recovery
+  remains leaf-scoped and the structural substitution remains auditable.

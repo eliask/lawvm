@@ -1607,6 +1607,28 @@ def _looks_like_definition_entry_payload(text: str, *, include_includes: bool = 
     return False
 
 
+def _looks_like_complete_schedule_payload(text: str) -> bool:
+    """Reject whole-schedule source payloads from definition-entry recovery.
+
+    A UK ``for Schedule N ... substitute the Schedule set out in Schedule M``
+    clause carries the replacement schedule as a ``BlockAmendment`` child.  A
+    broad source-context walk can otherwise see a neighbouring ``after the
+    definition of ...`` clause and mis-own that complete payload as one
+    definition entry.  The structural replacement lowerer owns this shape;
+    the definition-entry family must remain leaf-scoped.
+    """
+
+    normalized = " ".join((text or "").split()).strip()
+    if not normalized or len(normalized) < 240:
+        return False
+    if not re.match(r"^SCHEDULE\s+[0-9A-Z]+\b", normalized, flags=re.I):
+        return False
+    return bool(
+        re.search(r"\bPART\s+1\b", normalized, flags=re.I)
+        and re.search(r"\b(?:PART|SCHEDULE)\s+2\b", normalized, flags=re.I)
+    )
+
+
 def _normalize_trailing_double_comma(text: str) -> str:
     """Normalize source payloads ending in a duplicated comma without regex backtracking."""
     stripped = text.rstrip()
@@ -2278,6 +2300,13 @@ def _fragment_substitution_source_carried_definition_entry_insert(
         payload_rule_ids.append(
             "uk_effect_source_carried_definition_entry_payload_punctuation_normalized"
         )
+    # A complete schedule replacement is structurally owned by the schedule
+    # lowerer, even when its payload contains quoted ``means`` definitions.
+    # Do this gate before the source-context ancestor walk: that walk may find
+    # an unrelated neighbouring definition formula and would otherwise smuggle
+    # a whole schedule through a leaf text selector.
+    if _looks_like_complete_schedule_payload(inserted):
+        return None
     if not inserted or not _looks_like_definition_entry_payload(inserted):
         deictic_fragment = _source_carried_deictic_definition_entry_insert(
             extracted_el=extracted_el,
@@ -2335,6 +2364,11 @@ def _fragment_substitution_source_carried_definition_entry_substitution(
     """Resolve definition substitutions whose block payload omits the old term."""
     replacement = " ".join((extracted_text or "").split()).strip()
     if _looks_like_appropriate_place_definition_entry_insert_text(replacement):
+        return None
+    # Whole-schedule substitutions are complete structural payloads.  They
+    # must not be reduced to a definition-entry text selector merely because
+    # the replacement schedule happens to contain quoted ``means`` clauses.
+    if _looks_like_complete_schedule_payload(replacement):
         return None
     if not replacement or not _looks_like_definition_entry_payload(
         replacement,

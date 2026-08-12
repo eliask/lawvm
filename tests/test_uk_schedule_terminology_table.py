@@ -17,6 +17,9 @@ from lawvm.uk_legislation.replay_text_apply import (
     _insert_before_anchor_in_definition_entry_text,
     _rewrite_definition_entry_text,
 )
+from lawvm.uk_legislation.source_definition_fragments import (
+    _looks_like_complete_schedule_payload,
+)
 
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
@@ -439,6 +442,22 @@ def test_source_definition_entry_text_classifier_rejects_material_trailing_claus
     assert not any(
         row.get("rule_id") == "uk_effect_source_definition_entry_internal_text_insertion"
         for row in records
+    )
+
+
+def test_complete_schedule_payload_stays_structural_not_definition_leaf() -> None:
+    """A quoted ``means`` clause inside a schedule is not a leaf definition edit."""
+
+    complete_schedule = (
+        "SCHEDULE 13 Special sentence for offenders of particular concern: "
+        "offences PART 1 Offences involving terrorism "
+        "1 An offence under the Terrorism Act 2000— "
+        "‘terrorist offence’ means an offence with a terrorist connection. "
+        "PART 2 Sexual offences 10 An offence under the Sexual Offences Act 2003."
+    )
+    assert _looks_like_complete_schedule_payload(complete_schedule)
+    assert not _looks_like_complete_schedule_payload(
+        "‘terrorist offence’ means an offence with a terrorist connection."
     )
 
 
