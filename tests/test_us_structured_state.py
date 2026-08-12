@@ -11,6 +11,7 @@ from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, TextPatchSpec, T
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.provenance import OperationSource
 from lawvm.us_federal.amendatory import (
+    RULE_STRIKE_INSERT_THROUGH_TAIL,
     USAmendatoryReport,
     USAmendmentInstruction,
     USInstructionStatus,
@@ -30,6 +31,7 @@ from lawvm.us_federal.release_points import (
 from lawvm.us_federal.source_tree import (
     UscSourceDocument,
     UscSourceShapeReport,
+    UscSubsectionNode,
     synthetic_usc_section,
 )
 from lawvm.us_federal.structured_state import (
@@ -103,6 +105,98 @@ def test_source_document_to_ir_preserves_section_and_nested_source_nodes() -> No
     assert state.statute.metadata["jurisdiction"] == "us_federal"
 
 
+def test_source_document_to_ir_attaches_exact_nested_structural_paths() -> None:
+    section = synthetic_usc_section(title=10, section="2", text="(a) Intro.")
+    base = LegalAddress(path=(("title", "10"), ("section", "2")))
+    nodes = (
+        UscSubsectionNode(
+            address=LegalAddress(path=(*base.path, ("subsection", "a"))),
+            label="a",
+            kind="subsection",
+            indent_depth=0,
+            text="(a) Intro.",
+        ),
+        UscSubsectionNode(
+            address=LegalAddress(
+                path=(*base.path, ("subsection", "a"), ("paragraph", "1"))
+            ),
+            label="1",
+            kind="paragraph",
+            indent_depth=1,
+            text="(1) Parent.",
+        ),
+        UscSubsectionNode(
+            address=LegalAddress(
+                path=(
+                    *base.path,
+                    ("subsection", "a"),
+                    ("paragraph", "1"),
+                    ("subparagraph", "A"),
+                )
+            ),
+            label="A",
+            kind="subparagraph",
+            indent_depth=2,
+            text="(A) Child.",
+        ),
+        UscSubsectionNode(
+            address=LegalAddress(
+                path=(
+                    *base.path,
+                    ("subsection", "a"),
+                    ("paragraph", "1"),
+                    ("subparagraph", "B"),
+                )
+            ),
+            label="B",
+            kind="subparagraph",
+            indent_depth=2,
+            text="(B) Preserved.",
+        ),
+    )
+    document = UscSourceDocument(
+        title=10,
+        year="2020",
+        locator="us://usc/2020/title10.htm",
+        sections=(section,),
+        report=UscSourceShapeReport(title=10, year="2020", section_count=1, repealed_count=0),
+    )
+    state = source_document_to_ir(document, structural_nodes_by_section={"2": nodes}).root
+    paragraph = state.children[0].children[0].children[0]
+    assert paragraph.label == "1"
+    assert [(child.kind.value, child.label) for child in paragraph.children] == [
+        ("subparagraph", "A"),
+        ("subparagraph", "B"),
+    ]
+    operation = LegalOperation(
+        op_id="us-structured-subtree-through-tail",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(
+                ("title", "10"),
+                ("section", "2"),
+                ("subsection", "a"),
+                ("paragraph", "1"),
+            )
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="Parent.", end_match_text="Child."),
+            replacement="New.",
+        ),
+        provenance_tags=(RULE_STRIKE_INSERT_THROUGH_TAIL,),
+    )
+    result = apply_us_structured_operation(state, operation)
+    assert result.applied
+    updated_paragraph = result.state.children[0].children[0].children[0]
+    assert updated_paragraph.text == "(1) New."
+    assert [(child.kind.value, child.label) for child in updated_paragraph.children] == [
+        ("subparagraph", "B")
+    ]
+    assert updated_paragraph.children[0].text == "(B) Preserved."
+
+
 def test_structured_text_patch_uses_core_tree_ops_and_real_subtree_receipt() -> None:
     state = source_document_to_ir(_source_document()).root
     operation = LegalOperation(
@@ -122,6 +216,7 @@ def test_structured_text_patch_uses_core_tree_ops_and_real_subtree_receipt() -> 
             replacement="New text",
         ),
     )
+    assert operation.text_patch is not None
     result = apply_us_structured_operation(state, operation)
     assert result.status is StructuredApplyStatus.APPLIED
     assert result.receipt is not None
@@ -135,6 +230,46 @@ def test_structured_text_patch_uses_core_tree_ops_and_real_subtree_receipt() -> 
     assert result.invariant_account.receipt_totality_status == "proved"
     assert result.invariant_account.coverage_status == "emitted"
     assert result.observations
+
+
+def test_structured_text_patch_applies_typed_bounded_through_selector() -> None:
+    state = source_document_to_ir(_source_document()).root
+    operation = LegalOperation(
+        op_id="us-structured-through-tail",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(
+            path=(("title", "10"), ("section", "1"), ("subsection", "a"))
+        ),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(
+                match_text="Old",
+                end_match_text="text.",
+            ),
+            replacement="New text.",
+        ),
+    )
+    assert operation.text_patch is not None
+    result = apply_us_structured_operation(state, operation)
+    assert result.applied
+    assert result.state.children[0].children[0].text == "(a) New text."
+
+    absent_end = replace(
+        operation,
+        op_id="us-structured-through-tail-absent-end",
+        text_patch=replace(
+            operation.text_patch,
+            selector=replace(
+                operation.text_patch.selector,
+                end_match_text="not present",
+            ),
+        ),
+    )
+    refused = apply_us_structured_operation(state, absent_end)
+    assert refused.status is StructuredApplyStatus.REFUSED
+    assert refused.finding is not None
+    assert refused.finding.rule_id == "us_structured_state_text_selector_unresolved"
 
 
 def test_structured_repeal_is_copy_on_write_and_receipted() -> None:
@@ -588,6 +723,67 @@ def test_real_title11_1232_insert_lands_through_structured_state_seam() -> None:
     section = next(child for child in result.state.children if child.label == "1232")
     assert section.kind is IRNodeKind.SECTION
     assert "debtor" in section.text
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_title11_1222_bounded_through_selector_applies() -> None:
+    """PL 115-72 §1005(b)(1)(A)(i) replaces a bounded §1222 phrase."""
+
+    from lawvm.us_federal.amendatory import lower_plaw_amendatory
+    from lawvm.us_federal.source_tree import parse_usc_title_document
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw, read_usc_annual
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        before = read_usc_annual(archive, 2016, 11)
+        plaw = read_plaw(archive, 115, 72)
+    finally:
+        archive.close()
+    assert before is not None
+    assert plaw is not None
+
+    document = parse_usc_title_document(
+        before,
+        title=11,
+        year="2016",
+        locator="us://usc/2016/title11.htm",
+    )
+    state = source_document_to_ir(document).root
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 115-72",
+        enacted="2017-10-26",
+        proof_title="11",
+    )
+    instruction = next(
+        item
+        for item in lowered.instructions
+        if item.operation is not None
+        and item.operation.target.path
+        == (
+            ("title", "11"),
+            ("section", "1222"),
+            ("subsection", "a"),
+            ("paragraph", "2"),
+        )
+        and item.operation.text_patch is not None
+        and item.operation.text_patch.selector.end_match_text == "the holder"
+    )
+    assert instruction.operation is not None
+    assert instruction.operation.text_patch is not None
+    result = apply_us_structured_operation(state, instruction.operation)
+    assert result.applied
+    assert result.receipt is not None
+    section = next(child for child in result.state.children if child.label == "1222")
+    subsection = next(child for child in section.children if child.label == "a")
+    paragraph = next(child for child in subsection.children if child.label == "2")
+    assert "unless the holder" in paragraph.text
+    assert "unless—" not in paragraph.text
+    assert not paragraph.children
+    assert "of a particular claim agrees to a different treatment" in paragraph.text
 
 
 def test_structured_renumber_and_move_emit_migration_receipts() -> None:

@@ -54,6 +54,11 @@ from lawvm.us_federal.release_points import (
     StraddleStatus,
     resolve_straddle,
 )
+from lawvm.us_federal.amendatory import (
+    RULE_STRIKE_INSERT_THROUGH_TAIL,
+    RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT,
+    RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
+)
 from lawvm.us_federal.clause_ast import ClauseAST, ClauseASTNodeKind
 from lawvm.us_federal.source_tree import (
     UscSection,
@@ -702,86 +707,65 @@ def _build_structural_children(
     """
 
     base_depth = len(section.address.path)
-    roots: list[IRNode] = []
-    entries: list[tuple[tuple[tuple[str, str], ...], int, UscSubsectionNode]] = []
+
+    def append_to_latest_parent(
+        current: tuple[IRNode, ...],
+        parent_path: tuple[tuple[str, str], ...],
+        child: IRNode,
+        prefix: tuple[tuple[str, str], ...] = (),
+    ) -> tuple[tuple[IRNode, ...], bool]:
+        """Append to the latest exact parent path, rebuilding its ancestors."""
+
+        for index in range(len(current) - 1, -1, -1):
+            candidate = current[index]
+            candidate_path = prefix + (
+                (str(candidate.attrs.get("source_kind", "")), candidate.label or ""),
+            )
+            if candidate_path == parent_path:
+                rebuilt = IRNode(
+                    kind=candidate.kind,
+                    label=candidate.label,
+                    text=candidate.text,
+                    attrs=candidate.attrs,
+                    children=(*candidate.children, child),
+                )
+                return (*current[:index], rebuilt, *current[index + 1 :]), True
+            if parent_path[: len(candidate_path)] != candidate_path or not candidate.children:
+                continue
+            rebuilt_children, attached = append_to_latest_parent(
+                candidate.children,
+                parent_path,
+                child,
+                candidate_path,
+            )
+            if attached:
+                rebuilt = IRNode(
+                    kind=candidate.kind,
+                    label=candidate.label,
+                    text=candidate.text,
+                    attrs=candidate.attrs,
+                    children=rebuilt_children,
+                )
+                return (*current[:index], rebuilt, *current[index + 1 :]), True
+        return current, False
+
+    roots: tuple[IRNode, ...] = ()
     for source in nodes:
         path = source.address.path[base_depth:]
         if not path:
             continue
-        entries.append((path, len(entries), source))
-
-    built: list[tuple[tuple[tuple[str, str], ...], int, IRNode]] = []
-    for path, ordinal, source in entries:
         node = _structural_node(source)
         parent_path = path[:-1]
         if not parent_path:
-            roots.append(node)
-            built.append((path, ordinal, node))
+            roots = (*roots, node)
             continue
-        parent_index = next(
-            (
-                index
-                for index in range(len(built) - 1, -1, -1)
-                if built[index][0] == parent_path
-            ),
-            None,
-        )
-        if parent_index is None:
-            # The source splitter should emit parents first.  Preserve the
+        roots, attached = append_to_latest_parent(roots, parent_path, node)
+        if not attached:
+            # The source splitter should emit parents first. Preserve the
             # orphan as a root and leave the anomaly visible through the source
             # parser's own finding rather than inventing a parent.
-            roots.append(node)
-            built.append((path, ordinal, node))
-            continue
-        parent_path_existing, parent_ordinal, parent = built[parent_index]
-        rebuilt = IRNode(
-            kind=parent.kind,
-            label=parent.label,
-            text=parent.text,
-            attrs=parent.attrs,
-            children=(*parent.children, node),
-        )
-        built[parent_index] = (parent_path_existing, parent_ordinal, rebuilt)
-        # Rebuild all descendants that point at the replaced parent.  This is a
-        # conversion-only copy-on-write operation; legal-state mutation remains
-        # owned by core tree_ops below.
-        for index in range(parent_index + 1, len(built)):
-            child_path, child_ordinal, child = built[index]
-            if child_path[: len(parent_path)] == parent_path:
-                built[index] = (child_path, child_ordinal, child)
-
-        # The local tree is tiny relative to the archive; reconstructing the
-        # parent chain by path keeps identity semantics explicit and avoids a
-        # mutable semantic tree crossing the waist.
-        def rebuild(
-            current: tuple[IRNode, ...],
-            target_path: tuple[tuple[str, str], ...],
-            prefix: tuple[tuple[str, str], ...] = (),
-            *,
-            _parent_path: tuple[tuple[str, str], ...] = parent_path,
-            _rebuilt: IRNode = rebuilt,
-        ) -> tuple[IRNode, ...]:
-            out: list[IRNode] = []
-            for candidate in current:
-                candidate_path = prefix + ((candidate.attrs.get("source_kind", ""), candidate.label or ""),)
-                if candidate_path == _parent_path:
-                    out.append(_rebuilt)
-                elif target_path[: len(candidate_path)] == candidate_path and candidate.children:
-                    out.append(
-                        IRNode(
-                            kind=candidate.kind,
-                            label=candidate.label,
-                            text=candidate.text,
-                            attrs=candidate.attrs,
-                            children=rebuild(candidate.children, target_path, candidate_path),
-                        )
-                    )
-                else:
-                    out.append(candidate)
-            return tuple(out)
-
-        roots = list(rebuild(tuple(roots), parent_path))
-    return tuple(roots)
+            roots = (*roots, node)
+    return roots
 
 
 def source_document_to_ir(
@@ -1033,18 +1017,237 @@ def _replace_text(node: IRNode, text: str) -> IRNode:
     return IRNode(kind=node.kind, label=node.label, text=text, attrs=node.attrs, children=node.children)
 
 
+def _subtree_nodes(
+    node: IRNode,
+    path: tuple[int, ...] = (),
+) -> tuple[tuple[tuple[int, ...], IRNode], ...]:
+    """Return the target subtree in source order with stable local paths."""
+
+    entries: list[tuple[tuple[int, ...], IRNode]] = [(path, node)]
+    entries.extend(
+        descendant
+        for index, child in enumerate(node.children)
+        for descendant in _subtree_nodes(child, (*path, index))
+    )
+    return tuple(entries)
+
+
+def _rebuild_subtree_text(
+    node: IRNode,
+    *,
+    replacement_by_path: Mapping[tuple[int, ...], str],
+    dropped_paths: frozenset[tuple[int, ...]],
+    path: tuple[int, ...] = (),
+) -> IRNode | None:
+    """Rebuild one immutable subtree after a typed bounded text range."""
+
+    if path in dropped_paths:
+        return None
+    children: list[IRNode] = []
+    for index, child in enumerate(node.children):
+        rebuilt = _rebuild_subtree_text(
+            child,
+            replacement_by_path=replacement_by_path,
+            dropped_paths=dropped_paths,
+            path=(*path, index),
+        )
+        if rebuilt is not None:
+            children.append(rebuilt)
+    return IRNode(
+        kind=node.kind,
+        label=node.label,
+        text=replacement_by_path.get(path, node.text),
+        attrs=node.attrs,
+        children=tuple(children),
+    )
+
+
+def _apply_bounded_text_patch_to_subtree(
+    node: IRNode,
+    operation: LegalOperation,
+) -> IRNode | None:
+    """Apply a proved bounded selector across one target subtree.
+
+    Annual USC trees keep a paragraph's chapeau and its subparagraphs as typed
+    descendants.  A source ``strike ... through`` may therefore start in the
+    chapeau and end in a descendant.  This helper keeps the operation inside the
+    named target subtree, removes only the typed nodes in the bounded range, and
+    carries the proven right-side suffix back to the start node.  It returns
+    ``None`` when the selector has no descendant witness so the caller can use
+    the ordinary node-local path.
+    """
+
+    patch = operation.text_patch
+    if patch is None or patch.selector.end_match_text is None or not node.children:
+        return None
+    if not (
+        RULE_STRIKE_INSERT_THROUGH_TAIL in operation.provenance_tags
+        or RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD in operation.provenance_tags
+        or RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT in operation.provenance_tags
+    ):
+        return None
+    selector = patch.selector
+    end_match_text = selector.end_match_text
+    if not end_match_text:
+        raise ValueError(f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: bounded end selector is empty")
+
+    entries = _subtree_nodes(node)
+    start_hits = [
+        (index, offset)
+        for index, (_path, candidate) in enumerate(entries)
+        for offset in _find_all_literal(candidate.text, selector.match_text)
+    ]
+    if not start_hits:
+        return None
+    if selector.occurrence_mode == "Last":
+        start_index, start_offset = start_hits[-1]
+    else:
+        if selector.occurrence < 0 or selector.occurrence >= len(start_hits):
+            raise ValueError(
+                f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: bounded start occurrence "
+                f"{selector.occurrence} is absent from target subtree"
+            )
+        start_index, start_offset = start_hits[selector.occurrence]
+
+    start_node = entries[start_index][1]
+    end_hits: list[tuple[int, int]] = []
+    for index in range(start_index, len(entries)):
+        candidate = entries[index][1]
+        minimum = start_offset + len(selector.match_text) if index == start_index else 0
+        end_hits.extend(
+            (index, offset)
+            for offset in _find_all_literal(candidate.text, end_match_text)
+            if offset >= minimum
+        )
+    if not end_hits:
+        raise ValueError(
+            f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: bounded end anchor is absent "
+            "or precedes the selected start"
+        )
+    if (
+        RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT in operation.provenance_tags
+    ):
+        end_index, end_offset = end_hits[-1]
+    else:
+        if selector.end_occurrence >= len(end_hits):
+            raise ValueError(
+                f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: bounded end occurrence "
+                f"{selector.end_occurrence} is absent from target subtree"
+            )
+        end_index, end_offset = end_hits[selector.end_occurrence]
+    end_path, end_node = entries[end_index]
+    end_position = end_offset + len(end_match_text)
+    if (
+        RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT in operation.provenance_tags
+        and end_node.text[end_position:].strip()
+    ):
+        raise ValueError(
+            f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: terminal bounded end "
+            "anchor is not at the end of the target node"
+        )
+
+    start_path, _ = entries[start_index]
+    replacement = patch.replacement or ""
+    if start_index == end_index:
+        new_text = (
+            start_node.text[:start_offset]
+            + replacement
+            + start_node.text[end_position:]
+        )
+        rebuilt = _rebuild_subtree_text(
+            node,
+            replacement_by_path={start_path: new_text},
+            dropped_paths=frozenset(),
+        )
+        assert rebuilt is not None
+        return rebuilt
+    if end_node.children:
+        raise ValueError(
+            f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: bounded end anchor lands on "
+            "a container node with unowned descendants"
+        )
+
+    new_start_text = (
+        start_node.text[:start_offset]
+        + replacement
+        + end_node.text[end_position:]
+    )
+    dropped_paths = frozenset(
+        entries[index][0] for index in range(start_index + 1, end_index + 1)
+    )
+    rebuilt = _rebuild_subtree_text(
+        node,
+        replacement_by_path={start_path: new_start_text},
+        dropped_paths=dropped_paths,
+    )
+    assert rebuilt is not None
+    return rebuilt
+
+
+def _find_all_literal(text: str, needle: str) -> tuple[int, ...]:
+    if not needle:
+        return ()
+    offsets: list[int] = []
+    start = 0
+    while True:
+        found = text.find(needle, start)
+        if found < 0:
+            return tuple(offsets)
+        offsets.append(found)
+        start = found + len(needle)
+
+
 def _apply_text_patch(node: IRNode, operation: LegalOperation) -> IRNode:
     patch = operation.text_patch
     if patch is None:
         raise ValueError(f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: text patch carrier is absent")
     selector = patch.selector
-    if selector.end_match_text:
-        raise ValueError(
-            f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: bounded end selectors are not in "
-            "the Stage 2 pilot"
-        )
     replacement = patch.replacement or ""
     text = node.text
+    subtree_result = _apply_bounded_text_patch_to_subtree(node, operation)
+    if subtree_result is not None:
+        return subtree_result
+    if selector.end_match_text is not None:
+        end_match_text = selector.end_match_text
+        if not end_match_text:
+            raise ValueError(
+                f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: bounded end selector is empty"
+            )
+        if selector.occurrence < 0 or selector.occurrence >= text.count(selector.match_text):
+            raise ValueError(
+                f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: bounded start occurrence "
+                f"{selector.occurrence} is absent from target node"
+            )
+        start_positions: list[int] = []
+        start = 0
+        while True:
+            found = text.find(selector.match_text, start)
+            if found < 0:
+                break
+            start_positions.append(found)
+            start = found + len(selector.match_text)
+        selected_start = (
+            start_positions[-1]
+            if selector.occurrence_mode == "Last"
+            else start_positions[selector.occurrence]
+        )
+        end_start = text.find(end_match_text, selected_start + len(selector.match_text))
+        if end_start < 0:
+            raise ValueError(
+                f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: bounded end anchor is absent "
+                "or precedes the selected start"
+            )
+        end_pos = end_start + len(end_match_text)
+        if RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT in operation.provenance_tags:
+            if text[end_pos:].strip():
+                raise ValueError(
+                    f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: terminal bounded end "
+                    "anchor is not at the end of the target node"
+                )
+        return _replace_text(
+            node,
+            text[:selected_start] + replacement + text[end_pos:],
+        )
     positions: list[int] = []
     start = 0
     while True:

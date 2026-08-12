@@ -1610,6 +1610,24 @@ witnesses and the archive-backed 2016→2018 Title 11 §1232 operation pin the
 boundary. This changes only structured-state candidate execution; the dry-run
 and replay-authority gates remain unchanged.
 
+## F91 — bounded through-tail selectors stay inside typed target subtrees — RESOLVED (structured execution)
+
+PL 115-72 §1005(b)(1)(A)(i) / 11 U.S.C. §1222(a)(2) strikes the text beginning
+`unless—` through the typed `the holder` endpoint in subparagraph (B), then
+inserts `unless the holder`. The structured source conversion now attaches
+each emitted descendant to its exact source parent path, so `(A)` and `(B)` are
+children of paragraph (2) rather than orphan section roots. The structured
+selector executor admits the bounded range only under the source-owned
+through-tail provenance: it replaces the start node, removes only the typed
+descendants through the inclusive end anchor, and carries the proven suffix
+after `the holder` back to the start node. An absent/out-of-order endpoint, a
+non-terminal endpoint for the terminal-punctuation family, or an endpoint on a
+container with unowned descendants remains the named
+`us_structured_state_text_selector_unresolved` residual. Synthetic exact-path
+and cross-node witnesses plus the archive-backed PL 115-72 operation pin the
+mutation boundary and subtree receipt; no sibling paragraph is widened or
+deleted, and replay authorization remains false.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

@@ -2088,7 +2088,8 @@ _US_RULE_SPECS: Dict[str, str] = {
     # --- Structured-state vertical seam ---------------------------------------------
     "us_structured_state_ir_conversion": (
         "Typed USC/USLM source nodes convert into the shared immutable IR tree while "
-        "preserving source labels, hierarchy, locators, and conversion findings."
+        "preserving source labels, exact parent-child hierarchy, locators, and "
+        "conversion findings."
     ),
     "us_structured_state_source_digest_mismatch": (
         "Structured-state admission rejects source bytes whose exact digest differs "
@@ -2112,7 +2113,9 @@ _US_RULE_SPECS: Dict[str, str] = {
     ),
     "us_structured_state_text_selector_unresolved": (
         "A text patch applies only when its typed selector resolves within the named "
-        "node; absent, ambiguous, or unsupported bounds remain a selector residual."
+        "node; a proved bounded end anchor is replaced inclusively while preserving "
+        "the suffix, and absent, ambiguous, or unsupported bounds remain a selector "
+        "residual."
     ),
     # --- Partial source/window accounting -------------------------------------------
     "us_source_account_manifestation_unavailable": (
