@@ -1700,6 +1700,23 @@ exception.  The malformed form remains `us_clause_ast_exception_set_unresolved`
 and is never converted into an unconditional mutation scope; source-tree and
 ClauseAST objects remain replay-blocked.
 
+## F96 — ClauseAST preserves plural target-list candidates — RESOLVED (shadow evidence)
+
+The incumbent U.S. parser owns bounded plural-section, following-section, and
+explicit sub-unit-list grammars, but a source-tree shadow could previously
+retain only the first resolved address (or lose the list entirely).  The shadow
+now carries every parser-proved candidate in `ClauseASTTarget.candidates` and
+marks the node with `us_clause_ast_source_tree_target_list`; the address remains
+unresolved until a later typed admission proves one subject.  Malformed or
+partial lists still produce no candidate set.  The list parser is reused as the
+owning grammar, and no member is selected by XML order, text similarity, or
+live-state lookup.
+
+A synthetic production source-tree witness retains `title:35/section:111` and
+`title:35/section:112` together and remains replay-blocked.  The new rule is
+catalogued and the existing 26-fixture census remains free of accidental list
+matches.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

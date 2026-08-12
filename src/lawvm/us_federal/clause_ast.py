@@ -33,7 +33,10 @@ from lawvm.us_federal.amendatory import (
     _collect_each_place_strike_exceptions,
     _iter_instruction_units,
     _is_each_place_instruction,
+    _following_section_list_items,
     _localname,
+    _multi_section_head_items,
+    _parse_explicit_subunit_target_list,
     _quoted_content_node,
     _refine_with_subunit_scope_anchor,
     _shallow_text,
@@ -43,6 +46,7 @@ from lawvm.us_federal.amendatory import (
     _UniqueByteRunBody,
     _unique_byte_run_body_records,
     _unit_own_target,
+    parse_usc_target_phrase,
     lower_plaw_amendatory,
 )
 
@@ -56,6 +60,7 @@ CLAUSE_AST_REPLAY_BLOCKED_RULE_ID = "us_clause_ast_replay_authority_blocked"
 CLAUSE_AST_IDENTITY_COLLISION_RULE_ID = "us_clause_ast_source_identity_collision"
 CLAUSE_AST_SOURCE_TREE_RULE_ID = "us_clause_ast_source_tree_parser"
 CLAUSE_AST_SOURCE_TREE_PARENT_RULE_ID = "us_clause_ast_source_tree_parent_scope"
+CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID = "us_clause_ast_source_tree_target_list"
 CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID = "us_clause_ast_exception_set_unresolved"
 CLAUSE_AST_FANOUT_SCOPE_RESIDUAL_RULE_ID = "us_clause_ast_fanout_scope_projection"
 CLAUSE_AST_CENSUS_RULE_ID = "us_clause_ast_shadow_census"
@@ -978,6 +983,46 @@ def _source_tree_target(
     )
 
 
+def _source_tree_target_list_candidates(
+    raw_text: str,
+    *,
+    base_address: LegalAddress | None,
+) -> tuple[LegalAddress, ...]:
+    """Return source-owned list targets without collapsing them to one address.
+
+    The U.S. amendatory parser already owns the bounded plural-section,
+    following-section, and explicit-subunit-list grammars.  The ClauseAST shadow
+    reuses those typed recognizers only to preserve candidate scope evidence;
+    multiple candidates remain unresolved and never become replay operations.
+    """
+
+    candidates: list[LegalAddress] = []
+    plural = _multi_section_head_items(raw_text)
+    following = _following_section_list_items(raw_text)
+    section_lists = tuple(item for item in (plural, following) if item is not None)
+    for title, labels in section_lists:
+        for label in labels:
+            address = parse_usc_target_phrase(
+                f"section {label} of title {title}, United States Code"
+            )
+            if address is not None and address not in candidates:
+                candidates.append(address)
+
+    explicit = _parse_explicit_subunit_target_list(raw_text)
+    if explicit is not None and base_address is not None:
+        prefix: list[tuple[str, str]] = []
+        for kind, label in base_address.path:
+            prefix.append((kind, label))
+            if kind == "section":
+                break
+        if any(kind == "section" for kind, _label in prefix):
+            for chain in explicit.chains:
+                address = LegalAddress(path=(*prefix, *chain))
+                if address not in candidates:
+                    candidates.append(address)
+    return tuple(candidates)
+
+
 def _source_tree_exception_addresses(
     entries: Iterable[str],
     *,
@@ -1256,6 +1301,10 @@ def build_clause_ast_source_tree(
             element,
             exclude=_amendatory_unit_children(element),
         )
+        source_scope_text = _shallow_text(
+            element,
+            exclude=_amendatory_unit_children(element),
+        )
         inherited_record = inherited_by_element.get(element)
         inherited_address = inherited_record[0] if inherited_record is not None else None
         parent_id = parent_ids[element]
@@ -1308,6 +1357,19 @@ def build_clause_ast_source_tree(
                     origin=ClauseASTScopeOrigin.INHERITED,
                     inherited_from=parent_ids[element],
                 )
+        target_list_candidates = _source_tree_target_list_candidates(
+            source_scope_text,
+            base_address=(target.address or declared_address or inherited_address),
+        )
+        if len(target_list_candidates) > 1:
+            # A plural/list grammar proves the candidate set but not one target;
+            # retain every address as an unresolved source residual.
+            target = ClauseASTTarget(
+                address=None,
+                candidates=target_list_candidates,
+                origin=ClauseASTScopeOrigin.UNRESOLVED,
+                resolution_rule_id=CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID,
+            )
         if target.address is not None:
             resolved_targets[element] = target.address
         actions = tuple(_amending_actions(element))
@@ -1340,6 +1402,9 @@ def build_clause_ast_source_tree(
                 title=title,
             )
         node_residuals: list[str] = []
+        if target_list_candidates:
+            node_residuals.append(CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID)
+            residuals.append(CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID)
         if not span.available:
             node_residuals.append(CLAUSE_AST_SOURCE_SPAN_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_SPAN_RULE_ID)

@@ -2178,6 +2178,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Inherited U.S. source scope is admitted only from the typed source-tree parent "
         "carrier; live-tree lookup, text similarity, and incidental order are excluded."
     ),
+    "us_clause_ast_source_tree_target_list": (
+        "Plural U.S. source target lists preserve every typed candidate address as an "
+        "unresolved ClauseAST residual; no list member is selected by order or promoted "
+        "to replay authority."
+    ),
     "us_clause_ast_exception_set_unresolved": (
         "An unreadable source exception set remains a typed ClauseAST residual and is "
         "never converted into an unconditional mutation scope."
