@@ -443,7 +443,7 @@ on that date in the viewer.
 
 Exports use separate worker processes because source/replay caches can retain
 large trees. `--workers` defaults to two and is admitted against both
-`--memory-budget-mib` (8 GiB) and `--worker-memory-mib` (4 GiB); the scheduler
+`--memory-budget-mib` (4 GiB) and `--worker-memory-mib` (768 MiB); the scheduler
 keeps at most two batches per worker resident. Workers are recycled after one
 export by default (`--max-tasks-per-worker`) so a long corpus run cannot grow a
 single process's cache without bound. Lower the per-worker reservation or use

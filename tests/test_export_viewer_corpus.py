@@ -239,7 +239,7 @@ def test_export_writes_manifest_and_accounts_failed_language_job(tmp_path: Path,
     )
 
     def fake_export(_work_id, out_path, **_kwargs):
-        if out_path.name.startswith("sv-"):
+        if "sv-" in out_path.name:
             raise RuntimeError("synthetic Swedish source missing")
         return _stats(Path(out_path), "2000/1")
 
@@ -957,3 +957,37 @@ def test_export_worker_runs_task_teardown_after_export(tmp_path: Path, monkeypat
     assert outcome.failure is None
     assert outcome.entry is not None
     assert calls == ["cleanup"]
+    assert job.db_path.read_text(encoding="utf-8") == "2000/1\n"
+
+
+def test_export_worker_does_not_publish_partial_artifact_on_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    adapter = exporter._adapter_for("fi")
+    monkeypatch.setattr(
+        exporter,
+        "_profile_for_jurisdiction",
+        lambda *_args: (adapter, adapter.profile),
+    )
+    monkeypatch.setattr(exporter, "_runner_for_jurisdiction", lambda *_args: object())
+
+    def failing_export(_work_id, out_path, **_kwargs):
+        Path(out_path).write_bytes(b"partial")
+        raise RuntimeError("synthetic export crash")
+
+    monkeypatch.setattr(exporter, "export_transition_graph", failing_export)
+    job = exporter.ViewerExportJob(
+        work_id="2000/1",
+        language="sv",
+        jurisdiction="fi",
+        db_path=tmp_path / "sv-2000-1.db",
+        manifest_path=tmp_path / "manifest.json",
+        granularity="subsection",
+    )
+
+    outcome = exporter._export_job_worker(job)
+
+    assert outcome.entry is None
+    assert outcome.failure is not None
+    assert not job.db_path.exists()
+    assert not list(job.db_path.parent.glob(f".{job.db_path.name}.*.tmp"))
