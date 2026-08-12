@@ -31,6 +31,7 @@ from lawvm.finland.legal_surface.bitemporal import (
     PitCache,
     cached_tree_as_of,
     citation_anchor_for_statute,
+    legal_pit_tree_as_of,
     scan_current_state,
     scan_one_statute,
     scan_one_statute_current_state,
@@ -386,6 +387,23 @@ def test_cache_remembers_misses_no_re_replay() -> None:
     assert cached("999/9999", d) is None
     assert cached("999/9999", d) is None  # served from the cached MISS
     assert inner.calls == [("999/9999", d)]  # underlying compute ran only once
+    assert cache.stats()["hits"] == 1
+
+
+def test_legal_pit_replay_failure_is_typed_unavailable_and_cached(monkeypatch) -> None:
+    """The real PIT seam converts replay failure to an unavailable target."""
+    import lawvm.finland.replay_entrypoint as replay_entrypoint
+
+    def _boom(**_kwargs):
+        raise RuntimeError("synthetic replay failure")
+
+    monkeypatch.setattr(replay_entrypoint, "replay_xml", _boom)
+    cache = PitCache()
+    tree_as_of = legal_pit_tree_as_of(object(), cache=cache)  # type: ignore[arg-type]
+    on = date(2024, 1, 1)
+    assert tree_as_of("999/1999", on) is None
+    assert tree_as_of("999/1999", on) is None
+    assert cache.stats()["misses"] == 1
     assert cache.stats()["hits"] == 1
 
 
