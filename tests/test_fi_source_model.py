@@ -23,6 +23,7 @@ from lawvm.finland.source_model import (
     SourceMetadataSeed,
     strip_expression_payload_projection_markers,
 )
+import lawvm.finland.source_model as source_model_module
 from lawvm.finland.source_language import (
     FI_SOURCE_EXPRESSION_LANGUAGE_PATH,
     FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID,
@@ -302,6 +303,25 @@ def test_source_model_body_scope_queries_use_observed_inventory() -> None:
     assert model.first_body_section_chapter("5") is None
     assert model.body_has_real_chapter_container("2")
     assert not model.body_has_pseudo_chapter_marker("2")
+
+
+def test_source_model_inventory_and_wrapper_scope_share_one_typed_walk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production model must not fall back to a second XML wrapper walk."""
+
+    def fail_if_called(_tree: etree._Element) -> object:
+        raise AssertionError("legacy standalone wrapper walk was called")
+
+    monkeypatch.setattr(
+        source_model_module,
+        "_source_body_section_wrapper_index",
+        fail_if_called,
+    )
+    model = AmendmentSourceModel.from_tree(_tree(), source_ref="2000/1")
+
+    assert model.body_section_wrapper_scope("5") == ("5", "2")
+    assert any(unit.label == "5" for unit in model.observed_body_inventory())
 
 
 def test_source_model_wrapper_scope_reuses_typed_positive_and_negative_results() -> None:

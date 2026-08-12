@@ -32,8 +32,10 @@ from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef, extract_body_coverage
 from lawvm.finland.body_pairing import (
     ObservedBodyUnit,
+    ObservedBodyWrapperFacts,
     _body_with_orphan_subsections_attached,
     build_observed_body_inventory,
+    build_observed_body_inventory_with_wrapper_facts,
 )
 from lawvm.finland.effective_date_authority import (
     FI_TYPED_CROSS_SOURCE_COMMENCEMENT_STEP,
@@ -707,6 +709,18 @@ class SourceBodySectionWrapperIndex:
     section_chapters_by_label_part: dict[tuple[str, str | None], frozenset[str]]
 
 
+def _wrapper_index_from_facts(
+    facts: ObservedBodyWrapperFacts,
+) -> SourceBodySectionWrapperIndex:
+    """Adapt the body-pairing walk's wrapper facts to the source-model waist."""
+    return SourceBodySectionWrapperIndex(
+        section_scopes_by_label=facts.section_scopes_by_label,
+        section_parts_by_label=facts.section_parts_by_label,
+        section_chapters_by_label=facts.section_chapters_by_label,
+        section_chapters_by_label_part=facts.section_chapters_by_label_part,
+    )
+
+
 def _xml_localname(el: etree._Element) -> str:
     tag = el.tag
     if isinstance(tag, str):
@@ -1362,11 +1376,13 @@ class AmendmentSourceModel:
     def observed_body_inventory(self) -> tuple[ObservedBodyUnit, ...]:
         """Return cached body-pairing inventory units."""
         if self._observed_body_inventory is None:
-            self._observed_body_inventory = tuple(
-                build_observed_body_inventory(
-                    self._payload_muutos_tree,
-                    include_non_section_source_text=False,
-                )
+            combined = build_observed_body_inventory_with_wrapper_facts(
+                self._payload_muutos_tree,
+                include_non_section_source_text=False,
+            )
+            self._observed_body_inventory = combined.inventory
+            self._body_section_wrapper_index_cache = _wrapper_index_from_facts(
+                combined.wrapper_facts
             )
         return self._observed_body_inventory
 
@@ -1379,8 +1395,13 @@ class AmendmentSourceModel:
 
     def _body_section_wrapper_index(self) -> SourceBodySectionWrapperIndex:
         if self._body_section_wrapper_index_cache is None:
-            self._body_section_wrapper_index_cache = _source_body_section_wrapper_index(
-                self._payload_muutos_tree
+            combined = build_observed_body_inventory_with_wrapper_facts(
+                self._payload_muutos_tree,
+                include_non_section_source_text=False,
+            )
+            self._observed_body_inventory = combined.inventory
+            self._body_section_wrapper_index_cache = _wrapper_index_from_facts(
+                combined.wrapper_facts
             )
         return self._body_section_wrapper_index_cache
 

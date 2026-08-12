@@ -82,6 +82,35 @@ class ObservedBodyUnit:
     source_text: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class ObservedBodyWrapperFacts:
+    """Typed nearest-wrapper facts collected with the body inventory.
+
+    The body inventory and wrapper-scope index answer different questions:
+    inventory chapter context deliberately carries through a malformed
+    wrapper, while wrapper scope fails closed at that nearest malformed
+    wrapper.  Keeping both fact sets on one source walk avoids revisiting the
+    XML tree without collapsing those distinct ownership rules.
+    """
+
+    section_scopes_by_label: dict[
+        str, frozenset[tuple[str | None, str | None]]
+    ]
+    section_parts_by_label: dict[str, frozenset[str | None]]
+    section_chapters_by_label: dict[str, frozenset[str]]
+    section_chapters_by_label_part: dict[
+        tuple[str, str | None], frozenset[str]
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class ObservedBodyInventoryWithWrapperFacts:
+    """One source-body walk's inventory plus its wrapper-scope facts."""
+
+    inventory: tuple[ObservedBodyUnit, ...]
+    wrapper_facts: ObservedBodyWrapperFacts
+
+
 @dataclass(frozen=True)
 class ClauseClaim:
     """A claim from the parsed johtolause targeting a specific section.
@@ -242,11 +271,11 @@ def _body_with_orphan_subsections_attached(body: etree._Element) -> etree._Eleme
 # ---------------------------------------------------------------------------
 
 
-def build_observed_body_inventory(
+def build_observed_body_inventory_with_wrapper_facts(
     muutos_tree: etree._Element,
     *,
     include_non_section_source_text: bool = True,
-) -> List[ObservedBodyUnit]:
+) -> ObservedBodyInventoryWithWrapperFacts:
     """Extract all operative body units from amendment XML.
 
     Enumerates all sections and chapters in the amendment body,
@@ -260,11 +289,23 @@ def build_observed_body_inventory(
     """
     body = muutos_tree if _localname(muutos_tree) == "body" else muutos_tree.find(".//{*}body")
     if body is None:
-        return []
+        return ObservedBodyInventoryWithWrapperFacts(
+            inventory=(),
+            wrapper_facts=ObservedBodyWrapperFacts(
+                section_scopes_by_label={},
+                section_parts_by_label={},
+                section_chapters_by_label={},
+                section_chapters_by_label_part={},
+            ),
+        )
     body = _body_with_orphan_subsections_attached(body)
 
     units: List[ObservedBodyUnit] = []
     seen_ids: set[str] = set()
+    scope_sets: dict[str, set[tuple[str | None, str | None]]] = {}
+    part_sets: dict[str, set[str | None]] = {}
+    chapter_sets: dict[str, set[str]] = {}
+    chapter_sets_by_part: dict[tuple[str, str | None], set[str]] = {}
 
     def _append_unit(
         kind: str,
@@ -301,16 +342,111 @@ def build_observed_body_inventory(
             )
         )
 
-    def _walk_children(parent: etree._Element, active_chapter: str = "", active_part: str = "") -> None:
+    def _walk_wrapper_only(
+        parent: etree._Element,
+        nearest_part: str | None,
+        nearest_chapter: str | None,
+    ) -> None:
+        """Preserve wrapper facts in a crossHeading subtree.
+
+        The inventory's historical crossHeading branch intentionally does not
+        treat its children as operative body units.  The standalone wrapper
+        index nevertheless walked that subtree, so retain its structural facts
+        without changing the public inventory semantics.
+        """
+        for child in parent:
+            kind = _localname(child)
+            wrapper_part = nearest_part
+            wrapper_chapter = nearest_chapter
+            if kind == "part":
+                raw_part = _num_text(child)
+                wrapper_part = (
+                    _normalize_part_label(raw_part) or None
+                    if raw_part
+                    else None
+                )
+            elif kind == "chapter":
+                raw_chapter = _num_text(child)
+                wrapper_chapter = (
+                    _normalize_chapter_label(raw_chapter) or None
+                    if raw_chapter
+                    else None
+                )
+            if kind == "section":
+                raw_num = _num_text(child)
+                section_label = (
+                    _normalize_section_label(raw_num) if raw_num else ""
+                )
+                if section_label:
+                    scope_sets.setdefault(section_label, set()).add(
+                        (wrapper_part, wrapper_chapter)
+                    )
+                    part_sets.setdefault(section_label, set()).add(wrapper_part)
+                    if wrapper_chapter is not None:
+                        chapter_sets.setdefault(section_label, set()).add(
+                            wrapper_chapter
+                        )
+                        chapter_sets_by_part.setdefault(
+                            (section_label, wrapper_part), set()
+                        ).add(wrapper_chapter)
+            _walk_wrapper_only(child, wrapper_part, wrapper_chapter)
+
+    def _walk_children(
+        parent: etree._Element,
+        active_chapter: str = "",
+        active_part: str = "",
+        nearest_part: str | None = None,
+        nearest_chapter: str | None = None,
+    ) -> None:
         current_chapter = active_chapter
         current_part = active_part
         for child in parent:
             kind = _localname(child)
+            wrapper_part = nearest_part
+            wrapper_chapter = nearest_chapter
+
+            # Wrapper scope deliberately has its own context.  A malformed
+            # nearest wrapper shadows an outer valid wrapper, whereas the
+            # inventory context below retains the incumbent carry-forward
+            # behavior for malformed containers.
+            if kind == "part":
+                raw_part = _num_text(child)
+                wrapper_part = (
+                    _normalize_part_label(raw_part) or None
+                    if raw_part
+                    else None
+                )
+            elif kind == "chapter":
+                raw_chapter = _num_text(child)
+                wrapper_chapter = (
+                    _normalize_chapter_label(raw_chapter) or None
+                    if raw_chapter
+                    else None
+                )
+
+            if kind == "section":
+                raw_num = _num_text(child)
+                section_label = (
+                    _normalize_section_label(raw_num) if raw_num else ""
+                )
+                if section_label:
+                    scope_sets.setdefault(section_label, set()).add(
+                        (wrapper_part, wrapper_chapter)
+                    )
+                    part_sets.setdefault(section_label, set()).add(wrapper_part)
+                    if wrapper_chapter is not None:
+                        chapter_sets.setdefault(section_label, set()).add(
+                            wrapper_chapter
+                        )
+                        chapter_sets_by_part.setdefault(
+                            (section_label, wrapper_part), set()
+                        ).add(wrapper_chapter)
 
             if kind == "crossHeading":
                 part_label = finlex_part_label_from_cross_heading(child)
                 if part_label:
                     _append_unit("part", part_label, "", part_label, child)
+                    _walk_wrapper_only(child, wrapper_part, wrapper_chapter)
                     current_chapter = ""
                     current_part = part_label
                     continue
@@ -320,7 +456,13 @@ def build_observed_body_inventory(
                 if raw_num:
                     part_label = _normalize_part_label(raw_num)
                     _append_unit("part", part_label, "", part_label, child)
-                    _walk_children(child, active_chapter="", active_part=part_label)
+                    _walk_children(
+                        child,
+                        active_chapter="",
+                        active_part=part_label,
+                        nearest_part=wrapper_part,
+                        nearest_chapter=wrapper_chapter,
+                    )
                     current_chapter = active_chapter
                     current_part = active_part
                     continue
@@ -331,7 +473,13 @@ def build_observed_body_inventory(
                     chapter_label = _normalize_chapter_label(raw_num)
                     if chapter_label:
                         _append_unit("chapter", chapter_label, "", current_part, child)
-                        _walk_children(child, chapter_label, current_part)
+                        _walk_children(
+                            child,
+                            chapter_label,
+                            current_part,
+                            wrapper_part,
+                            wrapper_chapter,
+                        )
                         current_chapter = active_chapter
                         continue
 
@@ -342,7 +490,13 @@ def build_observed_body_inventory(
                         pseudo_chapter = _normalize_chapter_label(raw_num)
                         if pseudo_chapter:
                             _append_unit("chapter", pseudo_chapter, "", current_part, child)
-                            _walk_children(child, pseudo_chapter, current_part)
+                            _walk_children(
+                                child,
+                                pseudo_chapter,
+                                current_part,
+                                wrapper_part,
+                                wrapper_chapter,
+                            )
                             current_chapter = pseudo_chapter
                             continue
 
@@ -350,11 +504,49 @@ def build_observed_body_inventory(
                     if section_label:
                         _append_unit("section", section_label, current_chapter, current_part, child)
 
-            _walk_children(child, current_chapter, current_part)
+            _walk_children(
+                child,
+                current_chapter,
+                current_part,
+                wrapper_part,
+                wrapper_chapter,
+            )
 
     _walk_children(body)
 
-    return units
+    return ObservedBodyInventoryWithWrapperFacts(
+        inventory=tuple(units),
+        wrapper_facts=ObservedBodyWrapperFacts(
+            section_scopes_by_label={
+                label: frozenset(scopes) for label, scopes in scope_sets.items()
+            },
+            section_parts_by_label={
+                label: frozenset(parts) for label, parts in part_sets.items()
+            },
+            section_chapters_by_label={
+                label: frozenset(chapters)
+                for label, chapters in chapter_sets.items()
+            },
+            section_chapters_by_label_part={
+                key: frozenset(chapters)
+                for key, chapters in chapter_sets_by_part.items()
+            },
+        ),
+    )
+
+
+def build_observed_body_inventory(
+    muutos_tree: etree._Element,
+    *,
+    include_non_section_source_text: bool = True,
+) -> List[ObservedBodyUnit]:
+    """Extract observed body units while preserving the public list API."""
+    return list(
+        build_observed_body_inventory_with_wrapper_facts(
+            muutos_tree,
+            include_non_section_source_text=include_non_section_source_text,
+        ).inventory
+    )
 
 
 # ---------------------------------------------------------------------------
