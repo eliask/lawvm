@@ -223,6 +223,21 @@ def test_uk_statute_xml_content_available_when_body_present() -> None:
     assert state.usable_as_replay_base is True
 
 
+def test_uk_statute_xml_content_marks_schedule_without_body() -> None:
+    blob = b"""<?xml version="1.0"?>
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
+    NumberOfProvisions="0">
+  <Schedules><Schedule id="schedule-1" /></Schedules>
+</Legislation>"""
+
+    state = classify_uk_statute_xml_content(blob)
+
+    assert state.xml_content_status is UKStatuteXmlContentStatus.AVAILABLE
+    assert state.has_body is False
+    assert state.has_schedules is True
+    assert state.usable_as_replay_base is True
+
+
 def test_uk_statute_xml_content_ignores_comments_when_scanning_shape() -> None:
     blob = b"""<?xml version="1.0"?>
 <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
