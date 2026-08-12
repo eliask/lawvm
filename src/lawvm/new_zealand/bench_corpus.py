@@ -35,7 +35,7 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from lawvm.new_zealand.acquisition import open_farchive
 from lawvm.new_zealand.benchmark import _archived_work_max_version_year
@@ -85,6 +85,27 @@ class NZBenchCorpusError(RuntimeError):
     """Raised when corpus generation cannot proceed deterministically."""
 
 
+@dataclass(frozen=True, slots=True)
+class NZBenchCorpusParseFailure:
+    """Typed witness for one work that could not produce an operation surface."""
+
+    work_id: str
+    detail: str
+    rule_id: str = "lawvm_nz_bench_corpus_surface_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "work_id", self.work_id[:200])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "work_id": self.work_id,
+            "detail": self.detail,
+        }
+
+
 @dataclass(frozen=True)
 class NZBenchCorpusRow:
     """One curated-corpus row: a work with ``>0`` amendment operations."""
@@ -125,6 +146,7 @@ def scan_amendment_bearing_works(
     *,
     work_id_prefix: str = DEFAULT_WORK_ID_PREFIX,
     on_progress: Any = None,
+    failure_sink: Callable[[NZBenchCorpusParseFailure], None] | None = None,
 ) -> tuple[tuple[NZBenchCorpusRow, ...], dict[str, int]]:
     """Scan the archive and return rows for works with ``>0`` amendment ops.
 
@@ -155,8 +177,14 @@ def scan_amendment_bearing_works(
             on_progress(scanned, len(population), len(rows))
         try:
             surface = build_archived_work_operation_surface(db_path, work_id)
-        except Exception:  # noqa: BLE001 - any parse/IO failure is a non-amendment skip, counted
+        except Exception as exc:  # any parse/IO failure is a counted, typed residual
+            failure = NZBenchCorpusParseFailure(
+                work_id=work_id,
+                detail=f"{type(exc).__name__}: {exc}",
+            )
             parse_failed += 1
+            if failure_sink is not None:
+                failure_sink(failure)
             continue
         n_ops = len(surface.rows)
         if n_ops <= 0:

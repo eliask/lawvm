@@ -74,6 +74,20 @@ _CAP_EXEMPLAR_LIMIT = 5
 _HISTOGRAM_BIN_COUNT = 10
 
 
+@dataclass(frozen=True, slots=True)
+class NZChainReplayWorkFailure:
+    """Typed witness for one isolated chain-replay worker failure."""
+
+    work_id: str
+    detail: str
+    rule_id: str = "lawvm_nz_chain_replay_work_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "work_id", self.work_id[:200])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+
 @dataclass(frozen=True)
 class NZChainReplayWorkResult:
     """Compact per-work chain-replay result for corpus aggregation.
@@ -189,7 +203,11 @@ def _run_one_work(db_path_str: str, work_id: str, families_spec: str) -> NZChain
         report = build_archived_work_chain_replay(
             Path(db_path_str), work_id, families=families_spec
         )
-    except Exception as exc:  # noqa: BLE001 - per-work isolation; the error is reported
+    except Exception as exc:  # per-work isolation; the typed error is reported
+        failure = NZChainReplayWorkFailure(
+            work_id=work_id,
+            detail=f"{type(exc).__name__}: {exc}",
+        )
         return NZChainReplayWorkResult(
             work_id=work_id,
             families_requested=tuple(resolve_families(families_spec) & set(CHAIN_FAMILY_ORDER)),
@@ -204,7 +222,7 @@ def _run_one_work(db_path_str: str, work_id: str, families_spec: str) -> NZChain
             per_family={},
             skip_bucket_counts={},
             n_divergences=0,
-            error=f"{type(exc).__name__}: {exc}",
+            error=failure.detail,
         )
     return _project_work_result(work_id, report)
 

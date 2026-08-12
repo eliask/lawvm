@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
-from lawvm.new_zealand.benchmark import build_nz_benchmark_report
+from lawvm.new_zealand.benchmark import (
+    _actual_replay_summary_for_work,
+    build_nz_benchmark_report,
+)
 from lawvm.new_zealand.dependencies import extract_dependency_report
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.new_zealand.version_diff import diff_source_documents
@@ -26,6 +30,34 @@ class _FakeArchive:
 
     def close(self) -> None:
         return None
+
+
+def test_actual_replay_failure_is_a_typed_error_summary(monkeypatch) -> None:
+    import lawvm.new_zealand.actual_replay as actual_replay
+    import lawvm.new_zealand.effect_candidates as effect_candidates
+    import lawvm.new_zealand.operation_surface as operation_surface
+
+    def _raise(*_args, **_kwargs):
+        raise RuntimeError("actual replay unavailable")
+
+    monkeypatch.setattr(
+        effect_candidates,
+        "build_archived_work_effect_candidate_preflight",
+        _raise,
+    )
+    monkeypatch.setattr(
+        operation_surface,
+        "build_archived_work_operation_surface",
+        _raise,
+    )
+    monkeypatch.setattr(actual_replay, "build_actual_replay", _raise)
+
+    result = _actual_replay_summary_for_work(
+        _FakeArchive({}), db_path=Path("missing.farchive"), work_id="act_public_2020_1"
+    )
+
+    assert result["residual_family_counts"] == {"error": 1}
+    assert result["actual_replay_build_error"] == "RuntimeError: actual replay unavailable"
 
 
 def _source_coverage_report_fixture() -> dict[str, Any]:
