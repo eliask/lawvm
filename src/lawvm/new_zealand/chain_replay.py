@@ -1984,6 +1984,29 @@ def _node_text_index(document: NZSourceDocument) -> dict[tuple[str, ...], NZSour
     return index
 
 
+_StableTextIndex = dict[tuple[str, ...], list[NZSourceNode]]
+
+
+def _node_and_stable_text_indexes(
+    document: NZSourceDocument,
+) -> tuple[_NodeTextIndex, _StableTextIndex]:
+    """Build exact- and stable-path indexes in one immutable-document walk.
+
+    Similarity needs both views of the same source document.  Keeping the two
+    accumulators in one pass is representation-neutral: the exact index keeps
+    the incumbent first-node-on-duplicate contract, while the stable index
+    appends every node to its collapsed-path bucket exactly as
+    :func:`_stable_text_index` did.  Neither index is legal-state authority.
+    """
+
+    exact: _NodeTextIndex = {}
+    stable: _StableTextIndex = {}
+    for node in document.nodes:
+        exact.setdefault(node.path, node)
+        stable.setdefault(_stable_path(node.path), []).append(node)
+    return exact, stable
+
+
 def _stable_path(path: tuple[str, ...]) -> tuple[str, ...]:
     """Collapse positional/identity path segments to their bare kind.
 
@@ -2007,8 +2030,8 @@ def _stable_path(path: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(out)
 
 
-def _stable_text_index(document: NZSourceDocument) -> dict[tuple[str, ...], list[NZSourceNode]]:
-    index: dict[tuple[str, ...], list[NZSourceNode]] = {}
+def _stable_text_index(document: NZSourceDocument) -> _StableTextIndex:
+    index: _StableTextIndex = {}
     for node in document.nodes:
         key = _stable_path(node.path)
         bucket = index.get(key)
@@ -2195,18 +2218,32 @@ def _similarity_point(
     cleaned_text_cache: dict[_CleanedNodeSimilarityKey, str] | None = None,
     ratio_cache: dict[tuple[str, str], float] | None = None,
     oracle_index_cache: dict[str, _NodeTextIndex] | None = None,
+    oracle_stable_index_cache: dict[str, _StableTextIndex] | None = None,
     similarity_memo: _SimilarityMemo | None = None,
 ) -> NZChainSimilarityPoint:
-    replayed_index = _node_text_index(replayed)
+    replayed_index, replayed_stable = _node_and_stable_text_indexes(replayed)
     oracle_index = (
         oracle_index_cache.get(version.version_id)
         if oracle_index_cache is not None
         else None
     )
+    oracle_stable = (
+        oracle_stable_index_cache.get(version.version_id)
+        if oracle_stable_index_cache is not None
+        else None
+    )
     if oracle_index is None:
-        oracle_index = _node_text_index(oracle)
+        oracle_index, oracle_stable = _node_and_stable_text_indexes(oracle)
         if oracle_index_cache is not None:
             oracle_index_cache[version.version_id] = oracle_index
+        if oracle_stable_index_cache is not None:
+            assert oracle_stable is not None
+            oracle_stable_index_cache[version.version_id] = oracle_stable
+    elif oracle_stable is None:
+        # Callers that only provide the historical exact-index cache retain the
+        # old API; build the new stable view lazily and keep it local. Production
+        # supplies both caches so each immutable oracle version is walked once.
+        oracle_stable = _stable_text_index(oracle)
     all_paths = sorted(replayed_index.keys() | oracle_index.keys())
     shared_paths = replayed_index.keys() & oracle_index.keys()
     cleaned_text_by_node: dict[NZSourceNode, str] = {}
@@ -2241,8 +2278,7 @@ def _similarity_point(
     # Stable track: collapse positional/identity path churn so it does not split
     # otherwise-identical nodes. Per stable path, take the best per-node text
     # similarity (a stable path may bucket multiple anonymous siblings).
-    replayed_stable = _stable_text_index(replayed)
-    oracle_stable = _stable_text_index(oracle)
+    assert oracle_stable is not None
     stable_paths = sorted(replayed_stable.keys() | oracle_stable.keys())
     stable_union_scores: list[float] = []
     for path in stable_paths:
@@ -2717,6 +2753,7 @@ def build_chain_replay(
     # used by ``parsed_cache``, so it remains stable without retaining a mutable
     # tree or relying on Python object identity.
     oracle_index_cache: dict[str, _NodeTextIndex] = {}
+    oracle_stable_index_cache: dict[str, _StableTextIndex] = {}
     # Per-family applied target paths (for the per-family oracle agreement check).
     applied_paths_by_family: dict[str, set[tuple[str, ...]]] = {
         family: set() for family in CHAIN_FAMILY_ORDER
@@ -2794,6 +2831,7 @@ def build_chain_replay(
                 cleaned_text_cache=cleaned_similarity_text_cache,
                 similarity_memo=similarity_memo,
                 oracle_index_cache=oracle_index_cache,
+                oracle_stable_index_cache=oracle_stable_index_cache,
             )
         )
 
