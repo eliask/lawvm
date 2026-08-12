@@ -95,6 +95,9 @@ CLAUSE_AST_SOURCE_TREE_CLASSIFICATION_RULE_ID = (
 CLAUSE_AST_SOURCE_TREE_CONTAINER_SCOPE_RULE_ID = (
     "us_clause_ast_source_tree_container_scope"
 )
+CLAUSE_AST_SOURCE_TREE_CONTAINER_RELATIVE_RULE_ID = (
+    "us_clause_ast_source_tree_container_relative_target"
+)
 CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID = (
     "us_clause_ast_source_tree_structural_targets"
 )
@@ -1730,6 +1733,29 @@ def _source_tree_container_scope(
     return parse_usc_container_target(source_scope_text)
 
 
+def _source_tree_container_relative_target(
+    source_scope_text: str,
+    *,
+    parent_scope: LegalAddress | None,
+) -> LegalAddress | None:
+    """Resolve one relative section under a proved container title.
+
+    A container chapeau proves a title coordinate for descendants, but it does
+    not itself authorize a child mutation.  Reuse the incumbent relative USC
+    grammar with that explicit title only when the child prose proves a section
+    target; container/table prose remains unresolved.
+    """
+
+    if parent_scope is None or not parent_scope.path:
+        return None
+    if parent_scope.path[0][0] != "title":
+        return None
+    return parse_relative_usc_target(
+        source_scope_text,
+        inherited_title=parent_scope.path[0][1],
+    )
+
+
 def _source_tree_resolve_typed_own_target(
     element: ET.Element,
     *,
@@ -2164,7 +2190,12 @@ def build_clause_ast_source_tree(
     nodes: list[ClauseASTSourceNode] = []
     residuals: list[str] = [CLAUSE_AST_SOURCE_TREE_RULE_ID]
     resolved_targets: dict[ET.Element, LegalAddress] = {}
-    resolved_container_scopes: set[ET.Element] = set()
+    # A container's address is a typed title-context witness for relative
+    # child grammar, even when the container itself owns an amendment action.
+    # Keep this separate from structural scope inheritance: context must never
+    # authorize a blanket child mutation target.
+    container_contexts: dict[ET.Element, LegalAddress] = {}
+    resolved_container_scopes: dict[ET.Element, LegalAddress] = {}
     for sequence, element in enumerate(source_elements):
         source_id = source_ids[element]
         span = spans[element]
@@ -2201,10 +2232,30 @@ def build_clause_ast_source_tree(
         if classified_target is not None:
             own_target = classified_target
             classification_target_admitted = True
+        source_parent = source_parent_elements.get(element)
+        parent_container_scope = (
+            container_contexts.get(source_parent)
+            if source_parent is not None
+            else None
+        )
+        parent_structural_container_scope = (
+            resolved_container_scopes.get(source_parent)
+            if source_parent is not None
+            else None
+        )
         container_scope = _source_tree_container_scope(
             element,
             source_scope_text=source_scope_text,
         )
+        container_relative_target_admitted = False
+        if own_target is None and parent_container_scope is not None:
+            container_relative_target = _source_tree_container_relative_target(
+                source_scope_text,
+                parent_scope=parent_container_scope,
+            )
+            if container_relative_target is not None:
+                own_target = container_relative_target
+                container_relative_target_admitted = True
         container_scope_admitted = own_target is None and container_scope is not None
         if (
             own_target is None
@@ -2228,8 +2279,7 @@ def build_clause_ast_source_tree(
         )
         inherited_record = inherited_by_element.get(element)
         inherited_address = inherited_record[0] if inherited_record is not None else None
-        source_parent = source_parent_elements.get(element)
-        if source_parent in resolved_container_scopes:
+        if parent_structural_container_scope is not None:
             # The incumbent iterator may expose a bare title from the same
             # chapeau.  Once the stronger container witness is admitted, do not
             # let that lossy title-only carrier widen a child operation.
@@ -2254,7 +2304,11 @@ def build_clause_ast_source_tree(
                 else (
                     CLAUSE_AST_SOURCE_TREE_CONTAINER_SCOPE_RULE_ID
                     if container_scope_admitted
-                    else ""
+                    else (
+                        CLAUSE_AST_SOURCE_TREE_CONTAINER_RELATIVE_RULE_ID
+                        if container_relative_target_admitted
+                        else ""
+                    )
                 )
             ),
         )
@@ -2279,7 +2333,7 @@ def build_clause_ast_source_tree(
                 if source_parent is not None
                 else None
             )
-            if source_parent in resolved_container_scopes:
+            if parent_structural_container_scope is not None:
                 # A chapter/subchapter/part chapeau is placement context, not a
                 # blanket child target.  Descendants must carry their own typed
                 # section or remain unresolved; do not widen a child operation
@@ -2359,11 +2413,13 @@ def build_clause_ast_source_tree(
         scope_witness_text = inherited_record[3] if inherited_record is not None else ""
         if target.address is not None:
             resolved_targets[element] = target.address
+            if container_scope_admitted:
+                container_contexts[element] = target.address
             if (
                 container_scope_admitted
                 and source_role is ClauseASTSourceNodeRole.SCOPE_CONTAINER
             ):
-                resolved_container_scopes.add(element)
+                resolved_container_scopes[element] = target.address
         actions = tuple(_amending_actions(element))
         payload = _quoted_content_node(element)
         payload_digest = _payload_digest(payload)
@@ -2406,6 +2462,9 @@ def build_clause_ast_source_tree(
         if container_scope_admitted:
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_CONTAINER_SCOPE_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_CONTAINER_SCOPE_RULE_ID)
+        if container_relative_target_admitted:
+            node_residuals.append(CLAUSE_AST_SOURCE_TREE_CONTAINER_RELATIVE_RULE_ID)
+            residuals.append(CLAUSE_AST_SOURCE_TREE_CONTAINER_RELATIVE_RULE_ID)
         if sibling_candidates:
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID)

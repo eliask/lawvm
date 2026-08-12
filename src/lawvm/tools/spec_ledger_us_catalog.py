@@ -2215,6 +2215,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "container as a blanket target, and the shadow lane never grants replay "
         "authority from the scope."
     ),
+    "us_clause_ast_source_tree_container_relative_target": (
+        "A child section named relative to `such title` is admitted only from the "
+        "title coordinate of a proved source container scope; table/editorial "
+        "container prose remains unresolved and no container address is widened "
+        "into a child mutation target."
+    ),
     "us_clause_ast_source_tree_structural_targets": (
         "Bounded U.S. structural range/list recognizers preserve every proved child "
         "target beside the enclosing ClauseAST scope; no member is selected, widened, "
