@@ -492,6 +492,33 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
 
     dossier = request.ordinary_candidate_dossier
     if dossier is None:
+        if request.ordinary_apply_subject_crosswalk is not None:
+            crosswalk = request.ordinary_apply_subject_crosswalk
+            if type(crosswalk) is not FiOrdinaryApplySubjectCrosswalk:
+                raise TypeError("caller-carried ordinary A5 crosswalk has the wrong exact type")
+            rejection_sink = sinks.ordinary_apply_subject_crosswalk_rejections_out
+            if type(rejection_sink) is not list:
+                raise RuntimeError("ordinary A5 crosswalk rejection sink is required")
+            rejection_sink.append(
+                FiOrdinaryApplySubjectCrosswalkRejection(
+                    dossier_id=crosswalk.dossier.dossier_id,
+                    member_id=crosswalk.ordinary_member.member_id,
+                    code=FiOrdinaryApplySubjectCrosswalkCode.INPUT_SHAPE_INVALID,
+                    detail=(
+                        "caller-carried ordinary A5 crosswalk is not admitted; "
+                        "supply the process-owned dossier"
+                    ),
+                )
+            )
+            return (
+                dc_replace(
+                    request,
+                    ordinary_apply_subject_crosswalk=None,
+                    promotion_preapply_occupancy_input=None,
+                    promotion_expected_preapply_occupancy_assessment=None,
+                ),
+                None,
+            )
         return request, None
 
     from lawvm.finland.ordinary_candidate_population import (
@@ -651,6 +678,7 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
             dc_replace(
                 request,
                 ordinary_candidate_dossier=None,
+                ordinary_apply_subject_crosswalk=None,
                 promotion_preapply_occupancy_input=None,
             ),
             attempt,
