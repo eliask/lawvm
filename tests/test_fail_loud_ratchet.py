@@ -86,6 +86,17 @@ class TestFailLoudRatchet:
             )
         assert excinfo.value.code == 2
 
+    def test_estonia_replay_source_pathology_handlers_are_explicitly_owned(self) -> None:
+        records = _INV.scan_file_fail_loud_sites(
+            "src/lawvm/estonia/replay.py",
+            (_REPO_ROOT / "src/lawvm/estonia/replay.py").read_text(
+                encoding="utf-8"
+            ),
+        )
+        assert len(records) == 8
+        assert sum(1 for record in records if record["waived"]) == 8
+        assert not any(record["counts"] for record in records)
+
     def test_no_new_silent_broad_except(self) -> None:
         baseline = _load_baseline()
         state = _INV.scan_fail_loud_ratchet(_REPO_ROOT)

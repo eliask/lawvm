@@ -1181,6 +1181,7 @@ def _ee_precompose_pending_amendment_text_patches(
                 # behind a bare ``parsed = []``. Same parse contract the blocking
                 # acquisition path (above) records; here non-blocking because the
                 # metapass is an optional text-patch refinement, not a load-bearing lane.
+                # lawvm-failloud: named pending-amendment parse adjudication owns the source failure.
                 except Exception as e:
                     parsed = []
                     adjudications.append(
@@ -1612,6 +1613,7 @@ def replay_ee_to_pit(
     # readonly-archive sqlite3.OperationalError); the broad catch is intentional
     # because it records a distinct, self-evidencing "Failed to load base: {e}"
     # banner that classify_ee_replayability maps to BASE_SOURCE_UNAVAILABLE.
+    # lawvm-failloud: named base-acquisition failure is returned and classified.
     except Exception as e:
         result.error = f"Failed to load base: {e}"
         return result
@@ -1624,6 +1626,7 @@ def replay_ee_to_pit(
     # (exception embedded) that classify_ee_replayability maps to
     # BASE_SOURCE_PARSE_ERROR. The failure is recorded and classified, never
     # guessed past.
+    # lawvm-failloud: named base-parse failure is returned and classified.
     except Exception as e:
         result.error = f"Failed to parse base: {e}"
         return result
@@ -1668,6 +1671,7 @@ def replay_ee_to_pit(
         # so a silently-uncompared replay is always accounted for. parse_ee_statute
         # raises on any malformed/unsupported oracle XML (ET.ParseError,
         # ValueError, …), all of which are this expected source-pathology lane.
+        # lawvm-failloud: named oracle-parse adjudication blocks uncompared output.
         except Exception as e:
             _log(f"WARN: oracle parse failed: {e}")
             oracle_parse_adjudications.append(
@@ -1815,6 +1819,7 @@ def replay_ee_to_pit(
         # (self-evidencing) and marks the amendment failed — it never degrades to a
         # guessed/empty result. Contract pinned by
         # test_replay_ee_to_pit_adjudicates_amendment_parse_failure.
+        # lawvm-failloud: named amendment-parse adjudication records a blocking source failure.
         except Exception as e:
             _log(f"    parse failed: {e}")
             result.amendments_failed.append(ref.aktViide)
@@ -1931,6 +1936,7 @@ def replay_ee_to_pit(
             # distinct, BLOCKING ee_temporal_source_scan_failed adjudication embedding
             # exception_type + message; it never degrades to a guess. Contract pinned by
             # test_replay_ee_to_pit_adjudicates_temporal_source_scan_failure.
+            # lawvm-failloud: named temporal-source adjudication records a blocking source failure.
             except Exception as e:
                 _log(f"    temporal scan failed for {ref.aktViide}: {e}")
                 source_lane_failure_adjudications.append(
@@ -2045,6 +2051,7 @@ def replay_ee_to_pit(
     # short-circuits ``replay_ee_to_pit`` and ``classify_ee_replayability``
     # maps it to ``REPLAY_ERROR_OTHER``). Mirrors the EE conserved-wrapper's
     # ``RejectedItem.blocking=False`` witness pattern.
+    # lawvm-failloud: named apply-raise adjudication preserves receipts and blocks replay.
     except Exception as e:
         # Preserve any receipt witnesses emitted before a mid-fold failure;
         # the apply adjudication ledger follows the same monotone rule.
@@ -2155,6 +2162,7 @@ def replay_ee_to_pit(
         # self-evidencing ee_consistency_check_failed adjudication embedding the
         # oracle id and exception so an uncompared result is always accounted
         # for downstream.
+        # lawvm-failloud: named consistency adjudication prevents an uncompared result.
         except Exception as e:
             _log(f"WARN: consistency check failed: {e}")
             result.adjudications = [
