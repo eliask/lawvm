@@ -243,6 +243,23 @@ class TestFrozenResidueGuardLiveness:
         tree = ast.parse(src)
         assert _INV._fw08_multi_finditer_same_source(tree) == [4]
 
+    def test_scan_production_path_wires_nested_scope_sensor(self, tmp_path: Path) -> None:
+        source_root = tmp_path / "src" / "lawvm" / "core"
+        source_root.mkdir(parents=True)
+        (source_root / "probe.py").write_text(
+            "def outer(text):\n"
+            "    PAT_RE.finditer(text)\n"
+            "    def inner(text):\n"
+            "        PAT_RE.finditer(text)\n"
+            "        PAT_RE.finditer(text)\n"
+            "    return inner\n",
+            encoding="utf-8",
+        )
+        state = _INV.scan_frozen_residue_sensors(tmp_path)
+        assert state["category_counts"]["multi_finditer_same_src"] == {
+            "src/lawvm/core/probe.py": 1
+        }
+
     # ---- span_overlap_dedup ----
 
     def test_span_plus_seen_set_is_flagged(self) -> None:
