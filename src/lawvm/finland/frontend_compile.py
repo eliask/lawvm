@@ -7626,14 +7626,7 @@ def _enrich_ops_from_amendment_tree(
         ),
     )
     source_bytes = source_model.source_bytes if source_model is not None else None
-    source_sha256 = (
-        source_model.source_digest.digest
-        if source_model is not None
-        and source_model.source_digest is not None
-        else None
-    )
     parser_evidence_ready = parser_evidence is not None
-    parser_text_sha256: str | None = None
 
     def _source_for_scoped_op(scoped_op: AmendmentOp) -> OperationSource:
         nonlocal parser_evidence, parser_evidence_ready, parser_text_sha256
