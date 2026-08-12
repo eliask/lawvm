@@ -214,10 +214,10 @@ def lower_uk_metadata_renumber_effect(
         extracted_el=extracted_el,
         extracted_text=extracted_text,
         detail={
-            "source_target": str(source_target),
-            "destination": str(destination),
+            "source_target": legal_address_identity_token(source_target),
+            "destination": legal_address_identity_token(destination),
             "metadata_destination": (
-                str(metadata_renumber_targets.metadata_destination)
+                legal_address_identity_token(metadata_renumber_targets.metadata_destination)
                 if metadata_renumber_targets.metadata_destination is not None
                 else ""
             ),

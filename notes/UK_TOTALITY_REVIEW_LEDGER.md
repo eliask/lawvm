@@ -1790,3 +1790,30 @@ Evidence and gates:
 This closes the replay/evidence projection portion of the W0B identity
 inventory.  Remaining ``str(LegalAddress)`` sites are separately triaged as
 source witnesses, semantic string inputs, or later projection families.
+
+### v332 UK secondary lowering identity projections (2026-08-12)
+
+The payload-normalization, text-fragment, metadata-renumber, and heading-facet
+lowerers still projected typed targets with ``str(LegalAddress)``.  Those
+observations and target-resolution records are evidence-plane inputs to the
+causal account; the display form omits sparse duplicate-occurrence ordinals
+and could collapse two source-bearing occurrences before persistence.  The
+family now uses ``legal_address_identity_token`` for typed target,
+source/destination, refined-target, and structural-heading projections.
+Legacy rootless output remains byte-compatible, and the token remains
+non-authoritative: replay still consumes the typed operation target only.
+
+Evidence and gates:
+
+- payload normalization, text-fragment, metadata-renumber, and heading-facet
+  projections preserve rooted/ordinal typed identity;
+- combined UK schedule compiler, replay/adjudication, and heading-facet suite:
+  1,939 passed;
+- targeted Ruff/Ty and inventory checks are clean; the catalog now records
+  333 sites under the project runtime;
+- committed as ``pending``.
+
+This closes another W0B lowering-evidence projection family.  Remaining
+table-selector, table-lowering, text-rewrite, and source-witness string uses
+stay separately triaged; semantic string predicates are not mechanically
+replaced with identity tokens.

@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_leaf_kind, _addr_leaf_label, _uk_kind_value
 from lawvm.uk_legislation.nlp_parser import parse_fragment_substitution
 from lawvm.uk_legislation.source_context import (
@@ -752,7 +753,7 @@ def _crossheading_and_structural_repeal_selector(
         "selector_mode": "structural_with_heading_above_repeal",
         "heading_anchor_direction": "above",
         "target_ref": affected_ref,
-        "structural_target": str(target),
+        "structural_target": legal_address_identity_token(target),
         "source_target_kind": target_kind,
         "source_target_label": target_label,
     }

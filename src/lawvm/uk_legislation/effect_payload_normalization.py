@@ -9,6 +9,7 @@ from typing import Any, Callable, Optional
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.tree_ops import _NESTING_ORDER
 from lawvm.uk_legislation.addressing import (
     _addr_container,
@@ -238,7 +239,7 @@ def _normalize_inserted_schedule_part_p1group_wrapping(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "wrapped_run_count": wrapped_run_count,
             "action": curr_action,
             "strict_disposition": "record",
@@ -305,7 +306,7 @@ def _normalize_inserted_schedule_part_direct_child_p1group_wrapping(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "child_kind": child_kind,
             "action": curr_action,
             "strict_disposition": "record",
@@ -491,7 +492,7 @@ def _normalize_schedule_subparagraph_definition_schedule_entries(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "promoted_count": promoted_count,
             "action": curr_action,
             "strict_disposition": "record",
@@ -580,7 +581,7 @@ def _normalize_whole_schedule_direct_p_entries(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "promoted_count": promoted_count,
             "action": curr_action,
             "source_tag": "P",
@@ -771,7 +772,7 @@ def _maybe_lower_inserted_schedule_p1group_crossheading_wrapper(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "schedule_root": schedule_root,
             "wrapper_eid": wrapper_eid,
             "heading_text_preview": heading_text[:200],
@@ -879,7 +880,7 @@ def prepend_inserted_p1group_heading_carrier(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "source_tag": "P1group",
             "heading_text_preview": inserted_heading_text[:200],
         },
@@ -1263,7 +1264,7 @@ def prepare_uk_operation_payload_node(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "action": curr_action,
                 "dropped_payload_kind": dropped_kind,
                 "dropped_payload_label": dropped_label,

@@ -15,6 +15,7 @@ from lawvm.core.target_resolution import (
     TargetResolutionCoverage,
 )
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_leaf_kind, _addr_leaf_label
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.heading_facets import (
@@ -646,7 +647,7 @@ def lower_uk_text_fragment_rewrite(
                 extracted_el=extracted_el,
                 extracted_text=extracted_text,
                 detail={
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     **source_flattened_child_range,
                     "strict_disposition": "record",
                     "quirks_disposition": "apply",
@@ -1067,7 +1068,7 @@ def _table_column_parent_blocks_generic_at_end_insert(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": target_ref,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "source_parent_instruction": parent_instruction[:500],
                     "strict_disposition": "block",
                     "quirks_disposition": QuirksDisposition.BLOCK,
@@ -1789,7 +1790,7 @@ def _flat_target_paragraph_substitution_payload(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "source_paragraph_label": source_label,
             "payload_paragraph_label": payload_label,
             "replacement_preview": replacement[:500],
@@ -2076,7 +2077,7 @@ def _promote_text_fragment_substitutions(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "text_match": op_text_match or "",
                 "replacement": op_text_replacement or "",
                 "excluded_child_kind": selector_parts[2] if len(selector_parts) == 8 else "",
@@ -2145,8 +2146,8 @@ def _refine_source_carried_child_text_target(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "original_target": str(target),
-            "refined_target": str(refined),
+            "original_target": legal_address_identity_token(target),
+            "refined_target": legal_address_identity_token(refined),
             "source_child_kind": child_kind,
             "source_child_label": child_label,
             "source_rule_id": str(fragment.get("rule_id") or ""),
@@ -2158,12 +2159,12 @@ def _refine_source_carried_child_text_target(
                     "the effect-feed parent target."
                 ),
                 resolution_status=TARGET_RECOVERED,
-                source_target=str(target),
-                selected_target=str(refined),
+                source_target=legal_address_identity_token(target),
+                selected_target=legal_address_identity_token(refined),
                 candidate_count=1,
                 candidates=(
                     TargetResolutionCandidate(
-                        target=str(refined),
+                        target=legal_address_identity_token(refined),
                         reason="source_carried_child_text_refinement",
                         detail={
                             "target_ref": target_ref,
