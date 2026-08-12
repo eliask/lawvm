@@ -164,6 +164,13 @@ in parallel, but shared semantic owners retain one serialized writer.
   candidate/apply prerequisites, retaining the `2022/526` subset stop, and
   providing exact Luna/Sol dispatch, test, commit, and deletion gates.
 
+- [SIX_ALGEBRA_REMAINING_IMPLEMENTATION_PLAN_2026-08-12.md](SIX_ALGEBRA_REMAINING_IMPLEMENTATION_PLAN_2026-08-12.md) —
+  adjudicated execution overlay after the bounded FI operation vertical, FS0,
+  CNF0, public-claim foundations, and STORE0; records the exact bounded
+  qualification, separates the legacy A3 and dossier propositions, and gives
+  dependency-ordered owner, falsifier, stop/bank, agent, test, commit, and
+  active-branch integration gates for every remaining or blocked lane.
+
 - [STORE0_SEMANTIC_STREAM_BOUNDARY_ADR_2026-08-12.md](STORE0_SEMANTIC_STREAM_BOUNDARY_ADR_2026-08-12.md) —
   documentation-only storage boundary proposal; inventories immutable stage,
   source, claim, provenance, API/SQLite, and performance stores and defines
