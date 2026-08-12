@@ -6849,7 +6849,7 @@ def test_group_surface_recovers_paired_preceding_cross_heading_without_section_p
         op_id="heading-70",
         op_type=OpType.INSERT,
         target_section="70",
-        target_special="otsikko_edella",
+        target_special="otsikko",
         target_unit_kind="section",
         source_statute="2013/1218",
     )
