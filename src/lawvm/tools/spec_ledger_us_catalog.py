@@ -1400,6 +1400,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         "retains the source label; classify only that complete comparison projection "
         "as oracle_suspect and never mutate replay text."
     ),
+    "us_dry_run_residual_oracle_act_section_reference_typo": (
+        "Contradiction: a typed Act-relative-to-USC section mapping proves the "
+        "expected codified label, while the OLRC after-edition carries one "
+        "character of label difference in the projected reference.  Admit only "
+        "the complete source-citation replacement that closes the full comparison "
+        "as oracle_suspect; preserve the enacted citation in replay."
+    ),
     "us_dry_run_residual_oracle_act_section_insert_catchline_rekey": (
         "Contradiction: a typed inserted section carries both its enacted catchline "
         "and an Act-relative reference, while the OLRC after-edition drops the "
@@ -2480,6 +2487,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_residual_oracle_retained_title_scope_strike": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_cross_reference_rekey": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_act_section_reference_rekey": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_act_section_reference_typo": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_act_section_insert_catchline_rekey": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_typed_child_codified_reference_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_section_catchline_body_projection": US_CONFIDENCE_HEURISTIC,

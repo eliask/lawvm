@@ -92,6 +92,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_TYPO_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_INSERT_CATCHLINE_REKEY_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_TYPED_CHILD_CODIFIED_REFERENCE_PROJECTION_RULE_ID,
@@ -4525,6 +4526,37 @@ def test_real_title42_11302_subsection_replacement_keeps_section_siblings() -> N
     assert row.disposition != DISPOSITION_LAWVM_WRONG
     assert "For purposes of this chapter" in row.materialized_text
     assert "Domestic Violence, Dating Violence" in row.materialized_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2020, 2022), 42),
+    reason="canonical USC 2020/2022 Title 42 editions not present in the archive",
+)
+def test_real_title42_2992d_act_reference_typo_is_oracle_projection() -> None:
+    """PL 117-2 §11004(a) exposes OLRC's 803C/2291b–3 label defect."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=42,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators={"PL 117-2": plaw_locator(117, 2)},
+            enacted="2021-03-11",
+        )
+    finally:
+        archive.close()
+
+    row = next(item for item in report.rows if item.section_key == "42:2992d")
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_TYPO_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "section 803C(g) of this Act" in row.materialized_text
+    assert "section 2291b–3(g) of this title" in row.oracle_text
+    assert report.effect_execution_authorization is False
+    assert report.summary()["replay_claims"] is False
 
 
 @pytest.mark.skipif(
@@ -12516,6 +12548,82 @@ def test_source_witnessed_act_section_reference_rekey_is_oracle_projection(
         before_htm=_htm("The source carries old."),
         after_htm=_htm("The source carries section 99e(a)(5) of this title."),
         plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+
+def test_source_witnessed_act_section_reference_typo_is_oracle_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A one-character OLRC label defect stays comparison-only and typed."""
+
+    def _htm(body: str) -> bytes:
+        return (
+            '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 40 -->"
+            '<!-- field-start:head --><h3 class="section-head">&sect;40. Test</h3>'
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f'<p class="statutory-body">{body}</p>'
+            "<!-- field-end:statute --></div></body></html>"
+        ).encode("utf-8")
+
+    operation = LegalOperation(
+        op_id="PL 99-407#act-reference-typo",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("title", "99"), ("section", "40"))),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="old", occurrence=1),
+            replacement="section 6(a)(5) of this Act",
+        ),
+        source=OperationSource(statute_id="PL 99-407", enacted="2024-01-01"),
+    )
+    mapping = USActSectionReferenceMapping(
+        source_statute_id="PL 99-407",
+        source_instruction_id="PL 99-407#parent-chapeau",
+        source_text="Section 6 of such Act (99 U.S.C. 98e) is amended—",
+        act_section="6",
+        target=LegalAddress(path=(("title", "99"), ("section", "98e"))),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+        reference_mappings = (mapping,)
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    report = build_us_dry_run(
+        before_htm=_htm("The source carries old."),
+        after_htm=_htm("The source carries section 88e(a)(5) of this title."),
+        plaw_blobs={"PL 99-407": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = report.rows[0]
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_TYPO_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "section 6(a)(5) of this Act" in row.materialized_text
+    assert "section 88e(a)(5) of this title" in row.oracle_text
+    assert report.effect_execution_authorization is False
+    assert report.summary()["replay_claims"] is False
+
+    negative = build_us_dry_run(
+        before_htm=_htm("The source carries old."),
+        after_htm=_htm("The source carries section 77e(a)(5) of this title."),
+        plaw_blobs={"PL 99-407": b"<uslm/>"},
         title=99,
         before_year="2023",
         after_year="2024",

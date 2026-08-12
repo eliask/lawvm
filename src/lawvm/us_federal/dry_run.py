@@ -332,6 +332,16 @@ US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID = (
     "us_dry_run_residual_oracle_act_section_reference_rekey"
 )
+# A typed Act-relative reference can be projected to the mapped USC section while
+# the after-edition carries a one-character label defect.  This is narrower than
+# the ordinary Act-reference rekey: the source mapping must prove the expected
+# label, the oracle candidate must differ by exactly one normalized label
+# character, and the complete comparison must close after replacing the full
+# source citation (including ``of this Act``).  The projection remains
+# comparison-only; replay keeps the enacted text.
+US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_TYPO_RULE_ID = (
+    "us_dry_run_residual_oracle_act_section_reference_typo"
+)
 # An inserted typed subsection can carry both an Act-relative reference and its
 # enacted catchline, while the OLRC body surface drops the catchline and rekeys
 # the reference.  This rule admits only that composed comparison projection;
@@ -1983,6 +1993,118 @@ def _has_oracle_act_section_reference_rekey(
     return matching_projections == 1
 
 
+def _has_oracle_act_section_reference_typo(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+    mappings: Sequence[USActSectionReferenceMapping],
+) -> bool:
+    """Prove a one-character OLRC typo against a typed Act-section mapping.
+
+    This classifier is deliberately separate from the exact Act-reference
+    rekey rule.  The source payload owns the complete old citation, the source
+    chapeau mapping owns the expected USC label, and the after-edition owns one
+    unique ``of this title`` candidate whose normalized label differs by one
+    character.  Only an exact full-text projection may classify the residual;
+    this helper never changes replay state.
+    """
+    if not before_text or not materialized or not oracle_text or not mappings:
+        return False
+    matching_projections = 0
+    source_statute_ids = {
+        operation.source.statute_id
+        for operation in operations
+        if operation.source is not None
+    }
+    for mapping in mappings:
+        if mapping.source_statute_id not in source_statute_ids:
+            continue
+        expected_section = mapping.target.path[-1][1]
+        for operation in operations:
+            source = operation.source
+            if source is None or source.statute_id != mapping.source_statute_id:
+                continue
+            source_payloads: list[str] = []
+            if operation.payload is not None and operation.payload.text:
+                source_payloads.append(operation.payload.text)
+            if (
+                operation.text_patch is not None
+                and operation.text_patch.replacement
+                and operation.text_patch.replacement not in source_payloads
+            ):
+                source_payloads.append(operation.text_patch.replacement)
+            for source_payload in source_payloads:
+                for source_match in _act_section_reference_surface_matches(
+                    source_payload
+                ):
+                    if (
+                        source_match.section.casefold()
+                        != mapping.act_section.casefold()
+                    ):
+                        continue
+                    old_ref = _source_section_reference_surface(
+                        source_payload, source_match
+                    )
+                    # The typo family owns an Act-relative citation surface;
+                    # an already-codified ``section N(...)`` operand belongs to
+                    # the exact rekey family and must not be widened here.
+                    if old_ref.casefold() == source_match.surface.casefold():
+                        continue
+                    before_matches = tuple(
+                        match
+                        for match in _act_section_reference_surface_matches(before_text)
+                        if _source_section_reference_surface(
+                            before_text, match
+                        ).casefold()
+                        == old_ref.casefold()
+                    )
+                    if before_matches:
+                        continue
+                    materialized_matches = tuple(
+                        match
+                        for match in _act_section_reference_surface_matches(materialized)
+                        if _source_section_reference_surface(
+                            materialized, match
+                        ).casefold()
+                        == old_ref.casefold()
+                    )
+                    if len(materialized_matches) != 1:
+                        continue
+                    candidates: list[
+                        tuple[_ActSectionReferenceSurfaceMatch, str]
+                    ] = []
+                    for oracle_match in _act_section_reference_surface_matches(
+                        oracle_text
+                    ):
+                        if oracle_match.segments != source_match.segments:
+                            continue
+                        oracle_ref = _oracle_section_reference_surface(
+                            oracle_text, oracle_match
+                        )
+                        if oracle_ref.casefold() == oracle_match.surface.casefold():
+                            continue
+                        if not _one_character_act_section_label_substitution(
+                            expected_section, oracle_match.section
+                        ):
+                            continue
+                        candidates.append((oracle_match, oracle_ref))
+                    if len(candidates) != 1:
+                        continue
+                    materialized_match = materialized_matches[0]
+                    materialized_end = materialized_match.start + len(old_ref)
+                    _oracle_match, new_ref = candidates[0]
+                    projected = (
+                        materialized[: materialized_match.start]
+                        + new_ref
+                        + materialized[materialized_end:]
+                    )
+                    if _norm_editorial(projected) == _norm_editorial(oracle_text):
+                        matching_projections += 1
+    return matching_projections == 1
+
+
 def _has_oracle_act_section_insert_catchline_rekey(
     *,
     before_text: str,
@@ -2650,6 +2772,19 @@ _ORACLE_THIS_TITLE_SUFFIX_RE = re.compile(
     r"\s+of\s+this\s+title\b", re.IGNORECASE
 )
 
+_ACT_SECTION_REFERENCE_SOURCE_SUFFIX_RE = re.compile(
+    r"\s+of\s+(?:(?:this|such)\s+Act|the\s+Act)\b", re.IGNORECASE
+)
+
+
+def _source_section_reference_surface(
+    text: str, match: _ActSectionReferenceSurfaceMatch
+) -> str:
+    """Include a typed source citation's bounded ``of this Act`` suffix."""
+    suffix = _ACT_SECTION_REFERENCE_SOURCE_SUFFIX_RE.match(text, match.end)
+    end = suffix.end() if suffix is not None else match.end
+    return text[match.start : end]
+
 
 def _oracle_section_reference_surface(
     text: str, match: _ActSectionReferenceSurfaceMatch
@@ -2658,6 +2793,25 @@ def _oracle_section_reference_surface(
     suffix = _ORACLE_THIS_TITLE_SUFFIX_RE.match(text, match.end)
     end = suffix.end() if suffix is not None else match.end
     return text[match.start : end]
+
+
+def _canonical_act_section_label(label: str) -> str:
+    """Normalize only dash presentation for a typed section-label comparison."""
+    return _USC_SECTION_DASH_SPACE_RE.sub("-", label).casefold()
+
+
+def _one_character_act_section_label_substitution(
+    expected: str, observed: str
+) -> bool:
+    """Return whether two normalized labels differ at exactly one position."""
+    expected_label = _canonical_act_section_label(expected)
+    observed_label = _canonical_act_section_label(observed)
+    if len(expected_label) != len(observed_label):
+        return False
+    return sum(
+        left != right
+        for left, right in zip(expected_label, observed_label, strict=True)
+    ) == 1
 
 
 def _has_oracle_typed_child_codified_reference_projection(
@@ -10636,6 +10790,36 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_REKEY_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_act_section_reference_typo(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+            mappings=act_section_reference_mappings,
+        ):
+            # The typed source mapping proves the expected codified label, but
+            # the annual-edition oracle carries one bounded label typo.  Replace
+            # the complete source citation only in the comparison projection;
+            # preserve the enacted ``of this Act`` surface in replay.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=(
+                        US_DRY_RUN_RESIDUAL_ORACLE_ACT_SECTION_REFERENCE_TYPO_RULE_ID
+                    ),
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,

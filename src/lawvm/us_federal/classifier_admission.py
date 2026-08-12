@@ -630,6 +630,14 @@ def inventory_us_classifier_rules() -> tuple[USClassifierRule, ...]:
             "never use a codification mapping as enacted mutation authority",
         ),
         _inventory_rule(
+            "us_dry_run_residual_oracle_act_section_reference_typo",
+            "oracle_act_reference_typo",
+            "An after-edition Act-reference projection may carry one label character defect against a typed codification mapping.",
+            "typed Act-relative-to-codified mapping, complete source citation, and unique after-edition candidate",
+            "project the complete source citation to the unique one-character oracle candidate only when the full comparison closes",
+            "never use a codification mapping or an oracle typo as enacted mutation authority",
+        ),
+        _inventory_rule(
             "us_dry_run_residual_oracle_act_section_insert_catchline_rekey",
             "oracle_insert_catchline_rekey",
             "An inserted catchline and Act-relative citation may be omitted/rekeyed by the after-edition projection.",
