@@ -1071,6 +1071,16 @@ class AmendmentSourceModel:
         init=False,
         repr=False,
     )
+    # The operation expression is a separate structural witness in a paired
+    # lane.  Keep its wrapper index distinct from the payload-language index:
+    # Swedish text may flatten or editorially reshape a body while Finnish
+    # operation structure still owns the chapter/part containment used for
+    # target binding.
+    _operation_body_section_wrapper_index_cache: SourceBodySectionWrapperIndex | None = field(
+        default=None,
+        init=False,
+        repr=False,
+    )
     _coverage_units: tuple[CoverageUnit, ...] | None = field(
         default=None,
         init=False,
@@ -1304,6 +1314,20 @@ class AmendmentSourceModel:
             )
         return self._body_section_wrapper_index_cache
 
+    def _operation_body_section_wrapper_index(self) -> SourceBodySectionWrapperIndex:
+        """Return the operation-language structural wrapper index.
+
+        ``_body_section_wrapper_index`` intentionally follows the selected
+        payload expression for payload lookup.  This parallel index is the
+        FI-owned structural waist for paired expressions and is never used to
+        select Swedish prose.
+        """
+        if self._operation_body_section_wrapper_index_cache is None:
+            self._operation_body_section_wrapper_index_cache = _source_body_section_wrapper_index(
+                self.muutos_tree
+            )
+        return self._operation_body_section_wrapper_index_cache
+
     def body_coverage_units(
         self,
         *,
@@ -1519,6 +1543,7 @@ class AmendmentSourceModel:
         target_norm: str,
         *,
         target_chapter: str | None = None,
+        target_part: str | None = None,
     ) -> tuple[str | None, str | None] | None:
         """Return the unique XML-wrapper scope consistent with typed selectors."""
         wanted = _norm_num_token(target_norm)
@@ -1532,6 +1557,49 @@ class AmendmentSourceModel:
                 (part, chapter)
                 for part, chapter in scopes
                 if chapter is not None and _norm_num_token(chapter) == wanted_chapter
+            )
+        if target_part is not None:
+            wanted_part = _norm_num_token(target_part)
+            scopes = frozenset(
+                (part, chapter)
+                for part, chapter in scopes
+                if part is not None and _norm_num_token(part) == wanted_part
+            )
+        if len(scopes) != 1:
+            return None
+        return next(iter(scopes))
+
+    def operation_body_section_wrapper_scope(
+        self,
+        target_norm: str,
+        *,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
+    ) -> tuple[str | None, str | None] | None:
+        """Return FI operation-owned structural scope for one section.
+
+        The result is a source-shape fact, not a live-tree lookup or a replay
+        permit.  It is used only when the operation expression uniquely places
+        the exact section under a chapter/part; ambiguity remains unresolved.
+        """
+        wanted = _norm_num_token(target_norm)
+        scopes = self._operation_body_section_wrapper_index().section_scopes_by_label.get(
+            wanted,
+            frozenset(),
+        )
+        if target_chapter is not None:
+            wanted_chapter = _norm_num_token(target_chapter)
+            scopes = frozenset(
+                (part, chapter)
+                for part, chapter in scopes
+                if chapter is not None and _norm_num_token(chapter) == wanted_chapter
+            )
+        if target_part is not None:
+            wanted_part = _norm_num_token(target_part)
+            scopes = frozenset(
+                (part, chapter)
+                for part, chapter in scopes
+                if part is not None and _norm_num_token(part) == wanted_part
             )
         if len(scopes) != 1:
             return None
@@ -4695,22 +4763,31 @@ class AmendmentSourceModel:
         )
 
     def source_chapters(self) -> tuple["SourceChapter", ...]:
-        """Return cached typed source-body real chapter declarations."""
+        """Return cached FI-owned structural chapter declarations.
+
+        In a paired expression the payload tree owns Swedish (or another
+        selected-language) prose, but the Finnish operation expression owns
+        the structural source used for precreation and target placement.  The
+        old payload walk silently lost explicit ``osa``/``luku`` containment
+        whenever the parallel expression flattened its body.  Keep payload
+        lookup on ``_payload_muutos_tree``; this carrier is specifically the
+        operation/source structural waist.
+        """
         if self._source_chapters_cache is None:
             from lawvm.finland.amendment_chapter_precreate import source_chapters_from_tree
 
             self._source_chapters_cache = source_chapters_from_tree(
-                self._payload_muutos_tree
+                self.muutos_tree
             )
         return self._source_chapters_cache
 
     def source_pseudo_chapters(self) -> tuple["SourcePseudoChapter", ...]:
-        """Return cached typed source-body pseudo-chapter marker declarations."""
+        """Return cached FI-owned structural pseudo-chapter declarations."""
         if self._source_pseudo_chapters_cache is None:
             from lawvm.finland.amendment_chapter_precreate import source_pseudo_chapters_from_tree
 
             self._source_pseudo_chapters_cache = source_pseudo_chapters_from_tree(
-                self._payload_muutos_tree
+                self.muutos_tree
             )
         return self._source_pseudo_chapters_cache
 

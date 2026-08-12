@@ -18,6 +18,7 @@ from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import PhaseResult
 from lawvm.core.source_witness import DigestWitness
 from lawvm.finland.expression_lane import (
+    FI_EXPRESSION_MISSING_PAYLOAD_SECTION_SHELL_RULE_ID,
     ExpressionLaneSourceMalformed,
     ExpressionLaneSourceMissing,
     FinlandExpressionLane,
@@ -108,6 +109,53 @@ def test_expression_lane_binds_exact_sources_and_preserves_digests() -> None:
     assert b'FRBRname value="Finnish"' in projected
     assert b"svensk text" in projected
     assert b"finsk text" not in projected
+
+
+def test_operation_structure_projection_scaffolds_sv_missing_section_without_fi_text() -> None:
+    """FI containment may supply an absent SV address, never its prose."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    fi = etree.fromstring(
+        """
+        <akomaNtoso><act><body><part><num>II osa</num><chapter>
+          <num>16 luku</num><section><num>160 §</num>
+            <content><p>finsk operation prose must not cross the seam</p></content>
+          </section>
+        </chapter></part></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+    sv = lane.normalized_payload_tree(
+        """
+        <akomaNtoso><act><body><chapter><num>16 kap.</num>
+          <section><num>159 §</num><content><p>svensk 159</p></content></section>
+          <section><num>161 §</num><content><p>svensk 161</p></content></section>
+        </chapter></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+
+    projected, witness = lane.project_operation_structure_onto_payload(
+        operation_bytes=etree.tostring(fi),
+        payload_tree=sv,
+    )
+
+    section_160 = next(
+        element
+        for element in projected.iter()
+        if etree.QName(element).localname == "section"
+        and (element.find("{*}num") is not None)
+        and (element.find("{*}num").text or "").replace(" ", "") == "160§"
+    )
+    assert etree.QName(section_160.getparent()).localname == "chapter"
+    assert witness.missing_payload_section_shell_labels == ("160",)
+    assert witness.as_detail()["projection_status"] == "qualified"
+    assert witness.as_detail()["missing_payload_section_shell_rule_id"] == (
+        FI_EXPRESSION_MISSING_PAYLOAD_SECTION_SHELL_RULE_ID
+    )
+    projected_text = etree.tostring(projected)
+    assert b"svensk 159" in projected_text and b"svensk 161" in projected_text
+    assert b"finsk operation prose" not in projected_text
 
 
 def test_paired_base_context_keeps_metadata_and_body_sources_separate() -> None:
@@ -2326,6 +2374,64 @@ def test_real_replay_uses_fi_johto_and_sv_materialized_text() -> None:
         )
         assert "Administrativ ställning" in text
         assert "Hallinnollinen asema" not in text
+    finally:
+        store.close()
+
+
+def test_real_1993_1501_sv_lane_preserves_fi_reinstatement_and_missing_base_scope() -> None:
+    """The paired lane keeps §160/§163 on their FI structural addresses.
+
+    The Swedish 1993/1501 base expression omits §160, while 2002/971
+    reintroduces §163 from a part-only source wrapper whose johtolause cites
+    chapter 17 without naming the enclosing part.  Both facts must remain
+    typed source-structure evidence; neither may become a root-level section.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "1993/1501")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1993/1501 expression pair")
+        try:
+            result = replay_xml(
+                request=ReplayXmlRequest(
+                    parent_id="1993/1501",
+                    mode="legal_pit",
+                    stop_before="2026/322",
+                    as_of="2026-02-01",
+                    corpus=store,
+                    quiet=True,
+                    build_full_products=True,
+                    expression_lane=lane,
+                )
+            )
+        except ExpressionLaneSourceMissing as exc:
+            pytest.skip(str(exc))
+
+        for state in (
+            result.products.replay_fold_state,
+            result.products.materialized_state,
+        ):
+            section_160 = state.find_section_path("160")
+            section_163 = state.find_section_path("163")
+            assert section_160 is not None and section_160[-3:] == (
+                ("part", "2"),
+                ("chapter", "16"),
+                ("section", "160"),
+            )
+            assert section_163 is not None and section_163[-3:] == (
+                ("part", "2"),
+                ("chapter", "17"),
+                ("section", "163"),
+            )
     finally:
         store.close()
 

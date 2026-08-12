@@ -9,6 +9,9 @@ from lawvm.finland.compile_group_scope_recovery import (
     CompileGroupScopeRecoveryRequest,
     resolve_compile_group_scope_recovery,
 )
+from lawvm.finland.frontend_compile import (
+    _infer_flat_reinstated_section_scope_from_base,
+)
 from lawvm.finland.ops import (
     OpType,
     AmendmentOp,
@@ -19,6 +22,62 @@ from lawvm.finland.ops import (
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.strict_profile import default_finland_strict_profile
+
+
+def test_part_omitted_reinstatement_citation_preserves_operation_part_scope() -> None:
+    """A chapter citation without a part is not a root-level conflict."""
+
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="2",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="17",
+                            children=(IRNode(kind=IRNodeKind.SECTION, label="163"),),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body><part><num>II osa</num>
+            <section><num>163 §</num><content><p>new 163</p></content></section>
+          </part></body>
+        </act>
+        """
+    )
+    source_model = AmendmentSourceModel.from_tree(source, source_ref="2002/971")
+    op = AmendmentOp(
+        op_id="insert_163",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="163",
+        target_part="2",
+        source_statute="2002/971",
+    )
+    scope = _infer_flat_reinstated_section_scope_from_base(
+        op=op,
+        muutos_tree=source,
+        master=master,
+        base_ir=master.ir,
+        johto=(
+            "lisätään lakiin siitä lailla 915/2001 kumotun 163 §:n "
+            "tilalle uusi 163 § seuraavasti:"
+        ),
+        amendment_id="2002/971",
+        parent_id="1993/1501",
+        source_model=source_model,
+    )
+
+    assert scope == ("2", "17")
 
 
 @pytest.mark.parametrize(

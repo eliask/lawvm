@@ -1330,7 +1330,13 @@ def _scaffold_historical_parent_path(
     if not historical_parent_path:
         return None
     current_state = state
-    current_parent: Path = ()
+    # Legal structural parents live under the provisions wrapper when the
+    # source tree has one.  The old empty-root fallback created a second,
+    # sibling ``part``/``chapter`` hierarchy beside that wrapper, which later
+    # materialization quite correctly reported as mixed hierarchy.  The
+    # provisions parent is a source-structure fact discovered by the shared
+    # FI tree index, not a Swedish-specific address convention.
+    current_parent: Path = _tops.find_provisions_parent(current_state.ir) or ()
     for kind, label in historical_parent_path:
         if kind not in {"part", "chapter"}:
             return None

@@ -222,6 +222,12 @@ class RecognizerId(Enum):
     SCOPE_FROM_SAME_AMENDMENT_STEM = "chapter_scope_from_same_amendment_stem"
     """Chapter scope from a same-amendment letter-suffix stem (scope resolution)."""
 
+    SCOPE_FROM_LETTER_SUFFIX_STEM_HOST = "chapter_scope_from_letter_suffix_stem_host"
+    """Chapter scope for a partial suffix edit from its live numeric stem."""
+
+    SCOPE_FROM_OPERATION_PART_ONLY = "operation_source_part_scope_without_chapter"
+    """FI operation source proved a part-only section target after stale chapter carry."""
+
     SCOPE_GROUPED_CHAPTER = "grouped_chapter_scope"
     """Chapter scope from a grouped-chapter merge (group scope)."""
 

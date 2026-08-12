@@ -263,6 +263,14 @@ FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID = (
 FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID = (
     "fi_live_chapter_owner_part_scope_for_section_insert"
 )
+FI_OPERATION_SOURCE_PART_SCOPE_WITHOUT_CHAPTER_RULE_ID = (
+    "fi.operation_source_part_scope_without_chapter.v1"
+)
+FI_LETTER_SUFFIX_DESCENDANT_SCOPE_FROM_STEM_RULE_ID = (
+    "fi.letter_suffix_descendant_scope_from_stem.v1"
+)
+_OPERATION_SOURCE_PART_SCOPE_TAG = "operation_source_part_scope_without_chapter"
+_LETTER_SUFFIX_STEM_SCOPE_TAG = "chapter_scope_from_letter_suffix_stem_host"
 
 
 @dataclass(frozen=True, slots=True)
@@ -3381,11 +3389,24 @@ def _body_chapter_scope_for_section_op(
             return None
 
     section_label = _norm_num_token(op.target_cols.target_section)
+    operation_scope_owned = False
     if source_model is not None:
-        chapter_label = source_model.unique_body_section_chapter(
+        # In a paired expression the FI operation tree owns structural
+        # containment.  A payload-language wrapper is only a prose lookup;
+        # never let a Swedish chapter wrapper override an FI operation section
+        # that is explicitly flat (or whose FI scope is ambiguous).
+        operation_scope = source_model.operation_body_section_wrapper_scope(
             section_label,
             target_part=op.target_cols.target_part,
         )
+        if operation_scope is not None:
+            operation_scope_owned = True
+            chapter_label = operation_scope[1]
+        else:
+            chapter_label = source_model.unique_body_section_chapter(
+                section_label,
+                target_part=op.target_cols.target_part,
+            )
         if chapter_label is None:
             return None
     else:
@@ -3446,6 +3467,12 @@ def _body_chapter_scope_for_section_op(
     ):
         return None
     if master.find_chapter(chapter_label) is None:
+        # A uniquely scoped FI operation chapter is also the source witness
+        # for a chapter shell that has not yet been materialized in the live
+        # tree.  The apply precreate seam will place that shell through the
+        # shared structural parent resolver before the section operation lands.
+        if operation_scope_owned:
+            return chapter_label
         if not (
             op.target_cols.target_chapter
             and scope_witness is not None
@@ -4254,7 +4281,17 @@ def _infer_flat_reinstated_section_scope_from_base(
     )
     if cited_scope is not None:
         cited_part, cited_chapter = cited_scope
-        if op.target_cols.target_part is not None and cited_part != op.target_cols.target_part:
+        # A johtolause citation usually names the section/chapter but not the
+        # enclosing part.  ``None`` therefore means "part not stated", not a
+        # conflicting root-level scope.  Preserve the FI operation/source
+        # part (or the unique base address below) when the citation leaves it
+        # open; treating it as a mismatch strands a reborn section beside the
+        # part and lets later chapter-precreation heuristics reparent it.
+        if (
+            op.target_cols.target_part is not None
+            and cited_part is not None
+            and cited_part != op.target_cols.target_part
+        ):
             return None
         if cited_chapter is not None and _container_path_exists_in_master(
             master=master,
@@ -4280,7 +4317,12 @@ def _infer_flat_reinstated_section_scope_from_base(
                 )
                 or (source_chunk_target_absent and cited_repeal_target_present)
             ):
-                return (cited_part, cited_chapter)
+                return (
+                    cited_part
+                    if cited_part is not None
+                    else op.target_cols.target_part,
+                    cited_chapter,
+                )
     if base_ir is None:
         return None
     base_scope = _base_section_scope_for_unique_section(base_ir=base_ir, section_norm=section_norm)
@@ -4749,13 +4791,16 @@ def _add_inferred_section_chapter_scope(
     part: str | None = None,
     chapter: str,
     rule_id: str,
+    scope_tag: str = "chapter_scope_carry_forward",
+    scope_source: ScopeResolutionSource = ScopeResolutionSource.CARRY_FORWARD,
+    scope_confidence: ScopeResolutionConfidence = ScopeResolutionConfidence.INFERRED,
 ) -> AmendmentOp:
-    tags = tuple(dict.fromkeys((*op.scope_provenance_tags, "chapter_scope_carry_forward")))
+    tags = tuple(dict.fromkeys((*op.scope_provenance_tags, scope_tag)))
     scoped_lo = _lo_with_path_update(op.lo, part=part, chapter=chapter) if op.lo is not None else op.lo
     if scoped_lo is not None:
         scoped_lo = dc_replace(
             scoped_lo,
-            provenance_tags=tuple(dict.fromkeys((*scoped_lo.provenance_tags, "chapter_scope_carry_forward"))),
+            provenance_tags=tuple(dict.fromkeys((*scoped_lo.provenance_tags, scope_tag))),
             witness_rule_id=rule_id,
         )
     return dc_replace(
@@ -4767,9 +4812,9 @@ def _add_inferred_section_chapter_scope(
         ),
         scope_provenance_tags=tags,
         scope_confidence=ScopeConfidence(
-            tag="chapter_scope_carry_forward",
-            source=ScopeResolutionSource.CARRY_FORWARD,
-            confidence=ScopeResolutionConfidence.INFERRED,
+            tag=scope_tag,
+            source=scope_source,
+            confidence=scope_confidence,
             resolved_chapter=chapter,
         ),
         lo=scoped_lo,
@@ -5222,6 +5267,155 @@ def _master_has_any_chapter(master: "ReplayState") -> bool:
             return True
         stack.extend(reversed(node.children))
     return False
+
+
+def _rewrite_whole_section_insert_to_operation_part_scope(
+    *,
+    op: AmendmentOp,
+    master: "ReplayState",
+    johto: str,
+    source_model: "AmendmentSourceModel | None",
+) -> AmendmentOp | None:
+    """Reconcile a stale chapter carry with an FI source part-only section.
+
+    A Finnish operation body can carry a complete section directly under a
+    ``part`` while the ClauseAST scope pass has accidentally carried the
+    preceding chapter into that section.  The FI operation source is the
+    structural witness here; the payload expression is never used to invent a
+    hierarchy.  Restrict the rewrite to a complete section INSERT, require a
+    unique source ``(part, no chapter)`` scope, and refuse a clause that really
+    names the disputed chapter.  The returned op retains the original source
+    target through a typed rewrite witness so strict callers can reject it.
+    """
+    if source_model is None or not _is_whole_section_insert(op):
+        return None
+    if not op.target_cols.target_chapter or op.target_cols.target_part:
+        return None
+    section_norm = _norm_num_token(op.target_cols.target_section or "")
+    operation_scope = source_model.operation_body_section_wrapper_scope(section_norm)
+    if operation_scope is None:
+        return None
+    source_part, source_chapter = operation_scope
+    if not source_part or source_chapter is not None:
+        return None
+    if _johtolause_explicitly_mentions_chaptered_section_target(
+        johto,
+        op.target_cols.target_chapter,
+        section_norm,
+    ):
+        return None
+
+    # A paired payload that proves a conflicting container is a qualification
+    # frontier, not permission to let the FI source silently win.  Missing
+    # payload scope is acceptable: FI remains the sole structural witness.
+    if source_model.payload_tree is not None:
+        payload_scope = source_model.body_section_wrapper_scope(section_norm)
+        if payload_scope is not None and payload_scope != operation_scope:
+            return None
+
+    retained_scope_tags = tuple(
+        tag
+        for tag in op.scope_provenance_tags
+        if tag not in {"chapter_scope_carry_forward", "chapter_scope_from_explicit_chunk"}
+    )
+    scope_tags = tuple(
+        dict.fromkeys((*retained_scope_tags, _OPERATION_SOURCE_PART_SCOPE_TAG))
+    )
+    rewritten_lo = op.lo
+    if rewritten_lo is not None:
+        rewritten_lo = _lo_with_path_update(
+            rewritten_lo,
+            part=source_part,
+            chapter=None,
+        )
+        rewritten_lo = dc_replace(
+            rewritten_lo,
+            provenance_tags=tuple(
+                dict.fromkeys(
+                    (
+                        tag
+                        for tag in rewritten_lo.provenance_tags
+                        if tag
+                        not in {
+                            "chapter_scope_carry_forward",
+                            "chapter_scope_from_explicit_chunk",
+                        }
+                    )
+                )
+            )
+            + (_OPERATION_SOURCE_PART_SCOPE_TAG,),
+            witness_rule_id=FI_OPERATION_SOURCE_PART_SCOPE_WITHOUT_CHAPTER_RULE_ID,
+        )
+    return dc_replace(
+        op,
+        **replace_target(
+            op,
+            target_part=source_part,
+            target_chapter=None,
+        ),
+        scope_provenance_tags=scope_tags,
+        scope_confidence=ScopeConfidence(
+            tag=FI_OPERATION_SOURCE_PART_SCOPE_WITHOUT_CHAPTER_RULE_ID,
+            source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+            confidence=ScopeResolutionConfidence.REWRITTEN,
+            resolved_chapter=None,
+        ),
+        witness_rule_id=FI_OPERATION_SOURCE_PART_SCOPE_WITHOUT_CHAPTER_RULE_ID,
+        lo=rewritten_lo,
+    )
+
+
+def _infer_letter_suffix_descendant_scope_from_stem_host(
+    *,
+    op: AmendmentOp,
+    master: "ReplayState",
+    source_model: "AmendmentSourceModel | None",
+) -> tuple[str | None, str] | None:
+    """Bind a partial letter-suffix edit to its unique live numeric stem.
+
+    Some Finnish acts edit ``N a/g §`` by intro/item without repeating the
+    chapter.  The amendment body is a flat source surface in that family, so
+    its direct wrapper cannot provide chapter scope.  A unique live ``N §``
+    stem is a typed structural host, however; use it only for a suffix target
+    whose own section is absent and whose FI source expression is uniquely
+    flat.  This is deliberately separate from the whole-section insert rule.
+    """
+    if source_model is None:
+        return None
+    if op.target_cols.target_unit_kind != "section":
+        return None
+    if op.op_type not in {OpType.REPLACE, OpType.REPEAL, OpType.INSERT}:
+        return None
+    if op.target_cols.target_chapter is not None or op.target_cols.target_part is not None:
+        return None
+    if not (
+        op.target_cols.target_paragraph is not None
+        or bool(op.target_cols.target_item)
+        or bool(op.target_cols.target_special)
+    ):
+        return None
+    section_norm = _norm_num_token(op.target_cols.target_section or "")
+    match = _LETTER_SUFFIX_SECTION_RE.fullmatch(section_norm)
+    if match is None:
+        return None
+    if master.find_section_path(section_norm, None, None) is not None:
+        return None
+    source_scope = source_model.operation_body_section_wrapper_scope(section_norm)
+    if source_scope is None or source_scope != (None, None):
+        return None
+    stem_norm = match.group("stem")
+    stem_path = master.find_section_path(stem_norm, None, None)
+    if stem_path is None or section_norm in master.duplicate_section_labels:
+        return None
+    chapter = next((label for kind, label in stem_path if kind == "chapter"), None)
+    if not chapter:
+        return None
+    part = next((label for kind, label in stem_path if kind == "part"), None)
+    # The FI source must carry the exact suffix section; do not infer from a
+    # stem-only johto mention when the body has no corresponding payload.
+    if not source_model.body_has_section(section_norm):
+        return None
+    return part, chapter
 
 
 def _strip_impossible_chapter_scope_for_bare_body_section_op(
@@ -5704,13 +5898,23 @@ def _enrich_ops_from_amendment_tree(
         scoped_op = op
         body_scoped = False
         if master is not None:
-            stripped_op = _strip_impossible_chapter_scope_for_bare_body_section_op(
+            source_part_rewrite = _rewrite_whole_section_insert_to_operation_part_scope(
                 op=scoped_op,
-                sibling_ops=ops,
-                muutos_tree=muutos_tree,
                 master=master,
                 johto=johto,
                 source_model=source_model,
+            )
+            stripped_op = (
+                source_part_rewrite
+                if source_part_rewrite is not None
+                else _strip_impossible_chapter_scope_for_bare_body_section_op(
+                    op=scoped_op,
+                    sibling_ops=ops,
+                    muutos_tree=muutos_tree,
+                    master=master,
+                    johto=johto,
+                    source_model=source_model,
+                )
             )
             if stripped_op is not None:
                 scoped_op = stripped_op
@@ -5821,6 +6025,17 @@ def _enrich_ops_from_amendment_tree(
                         source_model=source_model,
                     )
                     inferred_rule_id = "fi_letter_suffix_insert_scope_from_stem_host"
+                if inferred_chapter is None:
+                    stem_scope = _infer_letter_suffix_descendant_scope_from_stem_host(
+                        op=scoped_op,
+                        master=master,
+                        source_model=source_model,
+                    )
+                    if stem_scope is not None:
+                        inferred_part, inferred_chapter = stem_scope
+                        inferred_rule_id = (
+                            FI_LETTER_SUFFIX_DESCENDANT_SCOPE_FROM_STEM_RULE_ID
+                        )
                 if inferred_chapter is None and not _is_whole_section_insert(scoped_op):
                     inferred_chapter = _infer_unique_live_section_chapter_scope(
                         op=scoped_op,
@@ -5912,11 +6127,22 @@ def _enrich_ops_from_amendment_tree(
                     inferred_rule_id = "fi_flat_body_insert_scope_from_base_family_continuation"
             if inferred_chapter is not None:
                 body_scoped = True
+                inferred_scope_tag = (
+                    _LETTER_SUFFIX_STEM_SCOPE_TAG
+                    if inferred_rule_id == FI_LETTER_SUFFIX_DESCENDANT_SCOPE_FROM_STEM_RULE_ID
+                    else "chapter_scope_carry_forward"
+                )
                 scoped_op = _add_inferred_section_chapter_scope(
                     scoped_op,
                     part=inferred_part,
                     chapter=inferred_chapter,
                     rule_id=inferred_rule_id,
+                    scope_tag=inferred_scope_tag,
+                    scope_source=(
+                        ScopeResolutionSource.LIVE_STEM_HOST
+                        if inferred_scope_tag == _LETTER_SUFFIX_STEM_SCOPE_TAG
+                        else ScopeResolutionSource.CARRY_FORWARD
+                    ),
                 )
             elif scope_witness is not None and scope_witness.source in {
                 ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
