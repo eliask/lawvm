@@ -1,0 +1,120 @@
+{
+  "schema_id": "lawvm.fi.semantic_mutation_matrix",
+  "schema_version": 1,
+  "kernel_family": "fi_he_reference_lowering",
+  "production_owner": "src/lawvm/finland/he_independent_lowering.py",
+  "authority": "observation_only",
+  "unique_kill_status": "measured",
+  "rows": [
+    {
+      "mutant_id": "fi_he_action_family_conversion",
+      "meaning": "convert an INSERT or REPLACE action into the other action family",
+      "scope": "independent_promotion",
+      "witness_test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes",
+      "classification": "killed",
+      "kill_signal": "typed independent_apply_disagreement residual",
+      "production_entrypoint": "independent_promotion",
+      "independence": "genuinely_independent source/reference operation comparison",
+      "blocking_reason": ""
+    },
+    {
+      "mutant_id": "fi_he_scope_widening",
+      "meaning": "treat a chapter-heading target as authority for its descendant sections",
+      "scope": "independent_lowering",
+      "witness_test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants",
+      "classification": "killed",
+      "kill_signal": "unclaimed_section and unsupported_target_granularity residuals",
+      "production_entrypoint": "lower_xml_reference_for_proposals",
+      "independence": "synthetic typed lowering witness; no oracle text is used",
+      "blocking_reason": ""
+    },
+    {
+      "mutant_id": "fi_he_sibling_drop",
+      "meaning": "drop a sibling provision while lowering a sparse or partial payload",
+      "scope": "apply",
+      "witness_test_id": "tests/test_fi_apply.py::test_apply_whole_section_replace_preserves_unstated_live_subsection_tail",
+      "classification": "killed",
+      "kill_signal": "preserved live subsection tail disappears under the exact apply mutant",
+      "production_entrypoint": "apply_structure_ops._apply_whole_section_op",
+      "independence": "synthetic production-path apply witness with typed fragmentary payload completeness",
+      "blocking_reason": ""
+    },
+    {
+      "mutant_id": "fi_he_precedence_reversal",
+      "meaning": "reverse same-moment precedence instead of retaining an ambiguity or typed resolution",
+      "scope": "same_moment_ordering",
+      "witness_test_id": "tests/test_fi_precedence_mutation_witness.py::test_same_moment_source_sequence_selects_latest_version",
+      "classification": "killed",
+      "kill_signal": "earliest same-source sequence is selected by the exact precedence mutant",
+      "production_entrypoint": "timeline_selection._latest_candidates",
+      "independence": "synthetic typed PIT-selection witness with same-moment source-local sequence",
+      "blocking_reason": ""
+    },
+    {
+      "mutant_id": "fi_he_ambiguity_acceptance",
+      "meaning": "promote an ambiguous section claimed by incompatible action spans",
+      "scope": "independent_promotion",
+      "witness_test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted",
+      "classification": "killed",
+      "kill_signal": "typed independent_path_unavailable residual",
+      "production_entrypoint": "independent_promotion",
+      "independence": "genuinely_independent source/reference operation comparison",
+      "blocking_reason": ""
+    },
+    {
+      "mutant_id": "fi_he_residual_discard",
+      "meaning": "discard an unrepresentable structural target instead of retaining a typed residual",
+      "scope": "independent_lowering",
+      "witness_test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness",
+      "classification": "killed",
+      "kill_signal": "unsupported_target_granularity residual",
+      "production_entrypoint": "lower_xml_reference_for_proposals",
+      "independence": "synthetic typed lowering witness; no oracle text is used",
+      "blocking_reason": ""
+    },
+    {
+      "mutant_id": "fi_he_unwitnessed_recovery_authorization",
+      "meaning": "let a candidate lowering result enter independent proof promotion without the independent witness",
+      "scope": "independent_promotion",
+      "witness_test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion",
+      "classification": "killed",
+      "kill_signal": "typed independent_path_unavailable disposition",
+      "production_entrypoint": "independent_promotion",
+      "independence": "genuinely_independent promotion gate rejects candidate-only input",
+      "blocking_reason": ""
+    },
+    {
+      "mutant_id": "fi_he_temporal_shift",
+      "meaning": "treat an unresolved commencement placeholder as a settled wrapper boundary",
+      "scope": "independent_lowering",
+      "witness_test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary",
+      "classification": "killed",
+      "kill_signal": "typed ambiguous_wrapper_boundary residual",
+      "production_entrypoint": "lower_xml_reference_for_proposals",
+      "independence": "synthetic typed lowering witness; unresolved temporal text remains residual",
+      "blocking_reason": ""
+    },
+    {
+      "mutant_id": "fi_he_fallback_target_selection",
+      "meaning": "fall back from an explicit chapter mismatch to a unique live label",
+      "scope": "independent_lowering",
+      "witness_test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label",
+      "classification": "killed",
+      "kill_signal": "typed span_target_unresolved residual with no operation",
+      "production_entrypoint": "lower_xml_reference_for_proposals",
+      "independence": "synthetic chapter-scoped typed target witness",
+      "blocking_reason": ""
+    },
+    {
+      "mutant_id": "fi_he_missing_receipt_or_coverage",
+      "meaning": "emit a successful lowering result without the downstream receipt or coverage account",
+      "scope": "apply_and_coverage",
+      "witness_test_id": "tests/test_fi_receipt_coverage_mutation_witness.py::test_staged_apply_receipt_and_coverage_are_both_total",
+      "classification": "killed",
+      "kill_signal": "receipt omission raises WriteReceiptTotalityError and coverage omission breaks the staged path partition",
+      "production_entrypoint": "apply_resolved_op.apply_resolved_op_staged",
+      "independence": "synthetic production-path staged apply witness with typed receipt, audit, and coverage carriers",
+      "blocking_reason": ""
+    }
+  ]
+}

@@ -17,7 +17,7 @@ from lawvm.core.source_document import (
     ExtractionAssertion,
     SourceAnchor,
 )
-from lawvm.finland.llm_backends.llm_adjudicator import (
+from lawvm.ingest.llm_backends.llm_adjudicator import (
     AdjudicationTruncated,
     LlmWorkflowAdjudicator,
 )

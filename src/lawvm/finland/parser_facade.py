@@ -240,7 +240,9 @@ def run_curated_shadow_gate() -> dict[str, int]:
         except grammar_parser.OutOfScope:
             buckets["declined"] += 1
             continue
-        except Exception:
+        # lawvm-failloud: shadow-gate parser crashes are retained as the typed
+        # ``delta`` bucket; this observation lane has no replay authority.
+        except Exception:  # lawvm-failloud: typed shadow delta bucket
             buckets["delta"] += 1
             continue
         report = ParserFacade.shadow_diff(text)

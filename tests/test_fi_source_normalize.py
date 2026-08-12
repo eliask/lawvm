@@ -28,6 +28,7 @@ from lawvm.core.semantic_types import (
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
 from lawvm.finland.helpers import _fi_label_postprocessor, _norm_num_token
 from lawvm.finland.source_normalize import (
+    SourceNormalizationProfile,
     normalize_source_ir,
     source_normalization_fact_finding_kind,
 )
@@ -337,6 +338,61 @@ class TestTagReclassify:
         assert len(split_facts) == 1
         assert split_facts[0].basis_value == SourceNormalizationBasis.PROFILE_INVALID.value
         assert "peer momentti subsections" in split_facts[0].explanation
+
+    def test_splits_swedish_previous_moment_tail_cue(self) -> None:
+        """Paired Swedish bodies use the shared ``1 mom.`` coordinate cue."""
+        section = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="15",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.INTRO,
+                            text="Anmälan ska innehålla följande uppgifter:",
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="1",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="1)"),
+                                IRNode(kind=IRNodeKind.CONTENT, text="projektet."),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="2",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="2)"),
+                                IRNode(kind=IRNodeKind.CONTENT, text="genomförandet."),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.CONTENT,
+                            text="En anmälan enligt 1 mom. ska göras skriftligt.",
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.CONTENT,
+                            text="Närmare bestämmelser får utfärdas genom förordning.",
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        normalized, facts = normalize_source_ir(section, "2017/611")
+
+        subsections = [
+            child for child in normalized.children if child.kind == IRNodeKind.SUBSECTION
+        ]
+        assert [subsection.label for subsection in subsections] == ["1", "2", "3"]
+        assert "En anmälan enligt 1 mom." in irnode_to_text(subsections[1])
+        assert "Närmare bestämmelser" in irnode_to_text(subsections[2])
+        assert any(
+            fact.kind_value == BASE_INTRO_LIST_TAIL_MOMENT_SPLIT for fact in facts
+        )
 
     def test_keeps_single_generic_first_moment_tail_inside_intro_list(self) -> None:
         """A lone generic first-moment tail remains ordinary wrap-up prose."""
@@ -2506,6 +2562,67 @@ class TestIntroListRestartSplit:
 
         subsections = [c for c in normalized.children if c.kind == IRNodeKind.SUBSECTION]
         assert [subsection.label for subsection in subsections] == ["2", "3", "4"]
+        assert any(f.kind_value == BASE_INTRO_LIST_RESTART_SPLIT for f in facts)
+
+    def test_splits_unpunctuated_parallel_list_lead_and_retains_item_one(self) -> None:
+        """A parallel payload may omit ':' without losing the explicit first item."""
+        section = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.INTRO, text="The first moment ends here."),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="1",
+                            attrs={"lawvm_source_positional_label": "1"},
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.CONTENT,
+                                    text="The following information may also be entered",
+                                ),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="1",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="1)"),
+                                IRNode(kind=IRNodeKind.CONTENT, text="the first item;"),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="2",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="2)"),
+                                IRNode(kind=IRNodeKind.CONTENT, text="the second item."),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        normalized, facts = normalize_source_ir(
+            section,
+            "2025/572-fixture",
+            profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+        )
+
+        subsections = [child for child in normalized.children if child.kind == IRNodeKind.SUBSECTION]
+        assert [subsection.label for subsection in subsections] == ["1", "2"]
+        assert "The first moment ends here." in irnode_to_text(subsections[0])
+        second = subsections[1]
+        assert second.children[0] == IRNode(
+            kind=IRNodeKind.INTRO,
+            text="The following information may also be entered",
+        )
+        assert [child.label for child in second.children[1:]] == ["1", "2"]
+        assert "the first item" in irnode_to_text(second)
         assert any(f.kind_value == BASE_INTRO_LIST_RESTART_SPLIT for f in facts)
 
     def test_no_anomaly_for_single_child(self) -> None:

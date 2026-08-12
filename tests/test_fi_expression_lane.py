@@ -11,7 +11,7 @@ from lxml import etree
 import pytest
 
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.observation_registry import get_finding_spec
@@ -24,8 +24,11 @@ from lawvm.finland.expression_lane import (
     require_expression_source_reader,
 )
 from lawvm.finland.johtolause.api import parse_clause
+from lawvm.finland.johtolause_supplements import (
+    supplemented_fi_effect_target_evidence,
+)
 from lawvm.finland.metadata import get_johtolause
-from lawvm.finland.language import FinlandExpressionLanguage
+from lawvm.finland.language import FinlandExpressionLanguage, finland_sid_to_work_ref
 from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
     PayloadRealizationRelation,
@@ -36,7 +39,12 @@ from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.body_coverage import BodyCoveragePayloadRef
 from lawvm.finland.source_coordinate_lexer import lex_finlex_source_coordinates
+from lawvm.finland.source_normalize import (
+    SourceNormalizationProfile,
+    normalize_source_ir,
+)
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.structural_source import (
     normalize_finlex_part_cross_heading_text,
@@ -112,6 +120,164 @@ def test_paired_base_context_keeps_metadata_and_body_sources_separate() -> None:
     assert ctx.issue_date == "2015-02-03"
     assert "svensk text" in irnode_to_text(ctx.base_ir)
     assert "finsk text" not in irnode_to_text(ctx.base_ir)
+
+
+def test_expression_payload_profile_preserves_unowned_paragraph_peers() -> None:
+    """A paired body keeps source peers instead of applying FI-only repairs.
+
+    The source has two unnumbered paragraphs before an explicit numbered item
+    and one unnumbered paragraph after it.  Native-FI normalization historically
+    assigns positional labels, absorbs the tail, and prunes the resulting
+    normalized duplicate.  The expression-payload profile keeps every source
+    unit, leaves positional coordinates unresolved, and still preserves the
+    explicit item coordinate used by FI operations.
+    """
+
+    fi = b"""
+    <akomaNtoso><act><meta><docNumber>359/2015</docNumber>
+      <docTitle>FI title</docTitle></meta><body>
+      <section><num>1</num></section>
+    </body></act></akomaNtoso>
+    """
+    sv = b"""
+    <akomaNtoso><act><body><section><num>1</num><subsection><num>1</num>
+      <paragraph><content><p>source peer one</p></content></paragraph>
+      <paragraph><content><p>source peer two</p></content></paragraph>
+      <paragraph><num>1.</num><content><p>explicit item.</p></content></paragraph>
+      <paragraph><content><p>source tail peer</p></content></paragraph>
+    </subsection></section></body></act></akomaNtoso>
+    """
+
+    ctx = StatuteContext.from_xml_with_body_source(
+        metadata_xml_bytes=fi,
+        body_xml_bytes=sv,
+        normalization_profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+    )
+    section = next(child for child in ctx.base_ir.children if child.label == "1")
+    paragraphs: list[IRNode] = []
+    pending = list(section.children)
+    while pending:
+        node = pending.pop()
+        if node.kind is IRNodeKind.PARAGRAPH:
+            paragraphs.append(node)
+        pending.extend(node.children)
+
+    # XML ingest may split a terminal peer into a following subsection before
+    # the normalization waist; the source text must still survive and the
+    # explicit item must remain bound.
+    assert len(paragraphs) >= 3
+    assert any(paragraph.label is None for paragraph in paragraphs)
+    assert any(paragraph.label == "1." for paragraph in paragraphs)
+    assert all(
+        paragraph.attrs.get("lawvm_source_positional_label")
+        for paragraph in paragraphs
+        if paragraph.label is None
+    )
+    text = irnode_to_text(section)
+    assert all(marker in text for marker in ("source peer one", "explicit item", "source tail peer"))
+    assert not any(
+        fact.kind_value in {"base_tail_prose_absorb", "base_duplicate_sibling_drop"}
+        for fact in ctx.source_normalization_facts
+    )
+    assert any(
+        fact.kind_value == "base_expression_payload_positional_label_unresolved"
+        for fact in ctx.source_normalization_facts
+    )
+
+
+def test_native_profile_retains_fi_tail_repair_contract() -> None:
+    """The explicit payload profile does not weaken the native-FI default."""
+
+    numbered = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1."),
+            IRNode(kind=IRNodeKind.CONTENT, text="explicit item."),
+        ),
+    )
+    tail = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        children=(IRNode(kind=IRNodeKind.CONTENT, text="native tail repair"),),
+    )
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SUBSECTION,
+                        label="1",
+                        children=(numbered, tail),
+                    ),
+                ),
+            ),
+        ),
+    )
+    _normalized, facts = normalize_source_ir(body, "359/2015-fixture")
+
+    assert any(
+        fact.kind_value == "base_tail_prose_absorb" for fact in facts
+    )
+
+
+def test_real_sv_expression_payload_keeps_1993_1709_long_list() -> None:
+    """The motivating SV base body is not collapsed by FI tail repair."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            pair = lane.source_pair(store, "1993/1709")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1993/1709 pair")
+
+        payload_tree = lane.normalized_payload_tree(pair.payload_bytes)
+        ctx = StatuteContext.from_xml_with_body_source(
+            metadata_xml_bytes=pair.operation_bytes,
+            body_xml_bytes=etree.tostring(payload_tree, encoding="utf-8"),
+            normalization_profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+        )
+
+        sections: list[IRNode] = []
+        pending = list(ctx.base_ir.children)
+        while pending:
+            node = pending.pop()
+            if node.kind is IRNodeKind.SECTION:
+                sections.append(node)
+            pending.extend(node.children)
+        section = next(node for node in sections if node.label == "1")
+        subsection = next(
+            child
+            for child in section.children
+            if child.kind is IRNodeKind.SUBSECTION
+        )
+        paragraphs = [
+            child
+            for child in subsection.children
+            if child.kind is IRNodeKind.PARAGRAPH
+        ]
+
+        assert len(paragraphs) >= 280
+        text = irnode_to_text(subsection)
+        assert "Acetylalfametylfentanyl" in text
+        assert "beredningar som innehåller" in text
+        assert not any(
+            fact.kind_value in {"base_tail_prose_absorb", "base_duplicate_sibling_drop"}
+            for fact in ctx.source_normalization_facts
+        )
+        assert any(
+            fact.kind_value == "base_expression_payload_positional_label_unresolved"
+            for fact in ctx.source_normalization_facts
+        )
+    finally:
+        store.close()
 
 
 def test_expression_lane_pair_seam_is_payload_language_explicit() -> None:
@@ -196,6 +362,48 @@ def test_payload_binding_uses_open_payload_language_for_exact_inventory_identity
     assert binding.payload_expression_ref.expression.language.value == "en"
     assert "payload_language_reference_parser_unavailable" in binding.proof_refs
     assert binding.replay_authorized is False
+
+
+def test_coverage_payload_lookup_emits_exact_binding_for_recovery() -> None:
+    """A body-driven recovery payload keeps its typed source receipt."""
+
+    fi = """
+    <akomaNtoso><act><preamble><p>lisätään 1 § seuraavasti:</p></preamble>
+      <body><section><num>1 §</num><content><p>finsk</p></content></section></body>
+    </act></akomaNtoso>
+    """.encode()
+    sv = """
+    <akomaNtoso><act><preamble><formula name="enactingClause">
+      <p>en ny 1 § fogas till lagen (1/2000):</p>
+    </formula></preamble>
+      <body><section><num>1 §</num><content><p>svensk payload</p></content></section></body>
+    </act></akomaNtoso>
+    """.encode()
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2002/1300",
+        source_bytes=fi,
+        payload_tree=etree.fromstring(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    source_ref = next(
+        unit.payload_ref
+        for unit in model.body_coverage_units()
+        if unit.kind == "section"
+    )
+    assert isinstance(source_ref, BodyCoveragePayloadRef)
+
+    lookup = model.lookup_payload_ir_for_coverage_ref(source_ref)
+
+    assert lookup.lookup_status == "unique"
+    assert lookup.payload_ir is not None
+    assert lookup.payload_binding is not None
+    assert lookup.payload_binding.binding_status is PayloadRealizationBindingStatus.PROVED
+    assert lookup.payload_binding.relation is PayloadRealizationRelation.IDENTICAL_ADDRESS
+    assert str(lookup.payload_binding.legal_target) == "section:1"
+    assert "coverage_payload_ref_unique" in lookup.payload_binding.proof_refs
+    assert lookup.payload_binding.payload_subtree_digest is not None
 
 
 def test_swedish_source_reference_parser_expands_ranges_and_coordinate_lists() -> None:
@@ -376,6 +584,65 @@ def test_partial_sv_johtolause_uses_exact_fi_target_body_inventory() -> None:
         and "sv_payload_inventory_exact_target" in projected.proof_refs
         for projected in projected_bindings
     )
+
+
+def test_fi_supplement_target_evidence_binds_mixed_sv_payload_targets() -> None:
+    """Mixed FI target residue is reused for the paired Swedish body seam."""
+
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    fi = """
+    <akomaNtoso><act><preamble><formula><p>
+      muutetaan 2 §:n 2 momentin 6 kohta ja 15 ja 16 § sekä lisätään
+      2 §:n 2 momenttiin uusi 7 kohta, jolloin nykyinen 7 kohta siirtyy
+      8 kohdaksi, asetukseen uusi 16 a ja 16 b § sekä 19 §:ään uusi
+      3 momentti, jolloin nykyinen 3 momentti siirtyy 4 momentiksi,
+      seuraavasti:
+    </p></formula></preamble><body>
+      <section><num>15 §</num><content><p>finsk femton</p></content></section>
+      <section><num>16 §</num><content><p>finsk sexton</p></content></section>
+      <section><num>19 §</num><subsection><num>3 mom.</num>
+        <content><p>finsk nitton</p></content></subsection></section>
+    </body></act></akomaNtoso>
+    """.encode("utf-8")
+    sv = """
+    <akomaNtoso><act><preamble><formula name="enactingClause"><p>
+      ändras 15, 16 och 19 §§ som följer:
+    </p></formula></preamble><body>
+      <section><num>15 §</num><content><p>svensk femton</p></content></section>
+      <section><num>16 §</num><content><p>svensk sexton</p></content></section>
+      <section><num>19 §</num><subsection><num>3 mom.</num>
+        <content><p>svensk nitton</p></content></subsection></section>
+    </body></act></akomaNtoso>
+    """.encode("utf-8")
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="1980/375",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+
+    targets = {str(target) for target in model.fi_effect_target_addresses()}
+    assert "section:19/subsection:3" in targets
+    assert "section:16" in targets
+
+    bindings = {
+        str(binding.legal_target): binding
+        for binding in model.payload_realization_bindings()
+    }
+    assert bindings["section:19"].binding_status is PayloadRealizationBindingStatus.PROVED
+    assert bindings["section:16"].binding_status is PayloadRealizationBindingStatus.PROVED
+    assert "fi.mixed_explicit_target_supplement.v1" in bindings["section:19"].proof_refs
+
+
+def test_fi_supplement_target_evidence_does_not_promote_non_insert_moment_text() -> None:
+    """A nearby ``19 §:ssä`` phrase is not an inserted-moment target."""
+
+    evidence = supplemented_fi_effect_target_evidence(
+        "muutetaan 19 §:ssä oleva 3 momentti seuraavasti:"
+    )
+    assert all(str(item.address) != "section:19/subsection:3" for item in evidence)
 
 
 def test_chapter_scoped_payload_reconciles_unscoped_fi_clause_leaf() -> None:
@@ -1087,6 +1354,42 @@ def test_real_1992_163_chapter_binding_is_proved_from_exact_sv_body() -> None:
     assert "fi.payload_binding.container_context.v1" in binding.proof_refs
 
 
+def test_real_1980_375_mixed_targets_bind_exact_sv_payload_units() -> None:
+    """Real FI/SV witness for the mixed explicit-target source seam."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            pair = lane.source_pair(store, "1980/375")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1980/375 expression pair")
+
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="1980/375",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        targets = {str(target) for target in model.fi_effect_target_addresses()}
+        assert "section:19/subsection:3" in targets
+        bindings = {
+            str(binding.legal_target): binding
+            for binding in model.payload_realization_bindings()
+        }
+        for target in ("section:16", "section:19"):
+            assert bindings[target].binding_status is PayloadRealizationBindingStatus.PROVED
+            assert bindings[target].payload_source_unit_id == target
+    finally:
+        store.close()
+
+
 def test_source_model_pairs_translated_table_rows_by_unique_shared_tail() -> None:
     """A translated row name is admitted only from paired structural evidence."""
     lane = FinlandExpressionLane.fi_johtolause_sv_body()
@@ -1238,6 +1541,240 @@ def test_real_fi_sv_replay_exports_complete_section_before_heading_noop() -> Non
         assert section.children[1].text == (
             "Rätt till partiell förtida ålderspension"
         )
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_replay_materializes_expression_child_rows() -> None:
+    """A paired SV body must survive exact child timeline export.
+
+    2025/572 changes several child units of chapters 3 and 18 in the
+    2011/587 parent.  The payload parser keeps a source-order label on some
+    unnumbered Swedish paragraphs as witness-only metadata.  That witness
+    must not make the exact child rows look semantically unproved: otherwise
+    the replay fold contains the new body while PIT materialization silently
+    falls back to the old base child.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "2011/587")
+            lane.source_pair(store, "2025/572")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2011/587 expression pair")
+
+        pathologies = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2011/587",
+                mode="official_consolidation",
+                as_of="2026-01-01",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=pathologies),
+        )
+
+        section_3_2 = result.materialized_state.find_section("2", "3")
+        section_3_3 = result.materialized_state.find_section("3", "3")
+        assert section_3_2 is not None
+        assert section_3_3 is not None
+        assert "Tillstånds- och tillsynsverket" in irnode_to_text(section_3_2)
+        assert "Tillstånds- och tillsynsverket" in irnode_to_text(section_3_3)
+
+        timelines = result.timelines
+        assert timelines is not None
+        for path in (
+            (("chapter", "3"), ("section", "2"), ("subsection", "1")),
+            (("chapter", "3"), ("section", "3"), ("subsection", "1")),
+            (("chapter", "18"), ("section", "1"), ("subsection", "1")),
+        ):
+            timeline = timelines.get(LegalAddress(path=path))
+            assert timeline is not None
+            assert any(
+                version.effective == "2026-01-01"
+                and version.source is not None
+                and version.source.statute_id == "2025/572"
+                and version.content is not None
+                for version in timeline.versions
+            )
+
+        assert not any(
+            pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and pathology.source_statute == "2025/572"
+            and pathology.target_label.startswith("chapter:3/")
+            for pathology in pathologies
+        )
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_payload_free_chapter_replace_recovers_exact_children() -> None:
+    """A payload-free FI chapter shell must not suppress Swedish child recovery.
+
+    The FI johtolause for 2007/1417 names chapters 16 and 17 as whole-chapter
+    replacements, but the canonical chapter operations carry no payload.  The
+    paired Swedish source still owns exact section bodies; same-label section
+    operations in other chapters must not make those children PEG-owned.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "2001/1488")
+            lane.source_pair(store, "2007/1417")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 2001/1488 FI/SV pair")
+
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2001/1488",
+                mode="official_consolidation",
+                as_of="2026-08-12",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(),
+        )
+
+        source_bytes = store.read_source_expression(
+            LegalExpressionRef(
+                work=finland_sid_to_work_ref("2007/1417"),
+                language=LanguageTag(value="sv"),
+            )
+        )
+        assert source_bytes is not None
+        source_model = AmendmentSourceModel.from_tree(
+            etree.fromstring(source_bytes),
+            source_ref="2007/1417",
+        )
+        for chapter in ("16", "17"):
+            for section in ("1", "2", "3", "5", "6", "15"):
+                source_payload = source_model.lookup_payload_ir(
+                    "section",
+                    section,
+                    target_chapter=chapter,
+                ).payload_ir
+                live_section = result.materialized_state.find_section(section, chapter)
+                assert source_payload is not None
+                assert live_section is not None
+                assert irnode_to_text(live_section) == irnode_to_text(source_payload)
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_replay_exports_fragmentary_section_shells() -> None:
+    """FI 2023/216 shell writes remain export-authorized with an SV body.
+
+    The section root is intentionally fragmentary: the FI operation payload
+    owns the changed leading subsection and the apply fold preserves an
+    unstated live tail.  The exporter must retain that typed proof and account
+    the paired heading member instead of dropping the section from the FI
+    timeline.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            lane.source_pair(store, "2023/216")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2023/216 pair")
+
+        pathologies = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2004/301",
+                mode="legal_pit",
+                stop_before="2026/480",
+                as_of="2026-02-01",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=pathologies),
+        )
+        timelines = result.timelines
+        assert timelines is not None
+        for section_label in ("70", "71", "76", "79"):
+            address = LegalAddress(
+                path=(("chapter", "5"), ("section", section_label))
+            )
+            timeline = timelines.get(address)
+            assert timeline is not None
+            versions = [
+                version
+                for version in timeline.versions
+                if version.effective == "2023-02-23"
+                and version.source is not None
+                and version.source.statute_id == "2023/216"
+            ]
+            assert len(versions) == 1
+            assert versions[0].content is not None
+
+        section_76 = timelines[
+            LegalAddress(path=(("chapter", "5"), ("section", "76")))
+        ]
+        version_76 = next(
+            version
+            for version in section_76.versions
+            if version.effective == "2023-02-23"
+            and version.source is not None
+            and version.source.statute_id == "2023/216"
+        )
+        assert version_76.content is not None
+        assert "arbetsgivaren är ekonomiskt solvent" in irnode_to_text(
+            version_76.content
+        )
+        assert not [
+            pathology
+            for pathology in pathologies
+            if pathology.source_statute == "2023/216"
+            and pathology.detail.get("reason_code")
+            in {
+                "landed_exact_payload_not_canonical_source",
+                "landed_exact_member_write_proof_missing",
+            }
+            and pathology.target_label in {
+                "chapter:5/section:70",
+                "chapter:5/section:71",
+                "chapter:5/section:76",
+                "chapter:5/section:79",
+            }
+        ]
     finally:
         store.close()
 

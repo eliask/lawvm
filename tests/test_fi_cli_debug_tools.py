@@ -5,7 +5,7 @@ from functools import lru_cache
 from types import SimpleNamespace
 import json
 import sys
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -1056,6 +1056,78 @@ def test_replay_plan_main_renders_lineage_and_context(monkeypatch, capsys) -> No
     assert "Chain length   : 2" in out
     assert "1996/10" in out
     assert "1997/20" in out
+
+
+def test_replay_plan_build_forwards_source_correction_gate(monkeypatch) -> None:
+    """The debug replay-plan seam must preserve the pipeline's correction gate.
+
+    ``prepare_replay_plan`` calls injected resolvers with the same typed
+    ``apply_source_corrections`` control as the production entrypoint.  The
+    inspection tool is a production caller too; omitting that keyword makes
+    every replay-plan inspection crash before it can emit evidence.
+    """
+
+    class _Inspection:
+        locator = "finlex://test"
+        cutoff_date = None
+        oracle_version_amendment_id = None
+        selector_mode = "test"
+
+    captured: dict[str, Any] = {}
+
+    def fake_prepare(_statute_id, **kwargs):
+        resolver = kwargs["resolve_applicable_amendment_records"]
+        records = resolver(
+            "2000/1",
+            "official_consolidation",
+            corpus="corpus",
+            residuals_out=[],
+            apply_source_corrections=False,
+        )
+        captured["records"] = records
+        return SimpleNamespace(
+            amendment_ids=(),
+            amendment_records=(),
+            cutoff_date=None,
+            oracle_version_amendment_id=None,
+            oracle_suspect=None,
+        )
+
+    def fake_resolve(
+        statute_id,
+        mode,
+        *,
+        corpus,
+        selector,
+        residuals_out,
+        apply_source_corrections,
+    ):
+        captured["resolver_args"] = (
+            statute_id,
+            mode,
+            corpus,
+            selector,
+            residuals_out,
+            apply_source_corrections,
+        )
+        return ([{"statute_id": "2000/1"}], None, None)
+
+    monkeypatch.setattr(replay_plan, "_selector_from_args", lambda _args: "selector")
+    monkeypatch.setattr(replay_plan, "get_corpus", lambda: "corpus")
+    monkeypatch.setattr(
+        replay_plan,
+        "get_consolidated_oracle_inspection",
+        lambda *_args, **_kwargs: _Inspection(),
+    )
+    monkeypatch.setattr(replay_plan, "prepare_replay_plan", fake_prepare)
+    monkeypatch.setattr(replay_plan, "_resolve_applicable_amendment_records", fake_resolve)
+    monkeypatch.setattr(replay_plan, "get_consolidated_oracle_suspect", lambda *_args, **_kwargs: None)
+
+    replay_plan.build_replay_plan_inspection(Namespace(statute_id="2000/1"))
+
+    assert captured["records"] == ([{"statute_id": "2000/1"}], None, None)
+    resolver_args = cast(tuple[object, ...], captured["resolver_args"])
+    assert resolver_args[-1] is False
 
 
 def test_classify_main_prints_counts(capsys, monkeypatch) -> None:

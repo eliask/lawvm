@@ -1,0 +1,166 @@
+{
+  "schema_id": "lawvm.test_epistemic_manifest",
+  "schema_version": 1,
+  "entries": [
+    {
+      "test_id": "tests/test_fi_target_scope.py::test_scope_resolution_witness_from_tags_classifies_explicit_chunk",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "hand-built typed scope tags exercise the resolver's explicit-chunk witness",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "explicit source chunk tags remain explicit scope and are not replaced by live-unique fallback",
+      "independence": "does not compare against an oracle or another implementation",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_normalize.py::test_expand_numeric_section_list_range",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic numeric range is checked against its directly stated expansion",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a closed numeric section range expands inclusively and deterministically",
+      "independence": "no parser, oracle, or replay output is used as the expected value",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_payload_normalize.py::test_elaborate_payload_against_live_observes_item_like_target_rewrite",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic payload/live tree pair checks the elaboration observation",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "item-like payload normalization records the typed rewrite without silently widening the target",
+      "independence": "expected observation is stated from the typed contract, not a second implementation",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_lower_surface.py::TestUnsupportedNodeResiduals::test_meta_clause_emits_residual",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic unsupported surface node exercises typed residual emission",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "an unlowerable meta clause emits a residual and no guessed operation",
+      "independence": "asserts the residual contract directly and does not use a rendered oracle",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_apply_properties.py::test_omission_markers_do_not_authorize_undeclared_deletion",
+      "phase": "apply",
+      "categories": ["metamorphic_state_machine_bounded_exhaustive"],
+      "basis": "Hypothesis-generated sparse subsection cases check preservation under omission markers",
+      "source_or_reviewer": "property generator and invariant witness inspected by complexity-reduction/test-evidence",
+      "proposition": "omission markers preserve every untouched master paragraph and never authorize undeclared deletion",
+      "independence": "bounded generated cases are checked against structural invariants, not a rival apply implementation",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_timeline.py::test_timeline_main_replays_quietly",
+      "phase": "timeline",
+      "categories": ["behavioral_capture"],
+      "basis": "captured CLI behavior pins quiet replay routing and output streams",
+      "source_or_reviewer": "behavioral contract inspected by complexity-reduction/test-evidence",
+      "proposition": "the timeline command routes a quiet replay and keeps progress on stderr while rendering the statute summary",
+      "independence": "this is a compatibility capture, not an independent semantic proof",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_temporal.py::TestFinlandCommencementLowering::test_fixed_date_commencement",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic commencement intent is lowered to an explicitly expected fixed-date rule",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "a dated commencement lowers to fixed_date with the ISO date and source witness preserved",
+      "independence": "expected fields follow the typed commencement contract and do not come from an oracle",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestJohtolauseCitedTargetIds::test_nojalla_authority_prefix_does_not_hide_later_target_citation",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish preamble contains an authority citation followed by the operative target citation",
+      "source_or_reviewer": "synthetic fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "authority-prefix citations remain distinct from the later target statute",
+      "independence": "expected target identity is stated from the fixture's legal roles, not a second recognizer",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_source_pathology_observations.py::test_2013_331_base_observations_in_findings",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "pinned 2013/331 corpus replay checks source observations on the real production path",
+      "source_or_reviewer": "Finlex corpus witness inspected by complexity-reduction/test-evidence",
+      "proposition": "base source-pathology observations survive replay into ReplayResult.findings",
+      "independence": "historical source witness; not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_fire_drill_bound_target_path_threaded_and_canonical_under_kind_alias",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "known kind-alias divergence is driven through the full write-receipt production lane",
+      "source_or_reviewer": "guard-liveness witness inspected by complexity-reduction/test-evidence",
+      "proposition": "the production receipt seam canonicalizes the bound and landed target paths and retains the receipt",
+      "independence": "liveness evidence only; it does not claim independent legal interpretation",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_he_equivalence_masking.py::test_every_mutant_is_caught_by_a_typed_signal",
+      "phase": "lowering",
+      "categories": ["behavioral_capture"],
+      "basis": "pinned nearest-wrong HE material mutants are compared through the equivalence harness",
+      "source_or_reviewer": "mutation/equivalence account inspected by complexity-reduction/test-evidence",
+      "proposition": "each material mutant is caught by a typed divergence rather than silently deferred",
+      "independence": "not independent: both witnesses use the shared parser; this row measures common-mode masking only",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_matching_replace_promotes_to_independent_reference_exact",
+      "phase": "lowering",
+      "categories": ["independent_differential"],
+      "basis": "synthetic operation tuple is compared against the independently lowered AKN reference",
+      "source_or_reviewer": "independent-lowering fixture inspected by complexity-reduction/test-evidence",
+      "proposition": "matching source and independent reference operations promote only under the named operation-equality equivalence",
+      "independence": "genuinely independent: source and AKN reference lowering use distinct components and the test rejects shared-parser equivalence IDs",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_apply_whole_section_op_clean_replace_stays_quiet",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic complete section payload is applied through the typed structural replacement witness",
+      "source_or_reviewer": "F1 whole-section account inspected by complexity-reduction/test-evidence",
+      "proposition": "a complete section replacement changes only the addressed section and emits no partial-payload finding",
+      "independence": "expected result is stated from the typed exact-coverage and mutation-boundary contract; this direct helper test is not a full parser-path liveness claim",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_apply_whole_section_op_witnesses_suspicious_partial_replace_decline",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic subset payload exercises the typed partial-whole-section rejection witness",
+      "source_or_reviewer": "F1 whole-section account inspected by complexity-reduction/test-evidence",
+      "proposition": "a suspicious partial section replacement is declined and retained as PARTIAL_WHOLE_SECTION_PAYLOAD evidence",
+      "independence": "expected decline and diagnostic are derived from the source-pathology contract, not an oracle or rival applier",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_typed_whole_section_replace_uses_same_wave_migration_destination",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic migration ledger and section replacement prove the destination-boundary guard",
+      "source_or_reviewer": "F1 whole-section account inspected by complexity-reduction/test-evidence",
+      "proposition": "a same-wave migrated section is replaced at its typed destination without bootstrapping a duplicate",
+      "independence": "the witness asserts migration and observed-write invariants directly; it is a boundary case, not an independent implementation comparison",
+      "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_compile.py::test_replay_xml_1984_603_applies_2007_473_whole_section_replace_before_2015_update",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "pinned FI replay drives the 2007/473 whole-section replacement through acquisition, lowering, apply, and PIT materialization",
+      "source_or_reviewer": "Finlex corpus witness inspected by complexity-reduction/test-evidence",
+      "proposition": "the 2007/473 replacement owns section 16 before the later 2015 update and leaves the source-faithful final text",
+      "independence": "historical source witness and production-path liveness; it is not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-11"
+    }
+  ]
+}

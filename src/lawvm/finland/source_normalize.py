@@ -103,6 +103,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import List, Optional, Tuple
 
 from lawvm.core.ir import IRNode
@@ -147,6 +148,7 @@ from lawvm.finland.source_normalization_kinds import (
     BASE_SECTION_ITEM_SUBSECTION_FOLD,
     BASE_TABLE_NOTE_SUBSECTION_FOLD,
     BASE_TAIL_PROSE_ABSORB,
+    BASE_EXPRESSION_PAYLOAD_POSITIONAL_LABEL_UNRESOLVED,
     BASE_PENAL_SENTENCING_WRAPUP_FOLD,
     BASE_TABLE_CONTINUATION_SUBSECTION_MERGE,
     BASE_TABLE_CONTINUATION_HEADER_REPAIR,
@@ -910,9 +912,27 @@ def _promote_dotted_paragraph_subsections(
     return rewritten if changed else children
 
 
+_PREVIOUS_MOMENT_REFERENCE_MARKERS = ("1 mom", "1 moment")
+
+
 def _first_tail_has_peer_moment_signal(node: IRNode) -> bool:
-    text = irnode_to_text(node).strip().lower()
-    return text.startswith("edellä 1 momentissa tarkoitet") or text.startswith("jos ")
+    """Recognize a bounded source cue for a new peer subsection.
+
+    The cue is deliberately structural rather than language-selected.  Native
+    Finnish bodies commonly begin the tail with ``Edellä 1 momentissa ...``;
+    paired Swedish bodies use the same legal coordinate as ``1 mom.`` (for
+    example ``En anmälan enligt 1 mom. ...``).  Both are source-shape evidence
+    that the unnumbered tail follows a closed numbered list and belongs to a
+    later momentti.  The marker is limited to the leading 240 characters so a
+    distant citation cannot authorize a split; the surrounding sibling-shape
+    checks remain the proof boundary.
+    """
+
+    text = irnode_to_text(node).strip().casefold()
+    prefix = text[:240]
+    return prefix.startswith("jos ") or any(
+        marker in prefix for marker in _PREVIOUS_MOMENT_REFERENCE_MARKERS
+    )
 
 
 def _split_intro_list_tail_moment_subsections(
@@ -3578,11 +3598,15 @@ def _split_intro_then_numbered_list_subsections(
 
     Witness family:
     - subsection starts with a standalone sentence in INTRO
-    - immediately followed by one content-only paragraph ending with ':'
+    - immediately followed by one content-only paragraph that is a list lead
+      (usually ending with ':', although parallel-expression exports may omit
+      the punctuation)
     - followed by a fresh numbered list restart 1..N
 
-    The standalone sentence is its own moment. The colon-ended paragraph is the
-    intro of the following numbered-list moment.
+    The standalone sentence is its own moment. The list-lead paragraph is the
+    intro of the following numbered-list moment. The numbered run is the
+    authority for this bounded shape; punctuation is only a source encoding
+    cue, not a language-specific semantic test.
     """
     rewritten: List[IRNode] = []
     changed = False
@@ -3631,15 +3655,27 @@ def _split_intro_then_numbered_list_subsections(
         if intro_text.endswith(":") or not intro_text.endswith((".", "!", "?")):
             rewritten.append(child)
             continue
-        if not lead_text.endswith(":"):
+        # AKN exports normally terminate a list lead with ``:``, but some
+        # authentic parallel expressions omit that punctuation (the Swedish
+        # 2025/572 payload is a real witness). Once the following children
+        # prove a fresh explicit 1..N run, the absent colon is not evidence
+        # that the lead belongs to the preceding moment. Keep the predicate
+        # structural and bounded: a complete sentence/heading remains out.
+        if lead_text.endswith((".", "!", "?", ";")):
             rewritten.append(child)
             continue
-        if not remaining or not all(
-            c.kind == IRNodeKind.PARAGRAPH and _paragraph_has_num_child(c) for c in remaining
+        if not remaining or any(
+            c.kind not in (IRNodeKind.PARAGRAPH, IRNodeKind.OMISSION)
+            or (
+                c.kind == IRNodeKind.PARAGRAPH
+                and not _paragraph_has_num_child(c)
+            )
+            for c in remaining
         ):
             rewritten.append(child)
             continue
-        if remaining[0].label != "1":
+        numbered_remaining = [c for c in remaining if c.kind == IRNodeKind.PARAGRAPH]
+        if not numbered_remaining or numbered_remaining[0].label != "1":
             rewritten.append(child)
             continue
 
@@ -3686,7 +3722,7 @@ def _split_intro_then_numbered_list_subsections(
                 basis=SourceNormalizationBasis.PROFILE_INVALID,
                 before=(
                     "single subsection encoded as INTRO sentence + content-only paragraph "
-                    "ending ':' + restarted numbered list"
+                    "ending as a list lead + restarted numbered list"
                 ),
                 after=(
                     "split into standalone content-only subsection plus intro-bearing "
@@ -3696,7 +3732,7 @@ def _split_intro_then_numbered_list_subsections(
                 explanation=(
                     "The source encoded two legal moments inside one subsection. "
                     "The first sentence is a complete standalone moment, while the "
-                    "following colon-ended paragraph introduces a fresh numbered list. "
+                    "following list-lead paragraph introduces a fresh numbered list. "
                     "Split the malformed subsection at the moment boundary. When the "
                     "enclosing subsection has a numeric label, the second moment receives "
                     "the next consecutive label; following colliding subsection labels are "
@@ -5205,6 +5241,138 @@ def _recover_num_in_intro_peers(
 # ---------------------------------------------------------------------------
 
 
+class SourceNormalizationProfile(StrEnum):
+    """Explicit source-shape policy for the Finland structural normalizer.
+
+    ``NATIVE_FINLEX`` is the historical FI source profile and remains the
+    default for direct callers.  ``EXPRESSION_PAYLOAD`` is used when the FI
+    operation/metadata expression is paired with a separately acquired body
+    expression.  The latter must preserve foreign-expression peers whose
+    labels/paragraph boundaries are not owned by Finnish source ontology
+    repairs; the parser and the shared structural IR still remain the same.
+
+    This is a source-normalization policy, not a language detector.  The
+    expression lane selects it at the source waist, so later replay never
+    re-decides the policy from rendered text or a language-specific regex.
+    """
+
+    NATIVE_FINLEX = "native_finlex"
+    EXPRESSION_PAYLOAD = "expression_payload"
+
+
+def _clear_parallel_payload_label_collisions(
+    children: list[IRNode],
+    statute_id: str,
+    parent_path: Tuple[str, ...],
+    facts: List[SourceNormalizationFact],
+) -> list[IRNode]:
+    """Clear only positional paragraph labels colliding with explicit items.
+
+    ``fi_xml_to_ir_node`` assigns a running label to an unnumbered paragraph
+    so native-FI recovery can reason about source order.  That label is only a
+    witness.  In a separately acquired expression body it can collide with a
+    later explicit list (the 1993/1709 Swedish body is the concrete witness),
+    and retaining it as a legal coordinate would either make the tree
+    ambiguous or force duplicate-sibling deletion.  Keep every source node
+    and its witness attribute, but leave only the colliding positional
+    coordinate unresolved.  Explicit ``<num>`` labels are untouched.
+    """
+    explicit_labels = {
+        _norm_num_token(str(child.label))
+        for child in children
+        if (
+            child.kind is IRNodeKind.PARAGRAPH
+            and child.label is not None
+            and child.attrs.get("lawvm_source_positional_label") is None
+            and _paragraph_has_num_child(child)
+        )
+    }
+    if not explicit_labels:
+        return children
+
+    # A descending reset from a long source-order run to an explicit item
+    # number is stronger evidence than a bare duplicate label: it marks two
+    # source lists sharing one XML subsection (1993/1709 §1 is the witness).
+    # In that shape every positional paragraph is left unresolved, including
+    # the later tail run; otherwise only colliding guesses are cleared.
+    positional_max = 0
+    explicit_reset = False
+    for child in children:
+        if child.kind is not IRNodeKind.PARAGRAPH or child.label is None:
+            continue
+        normalized = _norm_num_token(str(child.label))
+        match = _NUMERIC_LABEL_RE.match(normalized)
+        if match is None:
+            continue
+        number = int(match.group(1))
+        if child.attrs.get("lawvm_source_positional_label") == child.label:
+            positional_max = max(positional_max, number)
+            continue
+        if _paragraph_has_num_child(child) and number <= positional_max:
+            explicit_reset = True
+
+    rewritten = list(children)
+    changed = False
+    for index, child in enumerate(children):
+        if child.kind is not IRNodeKind.PARAGRAPH or child.label is None:
+            continue
+        if child.attrs.get("lawvm_source_positional_label") != child.label:
+            continue
+        if not explicit_reset and _norm_num_token(str(child.label)) not in explicit_labels:
+            continue
+        rewritten[index] = IRNode(
+            kind=child.kind,
+            label=None,
+            text=child.text,
+            attrs=child.attrs,
+            children=child.children,
+        )
+        changed = True
+    if not changed:
+        return children
+    positional_count = sum(
+        1
+        for child in children
+        if (
+            child.kind is IRNodeKind.PARAGRAPH
+            and child.attrs.get("lawvm_source_positional_label") == child.label
+        )
+    )
+    unresolved_count = sum(
+        1
+        for child in rewritten
+        if (
+            child.kind is IRNodeKind.PARAGRAPH
+            and child.label is None
+            and child.attrs.get("lawvm_source_positional_label")
+        )
+    )
+    facts.append(
+        SourceNormalizationFact(
+            statute_id=statute_id,
+            kind=BASE_EXPRESSION_PAYLOAD_POSITIONAL_LABEL_UNRESOLVED,
+            basis=SourceNormalizationBasis.PROFILE_INVALID,
+            before=(
+                f"{positional_count} parser-assigned paragraph labels entered the paired "
+                f"body; explicit-number reset={explicit_reset}"
+            ),
+            after=(
+                f"{unresolved_count} positional coordinates remain unresolved and their "
+                "source nodes/text are retained"
+            ),
+            explanation=(
+                "A parser-assigned source-order label is evidence, not an intrinsic legal "
+                "coordinate.  The paired expression profile clears the ambiguous guess "
+                "when it collides with an explicit list (or a witnessed numbering reset), "
+                "retaining the source unit and its positional witness for later adjudication."
+            ),
+            path=parent_path,
+            confidence=0.99 if explicit_reset else 0.96,
+        )
+    )
+    return rewritten
+
+
 def normalize_source_ir(
     ir: IRNode,
     statute_id: str,
@@ -5212,6 +5380,7 @@ def normalize_source_ir(
     _parent_path: Optional[Tuple[str, ...]] = None,
     allow_dotted_paragraph_subsection_promotion: bool = True,
     preserve_explicit_subsection_boundaries: bool = False,
+    profile: SourceNormalizationProfile = SourceNormalizationProfile.NATIVE_FINLEX,
 ) -> Tuple[IRNode, List[SourceNormalizationFact]]:
     """Apply source normalization to an already-parsed IR tree.
 
@@ -5258,6 +5427,11 @@ def normalize_source_ir(
         descendant-scoped amendment payload.  This is a source-surface
         projection guard; it does not grant replay authority or suppress
         normalization facts for other repairs.
+    profile:
+        Explicit source-shape policy.  ``NATIVE_FINLEX`` retains the historic
+        Finnish ontology repairs.  ``EXPRESSION_PAYLOAD`` preserves
+        unowned peers in a separately acquired body and only clears witnessed
+        positional-label collisions; the source pathology remains observable.
 
     Returns
     -------
@@ -5268,6 +5442,11 @@ def normalize_source_ir(
         All ``SourceNormalizationFact`` records emitted during normalization.
         Empty if no corrections were applied.
     """
+    if type(profile) is not SourceNormalizationProfile:
+        raise TypeError(
+            "profile must be SourceNormalizationProfile; "
+            f"got {type(profile).__name__}"
+        )
     parent_path: Tuple[str, ...] = _parent_path if _parent_path is not None else ()
     facts: List[SourceNormalizationFact] = []
 
@@ -5346,6 +5525,7 @@ def normalize_source_ir(
             _parent_path=current_path,
             allow_dotted_paragraph_subsection_promotion=allow_dotted_paragraph_subsection_promotion,
             preserve_explicit_subsection_boundaries=preserve_explicit_subsection_boundaries,
+            profile=profile,
         )
         facts.extend(child_facts)
         new_children.append(normalized_child)
@@ -5391,6 +5571,33 @@ def normalize_source_ir(
     # Step 5: normalize whitespace in text content.
     working = _normalize_whitespace(working, statute_id, current_path, facts)
 
+    # A paired expression may contain an unnumbered source list followed by
+    # an explicitly numbered list.  The parser's positional labels are useful
+    # witnesses but are not legal coordinates in the collision case.  Clear
+    # only those colliding guesses; leave all other positional labels intact so
+    # ordinary FI/SV payload target resolution remains unchanged.
+    if (
+        working.kind is IRNodeKind.SUBSECTION
+        and profile is SourceNormalizationProfile.EXPRESSION_PAYLOAD
+    ):
+        disambiguated_children = _clear_parallel_payload_label_collisions(
+            list(working.children),
+            statute_id,
+            current_path,
+            facts,
+        )
+        if any(
+            a is not b
+            for a, b in zip(disambiguated_children, working.children, strict=True)
+        ):
+            working = IRNode(
+                kind=working.kind,
+                label=working.label,
+                text=working.text,
+                attrs=working.attrs,
+                children=tuple(disambiguated_children),
+            )
+
     # Step 6: apply node-level structural corrections.
     if _is_item_style_subsection(working):
         working = _reclassify_item_style_subsection(working, statute_id, parent_path, facts)
@@ -5428,7 +5635,8 @@ def normalize_source_ir(
     # These statute-shaped sparse-tail rewrites were not universal.  They are
     # left documented in tests only, not as live normalization authority.
 
-    # Step 8.5: reparent sub_clause_with_list unnumbered paragraph peers.
+    # Step 8.5: reparent sub_clause_with_list unnumbered paragraph peers in the
+    # native-FI profile.
     #
     # Must run BEFORE step 9 (numbering anomaly detection) so the unnumbered
     # peer is still present when reparenting is attempted.  After reparenting
@@ -5437,7 +5645,10 @@ def normalize_source_ir(
     #
     # Only meaningful when the current node is a SUBSECTION (unnumbered peers
     # of numbered kohdat occur at subsection level).
-    if working.kind == IRNodeKind.SUBSECTION:
+    if (
+        working.kind == IRNodeKind.SUBSECTION
+        and profile is SourceNormalizationProfile.NATIVE_FINLEX
+    ):
         new_children = list(working.children)
         reparented_children = _reparent_sub_clause_with_list_peers(
             new_children, statute_id, current_path, facts
@@ -5453,14 +5664,18 @@ def normalize_source_ir(
                 children=tuple(reparented_children),
             )
 
-    # Step 8.6: absorb tail_prose unnumbered paragraph peers as wrapUp.
+    # Step 8.6: absorb tail_prose unnumbered paragraph peers as wrapUp in the
+    # native-FI profile.
     #
     # Must run AFTER step 8.5 (sub_clause_with_list peers already consumed).
     # Must run BEFORE step 9 (numbering anomaly detection) so the peer is
     # still present when absorption is attempted.
     #
     # Only meaningful when the current node is a SUBSECTION.
-    if working.kind == IRNodeKind.SUBSECTION:
+    if (
+        working.kind == IRNodeKind.SUBSECTION
+        and profile is SourceNormalizationProfile.NATIVE_FINLEX
+    ):
         new_children = list(working.children)
         absorbed_children = _absorb_tail_prose_peers(
             new_children, statute_id, current_path, facts
@@ -5576,7 +5791,10 @@ def normalize_source_ir(
             )
 
     # Step 9: detect numbering anomalies (gaps/duplicates) among siblings.
-    if len(working.children) >= 2:
+    if (
+        len(working.children) >= 2
+        and profile is SourceNormalizationProfile.NATIVE_FINLEX
+    ):
         new_children = list(working.children)
         deduped_children = _detect_numbering_anomalies(
             new_children, statute_id, current_path, facts
@@ -5593,4 +5811,8 @@ def normalize_source_ir(
     return working, facts
 
 
-__all__ = ["normalize_source_ir", "source_normalization_fact_finding_kind"]
+__all__ = [
+    "SourceNormalizationProfile",
+    "normalize_source_ir",
+    "source_normalization_fact_finding_kind",
+]

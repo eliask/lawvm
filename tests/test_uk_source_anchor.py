@@ -59,8 +59,7 @@ from lawvm.uk_legislation.uk_amendment_replay import (
     set_uk_raw_source_context,
 )
 
-# The same pinned affected-act ids the provenance-totality UK sampler measures
-# (lawvm.tools.provenance_totality_report._sample_uk).
+# Pinned affected-act ids for the retained UK source-anchor witness slice.
 _SAMPLE_IDS = ["asc/2021/1", "ukpga/2000/27", "ukpga/1998/11"]
 
 

@@ -1,0 +1,49 @@
+"""A1 typed envelope closure around existing FI apply guard drills."""
+from __future__ import annotations
+
+import pytest
+
+from tests.fi_apply_guard_envelope import (
+    ApplyGuardEnvelope,
+    load_envelopes,
+    run_envelope,
+)
+
+
+def test_declared_envelopes_have_exact_registry_polarity() -> None:
+    envelopes = load_envelopes()
+
+    assert len(envelopes) == 3
+    assert {envelope.phase for envelope in envelopes} == {"apply"}
+    assert {envelope.family for envelope in envelopes} == {"per_op_apply_gate"}
+    results = tuple(run_envelope(envelope) for envelope in envelopes)
+
+    assert all(result.status == "pass" for result in results)
+    assert {result.expected_blocking for result in results} == {True, False}
+    assert all(
+        result.production_entrypoint
+        == "lawvm.finland.apply_resolved_op._enforce_per_op_apply_authority"
+        for result in results
+    )
+
+
+def test_envelope_rejects_unregistered_diagnostic() -> None:
+    envelope = ApplyGuardEnvelope(
+        finding_code="APPLY.NOT_REGISTERED",
+        drill_function="drill_granularity_escalation_at_op_apply_lane",
+        phase="apply",
+        family="per_op_apply_gate",
+        expected_blocking=True,
+        witness_class="synthetic",
+        production_entrypoint=(
+            "lawvm.finland.apply_resolved_op._enforce_per_op_apply_authority"
+        ),
+    )
+
+    with pytest.raises(ValueError, match="unregistered finding"):
+        run_envelope(envelope)
+
+
+def test_envelope_manifest_is_not_a_replay_authorization() -> None:
+    for envelope in load_envelopes():
+        assert not hasattr(envelope, "replay_authorized")

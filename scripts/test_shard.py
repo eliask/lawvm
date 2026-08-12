@@ -70,7 +70,6 @@ def _native_thread_env(base_env: dict[str, str] | None = None) -> dict[str, str]
 
 EXCLUDED_TESTS = {
     "test_fi_citation_routing.py": "large skip-heavy/gold-style corpus route inventory",
-    "test_fi_pipeline_gold.py": "gold corpus suite; intentionally outside bounded non-network CI",
 }
 
 SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
@@ -177,6 +176,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Read-only NZ second-family source-history crosswalk; version labels
         # and diffs remain evidence while substrate owners stay blocked.
         "test_new_zealand_source_history_qualification.py",
+        # Archive-backed source-history account; source/evidence-plane only.
         "test_new_zealand_source_history_adapter.py",
         "test_nz_legal_text_compose.py",
     ),
@@ -361,6 +361,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # remain evidence while the durable source-account/universe owner is
         # explicitly blocked.
         "test_fi_source_history_qualification.py",
+        # Anchored FI historical-source bundle adapter: source/evidence-plane
+        # crosswalk qualification belongs with the existing source-history
+        # owner rather than falling into the unassigned-test residual.
+        "test_fi_source_history_adapter.py",
         # D2+D3 e2e: native-PDF SourceDocumentIR ingest + determinism firewall
         # (plan .claude/plans/calm-kindling-wand.md).
         "test_fi_source_document_pdf.py",
@@ -585,6 +589,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_peg_rule_registry.py",
         "test_fi_qualified_jolloin_renumber.py",
         "test_fi_totality_predicate.py",
+        "test_fi_f1_whole_section_mutation_matrix.py",
     ),
     "finland_replay_compile": (
         "test_fi_compile.py",
@@ -636,6 +641,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # §1.10 guard-liveness tests for scripts/diff_pdf_xml_corrigenda.py.
         "test_diff_pdf_xml_corrigenda_fail_loud.py",
         "test_fi_guard_liveness.py",
+        "test_fi_apply_guard_envelope.py",
         "test_filter_conservation_ratchet.py",
         "test_scope_source_ratchet.py",
         "test_fi_post_process_repeal_consolidation.py",
@@ -881,6 +887,16 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # is a measurement/projection contract, not replay authority; keep its
         # deterministic fixture tests beside the other architecture ratchets.
         "test_inventory_complexity.py",
+        # A1 prerequisite census: count repeated production-path FI apply-drill
+        # envelopes before any declarative harness refactor.
+        "test_inventory_guard_drill_repetitions.py",
+        # A2 observation-only owner/restatement census; it must not become a
+        # second finding registry or authority spine.
+        "test_inventory_rule_restatements.py",
+        # E1 test-evidence census: reviewed metadata plus explicit
+        # unclassified residuals.  This is observation-only and does not
+        # authorize replay or test deletion.
+        "test_inventory_test_evidence.py",
         "test_source_witness_liveness_ratchet.py",
         # iter2 W6 Fix 5 (guard-liveness review F3): meta-test asserting
         # ``tests/conftest.py``'s xfail-drift prefixes still XFAIL (catches
@@ -892,7 +908,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fail_loud_ratchet.py",
         # Determinism firewall (Fable 5 #5): whole-graph ratchet — no
         # replay/projection-cone module may import an LLM client
-        # (finland.llm_backends.*). Sits with the determinism/fail-loud gates.
+        # (ingest.llm_backends.* or the FI qwen backend). Sits with the
+        # determinism/fail-loud gates.
         # See notes/DETERMINISM_FIREWALL.md.
         "test_determinism_firewall.py",
         "test_confidence_control_ratchet.py",
@@ -1211,6 +1228,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_apply_unscoped_section_insert_nesting.py",
         "test_observed_write_audit.py",
         "test_fi_apply.py",
+        "test_fi_apply_sibling_mutation_runner.py",
+        "test_fi_receipt_coverage_mutation_runner.py",
+        "test_fi_receipt_coverage_mutation_witness.py",
         "test_fi_recovery_kind_enum.py",
         "test_indexed_tree_snapshot.py",
         # Totality predicate + per-site guard-liveness for
@@ -1417,6 +1437,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_promotion.py",
         "test_timeline_results_contracts.py",
         "test_timeline_selection_contracts.py",
+        "test_fi_precedence_mutation_runner.py",
+        "test_fi_precedence_mutation_witness.py",
         "test_statute_validity_query_contract.py",
         "test_timeline_sparse_overlay_contract.py",
     ),
@@ -1476,7 +1498,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_lens_references.py",
         "test_fi_lens_temporal_actor.py",
         "test_fi_lens_token_migration.py",
-        "test_fi_mine_eu_nicknames.py",
         "test_fi_morph_analyze_open.py",
         "test_fi_case_frame.py",
         "test_fi_case_frame_group.py",
@@ -1817,6 +1838,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_divergence_heuristics.py",
         "test_frontier.py",
         "test_fi_gold_tool.py",
+        "test_fi_pipeline_gold_batch.py",
         "test_fi_metadata.py",
         "test_parser_smell_inventory.py",
         "test_refs_bench.py",
@@ -1982,6 +2004,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # Non-test support module shared by the LawVM API test suite (not collected
     # as a test file itself); an edit must exercise the API shard.
     "tests/api_support.py": ("api",),
+    # A1 envelope helper is a test-plane adapter over the existing FI guard
+    # drills; it must stay on the same bounded replay-rules shard.
+    "tests/fi_apply_guard_envelope.py": ("finland_replay_rules",),
     # The parser-smell inventory is imported by the regex, frozen-residue,
     # classifier-wrap, and inventory tests.  Keep all of those direct owners
     # in the bounded closure; otherwise editing the sensor itself would pass
@@ -1998,8 +2023,31 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_discipline_gates",
         "core_ir_contracts",
     ),
-    "scripts/inventory_complexity.py": ("core_discipline_gates",),
+    "scripts/inventory_complexity.py": (
+        "core_discipline_gates",
+        "core_ir_contracts",
+    ),
+    "scripts/inventory_test_evidence.py": (
+        "core_discipline_gates",
+        "core_ir_contracts",
+    ),
+    "scripts/inventory_guard_drill_repetitions.py": ("core_discipline_gates",),
+    "scripts/inventory_control_flow_smells.py": ("core_discipline_gates",),
+    # A2 rule-restatement inventory is a read-only projection over the existing
+    # FINDING_REGISTRY owner; keep its focused tests in the discipline shard.
+    "scripts/inventory_rule_restatements.py": ("core_discipline_gates",),
+    # Observation-only FI E2 source-mutant runner and its saved campaign are
+    # owned by the same semantic-matrix shard as the witness contract.
+    "scripts/fi_semantic_mutation_runner.py": ("core_surface_semantic",),
+    "scripts/fi_apply_sibling_mutation_runner.py": ("core_tree_apply",),
+    "scripts/fi_receipt_coverage_mutation_runner.py": ("core_tree_apply",),
+    "scripts/fi_precedence_mutation_runner.py": ("core_replay_timeline",),
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
+    "tests/data/fail_loud_ratchet_baseline.json": ("core_discipline_gates",),
+    "tests/data/fi_semantic_mutation_run_v1.json": ("core_surface_semantic",),
+    "tests/data/fi_apply_sibling_mutation_run_v1.json": ("core_tree_apply",),
+    "tests/data/fi_receipt_coverage_mutation_run_v1.json": ("core_tree_apply",),
+    "tests/data/fi_precedence_mutation_run_v1.json": ("core_replay_timeline",),
     # The broad UK baseline is a UK replay diagnostic producer and its D10
     # classification audit is exercised by the shared Finland guard-liveness
     # consumer test. Keep both direct owners in the affected closure so a
@@ -2065,7 +2113,6 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/eu_reference_report.py",
         "src/lawvm/tools/eu_replay.py",
         "src/lawvm/tools/eu_reul.py",
-        "src/lawvm/tools/mine_eu_nicknames.py",
     ),
     ("evidence", "tools_cli_debug"): (
         "src/lawvm/tools/_evidence_helpers.py",
@@ -2302,6 +2349,9 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/parse_bench.py",
         "src/lawvm/tools/refs_bench.py",
         "src/lawvm/tools/seeded_fault_study.py",
+        # E3 FI pipeline-capture batch account; observation-only production
+        # path, kept beside the existing bench inventory tools.
+        "src/lawvm/tools/fi_pipeline_gold_batch.py",
     ),
     ("tools_runtime_io",): (
         "src/lawvm/tools/_parallel_corpus.py",
@@ -2427,7 +2477,6 @@ _GENERAL_TOOL_SOURCE_PATHS = (
     "src/lawvm/tools/product_debug.py",
     "src/lawvm/tools/profile.py",
     "src/lawvm/tools/provenance.py",
-    "src/lawvm/tools/provenance_totality_report.py",
     "src/lawvm/tools/provision_state.py",
     "src/lawvm/tools/query.py",
     "src/lawvm/tools/read_provision.py",
@@ -2444,7 +2493,6 @@ _GENERAL_TOOL_SOURCE_PATHS = (
     "src/lawvm/tools/report_models.py",
     "src/lawvm/tools/report_query.py",
     "src/lawvm/tools/residual_ledger.py",
-    "src/lawvm/tools/resolution_miss_analysis.py",
     "src/lawvm/tools/scaffold.py",
     "src/lawvm/tools/section_keys.py",
     "src/lawvm/tools/self_consistency.py",
@@ -2527,6 +2575,11 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/fi_scope_confidence_producer_map_golden.json": ("tools_cli_debug",),
     "tests/data/module_roles_baseline.json": ("core_ir_contracts",),
     "tests/data/naming_hygiene_ratchet_baseline.json": ("core_ir_contracts",),
+    "tests/data/naming_hygiene_ratchet_exceptions.json": ("core_ir_contracts",),
+    "tests/data/test_epistemic_manifest_v1.json": ("core_discipline_gates", "core_ir_contracts"),
+    "tests/data/fi_semantic_mutation_matrix_v1.json": ("core_surface_semantic",),
+    "tests/data/fi_f1_whole_section_mutation_matrix_v1.json": ("core_surface_semantic",),
+    "tests/data/fi_apply_guard_envelopes_v1.json": ("finland_replay_rules",),
     # FI↔SV bench-corpus curation is a source census input and a bench input;
     # keep both bounded owners explicit when the generator changes.
     "scripts/curate_sv_bench_corpus.py": (

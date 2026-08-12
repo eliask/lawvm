@@ -7,6 +7,8 @@ from dataclasses import replace
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.apply_item_ops import _ItemApplyView, _apply_item_repeal
+from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+from lawvm.finland.expression_lane import FinlandExpressionLane
 from lawvm.finland.johtolause.api import parse_clause
 from lawvm.finland.johtolause.dotted_target_resolution import (
     DOTTED_SOURCE_PROOF_RULE_ID,
@@ -14,6 +16,8 @@ from lawvm.finland.johtolause.dotted_target_resolution import (
 )
 from lawvm.finland.johtolause.surface_resolve import ResolvedTargetRef
 from lawvm.finland.ops import get_replay_profile
+from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.finland.statute import ReplayState
 from tests.corpus_pin_helpers import pinned_replay
 
@@ -239,3 +243,60 @@ def test_real_2002_1000_dotted_repeal_reaches_pit_materialization() -> None:
         for child in materialized_paragraph.children
         if child.kind is IRNodeKind.SUBPARAGRAPH
     ] == ["1", "3"]
+
+
+def test_real_2002_1000_dotted_repeal_survives_explicit_sv_body_lane() -> None:
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2002/1000",
+            mode="official_consolidation",
+            as_of="2026-08-10",
+            quiet=True,
+            oracle_selector=ConsolidatedArtifactSelector.exact_embedded_version(
+                "20070180"
+            ),
+            expression_lane=FinlandExpressionLane.fi_johtolause_sv_body(),
+        )
+    )
+    folded = replay.replay_fold_state.find_section("1")
+    materialized = replay.materialized_state.find_section("1")
+    assert folded is not None
+    assert materialized is not None
+
+    folded_subitem_labels = [
+        child.label
+        for subsection in folded.children
+        if subsection.kind is IRNodeKind.SUBSECTION and subsection.label == "3"
+        for paragraph in subsection.children
+        if paragraph.kind is IRNodeKind.PARAGRAPH and paragraph.label == "3"
+        for child in paragraph.children
+        if child.kind is IRNodeKind.SUBPARAGRAPH
+    ]
+    materialized_subitem_labels = [
+        child.label
+        for subsection in materialized.children
+        if subsection.kind is IRNodeKind.SUBSECTION and subsection.label == "3"
+        for paragraph in subsection.children
+        if paragraph.kind is IRNodeKind.PARAGRAPH and paragraph.label == "3"
+        for child in paragraph.children
+        if child.kind is IRNodeKind.SUBPARAGRAPH
+    ]
+    assert folded_subitem_labels == ["1", "2", "3"]
+    assert materialized_subitem_labels == ["1", "3"]
+    source_adjudication = replay.products.source_adjudication
+    assert source_adjudication is not None
+    assert source_adjudication.oracle_suspect == (
+        "2007/180 eff 2007-02-22 > cutoff 2007-02-15"
+    )
+    commensurability = source_adjudication.commensurability
+    assert commensurability is not None
+    assert (
+        commensurability.status.value
+        == "SV_ORACLE_NEWER"
+    )
+    assert not any(
+        finding.kind == "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET"
+        and finding.detail.get("op_id")
+        == "fi_dotted_subprovision_2007_180_0_1_3_3_2"
+        for finding in replay.findings
+    )

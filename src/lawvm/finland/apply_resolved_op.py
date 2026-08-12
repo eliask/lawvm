@@ -1345,7 +1345,9 @@ def _apply_required_resolved_op(
             )
     except (NameError, TypeError, AttributeError):
         raise
-    except Exception as e:
+    # lawvm-failloud: the typed APPLY_FAILED disposition and error log preserve
+    # the failed operation without landing a mutation.
+    except Exception as e:  # lawvm-failloud: typed APPLY_FAILED disposition
         # apply_op raised BEFORE returning a mutated tree: ``state`` is unchanged
         # (still ``prev_state``), so no write landed. Soft APPLY_FAILED.
         _log_apply_op_error(request, rop, e)

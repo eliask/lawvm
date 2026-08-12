@@ -6,6 +6,11 @@
 > policy-owner acceptance. A first local SQLite experiment was
 > adversarially rejected and removed; it must not be treated as an AF3--AF6
 > implementation or as qualification evidence.
+> **Execution overlay:**
+> `SIX_ALGEBRA_ADJUDICATED_EXECUTION_PLAN.md` §§2, 4, 13, 17 is the
+> controlling AF gate. AF3--AF6 remain absent; a future generic source/claim
+> event store does not satisfy the authority prerequisites or authorize an AF
+> namespace implementation.
 > **Planning basis:** committed LawVM head `076cc4cd1`; candidate patch
 > SHA-256 `d65cdc439f258e0200067af1d5acbf56ee661f82055dd1eb016c5ed53847b1b6`,
 > designed against `3423de5d7`. Nothing in the candidate or this plan grants

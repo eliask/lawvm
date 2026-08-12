@@ -47,6 +47,17 @@ from typing import Literal
 FuturePath = Literal["own", "adjudicate", "keep_legacy"]
 
 
+@dataclass(frozen=True, slots=True)
+class ResidueAuditResidual:
+    """One corpus unit excluded before fallback classification could run."""
+
+    statute_id: str
+    stage: str
+    reason_code: str
+    detail: str
+    source_snippet: str
+
+
 @dataclass(frozen=True)
 class FallbackResidueClass:
     """One named residue class over the parser's fallback boundary."""
@@ -478,6 +489,8 @@ class ResidueAuditResult:
     class_counts: dict[str, int]
     #: generalized reasons that map to no registered class (closure failures)
     unregistered_reasons: list[str]
+    #: typed source/parser failures kept outside the decline denominator.
+    residuals: tuple[ResidueAuditResidual, ...] = ()
 
 
 def audit_corpus(limit: int = 0) -> ResidueAuditResult:
@@ -505,6 +518,10 @@ def audit_corpus(limit: int = 0) -> ResidueAuditResult:
     reason_samples: dict[str, str] = {}
     total = 0
     declined = 0
+    residuals: list[ResidueAuditResidual] = []
+
+    def source_snippet(raw: bytes) -> str:
+        return raw.decode("utf-8", errors="replace")[:400]
 
     for sid in ids:
         xb = store.read_source(sid) or store.read_amendment(sid)
@@ -512,13 +529,31 @@ def audit_corpus(limit: int = 0) -> ResidueAuditResult:
             continue
         try:
             johto = get_johtolause(xb) or ""
-        except Exception:
+        except Exception as exc:
+            residuals.append(
+                ResidueAuditResidual(
+                    statute_id=sid,
+                    stage="johtolause_extraction",
+                    reason_code="johtolause_extraction_failure",
+                    detail=type(exc).__name__,
+                    source_snippet=source_snippet(xb),
+                )
+            )
             continue
         if not johto:
             continue
         try:
             old_model = parse_text_with(johto, surface_parse.parse)
-        except Exception:
+        except Exception as exc:
+            residuals.append(
+                ResidueAuditResidual(
+                    statute_id=sid,
+                    stage="legacy_parser",
+                    reason_code="legacy_parser_failure",
+                    detail=type(exc).__name__,
+                    source_snippet=johto[:400],
+                )
+            )
             continue
         if not old_model.verb_groups:
             continue
@@ -530,8 +565,18 @@ def audit_corpus(limit: int = 0) -> ResidueAuditResult:
             reason = generalize_decline_reason(str(exc))
             reason_counts[reason] += 1
             reason_samples.setdefault(reason, sid)
-        except Exception:  # noqa: BLE001
-            # genuine crash delta — not a clean decline; out of residue scope.
+        except Exception as exc:  # noqa: BLE001
+            # A new-parser crash is not a clean decline; retain it as a typed
+            # residual rather than silently losing the source unit.
+            residuals.append(
+                ResidueAuditResidual(
+                    statute_id=sid,
+                    stage="grammar_parser",
+                    reason_code="grammar_parser_failure",
+                    detail=type(exc).__name__,
+                    source_snippet=johto[:400],
+                )
+            )
             continue
 
     class_counts: Counter[str] = Counter()
@@ -550,4 +595,5 @@ def audit_corpus(limit: int = 0) -> ResidueAuditResult:
         reason_samples=dict(reason_samples),
         class_counts=dict(class_counts),
         unregistered_reasons=sorted(unregistered),
+        residuals=tuple(residuals),
     )

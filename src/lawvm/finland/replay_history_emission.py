@@ -119,6 +119,12 @@ FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID = (
     "fi.body.chapter_declared_move_replace.v1"
 )
 FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_TAG = "body_chapter_declared_move_replace"
+FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID = (
+    "fi.timeline.cross_verb_move_retarget_projection.v1"
+)
+_FI_CROSS_VERB_MOVE_RETARGET_RESOLUTION_RULE_ID = (
+    "fi.surface_resolution.cross_verb_move_retarget.v1"
+)
 FI_PERMANENT_SECTION_REINSERT_PROOF_RULE_ID = (
     "fi.section_insert.permanent_reinsert_tombstone.v1"
 )
@@ -152,6 +158,12 @@ FI_ROOT_REPARENT_HEADING_PROJECTION_RULE_ID = (
 )
 FI_COMPLETE_SECTION_FACET_NOOP_ACCOUNT_RULE_ID = (
     "fi.timeline.complete_section_facet_noop_account.v1"
+)
+FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID = (
+    "fi.timeline.fragmentary_section_shell_projection.v1"
+)
+FI_FRAGMENTARY_SECTION_FACET_NOOP_ACCOUNT_RULE_ID = (
+    "fi.timeline.fragmentary_section_facet_noop_account.v1"
 )
 FI_COMPLETE_SECTION_CARRIED_HEADING_RULE_ID = (
     "fi.timeline.complete_section_carried_heading.v1"
@@ -979,6 +991,7 @@ def _canonical_lo_binding_failure_reason(
     expected_target_special: FacetKind | None = None,
     expected_template_action: StructuralAction | None = None,
     allow_declared_move_replace: bool = False,
+    allow_represented_cross_verb_move_retarget: bool = False,
 ) -> str | None:
     """Bind the reused canonical operation to resolved target and source."""
 
@@ -1043,7 +1056,14 @@ def _canonical_lo_binding_failure_reason(
         or template.move_destination is not None
         or template.text_patch is not None
     ):
-        if not allow_declared_move_replace:
+        represented_cross_verb_move_retarget = (
+            allow_represented_cross_verb_move_retarget
+            and _cross_verb_move_retarget_is_represented(
+                rop,
+                expected_target_path=expected_target_path,
+            )
+        )
+        if not allow_declared_move_replace and not represented_cross_verb_move_retarget:
             return "canonical_operation_unowned_semantic_rider"
     if expected_destination is not None:
         typed_move = (
@@ -1079,6 +1099,49 @@ def _canonical_lo_binding_failure_reason(
         ):
             return "canonical_operation_destination_identity_mismatch"
     return None
+
+
+def _cross_verb_move_retarget_is_represented(
+    rop: ResolvedOp,
+    *,
+    expected_target_path: tuple[tuple[str, str], ...],
+) -> bool:
+    """Prove that a cross-verb move rider is already represented in the target.
+
+    FI's ``muutetaan ... §`` / ``siirretään muutettu ... § ... lukuun``
+    construction is lowered to one section replacement.  The second verb's
+    typed resolution witness patches the canonical target to the destination
+    chapter, while ``move_destination`` remains as an evidence rider.  The
+    timeline projection may strip that rider only when the parent and target
+    paths agree exactly and the named resolution witness binds the same
+    section label.  A bare or mismatched rider remains an unowned semantic
+    change.
+    """
+
+    template = rop.op.lo
+    if (
+        template is None
+        or template.action is not StructuralAction.REPLACE
+        or template.destination is not None
+        or template.move_destination is None
+        or len(expected_target_path) < 2
+        or tuple(template.target.path) != expected_target_path
+        or tuple(template.move_destination.path) != expected_target_path[:-1]
+    ):
+        return False
+    parse_witness = template.parse_witness
+    if parse_witness is None or parse_witness.resolution is None:
+        return False
+    resolution = parse_witness.resolution
+    if resolution.resolver_rule_id != _FI_CROSS_VERB_MOVE_RETARGET_RESOLUTION_RULE_ID:
+        return False
+    context = resolution.context
+    if context is None:
+        return False
+    return (
+        context.get("resolution_kind") == "cross_verb_move_retarget"
+        and context.get("resolution_detail") == expected_target_path[-1][1]
+    )
 
 
 def _root_level_descendant_fallback_target_matches(
@@ -3426,6 +3489,293 @@ def _complete_section_facet_noop_member_ids(
         if canonical_heading is None or after_headings != (canonical_heading,):
             continue
         owned.add(facet_rop.op_id or "")
+    return frozenset(owned)
+
+
+def _fragmentary_section_shell_delta_is_proved(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    landed_payload: IRNode,
+) -> bool:
+    """Prove the one typed fragmentary section-shell projection.
+
+    A Finnish johtolause may carry a whole-section shell with one changed
+    subsection while a same-group descendant operation names the remaining
+    facet.  Apply deliberately preserves the live trailing subsections under
+    the ``preserve_unstated_tail`` witness.  The timeline source waist must
+    account that carried tail from the typed payload/completeness witness and
+    the full before/after tree, not from rendered text or a guessed canonical
+    payload.
+
+    This proof is intentionally narrower than a general section merge:
+    source children must be the exact leading prefix of the landed section,
+    the preserved tail must be the unique unchanged live suffix, and every
+    tail node must be a labelled subsection.  Other fragmentary shapes remain
+    unresolved and therefore continue to emit the existing authority finding.
+    """
+
+    template = rop.op.lo
+    witness = rop.payload_completeness
+    source_payload = rop.muutos_ir
+    receipt = evidence.write_receipt
+    audit = evidence.write_audit
+    if (
+        template is None
+        or template.parse_witness is None
+        or source_payload is None
+        or source_payload.kind is not IRNodeKind.SECTION
+        or landed_payload.kind is not IRNodeKind.SECTION
+        or rop.resolved_action_type not in {"INSERT", "REPLACE"}
+        or not rop.targets_whole_unit("section")
+        or witness is None
+        or witness.kind != "fragmentary"
+        or witness.tail_policy != "preserve_unstated_tail"
+        or "same_group_descendant_scoped_single_subsection_shell"
+        not in witness.reasons
+        or not target_path
+        or target_path[-1][0] != "section"
+        or normalized_label_key(source_payload.label)
+        != normalized_label_key(target_path[-1][1])
+        or receipt is None
+        or audit is None
+        or evidence.boundary_account.disposition
+        is not FiMutationBoundaryDisposition.CLEAR
+        or audit.audit_status not in {"clean", "qualified"}
+    ):
+        return False
+    if (
+        receipt.op_id != (rop.op_id or "")
+        or receipt.action != rop.resolved_action_type.lower()
+        or receipt.bound_target_path != target_path
+        or receipt.landed_primary_path != target_path
+        or _typed_divergence_failure_reason(receipt) is not None
+        or _landed_state_hash_account_failure_reason(receipt, evidence)
+        is not None
+        or _landed_audit_account_failure_reason(
+            receipt,
+            audit,
+            authorized_rule_ids=frozenset(
+                (*receipt.recovery_rule_ids, *receipt.migration_rule_ids)
+            ),
+        )
+        is not None
+        or _full_tree_evidence_account_failure_reason(evidence) is not None
+    ):
+        return False
+
+    before_tree = evidence.full_tree_before
+    after_tree = evidence.full_tree_after
+    if before_tree is None or after_tree is None:
+        return False
+    if not _proves_exact_full_tree_transition(
+        before_tree,
+        after_tree,
+        target_path=target_path,
+        action=rop.resolved_action_type,
+    ):
+        return False
+    before = _resolve_canonical_receipt_path(before_tree, target_path)
+    after = _resolve_canonical_receipt_path(after_tree, target_path)
+    if (
+        before is None
+        or after is None
+        or before.kind is not IRNodeKind.SECTION
+        or after.kind is not IRNodeKind.SECTION
+        or after != landed_payload
+    ):
+        return False
+
+    expected_markers = {
+        "lawvm_tail_policy": witness.tail_policy,
+        "lawvm_payload_completeness_kind": witness.kind,
+    }
+
+    def without_projection_markers(node: IRNode) -> IRNode:
+        return dc_replace(
+            node,
+            attrs={
+                key: value
+                for key, value in node.attrs.items()
+                if key not in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
+            },
+        )
+
+    source_markers = {
+        key: source_payload.attrs[key]
+        for key in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
+        if key in source_payload.attrs
+    }
+    landed_markers = {
+        key: landed_payload.attrs[key]
+        for key in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
+        if key in landed_payload.attrs
+    }
+    if source_markers not in ({}, expected_markers) or landed_markers not in (
+        {},
+        expected_markers,
+    ):
+        return False
+
+    source_without_markers = without_projection_markers(source_payload)
+    before_without_markers = without_projection_markers(before)
+    landed_without_markers = without_projection_markers(landed_payload)
+    if (
+        dc_replace(source_without_markers, children=())
+        != dc_replace(landed_without_markers, children=())
+        or _has_unproved_semantic_projection_attrs(
+            source_without_markers,
+            proved_attrs=_COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS,
+        )
+        or _has_unproved_semantic_projection_attrs(
+            landed_without_markers,
+            proved_attrs=_COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS,
+        )
+    ):
+        return False
+
+    source_children = source_without_markers.children
+    landed_children = landed_without_markers.children
+    if landed_children == source_children:
+        # A fragmentary witness may be conservative when the live section has
+        # no unstated descendants left to carry.  Exact equality is still a
+        # source-owned payload proof; it does not need the suffix branch.
+        return bool(
+            tuple(
+                child
+                for child in source_children
+                if child.kind is IRNodeKind.SUBSECTION
+            )
+        )
+    if len(landed_children) <= len(source_children):
+        return False
+    if landed_children[: len(source_children)] != source_children:
+        return False
+    tail = landed_children[len(source_children) :]
+    if not tail or any(child.kind is not IRNodeKind.SUBSECTION for child in tail):
+        return False
+    source_subsections = tuple(
+        child
+        for child in source_children
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    if not source_subsections:
+        return False
+    source_labels = tuple(
+        normalized_label_key(child.label) for child in source_subsections
+    )
+    tail_labels = tuple(normalized_label_key(child.label) for child in tail)
+    if (
+        any(not label for label in source_labels + tail_labels)
+        or len(set(source_labels)) != len(source_labels)
+        or len(set(tail_labels)) != len(tail_labels)
+        or set(source_labels) & set(tail_labels)
+    ):
+        return False
+
+    before_children = before_without_markers.children
+    tail_length = len(tail)
+    if len(before_children) < tail_length:
+        return False
+    tail_start = len(before_children) - tail_length
+    if before_children[tail_start:] != tail:
+        return False
+    suffix_matches = tuple(
+        index
+        for index in range(len(before_children) - tail_length + 1)
+        if before_children[index : index + tail_length] == tail
+    )
+    return suffix_matches == (tail_start,)
+
+
+def _fragmentary_section_facet_noop_member_ids(
+    section_rop: ResolvedOp,
+    section_evidence: AppliedGroupMemberEvidence,
+    group_rops: list[ResolvedOp],
+    apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
+    *,
+    section_path: tuple[tuple[str, str], ...],
+) -> frozenset[str]:
+    """Account a heading no-op owned by a fragmentary section shell."""
+
+    if (
+        section_evidence.disposition != "APPLIED"
+        or section_evidence.full_tree_before is None
+        or section_evidence.full_tree_after is None
+        or section_evidence.write_receipt is None
+        or section_evidence.write_audit is None
+        or section_evidence.boundary_account.disposition
+        is not FiMutationBoundaryDisposition.CLEAR
+    ):
+        return frozenset()
+    landed_section = _resolve_canonical_receipt_path(
+        section_evidence.full_tree_after,
+        section_path,
+    )
+    if (
+        landed_section is None
+        or landed_section.kind is not IRNodeKind.SECTION
+        or not _fragmentary_section_shell_delta_is_proved(
+            section_rop,
+            section_evidence,
+            target_path=section_path,
+            landed_payload=landed_section,
+        )
+    ):
+        return frozenset()
+    source_payload = section_rop.muutos_ir
+    if source_payload is None:
+        return frozenset()
+    source_headings = tuple(
+        child for child in source_payload.children if child.kind is IRNodeKind.HEADING
+    )
+    after_headings = tuple(
+        child for child in landed_section.children if child.kind is IRNodeKind.HEADING
+    )
+    if len(source_headings) != 1 or source_headings != after_headings:
+        return frozenset()
+
+    owned: set[str] = set()
+    for facet_rop in group_rops:
+        if facet_rop is section_rop:
+            continue
+        matching = tuple(
+            evidence
+            for evidence in apply_evidence
+            if evidence.rop is facet_rop
+        )
+        if len(matching) != 1:
+            continue
+        evidence = matching[0]
+        address = facet_rop.resolved_target_address
+        if (
+            evidence.disposition != "NO_APPLY_PASS"
+            or not facet_rop.replay_requires_apply_pass
+            or evidence.full_tree_before is None
+            or evidence.full_tree_after is None
+            or evidence.full_tree_before != evidence.full_tree_after
+            or evidence.full_tree_before != section_evidence.full_tree_after
+            or evidence.boundary_account.disposition
+            is not FiMutationBoundaryDisposition.CLEAR
+            or evidence.apply_sequence <= section_evidence.apply_sequence
+            or facet_rop.resolved_action_type != "REPLACE"
+            or facet_rop.op.lo is None
+            or facet_rop.op.lo.parse_witness is None
+            or address is None
+            or not isinstance(facet_rop.intent, Replace)
+            or not isinstance(facet_rop.intent.target, FacetTarget)
+            or facet_rop.intent.target.facet is not FacetKind.HEADING
+            or not address.path
+            or address.path[-1][0] != "section"
+            or not _path_has_suffix(section_path, tuple(address.path))
+        ):
+            continue
+        canonical_heading = _canonical_exact_heading_payload(facet_rop)
+        if canonical_heading is None or after_headings != (canonical_heading,):
+            continue
+        if facet_rop.op_id:
+            owned.add(facet_rop.op_id)
     return frozenset(owned)
 
 
@@ -6845,8 +7195,60 @@ def emit_landed_exact_timeline_ops(
         )
         for rop in group_rops
     }
+    paired_facet_rules_by_parent: dict[str, tuple[str, ...]] = {}
+    paired_facet_ids: set[str] = set()
+    for section_rop in group_rops:
+        section_id = section_rop.op_id or ""
+        if not section_id or section_id in skip_op_ids:
+            continue
+        section_address = section_rop.resolved_target_address
+        if (
+            section_address is None
+            or section_address.special is not None
+            or not section_address.path
+            or section_address.path[-1][0] != "section"
+        ):
+            continue
+        matching = evidence_by_rop[id(section_rop)]
+        if len(matching) != 1:
+            continue
+        section_evidence = matching[0]
+        section_path = _normalize_receipt_path_for_comparison(
+            tuple(section_address.path)
+        )
+        complete_ids = _complete_section_facet_noop_member_ids(
+            section_rop,
+            section_evidence,
+            group_rops,
+            apply_evidence,
+            section_path=section_path,
+        )
+        fragmentary_ids = _fragmentary_section_facet_noop_member_ids(
+            section_rop,
+            section_evidence,
+            group_rops,
+            apply_evidence,
+            section_path=section_path,
+        )
+        owned_facet_ids = frozenset(
+            op_id
+            for op_id in (*complete_ids, *fragmentary_ids)
+            if op_id and op_id not in skip_op_ids
+        )
+        if not owned_facet_ids:
+            continue
+        paired_facet_ids.update(owned_facet_ids)
+        paired_rules: list[str] = []
+        if complete_ids & owned_facet_ids:
+            paired_rules.append(FI_COMPLETE_SECTION_FACET_NOOP_ACCOUNT_RULE_ID)
+        if fragmentary_ids & owned_facet_ids:
+            paired_rules.append(FI_FRAGMENTARY_SECTION_FACET_NOOP_ACCOUNT_RULE_ID)
+        paired_facet_rules_by_parent[section_id] = tuple(paired_rules)
+    effective_skip_op_ids = frozenset(
+        (*skip_op_ids, *paired_facet_ids)
+    )
     lane_applicable = any(
-        (rop.op_id or "") not in skip_op_ids
+        (rop.op_id or "") not in effective_skip_op_ids
         and
         len(matching) == 1
         and (
@@ -6878,10 +7280,10 @@ def emit_landed_exact_timeline_ops(
     )
     if not lane_applicable:
         return frozenset()
-    owned: set[str] = set()
+    owned: set[str] = set(paired_facet_ids)
     for group_sequence, rop in enumerate(group_rops, start=1):
         op_id = rop.op_id or ""
-        if op_id in skip_op_ids:
+        if op_id in effective_skip_op_ids:
             continue
         owned.add(op_id)
         matching = evidence_by_rop[id(rop)]
@@ -7334,6 +7736,7 @@ def emit_landed_exact_timeline_ops(
                 allow_declared_move_replace=(
                     declared_move_replace_payload is not None
                 ),
+                allow_represented_cross_verb_move_retarget=True,
             )
             if binding_reason is not None:
                 reason = f"landed_exact_{binding_reason}"
@@ -7418,6 +7821,7 @@ def emit_landed_exact_timeline_ops(
         expired_slot_proof_valid = False
         permanent_reinsert_proof: _PermanentSectionReinsertProof | None = None
         carried_heading_proof = False
+        fragmentary_tail_proof = False
         declared_move_replace_authorized = (
             _declared_move_replace_payload(rop) is not None
         )
@@ -7471,6 +7875,15 @@ def emit_landed_exact_timeline_ops(
                         landed_payload=path_state.after_node,
                     )
                 )
+                if not carried_heading_proof:
+                    fragmentary_tail_proof = (
+                        _fragmentary_section_shell_delta_is_proved(
+                            rop,
+                            evidence,
+                            target_path=target_path,
+                            landed_payload=path_state.after_node,
+                        )
+                    )
             if heading_facet_insert:
                 reason = _heading_insert_transition_failure_reason(
                     evidence,
@@ -7553,6 +7966,7 @@ def emit_landed_exact_timeline_ops(
                     )
                 )
                 and not carried_heading_proof
+                and not fragmentary_tail_proof
                 and not heading_facet_insert
             ):
                 reason = "landed_exact_payload_not_canonical_source"
@@ -7592,6 +8006,8 @@ def emit_landed_exact_timeline_ops(
                 ),
                 anchor=None,
                 destination=None,
+                move_destination=None,
+                text_patch=None,
                 source=source,
                 group_id=f"finland-johto:{amendment_id}",
                 provenance_tags=tuple(
@@ -7612,6 +8028,16 @@ def emit_landed_exact_timeline_ops(
                                 else ()
                             ),
                             *(
+                                (
+                                    FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID,
+                                )
+                                if _cross_verb_move_retarget_is_represented(
+                                    rop,
+                                    expected_target_path=target_path,
+                                )
+                                else ()
+                            ),
+                            *(
                                 (FI_PERMANENT_SECTION_REINSERT_PROOF_RULE_ID,)
                                 if permanent_reinsert_proof is not None
                                 else ()
@@ -7621,6 +8047,12 @@ def emit_landed_exact_timeline_ops(
                                 if carried_heading_proof
                                 else ()
                             ),
+                            *(
+                                (FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID,)
+                                if fragmentary_tail_proof
+                                else ()
+                            ),
+                            *paired_facet_rules_by_parent.get(op_id, ()),
                         )
                     )
                 ),
@@ -8751,6 +9183,13 @@ _NON_SEMANTIC_SOURCE_WITNESS_ATTRS = frozenset(
         # normalization.  Carrying this already-landed witness into a timeline
         # row does not grant it semantic or replay authority.
         "lawvm_source_inline_tags",
+        # Paired expression bodies may retain a parser-assigned source-order
+        # label on an otherwise unnumbered paragraph.  The expression-payload
+        # normalizer explicitly treats this coordinate as witness-only (and
+        # clears it when a numbering collision is proved); carrying the
+        # surviving witness through an exact child timeline row must not turn
+        # it into an unproved semantic projection marker.
+        "lawvm_source_positional_label",
     }
 )
 _COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS = frozenset(

@@ -195,4 +195,17 @@ _SE_RULE_SPECS: Dict[str, str] = {
     # UK's ``uk_replay_mutation_boundary_per_op_violation_observed``.
     "se_replay_mutation_boundary_per_op_violation_observed": "A per-op Sweden write whose changed paths escape the op's declared section region is recorded as a boundary-escape observation (the in-fold twin of the apply-seam boundary witness), not silently absorbed.",
     "se_same_moment_cross_act_incompatible_payload_withheld": "When same-moment cross-act payloads for one Sweden provision are incompatible, the conflicting operation is withheld with a typed conservation finding instead of being selected by iteration order.",
+    "se_source_history_multi_version_unrepresented": "A Sweden source account with multiple archived versions that lack explicit transition coordinates is a typed blocker, not a silently collapsed single-version history.",
+    "se_source_history_multi_version_register_incomplete": "A Sweden amendment register that cannot enumerate all required historical versions is a typed source-history blocker, not a partial history treated as complete.",
+    "se_source_history_corrigendum_effect_unresolved": "An official Sweden corrigendum whose legal effect is unresolved remains an evidence-plane blocker and is not lowered to a replay mutation.",
+    "se_source_history_revalidation_unresolved": "A Sweden source-history projection whose dependency revalidation is unresolved remains unqualified until the named source witness is rechecked.",
+    "se_source_correction_vertical_required_kind_missing": "A Sweden correction-vertical account missing one required correction kind is an explicit qualification residual, not a completed account by omission.",
+    "se_source_correction_vertical_unknown_kind": "A Sweden correction-vertical row with an unknown correction kind is a typed residual and cannot be admitted by a default branch.",
+    "se_source_correction_vertical_closure_missing": "A Sweden correction-vertical row without a closed source correction witness remains unqualified and does not authorize replay.",
+    "se_source_correction_vertical_revalidation_plan_missing": "A Sweden correction-vertical row without its required revalidation plan remains a typed qualification residual.",
+    "se_source_correction_vertical_residual": "A Sweden correction-vertical residual is retained in the qualification report so an incomplete source account cannot appear complete.",
+    "se_source_correction_vertical_qualification": "The Sweden correction-vertical qualification report is true only when every required kind, closure, residual, and revalidation plan is present and clean.",
+    "se_source_history_blocker": "A Sweden source-history blocker records the concrete unsupported history shape and withholds qualification rather than guessing a transition.",
+    "se_source_history_metadata": "The Sweden source-history metadata root is a stable evidence hash over source-record fields and amendment-register witnesses.",
+    "se_official_pdf": "A Sweden source-history projection identifies the reviewed official PDF extraction basis as source evidence only; it does not by itself authorize a legal operation.",
 }

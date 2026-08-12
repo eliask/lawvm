@@ -378,7 +378,7 @@ def test_live_vm045_adjudicated_op_reaches_multi_witness() -> None:
     from datetime import datetime
 
     from lawvm.core.source_document import SourceManifestation
-    from lawvm.finland.llm_backends.llm_adjudicator import LlmWorkflowAdjudicator
+    from lawvm.ingest.llm_backends.llm_adjudicator import LlmWorkflowAdjudicator
     from lawvm.finland.source_document import he_pdf_to_proposal
 
     adjudicator = LlmWorkflowAdjudicator(verify_pass=False, max_tokens=700)

@@ -14,6 +14,7 @@ import lxml.etree as etree
 import pytest
 
 from lawvm.core.compile_result import SourcePathology
+from lawvm.core.coverage import CoverageGap, CoverageUnit
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.uncovered_recovery_runner import _UncoveredRecoveryRun
@@ -58,8 +59,10 @@ from lawvm.finland.uncovered_recovery_state import (
 from lawvm.finland.uncovered_recovery_context import build_uncovered_recovery_context
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef
 from lawvm.finland.uncovered_recovery_iteration import (
+    FI_PAYLOAD_FREE_CHAPTER_REPLACE_CHILD_RULE_ID,
     UncoveredSectionCandidate,
     peg_owned_section_targets,
+    run_uncovered_candidate_iteration,
 )
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.target_selector_codec import AmendmentOpV1Record
@@ -148,6 +151,85 @@ def test_peg_owned_section_targets_do_not_treat_relabel_source_as_payload_owner(
 
     assert ("8", "64") not in owned.by_chapter
     assert "64" not in owned.labels
+
+
+def test_payload_free_whole_chapter_replace_does_not_hide_child_by_label_collision() -> None:
+    """A rejected chapter shell leaves its exact body children for recovery."""
+    chapter_replace = AmendmentOp(
+        op_id="replace_chapter_16",
+        op_type=OpType.REPLACE,
+        target_unit_kind="chapter",
+        target_section="16",
+        lo=LegalOperation(
+            op_id="replace_chapter_16",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("chapter", "16"),)),
+            payload=None,
+        ),
+    )
+    other_section = AmendmentOp(
+        op_id="replace_section_2",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="2",
+        target_chapter="18",
+    )
+
+    owned = peg_owned_section_targets([chapter_replace, other_section])
+
+    assert (None, "16") in owned.payload_free_chapter_replacements
+    assert "2" in owned.labels
+
+    class _Processor:
+        def __init__(self) -> None:
+            self.processed: list[UncoveredSectionCandidate] = []
+            self.skipped: list[tuple[str, str, str | None]] = []
+
+        def process_section_candidate(self, candidate: UncoveredSectionCandidate) -> None:
+            self.processed.append(candidate)
+
+        def record_skip(
+            self,
+            reason: str,
+            label: str,
+            amend_chapter_label: str | None,
+            amend_part_label: str | None = None,
+        ) -> None:
+            self.skipped.append((reason, label, amend_chapter_label))
+
+    unit = CoverageUnit(
+        unit_id="section_16_2",
+        kind="section",
+        observed_label="2",
+        parent_label="16",
+        payload_ref=BodyCoveragePayloadRef(
+            unit_id="section:16/2",
+            unit_kind="section",
+            label="2",
+            chapter="16",
+        ),
+    )
+    processor = _Processor()
+    run_uncovered_candidate_iteration(
+        supplemental_candidates=(
+            CoverageGap(
+                unit=unit,
+                disposition="supplemental_candidate",
+                suggested_target=None,
+            ),
+        ),
+        peg_owned_targets=owned,
+        processor=processor,
+    )
+
+    assert [(candidate.label, candidate.amend_chapter_label) for candidate in processor.processed] == [
+        ("2", "16")
+    ]
+    assert processor.processed[0].admission_rule_id == (
+        FI_PAYLOAD_FREE_CHAPTER_REPLACE_CHILD_RULE_ID
+    )
+    assert processor.skipped == []
 
 
 def test_uncovered_context_treats_named_subprovision_as_non_whole_section_scope() -> None:

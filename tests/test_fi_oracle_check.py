@@ -3798,6 +3798,88 @@ def test_is_presentation_structural_diff_lettered_subitems_flattened_to_items() 
     assert is_presentation_structural_diff(sd, changed_events) is False
 
 
+def test_is_presentation_structural_diff_numeric_subitems_flattened_to_items() -> None:
+    # 2006/1395 § 2 style: repeated positional numeric labels are not unique
+    # identities, so the proof uses typed paths and exact text multisets.
+    sd = {"label": "2"}
+    events = [
+        {
+            "kind": "unit_missing_right",
+            "unit_kind": "subitem",
+            "semantic_path": ["section:2", "subsection:1", "item:1", "subitem:1"],
+            "left_text": "alpha,",
+            "right_text": None,
+        },
+        {
+            "kind": "unit_missing_right",
+            "unit_kind": "subitem",
+            "semantic_path": ["section:2", "subsection:1", "item:1", "subitem:2"],
+            "left_text": "beta,",
+            "right_text": None,
+        },
+        {
+            "kind": "unit_missing_right",
+            "unit_kind": "subitem",
+            "semantic_path": ["section:2", "subsection:1", "item:2", "subitem:1"],
+            "left_text": "gamma.",
+            "right_text": None,
+        },
+        {
+            "kind": "unit_missing_left",
+            "unit_kind": "item",
+            "semantic_path": ["section:2", "subsection:1", "item:1"],
+            "left_text": None,
+            "right_text": "alpha ,",
+        },
+        {
+            "kind": "unit_missing_left",
+            "unit_kind": "item",
+            "semantic_path": ["section:2", "subsection:1", "item:2"],
+            "left_text": None,
+            "right_text": "beta ,",
+        },
+        {
+            "kind": "unit_missing_left",
+            "unit_kind": "item",
+            "semantic_path": ["section:2", "subsection:1", "item:3"],
+            "left_text": None,
+            "right_text": "gamma .",
+        },
+    ]
+
+    assert is_presentation_structural_diff(sd, events) is True
+
+    reverse_events = [
+        {
+            **event,
+            "kind": (
+                "unit_missing_left"
+                if event["kind"] == "unit_missing_right"
+                else "unit_missing_right"
+            ),
+            "left_text": event["right_text"],
+            "right_text": event["left_text"],
+        }
+        for event in events
+    ]
+    assert is_presentation_structural_diff(sd, reverse_events) is True
+
+    changed_events = [
+        *events[:-1],
+        {**events[-1], "right_text": "delta ."},
+    ]
+    assert is_presentation_structural_diff(sd, changed_events) is False
+
+    reparented_events = [
+        *events[:-1],
+        {
+            **events[-1],
+            "semantic_path": ["section:2", "subsection:2", "item:3"],
+        },
+    ]
+    assert is_presentation_structural_diff(sd, reparented_events) is False
+
+
 def test_is_presentation_structural_diff_negative_real_content_change() -> None:
     # A real wording change (not prefix, not artifact) must not be treated as presentation.
     sd = {"label": ""}

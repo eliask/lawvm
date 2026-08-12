@@ -219,6 +219,49 @@ def test_sv_source_pathology_join_projects_canonical_owner_prefix() -> None:
     ) == ("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",)
 
 
+def test_sv_source_pathology_join_maps_paragraph_to_semantic_item_exactly() -> None:
+    """Source ``paragraph`` witnesses align to semantic ``item`` nodes only."""
+
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="2013/277",
+        detail={
+            "code": "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+            "target_path": (
+                ("chapter", "1"),
+                ("section", "1a"),
+                ("subsection", "1"),
+                ("paragraph", "1"),
+            ),
+        },
+    )
+    row = SimpleNamespace(source_statute="2013/277", op_id="op-1")
+
+    matching_event = {
+        "semantic_path": [
+            "chapter:1",
+            "section:1a",
+            "subsection:1",
+            "item:1",
+        ]
+    }
+    assert bench._source_pathology_codes_for_event(
+        matching_event, (finding,), (row,)
+    ) == ("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",)
+
+    sibling_event = {
+        "semantic_path": [
+            "chapter:1",
+            "section:1a",
+            "subsection:1",
+            "item:13",
+        ]
+    }
+    assert bench._source_pathology_codes_for_event(
+        sibling_event, (finding,), (row,)
+    ) == ()
+
+
 def test_sv_source_pathology_join_accepts_exact_typed_operation_owner() -> None:
     finding = SimpleNamespace(
         kind="ELAB.SOURCE_PATHOLOGY",
@@ -1826,6 +1869,66 @@ def test_semantic_section_score_can_export_typed_producer_events(monkeypatch) ->
     assert all(len(row.event_id) == 64 for row in score.event_rows)
     assert all("__" not in token for row in score.event_rows for token in row.semantic_path)
     assert all(row.comparison_disposition in {"penalized", "neutralized"} for row in score.event_rows)
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
+@pytest.mark.parametrize(
+    ("statute_id", "section_key"),
+    (("2006/1395", "section:2"), ("2002/15", "section:2")),
+)
+def test_sv_numeric_subitem_owner_projection_is_neutralized(
+    statute_id: str,
+    section_key: str,
+) -> None:
+    """Real shape witnesses are comparison-only and keep replay nesting."""
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        statute_id,
+        mode="official_consolidation",
+        diagnostic_replay=True,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        statute_id,
+        master,
+        text_scores=False,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    section_events = [
+        row for row in score.event_rows if row.section_key == section_key
+    ]
+    assert section_events
+    assert {row.unit_kind for row in section_events} == {"item", "subitem"}
+    assert all(row.comparison_disposition == "neutralized" for row in section_events)
+    assert all(
+        "SCAN.XML_INGEST_POSITIONAL_LABEL" in row.source_pathology_codes
+        for row in section_events
+    )
+
+    penalized_keys, oracle_absent = bench.bench_penalized_section_keys(
+        statute_id, master, lang="sv"
+    )
+    assert oracle_absent is False
+    assert "section:2" not in penalized_keys
+
+    def walk(node: IRNode):
+        yield node
+        yield from (child for child in node.children for child in walk(child))
+
+    assert any(
+        node.kind is IRNodeKind.SUBPARAGRAPH and node.children
+        for node in walk(bench._comparison_ir(master))
+    )
 
 
 @pytest.mark.skipif(

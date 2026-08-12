@@ -75,6 +75,24 @@ CENSUS_ACCOUNTING_BUCKETS: tuple[str, ...] = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class CensusResidual:
+    """One eligible corpus unit that could not reach the five-way split.
+
+    The five buckets intentionally retain their historical denominator (an
+    amendment clause for which the legacy parser produced a verb group).  A
+    source or legacy-parser failure is therefore not forced into a legal bucket;
+    it is carried as an explicit typed residual with the source witness needed
+    to repair the census boundary later.
+    """
+
+    statute_id: str
+    stage: str
+    reason_code: str
+    detail: str
+    source_snippet: str
+
+
 # ---------------------------------------------------------------------------
 # Adjudication ledger. Keyed by statute id; moves an owned genuine-delta clause
 # from ``genuine_delta_unclassified`` into ``genuine_delta_adjudicated_fix`` —
@@ -334,6 +352,9 @@ class CensusAccountingResult:
     adjudication_sub_reason_counts: dict[str, int] = field(
         default_factory=empty_sub_reason_counts
     )
+    #: Corpus units excluded before the legacy denominator was established.
+    #: These are visible residuals, never silent ``continue`` paths.
+    residuals: tuple[CensusResidual, ...] = ()
 
     @property
     def partition_total(self) -> int:
@@ -409,7 +430,11 @@ def census_accounting(
     delta_shape_counts: Counter[str] = Counter()
     sub_reason_counts: Counter[str] = Counter()
     unclassified_delta_sids: list[str] = []
+    residuals: list[CensusResidual] = []
     total = 0
+
+    def source_snippet(raw: bytes) -> str:
+        return raw.decode("utf-8", errors="replace")[:400]
 
     for sid in ids:
         xb = store.read_source(sid) or store.read_amendment(sid)
@@ -417,7 +442,16 @@ def census_accounting(
             continue
         try:
             johto = get_johtolause(xb) or ""
-        except Exception:
+        except Exception as exc:
+            residuals.append(
+                CensusResidual(
+                    statute_id=sid,
+                    stage="johtolause_extraction",
+                    reason_code="johtolause_extraction_failure",
+                    detail=type(exc).__name__,
+                    source_snippet=source_snippet(xb),
+                )
+            )
             continue
         if not johto:
             continue
@@ -425,7 +459,16 @@ def census_accounting(
         # Denominator: an amendment johtolause = OLD parser yields >= 1 verb group.
         try:
             old_model = parse_text_with(johto, surface_parse.parse)
-        except Exception:
+        except Exception as exc:
+            residuals.append(
+                CensusResidual(
+                    statute_id=sid,
+                    stage="legacy_parser",
+                    reason_code="legacy_parser_failure",
+                    detail=type(exc).__name__,
+                    source_snippet=johto[:400],
+                )
+            )
             continue
         if not old_model.verb_groups:
             continue
@@ -444,7 +487,7 @@ def census_accounting(
                 counts["legacy_fallback_registered"] += 1
                 legacy_class_counts[cid] += 1
             continue
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  # lawvm-failloud: typed delta bucket
             # A non-decline crash is a genuine delta (the new parser did not
             # produce a comparable model), not a clean fallback. No NEW model
             # exists, so the content predicates cannot run — only the legacy/human
@@ -497,6 +540,7 @@ def census_accounting(
         delta_shape_counts=dict(delta_shape_counts),
         unclassified_delta_sids=unclassified_delta_sids,
         adjudication_sub_reason_counts=sub_reason_histogram(sub_reason_counts),
+        residuals=tuple(residuals),
     )
 
 
@@ -512,6 +556,7 @@ def format_accounting_report(result: CensusAccountingResult) -> str:
     lines.append("FI JOHTOLAUSE FULL-ACCOUNTING CENSUS (five-bucket partition)")
     lines.append("=" * 72)
     lines.append(f"  total amendment johtolauses     : {total}")
+    lines.append(f"  typed census residuals           : {len(result.residuals)}")
     lines.append("-" * 72)
     for b in CENSUS_ACCOUNTING_BUCKETS:
         n = result.buckets[b]

@@ -201,6 +201,20 @@ class TestFailLoudGuardLiveness:
         assert recs[0]["owned"] is True
         assert recs[0]["counts"] is False
 
+    def test_typed_skip_carrier_is_owned_not_counted(self) -> None:
+        text = (
+            "def f(out):\n"
+            "    try:\n"
+            "        risky()\n"
+            "    except Exception as exc:\n"
+            "        out.append(CensusSkip(statute_id='1/2020', reason=repr(exc)))\n"
+            "        return None\n"
+        )
+        recs = self._scan(text)
+        assert len(recs) == 1
+        assert recs[0]["owned"] is True
+        assert recs[0]["counts"] is False
+
     def test_record_call_is_owned_not_counted(self) -> None:
         text = (
             "def f(self):\n"

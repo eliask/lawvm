@@ -41,6 +41,14 @@ class RecoveryFindingKey:
 
 
 @dataclass(frozen=True, slots=True)
+class PayloadBindingFindingKey:
+    """Stable identity for one recovered source-payload binding observation."""
+
+    binding_ref: str
+    target_path: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class KumotaanRecoveryFindingKey:
     """Stable de-duplication key for uncovered kumotaan recovery findings."""
 

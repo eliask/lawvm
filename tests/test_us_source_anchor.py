@@ -71,8 +71,7 @@ from lawvm.us_federal.sources import (
     read_plaw_locator,
 )
 
-# The same pinned Public Laws the provenance-totality US sampler measures
-# (lawvm.tools.provenance_totality_report._sample_us_federal).
+# Pinned Public Laws for the retained US source-anchor witness slice.
 _SAMPLE_LOCATORS = [plaw_locator(108, 126), plaw_locator(108, 121), plaw_locator(108, 128)]
 
 

@@ -21,7 +21,10 @@ from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot, SnapshotEntry,
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.xml_ir import fi_xml_to_ir_node, detect_unnumbered_paragraph_peers, detect_label_eid_divergence
 from lawvm.xml_ingest import _IngestSink
-from lawvm.finland.source_normalize import normalize_source_ir
+from lawvm.finland.source_normalize import (
+    SourceNormalizationProfile,
+    normalize_source_ir,
+)
 from lawvm.finland.projection_rows import projection_rows as _projection_rows
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.scoped_section_resolver import find_scoped_section_path
@@ -187,7 +190,13 @@ class StatuteContext:
     attachment_supplements: tuple = field(default_factory=tuple)
 
     @classmethod
-    def from_xml(cls, xml_bytes: bytes, label_postprocessor=None) -> "StatuteContext":
+    def from_xml(
+        cls,
+        xml_bytes: bytes,
+        label_postprocessor=None,
+        *,
+        normalization_profile: SourceNormalizationProfile = SourceNormalizationProfile.NATIVE_FINLEX,
+    ) -> "StatuteContext":
         """Construct a StatuteContext by parsing base XML bytes.
 
         Parameters
@@ -206,6 +215,7 @@ class StatuteContext:
             metadata_xml_bytes=xml_bytes,
             body_xml_bytes=xml_bytes,
             label_postprocessor=label_postprocessor,
+            normalization_profile=normalization_profile,
         )
 
     @classmethod
@@ -214,6 +224,8 @@ class StatuteContext:
         metadata_xml_bytes: bytes,
         body_xml_bytes: bytes,
         label_postprocessor=None,
+        *,
+        normalization_profile: SourceNormalizationProfile = SourceNormalizationProfile.NATIVE_FINLEX,
     ) -> "StatuteContext":
         """Build a context from separate metadata and operative body sources.
 
@@ -233,6 +245,7 @@ class StatuteContext:
             metadata_xml_bytes=metadata_xml_bytes,
             body_xml_bytes=body_xml_bytes,
             label_postprocessor=label_postprocessor,
+            normalization_profile=normalization_profile,
         )
 
     @classmethod
@@ -244,6 +257,7 @@ class StatuteContext:
         metadata_xml_bytes: bytes,
         body_xml_bytes: bytes,
         label_postprocessor=None,
+        normalization_profile: SourceNormalizationProfile = SourceNormalizationProfile.NATIVE_FINLEX,
     ) -> "StatuteContext":
         """Construct the immutable context from already-separated sources."""
 
@@ -274,7 +288,11 @@ class StatuteContext:
         # peers from the tree, which would otherwise cause the observation to
         # silently miss them (T1b wiring gap).
         base_observations = _collect_base_observations(raw_ir, sid)
-        base_ir, norm_facts = normalize_source_ir(raw_ir, sid)
+        base_ir, norm_facts = normalize_source_ir(
+            raw_ir,
+            sid,
+            profile=normalization_profile,
+        )
         # Fold the witnessed ingest observations + coverage into a metadata
         # channel mirroring IRStatute.metadata. Published only when non-empty so
         # a clean parse does not dirty the context for the common case.

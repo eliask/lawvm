@@ -50,6 +50,9 @@ _NAMED_TABLE_ROW_SINGLE_ROOT_SCOPE_RULE_ID = (
 # for evidence; it never derives target/action semantics and fails closed when
 # the normalized span is absent, split by markup, or repeated in the artifact.
 FI_PARSE_WITNESS_SOURCE_ANCHOR_RULE_ID = "fi.source_anchor.parse_witness_span.v1"
+FI_PARSE_WITNESS_CONTEXT_ANCHOR_RULE_ID = (
+    "fi.source_anchor.parse_witness_preceding_citation.v1"
+)
 
 # A cited-version sidecar can mention both language manifestations of one
 # section while the operative source expression owns one exact descendant.
@@ -80,7 +83,11 @@ from lawvm.core.ir import (
     OperationSource,
     TargetVersionDependency,
 )
-from lawvm.core.provenance import SourceAnchor, compute_source_anchor
+from lawvm.core.provenance import (
+    SourceAnchor,
+    compute_source_anchor,
+    compute_source_anchor_after_unique_context,
+)
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.regex_recognition_coverage import RegexRecognitionCoverage
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
@@ -5725,7 +5732,12 @@ def _source_anchor_from_parse_witness(
     ``ParseWitness.source_span`` is already owned by the canonical clause
     parser.  This helper merely maps its token coordinates back to the parser's
     normalized character tape and asks :func:`compute_source_anchor` to certify
-    the verbatim bytes.  It deliberately refuses missing/sentinel/interior
+    the verbatim bytes.  When the clause is repeated, the only recovery is a
+    fixed parser-owned citation context immediately before the witness.  That
+    context is projected from the raw parser token (with its closing citation
+    punctuation removed because the XML citation wrapper owns it) and passed to
+    :func:`compute_source_anchor_after_unique_context`; it is not a raw-text
+    search window.  The helper deliberately refuses missing/sentinel/interior
     invalid token offsets, out-of-range spans, and ambiguous or non-contiguous
     source text.  In particular, it must never normalize the raw artifact or
     invent an anchor across XML markup.
@@ -5774,10 +5786,47 @@ def _source_anchor_from_parse_witness(
     clause_text = parser_evidence.parser_text[char_start:char_end]
     if not clause_text:
         return None
-    return compute_source_anchor(
+    anchor = compute_source_anchor(
         source_artifact_id=source_artifact_id,
         raw_bytes=source_bytes,
         clause_text=clause_text,
+    )
+    if anchor is not None:
+        return anchor
+
+    # A repeated operative citation such as ``3 ja 4 §`` can be disambiguated
+    # by the canonical parser's immediately preceding citation token.  The
+    # parser token stream has already typed that token as CITE; this projection
+    # only removes the closing ``)`` that belongs to the source XML wrapper so
+    # the exact citation bytes can be reverified in the raw artifact.  Any
+    # other preceding shape remains fail-closed until its grammar owner can
+    # provide an equally exact context production.
+    preceding = [
+        token
+        for token in parser_evidence.raw_tokens
+        if token.cat == "CITE"
+        and token.char_start >= 0
+        and token.char_end > token.char_start
+        and token.char_end <= char_start
+    ]
+    if not preceding:
+        return None
+    context_token = max(preceding, key=lambda token: token.char_end)
+    if any(
+        token.char_start >= context_token.char_end
+        and token.char_end <= char_start
+        and token.char_end > token.char_start
+        for token in parser_evidence.raw_tokens
+    ):
+        return None
+    preceding_context_text = context_token.text.removesuffix(")")
+    if not preceding_context_text:
+        return None
+    return compute_source_anchor_after_unique_context(
+        source_artifact_id=source_artifact_id,
+        raw_bytes=source_bytes,
+        clause_text=clause_text,
+        preceding_context_text=preceding_context_text,
     )
 
 

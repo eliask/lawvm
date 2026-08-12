@@ -21,6 +21,10 @@ import json
 
 import pytest
 
+from lawvm.core.ctsf_corpus_cache import (
+    clear_all_corpus_caches,
+    memoize_default_corpus,
+)
 from lawvm.core.ctsf_gate import (
     FAIL_FAMILIES,
     GATE_BASELINE_PATH,
@@ -59,6 +63,37 @@ requires_corpus = pytest.mark.skipif(
     not real_anchor_corpus_available(),
     reason="Finlex corpus archive absent; real #183 anchor corpus cannot be scored",
 )
+
+
+def test_default_corpus_cache_contract_is_hermetic() -> None:
+    """The rent optimization is bounded to default calls and cannot leak state."""
+
+    calls: list[object] = []
+
+    @memoize_default_corpus
+    def fake_score(selector: object | None = None) -> dict[str, list[int]]:
+        calls.append(selector)
+        return {"calls": [len(calls)]}
+
+    clear_all_corpus_caches()
+    try:
+        first = fake_score()
+        first["calls"].append(999)
+        second = fake_score()
+        assert calls == [None]
+        assert second == {"calls": [1]}
+
+        explicit_positional = fake_score(("subset",))
+        explicit_keyword = fake_score(selector=("subset-kw",))
+        assert explicit_positional == {"calls": [2]}
+        assert explicit_keyword == {"calls": [3]}
+        assert calls == [None, ("subset",), ("subset-kw",)]
+
+        clear_all_corpus_caches()
+        assert fake_score() == {"calls": [4]}
+        assert calls[-1] is None
+    finally:
+        clear_all_corpus_caches()
 
 
 # ---------------------------------------------------------------------------
@@ -365,6 +400,23 @@ def test_typed_move_on_real_baseline_warns():
 # ---------------------------------------------------------------------------
 
 
+_ALL_CORPUS_AVAILABILITY_PROBES = (
+    "real_anchor_corpus_available",
+    "ee_anchor_corpus_available",
+    "uk_anchor_corpus_available",
+    "eu_anchor_corpus_available",
+    "nz_anchor_corpus_available",
+    "se_anchor_corpus_available",
+    "no_anchor_corpus_available",
+    "us_anchor_corpus_available",
+)
+
+
+def _patch_all_corpus_availability_false(monkeypatch, gate) -> None:
+    for probe_name in _ALL_CORPUS_AVAILABILITY_PROBES:
+        monkeypatch.setattr(gate, probe_name, lambda: False)
+
+
 def test_gate_is_primary_and_scalar_is_demoted():
     """The flip is recorded in-code: the gate MODE is PRIMARY and the legacy scalar
     guard is demoted to telemetry. The retirement assessment (task #198 follow-up)
@@ -380,7 +432,7 @@ def test_run_gate_data_absent_skips_clean(monkeypatch):
     data-less CI is never failed by this gate."""
     import lawvm.core.ctsf_gate as gate
 
-    monkeypatch.setattr(gate, "real_anchor_corpus_available", lambda: False)
+    _patch_all_corpus_availability_false(monkeypatch, gate)
     assert gate.run_gate() == 0
 
 
@@ -389,7 +441,7 @@ def test_cli_data_absent_skips_clean(monkeypatch, capsys):
     baseline as the pinned state (never flips CI red data-less)."""
     import lawvm.core.ctsf_gate as gate
 
-    monkeypatch.setattr(gate, "real_anchor_corpus_available", lambda: False)
+    _patch_all_corpus_availability_false(monkeypatch, gate)
     rc = ctsf_gate_main([])
     assert rc == 0
     out = capsys.readouterr().out
@@ -400,7 +452,7 @@ def test_cli_data_absent_skips_clean(monkeypatch, capsys):
 def test_cli_json_mode_data_absent_returns_zero(monkeypatch, capsys):
     import lawvm.core.ctsf_gate as gate
 
-    monkeypatch.setattr(gate, "real_anchor_corpus_available", lambda: False)
+    _patch_all_corpus_availability_false(monkeypatch, gate)
     rc = ctsf_gate_main(["--json"])
     assert rc == 0
     payload = json.loads(capsys.readouterr().out)

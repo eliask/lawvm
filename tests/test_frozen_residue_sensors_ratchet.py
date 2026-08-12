@@ -86,7 +86,13 @@ def _load_baseline() -> dict[str, Any]:
 
 class TestFrozenResidueSensorsRatchet:
     @pytest.mark.xfail(
-        reason="Pre-existing UK red: frozen-residue smells grew in uk_legislation/* + tools/uk_corpus.py (UK lane WIP); not from the bilingual work.",
+        reason=(
+            "Reviewed pre-existing cross-frontend FW-08 frontier: current totals "
+            "are per_op_fstring_regex=280, multi_finditer_same_src=116, "
+            "span_overlap_dedup=20, clause_boundary_dup=53; UK/US/FI owner lanes "
+            "expire 2026-09-30 (see "
+            "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
+        ),
         strict=False,
     )
     def test_no_new_frozen_residue_site(self) -> None:
@@ -146,7 +152,11 @@ class TestFrozenResidueSensorsRatchet:
         assert baseline["grand_total"] == sum(baseline["totals"].values())
 
     @pytest.mark.xfail(
-        reason="Same pre-existing UK red as test_no_new_frozen_residue_site (uk_legislation/*); UK lane owns the fix.",
+        reason=(
+            "Same reviewed FW-08 frontier; current grand total is 469 against a "
+            "baseline of 427, and UK/US/FI owner lanes expire 2026-09-30 (see "
+            "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
+        ),
         strict=False,
     )
     def test_live_tree_at_or_below_baseline(self) -> None:

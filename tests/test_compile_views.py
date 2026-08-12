@@ -129,6 +129,17 @@ def test_source_pathology_projection_rejects_untyped_selected_detail() -> None:
         source_pathology_rows_from_findings((finding,))
 
 
+def test_source_pathology_projection_ignores_scalar_detail_on_generic_findings() -> None:
+    finding = Finding(
+        kind="LOWER.CLAUSE_AST_NODE_UNSUPPORTED_GENERIC_LOWERING",
+        role=OBSERVATION_ROLE,
+        stage="lower",
+        detail={"detail": "meta_kind=commencement"},
+    )
+
+    assert source_pathology_rows_from_findings((finding,)) == ()
+
+
 def test_compile_views_rejects_untyped_nested_detail_and_projection_fields() -> None:
     nested_detail = Finding(
         kind="ELAB.SOURCE_PATHOLOGY",

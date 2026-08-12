@@ -109,6 +109,7 @@ _DIAGNOSTIC_NAME_TOKENS: tuple[str, ...] = (
     "Violation",
     "Warning",
     "Witness",
+    "Skip",
     "Receipt",
     "Rejected",
 )
