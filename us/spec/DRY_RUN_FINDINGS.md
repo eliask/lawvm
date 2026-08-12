@@ -1685,6 +1685,21 @@ archive nested-scope fixture retains its unresolved multi-target wrappers.
 The checked-in 26-fixture shadow census moves from 57/102 to 65/102 resolved
 source nodes; this is evidence only, not the 95% held-out promotion gate.
 
+## F95 — ClauseAST retains typed each-place exception applicability — RESOLVED (shadow evidence)
+
+The U.S. amendatory parser already owns each-place strike exceptions as a
+`ScopePredicate`, but the source-tree shadow previously retained only optional
+exception keys/addresses and could drop the applicability carrier.  The shadow
+now preserves that predicate in the node's temporal frame, including a typed
+`unparsed` value when the owning exception parser cannot prove an item.  A
+title-only source declaration is also carried as a typed title scope so proven
+exception section addresses remain qualified without guessing a section.
+
+Synthetic source-tree witnesses cover a parsed exception and a malformed
+exception.  The malformed form remains `us_clause_ast_exception_set_unresolved`
+and is never converted into an unconditional mutation scope; source-tree and
+ClauseAST objects remain replay-blocked.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

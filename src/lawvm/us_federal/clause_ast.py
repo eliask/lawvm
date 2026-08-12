@@ -32,11 +32,14 @@ from lawvm.us_federal.amendatory import (
     _amending_actions,
     _collect_each_place_strike_exceptions,
     _iter_instruction_units,
+    _is_each_place_instruction,
     _localname,
     _quoted_content_node,
     _refine_with_subunit_scope_anchor,
     _shallow_text,
     _text_of,
+    _unit_title_only_scope,
+    US_EACH_PLACE_STRIKE_EXCEPTION_DIMENSION,
     _UniqueByteRunBody,
     _unique_byte_run_body_records,
     _unit_own_target,
@@ -1230,7 +1233,11 @@ def build_clause_ast_source_tree(
     for section in main.iter():
         if _localname(section.tag) != "section":
             continue
-        if any("strike" in action.casefold() for action in _amending_actions(section)):
+        actions = _amending_actions(section)
+        if (
+            any(action.casefold() in {"delete", "strike"} for action in actions)
+            and _is_each_place_instruction(_text_of(section))
+        ):
             exception_entries_by_section[section] = _collect_each_place_strike_exceptions(
                 section
             )
@@ -1245,14 +1252,21 @@ def build_clause_ast_source_tree(
             element,
             exclude=_amendatory_unit_children(element),
         )
+        title_only_scope = _unit_title_only_scope(
+            element,
+            exclude=_amendatory_unit_children(element),
+        )
         inherited_record = inherited_by_element.get(element)
         inherited_address = inherited_record[0] if inherited_record is not None else None
         parent_id = parent_ids[element]
+        declared_address = own_target
+        if declared_address is None and title_only_scope:
+            declared_address = LegalAddress(path=(("title", title_only_scope),))
         declared_target = _source_tree_target(
-            own_target,
+            declared_address,
             origin=ClauseASTScopeOrigin.EXPLICIT,
         )
-        if own_target is not None:
+        if declared_address is not None:
             target = declared_target
         elif inherited_address is not None:
             target = _source_tree_target(
@@ -1305,11 +1319,13 @@ def build_clause_ast_source_tree(
         exception_entries = (
             exception_entries_by_section.get(section)
             if section is not None
-            and any("strike" in action.casefold() for action in actions)
+            and any(action.casefold() in {"delete", "strike"} for action in actions)
             else frozenset()
         )
         if exception_entries is None:
-            exception_keys: tuple[str, ...] = ()
+            # Preserve the owning parser's poison value in the shadow carrier;
+            # an empty tuple would falsely look like an unconditional scope.
+            exception_keys = ("unparsed",)
             exception_targets: tuple[LegalAddress, ...] = ()
         else:
             exception_keys = tuple(sorted(exception_entries))
@@ -1337,6 +1353,16 @@ def build_clause_ast_source_tree(
             enacted=enacted,
             effective=effective_text,
             expires=expires_text,
+            applicability=(
+                (
+                    ScopePredicate(
+                        dimension=US_EACH_PLACE_STRIKE_EXCEPTION_DIMENSION,
+                        includes=frozenset(exception_keys),
+                    ),
+                )
+                if exception_keys
+                else ()
+            ),
             legal_status="source_tree_observation",
         )
         nodes.append(
