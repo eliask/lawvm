@@ -320,6 +320,7 @@ def select_applicable_amendments(
                 sequence=idx,
                 candidate=candidate,
                 mode=mode,
+                parent_id=parent_id,
                 selection_basis=selection_basis_by_amendment.get(candidate.amendment_id, ""),
             )
             for idx, candidate in enumerate(ordered, start=1)
@@ -815,10 +816,16 @@ def _record_for_candidate(
     sequence: int,
     candidate: AmendmentSelectionCandidate,
     mode: ReplaySelectionMode,
+    parent_id: str,
     selection_basis: str,
 ) -> dict[str, object]:
     return {
         "sequence": sequence,
+        # The selected amendment id is not, by itself, a source-account
+        # identity: the same act can be an edge under different affected
+        # works.  Carry the owning base explicitly so checkpoint proof can
+        # reject a nominal lineage copied from another work.
+        "source_parent_id": parent_id,
         "statute_id": candidate.amendment_id,
         "title": candidate.title,
         "effective_date": candidate.effective_date.isoformat() if candidate.effective_date else "",
