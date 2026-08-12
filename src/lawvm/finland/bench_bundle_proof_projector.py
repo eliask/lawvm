@@ -13,6 +13,7 @@ from lawvm.core.source_witness import source_witness_digest_coverage_counts
 from lawvm.finland.pathology_failed_op_projector import (
     source_pathology_projections as _source_pathology_projections,
 )
+from lawvm.finland.bench_run_manifest import FINLAND_BENCH_RUN_MANIFEST_RULE_ID
 from lawvm.finland.proof_surface_row_helpers import (
     mapping_sequence as _mapping_sequence,
     string_sequence as _string_sequence,
@@ -106,7 +107,7 @@ def finland_bench_run_evidence_surface(
             "selection_as_of": str(payload.get("selection_as_of") or ""),
             "performance": dict(payload.get("performance") or {}),
             "manifest_path": str(payload.get("manifest_path") or ""),
-            "manifest_rule_id": "fi.bench.run_manifest.v1",
+            "manifest_rule_id": FINLAND_BENCH_RUN_MANIFEST_RULE_ID,
             "semantic_event_sidecar_path": str(
                 payload.get("semantic_event_sidecar_path") or ""
             ),

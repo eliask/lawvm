@@ -10,6 +10,10 @@ from typing import Any
 from lawvm.core.bench_contract import BenchStatus
 
 
+FINLAND_BENCH_RUN_MANIFEST_SCHEMA = "lawvm.finland_bench_manifest.v2"
+FINLAND_BENCH_RUN_MANIFEST_RULE_ID = "fi.bench.run_manifest.v2"
+
+
 @dataclass(frozen=True, slots=True)
 class FinlandBenchRunDisposition:
     """One attempted corpus unit and its non-authoritative bench disposition."""
@@ -135,8 +139,8 @@ class FinlandBenchRunManifest:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "schema": "lawvm.finland_bench_manifest.v2",
-            "rule_id": "fi.bench.run_manifest.v2",
+            "schema": FINLAND_BENCH_RUN_MANIFEST_SCHEMA,
+            "rule_id": FINLAND_BENCH_RUN_MANIFEST_RULE_ID,
             "label": self.label,
             "timestamp": self.timestamp,
             "mode": self.mode,
@@ -185,6 +189,8 @@ def build_finland_bench_run_manifest(
 
 
 __all__ = (
+    "FINLAND_BENCH_RUN_MANIFEST_RULE_ID",
+    "FINLAND_BENCH_RUN_MANIFEST_SCHEMA",
     "FinlandBenchRunDisposition",
     "FinlandBenchRunManifest",
     "build_finland_bench_run_manifest",
