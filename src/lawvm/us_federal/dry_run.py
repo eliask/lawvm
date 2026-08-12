@@ -5409,6 +5409,7 @@ class USDryRunReport:
                 shadow.divergent_count for shadow in self.clause_ast_shadows
             ),
             "clause_ast_shadow_census": self.clause_ast_shadow_census().to_jsonable(),
+            "clause_ast_shadow_gate": self.clause_ast_shadow_gate().to_jsonable(),
             "clause_ast_shadow_replay_authorized": False,
             "lowering_sentence_strike_sections": list(
                 self.lowering_sentence_strike_sections

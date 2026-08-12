@@ -3303,6 +3303,8 @@ def test_production_dry_run_carries_clause_ast_shadow_without_replay_authority()
     assert summary["clause_ast_shadow_census"]["shadows_total"] == 1
     assert summary["clause_ast_shadow_census"]["source_node_occurrences"] > 0
     assert summary["clause_ast_shadow_census"]["replay_authorized"] is False
+    assert summary["clause_ast_shadow_gate"]["replay_authorized"] is False
+    assert summary["clause_ast_shadow_gate"]["status"] == "insufficient_evidence"
     assert summary["clause_ast_shadow_replay_authorized"] is False
     payload = report.to_jsonable()
     assert payload["clause_ast_shadows"][0]["replay_authorized"] is False
