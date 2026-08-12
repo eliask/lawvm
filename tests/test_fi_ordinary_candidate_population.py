@@ -45,6 +45,7 @@ from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 from lawvm.finland.apply_policy import FiSectionResolverAttempt
 from lawvm.finland.ordinary_apply_subject_crosswalk import (
     FiOrdinaryApplySubjectCrosswalk,
+    FiOrdinaryApplyResolverAttemptProjection,
     FiOrdinaryApplySubjectCrosswalkCode,
     FiOrdinaryApplySubjectCrosswalkRejection,
     build_fi_ordinary_apply_subject_crosswalk,
@@ -384,7 +385,9 @@ def _crosswalk_fixture(
         resolved_op=project_fi_ordinary_apply_resolved_operation(rop),
         apply_subject=apply_subject,
         resolver_record=resolver_record,
-        resolver_attempt=attempt,
+        resolver_attempt_projection=(
+            FiOrdinaryApplyResolverAttemptProjection.from_attempt(attempt)
+        ),
         target_equivalence=equivalence,
         before_state=before_state,
     )
@@ -427,7 +430,7 @@ def test_a5_crosswalk_rejects_detached_or_swapped_live_facts(tamper: str) -> Non
         "resolved_op": crosswalk.resolved_op,
         "apply_subject": crosswalk.apply_subject,
         "resolver_record": crosswalk.resolver_record,
-        "resolver_attempt": crosswalk.resolver_attempt,
+        "resolver_attempt_projection": crosswalk.resolver_attempt_projection,
         "target_equivalence": crosswalk.target_equivalence,
         "before_state": crosswalk.before_state,
     }
@@ -472,12 +475,16 @@ def test_a5_crosswalk_rejects_detached_or_swapped_live_facts(tamper: str) -> Non
             binding=other_binding,
         )
     elif tamper == "attempt":
-        kwargs["resolver_attempt"] = FiSectionResolverAttempt(
-            resolution=SectionPathResolution(
-                path=(("section", "other"),),
-                rung_id=RUNG_SCOPED_FIND,
-            ),
-            binding=crosswalk.resolver_record.binding,
+        kwargs["resolver_attempt_projection"] = (
+            FiOrdinaryApplyResolverAttemptProjection.from_attempt(
+                FiSectionResolverAttempt(
+                    resolution=SectionPathResolution(
+                        path=(("section", "other"),),
+                        rung_id=RUNG_SCOPED_FIND,
+                    ),
+                    binding=crosswalk.resolver_record.binding,
+                )
+            )
         )
     else:
         other_equivalence = _resolver_legal_path_equivalence(

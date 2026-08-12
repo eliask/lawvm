@@ -7,7 +7,6 @@ boundary is still ``ApplyOpsRequest``/``ApplyOpsSinks``; ``grafter.py`` re-expor
 from __future__ import annotations
 
 import datetime as dt
-import json
 from dataclasses import replace as dc_replace
 from typing import TYPE_CHECKING
 
@@ -58,30 +57,6 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiMutationBoundaryAccount,
     FiMutationBoundaryDisposition,
 )
-from lawvm.finland.ordinary_apply_subject_crosswalk import (
-    FiOrdinaryApplySubjectCrosswalk,
-    FiOrdinaryApplySubjectCrosswalkCode,
-    FiOrdinaryApplySubjectCrosswalkRejection,
-    build_fi_ordinary_apply_subject_crosswalk,
-    project_fi_ordinary_apply_resolved_operation,
-)
-from lawvm.finland.promotion_occupancy import (
-    FiPromotionApplySequencer,
-    FiPromotionPreApplyOccupancyInput,
-)
-from lawvm.core.promotion_chain_carriers.execution_subject import (
-    ExecutionSubjectDescriptor,
-    ExecutionSubjectMember,
-    SubjectKind,
-)
-from lawvm.core.promotion_chain_carriers.hashing import canonical_json_bytes
-from lawvm.core.promotion_chain_carriers.transition_account import (
-    ResolverBindingAccountRecord,
-    capture_resolver_binding_account_record,
-)
-from lawvm.finland.apply_policy import FiSectionResolverAttempt
-from lawvm.finland.promotion_occupancy import _resolver_legal_path_equivalence
-from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.restructure_plan import (
     OwnedRelabelSignature,
     resolved_op_is_owned_by_restructure_plan as _resolved_op_is_owned_by_restructure_plan,
@@ -104,7 +79,6 @@ from lawvm.finland.no_write_observation import (
     FiNormalNoWriteObservation,
     prior_repeal_operation_ids,
 )
-from lawvm.substrate.canonical_json import nfc
 
 if TYPE_CHECKING:
     from lawvm.core.tree_ops import Path
@@ -119,165 +93,6 @@ _SAME_SLOT_CONFLICT_RULE_ID = (
 _SAME_SLOT_BENIGN_DUPLICATE_RULE_ID = (
     "fi.timeline.same_effective_target_benign_duplicate"
 )
-
-
-def _build_ordinary_apply_subject_crosswalk_for_op(
-    *,
-    dossier: object,
-    state: "ReplayState",
-    rop: "ResolvedOp",
-    path_hint: tuple[tuple[str, str], ...] | None,
-    ctx_label: str,
-    migration_ledger: MigrationLedger | None,
-) -> FiOrdinaryApplySubjectCrosswalk | FiOrdinaryApplySubjectCrosswalkRejection | None:
-    """Reconstruct one A5 crosswalk from the live apply prefix.
-
-    The A3 dossier is an internal observation input only.  Resolver bindings,
-    the apply-bound subject, and the prewrite snapshot are all rebuilt here
-    from the current state and canonical operation; callers cannot provide any
-    of those facts.
-    """
-
-    from lawvm.finland.apply_typed_dispatch import prepare_section_resolution
-    from lawvm.finland.ordinary_candidate_population import (
-        FiOrdinaryCandidateDossier,
-    )
-
-    if type(dossier) is not FiOrdinaryCandidateDossier:
-        return FiOrdinaryApplySubjectCrosswalkRejection(
-            dossier_id="",
-            code=FiOrdinaryApplySubjectCrosswalkCode.INPUT_SHAPE_INVALID,
-            detail="ordinary A3 dossier has the wrong exact type",
-        )
-    if not dossier.valid:
-        return FiOrdinaryApplySubjectCrosswalkRejection(
-            dossier_id=dossier.dossier_id,
-            code=FiOrdinaryApplySubjectCrosswalkCode.DOSSIER_INVALID,
-            detail="ordinary A3 dossier is not valid",
-        )
-    matching_members = tuple(
-        member
-        for member in dossier.members
-        if member.canonical_member.operation_id == (rop.op_id or "")
-    )
-    if len(matching_members) != 1:
-        return None
-    ordinary_member = matching_members[0]
-
-    def rejection(
-        code: FiOrdinaryApplySubjectCrosswalkCode,
-        detail: str,
-    ) -> FiOrdinaryApplySubjectCrosswalkRejection:
-        return FiOrdinaryApplySubjectCrosswalkRejection(
-            dossier_id=dossier.dossier_id,
-            member_id=ordinary_member.member_id,
-            code=code,
-            detail=nfc(detail.strip())[:400] or code.value,
-        )
-
-    if rop.intent is None:
-        return rejection(
-            FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
-            "ordinary A5 operation has no canonical typed intent",
-        )
-    try:
-        preparation = prepare_section_resolution(
-            state,
-            rop,
-            rop.intent,
-            path_hint=path_hint,
-            ctx_label=ctx_label,
-            migration_ledger=migration_ledger,
-        )
-    except Exception as error:
-        return rejection(
-            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
-            (
-                "ordinary A5 apply-owned resolver preparation failed: "
-                f"{type(error).__name__}: {str(error).strip()}"
-            ),
-        )
-    attempt = preparation.attempt
-    if type(attempt) is not FiSectionResolverAttempt:
-        return rejection(
-            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
-            "ordinary A5 resolver did not emit an exact typed attempt",
-        )
-    if attempt.binding is None:
-        return rejection(
-            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
-            attempt.rejection_diagnostic,
-        )
-    binding = attempt.binding
-    if binding.target_path is None or rop.resolved_target_address is None:
-        return rejection(
-            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
-            "ordinary A5 resolver binding has no exact target path",
-        )
-    try:
-        apply_member = ExecutionSubjectMember(
-            member_ordinal=ordinary_member.execution_subject.members[0].member_ordinal,
-            candidate_claim=ordinary_member.selected_claim,
-            resolver_binding_id=binding.binding_id,
-            closed_executable_operation=json.loads(
-                canonical_json_bytes(
-                    ordinary_member.execution_subject.members[0]
-                    .closed_executable_operation
-                ).decode("utf-8")
-            ),
-        )
-        apply_subject = ExecutionSubjectDescriptor(
-            kind=SubjectKind.SINGLE,
-            members=(apply_member,),
-        )
-        resolver_record = capture_resolver_binding_account_record(
-            ResolverBindingAccountRecord(
-                member_ordinal=apply_member.member_ordinal,
-                subject_leaf_hash=apply_member.member_leaf_hash,
-                binding=binding,
-            )
-        )
-        target_equivalence = _resolver_legal_path_equivalence(
-            binding.target_path,
-            tuple(rop.resolved_target_address.path),
-        )
-    except Exception as error:
-        return rejection(
-            FiOrdinaryApplySubjectCrosswalkCode.APPLY_SUBJECT_INVALID,
-            (
-                "ordinary A5 apply subject projection failed: "
-                f"{type(error).__name__}: {str(error).strip()}"
-            ),
-        )
-    if target_equivalence is None:
-        return rejection(
-            FiOrdinaryApplySubjectCrosswalkCode.TARGET_EQUIVALENCE_MISMATCH,
-            "ordinary A5 resolver target is not equivalent to the live legal target",
-        )
-    try:
-        result = build_fi_ordinary_apply_subject_crosswalk(
-            dossier=dossier,
-            ordinary_member=ordinary_member,
-            resolved_op=project_fi_ordinary_apply_resolved_operation(rop),
-            apply_subject=apply_subject,
-            resolver_record=resolver_record,
-            resolver_attempt=attempt,
-            target_equivalence=target_equivalence,
-            before_state=_ImmutableIRStateSnapshot(exclusively_owned_root=state.ir),
-        )
-    except Exception as error:
-        return rejection(
-            FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
-            (
-                "ordinary A5 operation projection failed: "
-                f"{type(error).__name__}: {str(error).strip()}"
-            ),
-        )
-    if type(result) is FiOrdinaryApplySubjectCrosswalk:
-        return result
-    if type(result) is FiOrdinaryApplySubjectCrosswalkRejection:
-        return result
-    raise TypeError("ordinary A5 crosswalk builder returned an unknown terminal")
 
 
 def _order_explicit_heading_owner_by_canonical_sequence(
@@ -1192,36 +1007,6 @@ def _apply_ops_to_tree_typed(
         # carry a full before/after witness through the group account even
         # though no write receipt exists.
         _state_before_ir = state.ir
-        ordinary_subject_crosswalk = None
-        ordinary_promotion_input = None
-        ordinary_promotion_assessments = []
-        ordinary_section_attempts: list[FiSectionResolverAttempt] = []
-        if request.ordinary_candidate_dossier is not None:
-            ordinary_crosswalk_result = (
-                _build_ordinary_apply_subject_crosswalk_for_op(
-                    dossier=request.ordinary_candidate_dossier,
-                    state=state,
-                    rop=rop,
-                    path_hint=grp.group_path_hint,
-                    ctx_label=f"[{rop.resolved_source_statute}] {rop.description()}",
-                    migration_ledger=migration_ledger,
-                )
-            )
-            if type(ordinary_crosswalk_result) is FiOrdinaryApplySubjectCrosswalk:
-                ordinary_subject_crosswalk = ordinary_crosswalk_result
-            elif type(ordinary_crosswalk_result) is FiOrdinaryApplySubjectCrosswalkRejection:
-                if sinks.ordinary_apply_subject_crosswalk_rejections_out is not None:
-                    sinks.ordinary_apply_subject_crosswalk_rejections_out.append(
-                        ordinary_crosswalk_result
-                    )
-            if ordinary_subject_crosswalk is not None:
-                ordinary_promotion_input = FiPromotionPreApplyOccupancyInput(
-                    member=ordinary_subject_crosswalk.apply_member,
-                    resolver_record=ordinary_subject_crosswalk.resolver_record,
-                    sequencer=FiPromotionApplySequencer(
-                        ordinary_subject_crosswalk.apply_subject
-                    ),
-                )
         if pilot_prewrite_commit is None:
             _apply_result = apply_resolved_op_with_audit(
                 ApplyResolvedOpRequest(
@@ -1256,8 +1041,7 @@ def _apply_ops_to_tree_typed(
                     ),
                     temporal_events=tuple(request.temporal_events),
                     temporal_target_statute=request.temporal_target_statute,
-                    promotion_preapply_occupancy_input=ordinary_promotion_input,
-                    ordinary_apply_subject_crosswalk=ordinary_subject_crosswalk,
+                    ordinary_candidate_dossier=request.ordinary_candidate_dossier,
                 ),
                 ApplyResolvedOpSinks(
                     write_receipts_out=write_receipts_out,
@@ -1269,10 +1053,8 @@ def _apply_ops_to_tree_typed(
                     findings_out=findings_out,
                     observed_touch_results_out=observed_touch_results_out,
                     section_attempt_recorder=sinks.section_attempt_recorder,
-                    section_attempts_out=ordinary_section_attempts,
-                    promotion_preapply_occupancy_assessments_out=(
-                        ordinary_promotion_assessments
-                    ),
+                    section_attempts_out=[],
+                    promotion_preapply_occupancy_assessments_out=[],
                     promotion_apply_occurrences_out=(
                         sinks.promotion_apply_occurrences_out
                     ),

@@ -15,7 +15,6 @@ from typing import ClassVar, TypeAlias
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.operation_calculus import (
-    OperationIdentityProjection,
     project_operation_identity,
 )
 from lawvm.core.promotion_chain_carriers.execution_subject import (
@@ -96,17 +95,53 @@ class FiOrdinaryApplyResolvedOperationProjection:
     """
 
     operation_id: str
-    identity: OperationIdentityProjection
-    target_address: LegalAddress
+    effect_id: str
+    occurrence_id: str | None
+    identity_projection_hash: str
+    identity_residual_codes: tuple[str, ...]
+    target_path: tuple[tuple[str, str], ...]
+    target_special: str | None
+    target_ordinals: tuple[tuple[int, int], ...]
+    target_root: str | None
     closed_executable_operation_hash: str
 
     def __post_init__(self) -> None:
         if type(self.operation_id) is not str or not self.operation_id.strip():
             raise ValueError("operation_id must be canonical non-empty text")
-        if type(self.identity) is not OperationIdentityProjection:
-            raise TypeError("identity must be exactly OperationIdentityProjection")
-        if type(self.target_address) is not LegalAddress:
-            raise TypeError("target_address must be exactly LegalAddress")
+        for name, value in (
+            ("effect_id", self.effect_id),
+            ("identity_projection_hash", self.identity_projection_hash),
+            ("closed_executable_operation_hash", self.closed_executable_operation_hash),
+        ):
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"{name} must be canonical non-empty text")
+            if not value.startswith("sha256:") and name != "effect_id":
+                raise ValueError(f"{name} must be a content hash")
+        if self.occurrence_id is not None and type(self.occurrence_id) is not str:
+            raise TypeError("occurrence_id must be exact text or None")
+        if type(self.identity_residual_codes) is not tuple or not all(
+            type(code) is str and code.strip() for code in self.identity_residual_codes
+        ):
+            raise TypeError("identity_residual_codes must be a tuple of text")
+        if type(self.target_path) is not tuple or not all(
+            type(step) is tuple
+            and len(step) == 2
+            and all(type(part) is str for part in step)
+            for step in self.target_path
+        ):
+            raise TypeError("target_path must be a tuple of typed address steps")
+        if self.target_special is not None and type(self.target_special) is not str:
+            raise TypeError("target_special must be exact text or None")
+        if type(self.target_ordinals) is not tuple or not all(
+            type(row) is tuple
+            and len(row) == 2
+            and type(row[0]) is int
+            and type(row[1]) is int
+            for row in self.target_ordinals
+        ):
+            raise TypeError("target_ordinals must be a tuple of integer pairs")
+        if self.target_root is not None and type(self.target_root) is not str:
+            raise TypeError("target_root must be exact text or None")
         if type(self.closed_executable_operation_hash) is not str:
             raise TypeError("closed_executable_operation_hash must be exact text")
         if not self.closed_executable_operation_hash.startswith("sha256:"):
@@ -122,20 +157,35 @@ class FiOrdinaryApplyResolvedOperationProjection:
         return {
             "schema": "lawvm.fi.ordinary_a5_resolved_operation_projection.v1",
             "operation_id": self.operation_id,
-            "identity": self.identity.to_projection(),
+            "effect_id": self.effect_id,
+            "occurrence_id": self.occurrence_id,
+            "identity_projection_hash": self.identity_projection_hash,
+            "identity_residual_codes": list(self.identity_residual_codes),
             "target_address": {
-                "path": [list(step) for step in self.target_address.path],
-                "special": (
-                    self.target_address.special.value
-                    if self.target_address.special is not None
-                    else None
-                ),
-                "ordinals": [list(row) for row in self.target_address.ordinals],
-                "root": self.target_address.root,
+                "path": [list(step) for step in self.target_path],
+                "special": self.target_special,
+                "ordinals": [list(row) for row in self.target_ordinals],
+                "root": self.target_root,
             },
             "closed_executable_operation_hash": self.closed_executable_operation_hash,
             "replay_authorized": False,
         }
+
+    def detached(self) -> "FiOrdinaryApplyResolvedOperationProjection":
+        """Copy scalar evidence so an observer cannot rewrite its owner."""
+
+        return FiOrdinaryApplyResolvedOperationProjection(
+            operation_id=self.operation_id,
+            effect_id=self.effect_id,
+            occurrence_id=self.occurrence_id,
+            identity_projection_hash=self.identity_projection_hash,
+            identity_residual_codes=tuple(self.identity_residual_codes),
+            target_path=tuple(self.target_path),
+            target_special=self.target_special,
+            target_ordinals=tuple(self.target_ordinals),
+            target_root=self.target_root,
+            closed_executable_operation_hash=self.closed_executable_operation_hash,
+        )
 
 
 def project_fi_ordinary_apply_resolved_operation(
@@ -157,10 +207,101 @@ def project_fi_ordinary_apply_resolved_operation(
     closed = extract_closed_executable_operation(resolved_op)
     return FiOrdinaryApplyResolvedOperationProjection(
         operation_id=resolved_op.op_id,
-        identity=identity,
-        target_address=target_address,
+        effect_id=identity.effect_id,
+        occurrence_id=identity.occurrence_id,
+        identity_projection_hash=canonical_json_hash(identity.to_projection()),
+        identity_residual_codes=tuple(str(residual.code) for residual in identity.residuals),
+        target_path=tuple(target_address.path),
+        target_special=(
+            target_address.special.value
+            if target_address.special is not None
+            else None
+        ),
+        target_ordinals=tuple(target_address.ordinals),
+        target_root=target_address.root,
         closed_executable_operation_hash=canonical_json_hash(closed),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class FiOrdinaryApplyResolverAttemptProjection:
+    """Scalar/hash-only resolver evidence retained by the crosswalk."""
+
+    resolution_path: tuple[tuple[str, str], ...] | None
+    resolution_reason_code: str | None
+    resolution_rung_id: str | None
+    resolution_global_candidate_count: int | None
+    binding_projection_hash: str | None
+    rejection_diagnostic: str
+
+    def __post_init__(self) -> None:
+        if self.resolution_path is not None and (
+            type(self.resolution_path) is not tuple
+            or not all(
+                type(step) is tuple
+                and len(step) == 2
+                and all(type(part) is str for part in step)
+                for step in self.resolution_path
+            )
+        ):
+            raise TypeError("resolution_path must be a typed path or None")
+        if self.resolution_reason_code is not None and type(
+            self.resolution_reason_code
+        ) is not str:
+            raise TypeError("resolution_reason_code must be text or None")
+        if self.resolution_rung_id is not None and type(self.resolution_rung_id) is not str:
+            raise TypeError("resolution_rung_id must be exact text or None")
+        if self.resolution_global_candidate_count is not None and type(
+            self.resolution_global_candidate_count
+        ) is not int:
+            raise TypeError("resolution_global_candidate_count must be exact int or None")
+        if self.binding_projection_hash is not None and (
+            type(self.binding_projection_hash) is not str
+            or not self.binding_projection_hash.startswith("sha256:")
+        ):
+            raise TypeError("binding_projection_hash must be a content hash or None")
+        if type(self.rejection_diagnostic) is not str:
+            raise TypeError("rejection_diagnostic must be exact text")
+
+    @classmethod
+    def from_attempt(
+        cls, attempt: FiSectionResolverAttempt
+    ) -> "FiOrdinaryApplyResolverAttemptProjection":
+        if type(attempt) is not FiSectionResolverAttempt:
+            raise TypeError("attempt must be exactly FiSectionResolverAttempt")
+        resolution = attempt.resolution
+        return cls(
+            resolution_path=(
+                tuple(resolution.path) if resolution.path is not None else None
+            ),
+            resolution_reason_code=(
+                resolution.reason_code.value
+                if resolution.reason_code is not None
+                else None
+            ),
+            resolution_rung_id=resolution.rung_id,
+            resolution_global_candidate_count=resolution.global_candidate_count,
+            binding_projection_hash=(
+                canonical_json_hash(_binding_projection(attempt.binding))
+                if attempt.binding is not None
+                else None
+            ),
+            rejection_diagnostic=attempt.rejection_diagnostic,
+        )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "resolution_path": (
+                [list(step) for step in self.resolution_path]
+                if self.resolution_path is not None
+                else None
+            ),
+            "resolution_reason_code": self.resolution_reason_code,
+            "resolution_rung_id": self.resolution_rung_id,
+            "resolution_global_candidate_count": self.resolution_global_candidate_count,
+            "binding_projection_hash": self.binding_projection_hash,
+            "rejection_diagnostic": self.rejection_diagnostic,
+        }
 
 
 def _bounded_detail(error: Exception) -> str:
@@ -190,28 +331,6 @@ def _binding_projection(binding: ResolverBinding) -> dict[str, JsonValue]:
         "rejection_reasons": list(binding.rejection_reasons),
         "finding_refs": list(binding.finding_refs),
         "detail": dict(sorted(binding.detail.items())),
-    }
-
-
-def _attempt_projection(attempt: FiSectionResolverAttempt) -> dict[str, JsonValue]:
-    resolution = attempt.resolution
-    return {
-        "resolution": {
-            "path": _path_projection(resolution.path),
-            "reason_code": (
-                resolution.reason_code.value
-                if resolution.reason_code is not None
-                else None
-            ),
-            "rung_id": resolution.rung_id,
-            "global_candidate_count": resolution.global_candidate_count,
-        },
-        "binding": (
-            _binding_projection(attempt.binding)
-            if attempt.binding is not None
-            else None
-        ),
-        "rejection_diagnostic": attempt.rejection_diagnostic,
     }
 
 
@@ -305,7 +424,7 @@ class FiOrdinaryApplySubjectCrosswalk:
     resolved_op: FiOrdinaryApplyResolvedOperationProjection
     apply_subject: ExecutionSubjectDescriptor
     resolver_record: ResolverBindingAccountRecord
-    resolver_attempt: FiSectionResolverAttempt
+    resolver_attempt_projection: FiOrdinaryApplyResolverAttemptProjection
     target_equivalence: FiResolverLegalPathEquivalenceWitness
     before_state: ImmutableIRStateSnapshot
     crosswalk_root: str = field(init=False)
@@ -315,6 +434,25 @@ class FiOrdinaryApplySubjectCrosswalk:
     grants_execution_permit: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "resolved_op", self.resolved_op.detached())
+        object.__setattr__(
+            self,
+            "resolver_attempt_projection",
+            FiOrdinaryApplyResolverAttemptProjection(
+                resolution_path=(
+                    tuple(self.resolver_attempt_projection.resolution_path)
+                    if self.resolver_attempt_projection.resolution_path is not None
+                    else None
+                ),
+                resolution_reason_code=self.resolver_attempt_projection.resolution_reason_code,
+                resolution_rung_id=self.resolver_attempt_projection.resolution_rung_id,
+                resolution_global_candidate_count=(
+                    self.resolver_attempt_projection.resolution_global_candidate_count
+                ),
+                binding_projection_hash=self.resolver_attempt_projection.binding_projection_hash,
+                rejection_diagnostic=self.resolver_attempt_projection.rejection_diagnostic,
+            ),
+        )
         self._validate()
         object.__setattr__(self, "crosswalk_root", self.recompute_root())
 
@@ -384,8 +522,11 @@ class FiOrdinaryApplySubjectCrosswalk:
         captured = capture_resolver_binding_account_record(self.resolver_record)
         if captured != self.resolver_record:
             raise ValueError("resolver record is not an exact captured owner")
-        if type(self.resolver_attempt) is not FiSectionResolverAttempt:
-            raise TypeError("resolver_attempt must be exactly FiSectionResolverAttempt")
+        if type(self.resolver_attempt_projection) is not FiOrdinaryApplyResolverAttemptProjection:
+            raise TypeError(
+                "resolver_attempt_projection must be exactly "
+                "FiOrdinaryApplyResolverAttemptProjection"
+            )
         if type(self.target_equivalence) is not FiResolverLegalPathEquivalenceWitness:
             raise TypeError(
                 "target_equivalence must be exactly "
@@ -437,14 +578,17 @@ class FiOrdinaryApplySubjectCrosswalk:
             raise ValueError("resolver record does not bind the apply member")
         if binding.binding_status != "resolved" or binding.target_path is None:
             raise ValueError("A5 crosswalk requires one resolved live binding")
-        resolution = self.resolver_attempt.resolution
-        if resolution.path is None or tuple(resolution.path) != binding.target_path:
-            raise ValueError("resolver attempt and binding paths diverge")
-        if self.resolver_attempt.binding != binding:
-            raise ValueError("resolver attempt does not carry the resolver owner")
+        attempt_projection = self.resolver_attempt_projection
+        if (
+            attempt_projection.resolution_path is None
+            or attempt_projection.resolution_path != binding.target_path
+            or attempt_projection.binding_projection_hash
+            != canonical_json_hash(_binding_projection(binding))
+            or attempt_projection.rejection_diagnostic
+        ):
+            raise ValueError("resolver attempt projection and binding diverge")
 
-        identity = self.resolved_op.identity
-        if identity.residuals:
+        if self.resolved_op.identity_residual_codes:
             raise ValueError("live operation identity carries residuals")
         if self.resolved_op.closed_executable_operation_hash != canonical_json_hash(
             apply_member.closed_executable_operation
@@ -452,8 +596,8 @@ class FiOrdinaryApplySubjectCrosswalk:
             raise ValueError("live resolved op closed projection differs from apply subject")
         canonical_member = self.ordinary_member.canonical_member
         if (
-            identity.occurrence_id != canonical_member.occurrence_id
-            or identity.effect_id != canonical_member.effect_id
+            self.resolved_op.occurrence_id != canonical_member.occurrence_id
+            or self.resolved_op.effect_id != canonical_member.effect_id
             or self.ordinary_member.occurrence_id != canonical_member.occurrence_id
             or self.ordinary_member.effect_id != canonical_member.effect_id
             or self.ordinary_member.selected_claim.candidate_claim_id
@@ -462,10 +606,9 @@ class FiOrdinaryApplySubjectCrosswalk:
             raise ValueError("live operation occurrence/effect does not bind the A3 member")
         if self.resolved_op.op_id != canonical_member.operation_id:
             raise ValueError("live operation compatibility id differs from A3 canonical owner")
-        legal_target = self.resolved_op.target_address
         expected_equivalence = _resolver_legal_path_equivalence(
             binding.target_path,
-            tuple(legal_target.path),
+            self.resolved_op.target_path,
         )
         if expected_equivalence is None or expected_equivalence != self.target_equivalence:
             raise ValueError("resolver attempt and live legal target are not equivalent")
@@ -498,7 +641,7 @@ class FiOrdinaryApplySubjectCrosswalk:
             "apply_subject_leaf_hash": self.apply_subject_leaf_hash,
             "resolver_binding_id": self.resolver_record.binding.binding_id,
             "resolver_binding_account_leaf_hash": self.resolver_binding_account_leaf_hash,
-            "resolver_attempt": _attempt_projection(self.resolver_attempt),
+            "resolver_attempt": self.resolver_attempt_projection.to_canonical_dict(),
             "target_equivalence": _equivalence_projection(self.target_equivalence),
             "before_state_root": self.before_state.snapshot_root,
         }
@@ -509,9 +652,7 @@ class FiOrdinaryApplySubjectCrosswalk:
     def matches_resolved_op(self, resolved_op: ResolvedOp) -> bool:
         """Recompute the live operation projection at an apply boundary."""
 
-        return self.resolved_op == project_fi_ordinary_apply_resolved_operation(
-            resolved_op
-        )
+        return self.resolved_op == project_fi_ordinary_apply_resolved_operation(resolved_op)
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -546,7 +687,7 @@ def build_fi_ordinary_apply_subject_crosswalk(
     resolved_op: FiOrdinaryApplyResolvedOperationProjection,
     apply_subject: ExecutionSubjectDescriptor,
     resolver_record: ResolverBindingAccountRecord,
-    resolver_attempt: FiSectionResolverAttempt,
+    resolver_attempt_projection: FiOrdinaryApplyResolverAttemptProjection,
     target_equivalence: FiResolverLegalPathEquivalenceWitness,
     before_state: ImmutableIRStateSnapshot,
 ) -> FiOrdinaryApplySubjectCrosswalkResult:
@@ -565,7 +706,7 @@ def build_fi_ordinary_apply_subject_crosswalk(
             resolved_op=resolved_op,
             apply_subject=apply_subject,
             resolver_record=resolver_record,
-            resolver_attempt=resolver_attempt,
+            resolver_attempt_projection=resolver_attempt_projection,
             target_equivalence=target_equivalence,
             before_state=before_state,
         )
@@ -606,6 +747,7 @@ def build_fi_ordinary_apply_subject_crosswalk(
 __all__ = [
     "FI_ORDINARY_A5_SUBJECT_CROSSWALK_RULE_ID",
     "FiOrdinaryApplyResolvedOperationProjection",
+    "FiOrdinaryApplyResolverAttemptProjection",
     "FiOrdinaryApplySubjectCrosswalk",
     "FiOrdinaryApplySubjectCrosswalkCode",
     "FiOrdinaryApplySubjectCrosswalkRejection",

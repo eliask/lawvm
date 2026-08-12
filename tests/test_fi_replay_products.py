@@ -6138,9 +6138,9 @@ def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
 ) -> None:
     """A hostile A5 observer cannot mutate nested live operation state."""
 
-    import lawvm.finland.apply_ops_executor as apply_ops_executor
+    import lawvm.finland.apply_resolved_op as apply_resolved_op
 
-    original_builder = apply_ops_executor.build_fi_ordinary_apply_subject_crosswalk
+    original_builder = apply_resolved_op.build_fi_ordinary_apply_subject_crosswalk
     builder_calls = 0
 
     def mutating_builder(*args: Any, **kwargs: Any) -> Any:
@@ -6149,10 +6149,12 @@ def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
         result = original_builder(*args, **kwargs)
         projection = kwargs["resolved_op"]
         object.__setattr__(projection, "operation_id", "forged-observer-op")
+        object.__setattr__(projection, "target_path", (("section", "999"),))
+        object.__setattr__(projection, "identity_projection_hash", "sha256:" + "f" * 64)
         return result
 
     monkeypatch.setattr(
-        apply_ops_executor,
+        apply_resolved_op,
         "build_fi_ordinary_apply_subject_crosswalk",
         mutating_builder,
     )
@@ -6166,7 +6168,7 @@ def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
     baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
 
     assert builder_calls == 2
-    assert len(rejections) == 2
+    assert not rejections
     assert attacked.serialize_text() == baseline.serialize_text()
     assert attacked.write_receipts == baseline.write_receipts
     assert attacked.migration_events == baseline.migration_events
@@ -6177,13 +6179,13 @@ def test_replay_xml_2023_127_crosswalk_builder_failure_is_typed_and_noninterferi
 ) -> None:
     """A failing observation builder cannot abort or alter ordinary apply."""
 
-    import lawvm.finland.apply_ops_executor as apply_ops_executor
+    import lawvm.finland.apply_resolved_op as apply_resolved_op
 
     def failing_builder(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("synthetic crosswalk projection failure")
 
     monkeypatch.setattr(
-        apply_ops_executor,
+        apply_resolved_op,
         "build_fi_ordinary_apply_subject_crosswalk",
         failing_builder,
     )
@@ -6199,12 +6201,44 @@ def test_replay_xml_2023_127_crosswalk_builder_failure_is_typed_and_noninterferi
     assert len(rejections) == 2
     assert all(
         rejection.code.value
-        == "FI_ORDINARY_A5_CROSSWALK_RESOLVED_OPERATION_MISMATCH"
+        == "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID"
         for rejection in rejections
     )
     assert attacked.serialize_text() == baseline.serialize_text()
     assert attacked.write_receipts == baseline.write_receipts
     assert attacked.migration_events == baseline.migration_events
+
+
+def test_replay_xml_2023_127_prepares_one_apply_owned_resolver_per_member(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A5 evidence construction and dispatch share one resolver preparation."""
+
+    import lawvm.finland.apply_typed_dispatch as apply_typed_dispatch
+
+    original_prepare = apply_typed_dispatch.prepare_section_resolution
+    prepared_op_ids: list[str] = []
+
+    def recording_prepare(*args: Any, **kwargs: Any) -> Any:
+        rop = args[1]
+        prepared_op_ids.append(rop.op_id)
+        return original_prepare(*args, **kwargs)
+
+    monkeypatch.setattr(
+        apply_typed_dispatch,
+        "prepare_section_resolution",
+        recording_prepare,
+    )
+    dossiers: list[Any] = []
+    replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_candidate_dossiers_out=dossiers,
+    )
+
+    assert len(dossiers) == 1
+    assert prepared_op_ids == ["op_0", "op_1"]
 
 
 def test_replay_xml_2021_978_ordinary_ops_keep_move_fields_empty() -> None:
