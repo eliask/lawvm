@@ -23,9 +23,6 @@ from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.phase_result import Finding
-from lawvm.core.promotion_chain_carriers.execution_subject import (
-    closed_legal_operation_projection,
-)
 from lawvm.core.promotion_chain_carriers.hashing import (
     canonical_json_hash,
     is_content_hash,
@@ -44,6 +41,7 @@ from lawvm.core.totalization import FailureClass, NoopIdempotent
 from lawvm.core.tree_ops import resolve
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.execution_subject_adapter import fi_composite_operation_projection
 from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessed,
     FiPreApplyOccupancyAssessment,
@@ -207,9 +205,9 @@ def observe_fi_idempotent_no_write(
         or operation_frame.legal_operation.action is not StructuralAction.REPEAL
         or operation_frame.legal_operation.target.leaf_kind() != "subsection"
         or operation_frame.legal_operation_projection_hash
-        != canonical_json_hash(
-            closed_legal_operation_projection(operation_frame.legal_operation)
-        )
+        != fi_composite_operation_projection(
+            operation_frame.legal_operation
+        ).selected_hash
         or operation_frame.before_state_root != before_state.snapshot_root
         or state_identity_changed
         or landed_write_evidence is not None
@@ -359,9 +357,7 @@ class FiAppliedOperationValidationFrame:
             if type(value) is not str or not is_content_hash(value):
                 raise ValueError(f"{field_name} must be a canonical content hash")
         if (
-            canonical_json_hash(
-                closed_legal_operation_projection(self.legal_operation)
-            )
+            fi_composite_operation_projection(self.legal_operation).selected_hash
             != self.legal_operation_projection_hash
         ):
             raise ValueError("legal_operation_projection_hash is stale")

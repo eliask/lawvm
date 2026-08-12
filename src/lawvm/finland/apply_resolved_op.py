@@ -49,9 +49,6 @@ from lawvm.core.observed_write_audit import ObservedWriteAudit, build_observed_w
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.branch_authority import branch_context_from_source
-from lawvm.core.promotion_chain_carriers.execution_subject import (
-    closed_legal_operation_projection,
-)
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.stage_result import (
@@ -133,6 +130,7 @@ from lawvm.finland.apply_policy import (
     FiSectionResolverAttemptRecorder,
 )
 from lawvm.finland.execution_subject_adapter import (
+    fi_composite_operation_projection_for_resolved_op,
     extract_closed_executable_operation,
 )
 from lawvm.finland.ordinary_apply_subject_crosswalk import (
@@ -487,6 +485,9 @@ def _capture_promotion_operation_frame(
             "promotion apply requires the exact typed LegalOperation used by apply"
         )
     detached_legal_operation = deepcopy(legal_operation)
+    operation_projection = fi_composite_operation_projection_for_resolved_op(
+        resolved_op
+    )
     intent = resolved_op.intent
     detached_contract = (
         deepcopy(intent.contract) if intent is not None else None
@@ -495,9 +496,7 @@ def _capture_promotion_operation_frame(
         member_ordinal=assessment.member_ordinal,
         subject_leaf_hash=assessment.subject_leaf_hash,
         legal_operation=detached_legal_operation,
-        legal_operation_projection_hash=canonical_json_hash(
-            closed_legal_operation_projection(detached_legal_operation)
-        ),
+        legal_operation_projection_hash=operation_projection.selected_hash,
         closed_executable_operation_hash=canonical_json_hash(
             extract_closed_executable_operation(resolved_op)
         ),

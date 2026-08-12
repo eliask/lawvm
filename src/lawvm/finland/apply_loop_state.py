@@ -19,7 +19,7 @@ caller — they close over the live ``state`` and many sinks — so this object 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field, fields, is_dataclass, replace
+from dataclasses import dataclass, field, fields, is_dataclass
 from enum import Enum
 from typing import List, Optional, Tuple, cast
 
@@ -30,9 +30,6 @@ from lawvm.core.effect_lifecycle import (
     EffectRelation,
 )
 from lawvm.core.mutation_events import MutationEvent
-from lawvm.core.promotion_chain_carriers.execution_subject import (
-    closed_legal_operation_projection,
-)
 from lawvm.core.promotion_chain_carriers.hashing import JsonValue
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.write_receipt import WriteReceipt
@@ -44,8 +41,8 @@ from lawvm.finland.ops import (
     OpType,
     ResolvedGroupKeyView,
     ResolvedOp,
-    ScopeConfidence,
 )
+from lawvm.finland.execution_subject_adapter import fi_composite_operation_projection
 from lawvm.finland.effect_lifecycle_signals import (
     EffectLifecycleOverride,
     EffectRelationSignal,
@@ -642,32 +639,7 @@ class TimelineCandidateIdentityAdmission:
 
 def _rejected_candidate_projection(operation: LegalOperation) -> dict[str, JsonValue]:
     """Project a rejected FI candidate completely without granting it authority."""
-
-    scope = operation.scope_confidence
-    if scope is not None and type(scope) is not ScopeConfidence:
-        raise TypeError(
-            "FI final timeline candidate carries a non-FI scope confidence"
-        )
-    projection = closed_legal_operation_projection(
-        replace(operation, scope_confidence=None)
-    )
-    projection["scope_confidence"] = (
-        None
-        if scope is None
-        else {
-            "tag": scope.tag,
-            "source": scope.source.value,
-            "scope_resolution_confidence": scope.confidence.value,
-            "resolved_chapter": scope.resolved_chapter,
-            "fallback_reason": (
-                None
-                if scope.fallback_reason is None
-                else scope.fallback_reason.value
-            ),
-            "rung_id": scope.rung_id,
-        }
-    )
-    return projection
+    return fi_composite_operation_projection(operation).selected_projection
 
 
 def _candidate_identity_finding(

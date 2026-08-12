@@ -55,9 +55,6 @@ from lawvm.core.promotion_chain_carriers.types import (
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot,
 )
-from lawvm.core.promotion_chain_carriers.execution_subject import (
-    closed_legal_operation_projection,
-)
 from lawvm.core.promotion_chain_carriers.transition_account import (
     MutationBoundaryProofAccountRecord,
     WriteReceiptAccountRecord,
@@ -68,6 +65,7 @@ from lawvm.core.promotion_chain_carriers.transition_account_validation import (
 from lawvm.core.provenance_graph import ArtifactRef
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.apply_events import ApplyMutationEvent
+from lawvm.finland.execution_subject_adapter import fi_composite_operation_projection
 from lawvm.finland.pilot_repeated_shadow import (
     FiPilotDryRunTransitionVerified,
     _build_fi_pilot_shadow_request,
@@ -631,9 +629,7 @@ def _fi_pilot_main_fold_artifact_delta_root(
             "legal_operation_lane_root": content_address(
                 "fi_pilot_main_fold_legal_operations",
                 [
-                    canonical_json_hash(
-                        closed_legal_operation_projection(operation)
-                    )
+                    fi_composite_operation_projection(operation).selected_hash
                     for operation in artifacts.emitted_legal_operations
                 ],
             ),
