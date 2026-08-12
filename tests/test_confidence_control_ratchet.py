@@ -209,6 +209,18 @@ class TestConfidenceControlGuardLiveness:
         assert recs[0]["waived"] is True
         assert recs[0]["counts"] is False
 
+    def test_report_only_confidence_validation_is_waived_in_production_source(
+        self,
+    ) -> None:
+        path = _REPO_ROOT / "src/lawvm/tools/accepted_unit_audit.py"
+        recs = _INV.scan_file_confidence_control_sites(
+            path.relative_to(_REPO_ROOT).as_posix(),
+            path.read_text(encoding="utf-8"),
+        )
+        assert len(recs) == 1
+        assert recs[0]["waived"] is True
+        assert recs[0]["counts"] is False
+
     def test_unparseable_text_yields_no_hits(self) -> None:
         text = "def f(  # broken\n    if op.confidence > 0.8:\n"
         assert self._scan(text) == []
