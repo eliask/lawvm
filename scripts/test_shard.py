@@ -1812,6 +1812,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_audit.py",
         "test_fi_annotation_witness.py",
         "test_fi_audit_channels.py",
+        "test_tool_fail_loud_carriers.py",
         "test_fi_audit_scripts.py",
         "test_ci_shards.py",
         "test_fi_failures.py",
