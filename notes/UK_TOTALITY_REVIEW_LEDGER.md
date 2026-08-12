@@ -2756,3 +2756,14 @@ This is projection/evidence only.  It grants no replay authority, does not
 invent an operation for an unjoined node, and leaves source-binding,
 terminal-account, coordinate, and comparison residuals visible for later
 causal queue work.
+
+### v363 UK explicit-root lookup guard liveness (2026-08-12)
+
+The existing UK replay target guard now has a full production-path witness for
+an unknown explicit root: an operation addressed to ``root="annex"`` is
+rejected before either the body or supplements forest is searched, both
+compartments remain byte-for-byte unchanged, and the typed
+``uk_replay_malformed_target_address`` adjudication is retained.  This closes
+the Wave 0B guard-liveness gap without widening lookup or treating a seam-only
+observation as authority.  No replay semantics changed; the focused root-scope
+suite passed 4 tests with Ruff and Ty green under the bounded systemd scope.
