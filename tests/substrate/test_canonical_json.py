@@ -9,11 +9,13 @@ cert-bundle ``canonical_json_bytes``** — the trust-spine drift guard.
 from __future__ import annotations
 
 import hashlib
+from typing import cast
 
 import pytest
 
 from lawvm.substrate.canonical_json import (
     CanonicalJsonError,
+    JsonValue,
     canonical_json_bytes,
     nfc,
     semantic_hash,
@@ -103,6 +105,34 @@ def test_bool_and_int_allowed() -> None:
     # bool is a subclass of int; both must pass and round-trip.
     raw = canonical_json_bytes({"flag": True, "n": 7, "z": None})
     assert raw == b'{"flag":true,"n":7,"z":null}'
+
+
+def test_builtin_container_subclasses_keep_the_canonical_contract() -> None:
+    """The exact-builtin fast path must not narrow the pre-existing surface."""
+
+    class DictSubclass(dict[str, object]):
+        pass
+
+    class ListSubclass(list[object]):
+        pass
+
+    class TupleSubclass(tuple[object, ...]):
+        pass
+
+    value = DictSubclass(
+        nested=ListSubclass([TupleSubclass((True, None, 3))]),
+    )
+    # ``cast`` documents the intentionally runtime-only subclass fixture; the
+    # encoder still receives the same JSON-compatible object it accepted before
+    # the validator fast path.
+    assert canonical_json_bytes(cast(JsonValue, value)) == (
+        b'{"nested":[[true,null,3]]}'
+    )
+
+
+def test_non_string_builtin_mapping_key_retains_typed_diagnostic() -> None:
+    with pytest.raises(CanonicalJsonError, match="non-string mapping key"):
+        canonical_json_bytes(cast(JsonValue, {1: "not a canonical object"}))
 
 
 def test_equality_with_cert_bundle_canonical_json_bytes() -> None:
