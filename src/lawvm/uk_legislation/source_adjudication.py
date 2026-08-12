@@ -39,6 +39,9 @@ from lawvm.uk_legislation.effects import (
     UK_SCHEDULE_WORDS_BEFORE_TABLE_SUBSTITUTION_RULE_ID,
     uk_nonstructural_replay_candidate_family_for_effect_type,
 )
+from lawvm.uk_legislation.source_application_formulas import (
+    application_formula_source_evidence,
+)
 
 # Keep these source-owned lowering rule ids local rather than importing
 # ``source_definition_fragments``: that module imports lowering-record helpers,
@@ -2249,6 +2252,8 @@ def _looks_like_application_by_reference_effect_source(text: str) -> bool:
     norm = _normalize_effect_text(text)
     if not norm:
         return False
+    if application_formula_source_evidence(norm) is not None:
+        return True
     if re.search(r"\b(?:insert|substitute|omit|repeal|renumber)\b", norm):
         return False
     referenced_act = r"(?:act\s+\d{4}|\d{4}\s+act)"

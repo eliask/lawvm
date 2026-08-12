@@ -2200,3 +2200,34 @@ Evidence and gates:
 This closes the deterministic carried-definition action family while keeping
 source-insufficient, ambiguous, and independently multi-entry appropriate-place
 payloads conserved on explicit residual/manual-frontier lanes.
+
+### v345 UK typeless application-formula overlay classification (2026-08-12)
+
+Four `ukpga/1978/30` source-first blockers were typeless application clauses,
+not missing textual actions: provisions “have effect instead of” or “in place
+of” a section, or a section “has effect in relation to” a scoped provision.
+The same bounded source-language recognizer now supplies typed evidence to both
+lowering and source adjudication.  The terminal lane records the existing
+non-blocking `uk_effect_application_overlay_no_textual_action_observed` receipt
+with the formula production/relation/source preview, emits no replay operation,
+and leaves textual amendment verbs outside the recognizer.  Manual-frontier
+classification consequently names these rows as
+`uk_manual_frontier_application_by_reference_out_of_scope`; no overlay claim or
+replay authority is minted.
+
+Evidence and gates:
+
+- synthetic `instead of`, `in place of`, and `in relation to` positives;
+  quoted textual-amendment negative; production-path no-op/nonblocking receipt;
+- full UK application/source-adjudication suite: 392 passed;
+- full `tests/test_uk_schedule_compile.py`: 1,508 passed;
+- source-first `ukpga/1978/30`: operations remain 115, blocking compile
+  residuals 14→10, with the four typeless formulas reclassified from generic
+  `uk_effect_lowering_no_supported_action_rejected` to 92 total typed overlay
+  observations; the two missing XML rows, four contextual source-action rows,
+  and three appropriate-place rows remain conserved;
+- targeted Ty, Ruff, and source-first evidence checks clean.
+
+This closes an evidence/lowering classification seam for a recurring
+application-overlay construction without treating source prose, an oracle, or
+an application claim as authority for textual replay.

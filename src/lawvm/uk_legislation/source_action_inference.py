@@ -40,6 +40,9 @@ from lawvm.uk_legislation.source_text_reclassifications import (
     _empty_effect_type_incorporation_of_enactments_source,
     _source_parent_application_modification_context,
 )
+from lawvm.uk_legislation.source_application_formulas import (
+    application_formula_source_evidence,
+)
 from lawvm.uk_legislation.table_sources import (
     _uk_repeal_schedule_source_text,
     _uk_repeal_table_gateway_text,
@@ -321,6 +324,34 @@ def append_no_supported_action_rejection(
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> None:
     """Record the terminal missing-action lane after source inference fails."""
+    application_formula = None
+    if not str(effect_type or "").strip():
+        application_formula = application_formula_source_evidence(extracted_text or "")
+    if application_formula is not None:
+        _append_uk_effect_lowering_observation(
+            lowering_rejections_out,
+            rule_id="uk_effect_application_overlay_no_textual_action_observed",
+            family="applicability_scope",
+            reason_code="application_formula_no_textual_action",
+            reason=(
+                "UK source carries a bounded application formula (the named "
+                "provisions have effect instead of/in place of, or in relation "
+                "to another provision) with no textual amendment action. The "
+                "formula changes applicability rather than the affected Act's "
+                "printed text, so lowering emits a non-blocking observation "
+                "and no replay operation."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "effect_type_normalized": effect_type,
+                "source_formula_production": application_formula.production,
+                "source_formula_relation": application_formula.relation,
+                "source_formula_preview": application_formula.source_text,
+            },
+        )
+        return
     if is_uk_benign_application_overlay_effect_type(effect_type):
         _append_uk_effect_lowering_observation(
             lowering_rejections_out,

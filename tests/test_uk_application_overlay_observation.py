@@ -28,6 +28,9 @@ from lawvm.uk_legislation.lowering_actions import (
 from lawvm.uk_legislation.source_action_inference import (
     append_no_supported_action_rejection,
 )
+from lawvm.uk_legislation.source_application_formulas import (
+    application_formula_source_evidence,
+)
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 
@@ -148,6 +151,57 @@ class TestNoSupportedActionLane:
         assert rejections[0]["rule_id"] == "uk_effect_lowering_no_supported_action_rejected"
         assert is_blocking_compile_record(rejections[0]) is True
 
+    def test_typeless_application_formula_emits_nonblocking_observation(self) -> None:
+        rejections: list[dict] = []
+        append_no_supported_action_rejection(
+            effect=_overlay_effect(""),
+            effect_type="",
+            extracted_el=None,
+            extracted_text=(
+                "5 Sub-paragraphs (1) to (4) above have effect instead of "
+                "section 17(2) of the Interpretation Act 1978."
+            ),
+            lowering_rejections_out=rejections,
+        )
+        assert len(rejections) == 1
+        record = rejections[0]
+        assert record["rule_id"] == (
+            "uk_effect_application_overlay_no_textual_action_observed"
+        )
+        assert record["reason_code"] == "application_formula_no_textual_action"
+        assert record["source_formula_production"] == (
+            "uk_application_formula:instead_or_in_place"
+        )
+        assert is_blocking_compile_record(record) is False
+
+
+class TestApplicationFormulaRecognizer:
+    def test_recognizes_instead_in_place_and_relation_forms(self) -> None:
+        cases = (
+            (
+                "Sub-paragraphs (1) to (4) above have effect instead of section 17(2).",
+                "instead of",
+            ),
+            (
+                "Paragraphs 1 to 5 have effect in place of section 17(2).",
+                "in place of",
+            ),
+            (
+                "Section 7 has effect in relation to provisions made by this Act.",
+                "in relation to",
+            ),
+        )
+        for source, relation in cases:
+            evidence = application_formula_source_evidence(source)
+            assert evidence is not None
+            assert evidence.relation == relation
+
+    def test_textual_amendment_quote_is_not_application_formula(self) -> None:
+        source = (
+            'In section 1, for "old" substitute "has effect instead of".'
+        )
+        assert application_formula_source_evidence(source) is None
+
 
 class TestCompileEndToEnd:
     def test_applied_overlay_compiles_to_no_ops_nonblocking(self) -> None:
@@ -196,4 +250,28 @@ class TestCompileEndToEnd:
             r["rule_id"]
             == "uk_effect_application_overlay_no_textual_action_observed"
             for r in rejections
+        )
+
+    def test_typeless_application_formula_compiles_to_no_ops_nonblocking(self) -> None:
+        el = ET.fromstring(
+            f'<P2 xmlns="{_LEG_NS}"><Text>Section 7 has effect in relation '
+            f"to provisions made by or under this Act.</Text></P2>"
+        )
+        rejections: list[dict] = []
+        ops = compile_effect_to_ir_ops(
+            _overlay_effect(""),
+            el,
+            lowering_rejections_out=rejections,
+        )
+        assert ops == []
+        assert any(
+            row["rule_id"] == "uk_effect_application_overlay_no_textual_action_observed"
+            and row["reason_code"] == "application_formula_no_textual_action"
+            and is_blocking_compile_record(row) is False
+            for row in rejections
+        )
+        assert not any(
+            row["rule_id"] == "uk_effect_lowering_no_supported_action_rejected"
+            and is_blocking_compile_record(row)
+            for row in rejections
         )
