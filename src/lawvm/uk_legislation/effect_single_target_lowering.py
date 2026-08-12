@@ -19,6 +19,9 @@ from lawvm.uk_legislation.effect_crossheading_prelude import (
     reject_crossheading_source_without_crossheading_target,
     reject_unsupported_crossheading_replace,
 )
+from lawvm.uk_legislation.effect_lowering_tail import (
+    append_unlowered_overlap_substitution_rejection,
+)
 from lawvm.uk_legislation.effect_payload_normalization import (
     extract_uk_structural_payload_ir,
 )
@@ -76,6 +79,7 @@ from lawvm.uk_legislation.source_amendment_program_fragments import (
     reject_amendment_program_inserted_parent_structural_insert,
 )
 from lawvm.uk_legislation.source_definition_fragments import (
+    parse_uk_appropriate_place_definition_entry,
     lower_metadata_pseudo_definition_entry_insertions,
     lower_metadata_pseudo_definition_entry_range_insertions,
     lower_metadata_pseudo_definition_child_substitution,
@@ -91,7 +95,7 @@ from lawvm.uk_legislation.source_text_reclassifications import (
 from lawvm.uk_legislation.substitution_metadata import UKSourceLabelChangingSubstitution
 from lawvm.uk_legislation.target_anchors import _fallback_target_eid
 from lawvm.uk_legislation.witnesses import UKEffectWitness, UKProvisionExtractionWitness
-from lawvm.uk_legislation.xml_helpers import _tag
+from lawvm.uk_legislation.xml_helpers import _tag, _text_content
 
 _MIXED_BODY_HEADING_SPLIT_RULE_ID = (
     "uk_effect_mixed_body_heading_substitution_split_text_patch"
@@ -625,6 +629,37 @@ def _lower_effect_target(ctx: _EffectTargetLoweringInput) -> _EffectTargetLoweri
         lowering_rejections_out=lowering_rejections_out,
     ):
         return unchanged
+
+    # A P4 child may repeat an ``appropriate place`` phrase while its parent
+    # carries the actual amendment context.  Treating that child as an
+    # independent typed insertion would bypass the anchor-claim gate.  Parse
+    # only to classify the source residual; replay remains blocked until an
+    # enclosing source rule supplies a validated placement claim.
+    if action == "insert" and extracted_el is not None and _tag(extracted_el) == "P4":
+        p4_source_text = " ".join(
+            part
+            for part in (
+                extracted_text or "",
+                _text_content(extracted_el),
+            )
+            if part
+        )
+        if parse_uk_appropriate_place_definition_entry(p4_source_text) is not None:
+            append_unlowered_overlap_substitution_rejection(
+                lowering_rejections_out,
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                effect_type=effect_type,
+                original_targets_str=ctx.original_targets_str,
+                target_candidate_count=len(ctx.targets_str),
+                unlowered_overlap_substitution_targets=[t_str],
+                unlowered_overlap_substitution_reason=(
+                    "appropriate_place_definition_entry_requires_anchor_claim"
+                ),
+                source_root=ctx.source_root,
+            )
+            return unchanged
     structural_payload = extract_uk_structural_payload_ir(
         effect=effect,
         action=action,

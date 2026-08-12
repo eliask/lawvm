@@ -1188,7 +1188,8 @@ def _strip_appropriate_place_definition_entry_instruction(text: str) -> Optional
 
 
 _UK_APPROPRIATE_PLACE_DEFINITION_FORMULA_RE = re.compile(
-    r"\b(?:at|in)\s+(?:an?\s+)?the\s+appropriate\s+place\s*"
+    r"(?:"
+    r"\b(?:at|in)\s+(?:(?:an?|the)\s+)?appropriate\s+place\s*"
     # Some historical instruments name the definition list between the
     # placement phrase and ``insert`` (``at the appropriate place in Schedule
     # 1 (list of definitions) insert—``).  Keep that qualifier bounded and
@@ -1200,7 +1201,15 @@ _UK_APPROPRIATE_PLACE_DEFINITION_FORMULA_RE = re.compile(
     # formula punctuation, not a source-named anchor; keep it inside this
     # canonical grammar so the typed definition-entry marker can reach the
     # existing source-marked alphabetical-list replay carrier.
-    r",?\s*insert(?:ed|ion)?\s*[—–-]\s*",
+    r",?\s*insert(?:ed|ion)?\s*[—–-]\s*"
+    r"|\binsert(?:ed|ion)?\s+(?:at|in)\s+(?:(?:an?|the)\s+)?"
+    r"appropriate\s+place(?:s)?\b[^.;]{0,180}?[—–-]\s*"
+    r")",
+    flags=re.I,
+)
+_UK_MULTIPLE_DEFINITION_ENTRY_TAIL_RE = re.compile(
+    r";\s*[“\"'‘][^”\"'’]{1,240}[”\"'’]\s+"
+    r"(?:means|has\s+the\s+same\s+meaning|includes|is|are|shall\s+be)\b",
     flags=re.I,
 )
 
@@ -1246,9 +1255,21 @@ def parse_uk_appropriate_place_definition_entry(
     if not term or not body:
         return None
     entry_text = f"{open_quote} {term} {close_quote} {body}"
+    # A BlockAmendment can contain several independent definition rows.  They
+    # require an explicit list/anchor elaboration, so do not let the first row
+    # absorb its sibling merely because the bounded alias grammar permits more
+    # than one quoted expression.  Alias entries remain admissible because the
+    # second quote is joined by ``and`` rather than starting after a semicolon.
+    if _UK_MULTIPLE_DEFINITION_ENTRY_TAIL_RE.search(entry_text):
+        return None
     if not _looks_like_definition_entry_payload(entry_text):
         return None
-    if len(re.findall(r"[“\"'‘]", entry_text)) != 1:
+    # A single definition-list entry may introduce aliases (for example two
+    # quoted police-service expressions joined by ``and``).  The first quoted
+    # term owns the typed alphabetical selector; the complete replacement
+    # carries the alias text.  Keep the grammar bounded rather than requiring
+    # one quote pair and silently rejecting a legally single entry.
+    if not 1 <= len(re.findall(r"[“\"'‘]", entry_text)) <= 4:
         return None
     return {
         "original": f"TEXT_APPROPRIATE_DEFINITION_ENTRY_{term}",
@@ -1418,6 +1439,59 @@ def _source_parent_appropriate_place_definition_entry_insert_context(
     return None
 
 
+def _source_parent_definition_entry_insert_fragment(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+    inserted: str,
+) -> Optional[dict[str, str]]:
+    """Parse an appropriate-place definition entry from a carried payload.
+
+    CLML often puts the operative formula on the parent ``P1para`` and leaves
+    the ``BlockAmendment`` with only the quoted definition entry.  The source
+    parent is the authority for the placement production; replay receives a
+    typed marker and proves the live Definition-list boundary separately.
+    """
+    normalized_inserted = " ".join((inserted or "").split()).strip()
+    if not normalized_inserted:
+        return None
+    ancestors = _source_ancestor_chain(source_root, extracted_el)
+    if not ancestors:
+        ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
+    for ancestor_index, ancestor in enumerate(ancestors):
+        candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
+        if not candidate_text:
+            continue
+        candidate_norm = " ".join(candidate_text.split()).strip()
+        # The local-context helper normally carries the BlockAmendment text;
+        # synthetic/source adapters may return only the parent formula.  Do not
+        # duplicate a payload that is already present in that witness.
+        parse_text = (
+            candidate_norm
+            if normalized_inserted in candidate_norm
+            else f"{candidate_norm} {normalized_inserted}"
+        )
+        parsed = parse_uk_appropriate_place_definition_entry(parse_text)
+        if parsed is None:
+            continue
+        source_parent_id = str(ancestor.get("id") or "")
+        if not source_parent_id:
+            source_parent_id = next(
+                (
+                    str(candidate.get("id"))
+                    for candidate in ancestors[ancestor_index + 1 :]
+                    if candidate.get("id")
+                ),
+                "",
+            )
+        return {
+            **parsed,
+            "source_parent_id": source_parent_id,
+            "source_parent_context_preview": candidate_norm[:500],
+        }
+    return None
+
+
 def _source_definition_term_from_quoted_definition_phrase(text: str) -> str:
     """Extract a quoted term from a bounded ``definition of "X"`` phrase."""
     normalized = " ".join((text or "").split())
@@ -1450,6 +1524,55 @@ def _source_definition_term_from_quoted_definition_phrase(text: str) -> str:
             start = pos + 1
             continue
         return normalized[pos + 1 : close].strip()
+
+
+def _source_definition_term_from_substitution_formula(text: str) -> str:
+    """Extract the old definition term from a bounded substitution formula.
+
+    Some CLML rows have a dangling or split quote around the old term.  A
+    greedy quote regex then consumes the replacement payload and can invent a
+    cross-sibling selector.  This source-local recognizer instead bounds the
+    term between ``for the definition of`` and the substitution verb.
+    """
+    normalized = " ".join((text or "").split()).strip()
+    if not normalized:
+        return ""
+    lower = normalized.lower()
+    start = 0
+    end_phrases = (
+        "there shall be substituted",
+        "there is substituted",
+        "shall be substituted",
+        "is substituted",
+        "substitute",
+    )
+    while True:
+        formula_index = lower.find("for the definition of", start)
+        if formula_index < 0:
+            return ""
+        term_start = formula_index + len("for the definition of")
+        end_candidates = [
+            lower.find(phrase, term_start)
+            for phrase in end_phrases
+            if lower.find(phrase, term_start) >= 0
+        ]
+        if not end_candidates:
+            return ""
+        term_end = min(end_candidates)
+        if term_end - term_start > 320:
+            start = formula_index + 1
+            continue
+        term = normalized[term_start:term_end].strip(" ,;:—–-.")
+        # Quotes are punctuation around the source phrase, including the
+        # malformed ``“Registered” in relation ...`` shape; the legal term
+        # selector is the normalized wording, not those delimiters.
+        term = term.replace("“", "").replace("”", "")
+        term = term.replace("‘", "").replace("’", "")
+        term = term.replace('"', "").replace("'", "")
+        term = " ".join(term.split()).strip(" ,;:—–-.")
+        if term and len(term) <= 260:
+            return term
+        start = formula_index + 1
 
 
 def _previous_same_parent_structural_sibling(el: ET._Element) -> Optional[ET._Element]:
@@ -1846,6 +1969,19 @@ def _fragment_substitution_source_carried_definition_entry_insert(
         if deictic_fragment is not None:
             return deictic_fragment
         return None
+
+    parent_appropriate_place_fragment = _source_parent_definition_entry_insert_fragment(
+        extracted_el=extracted_el,
+        source_root=source_root,
+        inserted=inserted,
+    )
+    if parent_appropriate_place_fragment is not None:
+        if payload_rule_ids:
+            parent_appropriate_place_fragment = {
+                **parent_appropriate_place_fragment,
+                "payload_normalization_rule_ids": US.join(payload_rule_ids),
+            }
+        return parent_appropriate_place_fragment
     if appropriate_place_without_anchor:
         return None
     ancestors = _source_ancestor_chain(source_root, extracted_el)
@@ -1889,12 +2025,16 @@ def _fragment_substitution_source_carried_definition_entry_substitution(
     ):
         return None
     ancestors = _source_ancestor_chain(source_root, extracted_el)
+    if not ancestors:
+        ancestors = _unique_source_ancestor_chain_by_tag_text(source_root, extracted_el)
     for ancestor_index, ancestor in enumerate(ancestors):
         candidate_text = _source_local_instruction_text_for_carried_payload(ancestor)
-        match = _SOURCE_FOR_DEFINITION_SUBSTITUTE_RE.search(candidate_text)
-        if match is None:
-            continue
-        original_term = " ".join(match.group("term").split()).strip()
+        original_term = _source_definition_term_from_substitution_formula(candidate_text)
+        if not original_term:
+            match = _SOURCE_FOR_DEFINITION_SUBSTITUTE_RE.search(candidate_text)
+            if match is None:
+                continue
+            original_term = " ".join(match.group("term").split()).strip()
         if not original_term:
             return None
         source_parent_id = str(ancestor.get("id") or "")

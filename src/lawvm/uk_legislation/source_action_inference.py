@@ -18,7 +18,16 @@ from lawvm.uk_legislation.lowering_records import (
 )
 from lawvm.uk_legislation.metadata_rewrites import _uk_unsupported_metadata_renumber_rejection
 from lawvm.uk_legislation.nlp_parser import parse_fragment_substitution
-from lawvm.uk_legislation.source_context import _preview_source_text
+from lawvm.uk_legislation.source_context import (
+    _preview_source_text,
+    _source_ancestor_chain,
+)
+from lawvm.uk_legislation.source_definition_fragments import (
+    _looks_like_definition_entry_payload,
+)
+from lawvm.uk_legislation.source_fragment_context import (
+    _source_local_instruction_text_for_carried_payload,
+)
 from lawvm.uk_legislation.source_parent_payloads import (
     UK_SOURCE_PARENT_WHOLE_SCHEDULE_INSERT_RULE_ID,
     _source_parent_at_end_added_payload,
@@ -72,6 +81,12 @@ _SOURCE_ACTION_INSTRUCTION_RE = re.compile(
     r"|\b(?:at|in)\s+(?:(?:an?|the)\s+)?appropriate\s+"
     r"(?:places?|alphabetical\s+position)\b[^.;]{0,180}?\binsert\w*\b"
     r"|\b(?:there\s+)?(?:is|are|shall\s+be)\s+inserted\b"
+    # A few CLML rows put the placement phrase after the operative verb:
+    # ``insert at the appropriate place—``.  Keep the em-dash (or bounded
+    # hyphen) in this production so a contextual mention cannot authorize an
+    # insert merely by containing the words ``insert`` and ``appropriate``.
+    r"|\binsert\w*\s+(?:at|in)\s+(?:(?:an?|the)\s+)?appropriate\s+"
+    r"(?:places?|alphabetical\s+position)\b[^.;]{0,180}?[—–-]"
     r"|\binsert\w*\s+(?:the\s+)?(?:whole\s+acts?|acts?|sections?|subsections?|"
     r"sub-?paragraphs?|paragraphs?|items?|entr(?:y|ies)|schedules?|parts?|definitions?|words?)\b"
     r")"
@@ -224,6 +239,77 @@ class UKActionInference:
     source_parent_substitution_range_payload: Optional[dict[str, Any]] = None
     source_parent_at_end_added_payload: Optional[dict[str, Any]] = None
     source_action_witness: Optional[UKSourceActionWitness] = None
+
+
+@dataclass(frozen=True, slots=True)
+class _UKSourceParentDefinitionActionEvidence:
+    """Typed proof that a carried definition payload has a parent action."""
+
+    witness: UKSourceActionWitness
+    source_parent_id: str
+    source_parent_text: str
+
+
+def _source_parent_definition_action_evidence(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+    extracted_text: Optional[str],
+) -> Optional[_UKSourceParentDefinitionActionEvidence]:
+    """Recover an action from a source parent that owns a definition payload.
+
+    A ``BlockAmendment`` often carries only the quoted definition entry while
+    the immediately enclosing paragraph carries ``for the definition ...
+    substituted`` or ``insert at the appropriate place``.  The payload shape
+    and the explicit definition-scoped parent formula are both required; a
+    generic parent verb or a definition-shaped sentence alone is insufficient.
+    """
+    payload = " ".join((extracted_text or "").split()).strip()
+    if (
+        extracted_el is None
+        or source_root is None
+        or not payload
+        or not _looks_like_definition_entry_payload(payload, include_includes=True)
+    ):
+        return None
+    ancestors = _source_ancestor_chain(source_root, extracted_el)
+    for ancestor_index, ancestor in enumerate(ancestors):
+        parent_text = " ".join(
+            _source_local_instruction_text_for_carried_payload(ancestor).split()
+        ).strip()
+        if not parent_text or parent_text == payload:
+            continue
+        lowered = parent_text.lower()
+        if "definition" not in lowered and "defined words" not in lowered:
+            continue
+        witness = parse_uk_source_action_instruction(parent_text)
+        if witness is None or witness.action not in {"insert", "replace"}:
+            continue
+        if witness.action == "replace":
+            if "for the definition of" not in lowered:
+                continue
+        elif not (
+            "appropriate place" in lowered
+            or "after the definition of" in lowered
+            or "before the definition of" in lowered
+        ):
+            continue
+        source_parent_id = str(ancestor.get("id") or ancestor.get("eId") or "")
+        if not source_parent_id:
+            source_parent_id = next(
+                (
+                    str(candidate.get("id") or candidate.get("eId") or "")
+                    for candidate in ancestors[ancestor_index + 1 :]
+                    if candidate.get("id") or candidate.get("eId")
+                ),
+                "",
+            )
+        return _UKSourceParentDefinitionActionEvidence(
+            witness=witness,
+            source_parent_id=source_parent_id,
+            source_parent_text=parent_text,
+        )
+    return None
 
 
 def append_no_supported_action_rejection(
@@ -595,6 +681,48 @@ def infer_uk_effect_action_from_source(
             },
         )
         return UKActionInference(action="replace")
+
+    # A carried definition payload may contain no action verb at all: the
+    # complete instruction lives in its source parent.  Admit only the typed
+    # definition-scoped parent production; generic parent verbs remain on the
+    # unresolved/source-payload residual lanes below.
+    source_parent_definition_action = _source_parent_definition_action_evidence(
+        extracted_el=extracted_el,
+        source_root=source_root,
+        extracted_text=extracted_text,
+    )
+    if source_parent_definition_action is not None:
+        evidence = source_parent_definition_action
+        _append_uk_effect_lowering_observation(
+            lowering_rejections_out,
+            rule_id="uk_effect_source_parent_definition_action_inferred",
+            family="source_action_inference",
+            reason_code="definition_payload_parent_action_proved",
+            reason=(
+                "UK extracted a definition-entry payload without its action verb; "
+                "the nearest source parent supplies a complete, definition-scoped "
+                f"{evidence.witness.action} formula. Lowering carries that typed "
+                "source witness forward instead of treating the payload as a "
+                "generic text fragment."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "source_parent_id": evidence.source_parent_id,
+                "source_parent_context_preview": _preview_source_text(
+                    evidence.source_parent_text,
+                    limit=400,
+                ),
+                "source_action_production": evidence.witness.production,
+                "source_action_preview": evidence.witness.source_text,
+                "action": evidence.witness.action,
+            },
+        )
+        return UKActionInference(
+            action=evidence.witness.action,
+            source_action_witness=evidence.witness,
+        )
 
     # §1.11 prefilter — only fires when the substring predicate below WOULD have
     # matched an action-verb in the modifying Schedule body of a non-textual-

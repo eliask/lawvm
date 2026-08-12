@@ -53,6 +53,7 @@ from lawvm.uk_legislation.source_definition_context import (
     source_definition_child_range_to_end_fragment,
 )
 from lawvm.uk_legislation.source_definition_fragments import (
+    UK_APPROPRIATE_PLACE_DEFINITION_ENTRY_INSERT_RULE_ID,
     parse_uk_appropriate_place_definition_entry,
     _fragment_substitution_source_carried_after_quoted_anchor_insert,
     _fragment_substitution_source_carried_definition_child_insert,
@@ -511,6 +512,114 @@ def lower_uk_text_fragment_rewrite(
     # The canonical parser accepts text, while either extraction lane may be
     # absent.  Empty text is a typed non-match; it is not a semantic fallback.
     fragment_parse_text = lowering_extracted_text or extracted_text or ""
+
+    # A BlockAmendment may carry only a definition entry while its parent
+    # P1para owns the action formula. Resolve that source-parent production
+    # before the generic structural-replace/insert early exits below; otherwise
+    # a whole-schedule payload shape would discard a valid typed text patch.
+    source_carried_definition_entry_fragment: Optional[dict[str, str]] = None
+    if extracted_el is not None and _tag(extracted_el) in {"BlockAmendment", "InlineAmendment"}:
+        source_carried_definition_entry_fragment = (
+            _fragment_substitution_source_carried_definition_entry_insert(
+                extracted_el=extracted_el,
+                source_root=source_root,
+                extracted_text=extracted_text,
+            )
+            or _fragment_substitution_source_carried_definition_entry_substitution(
+                extracted_el=extracted_el,
+                source_root=source_root,
+                extracted_text=extracted_text,
+            )
+        )
+    if source_carried_definition_entry_fragment is not None:
+        source_carried_rule_id = str(
+            source_carried_definition_entry_fragment.get("rule_id") or ""
+        )
+        _append_uk_effect_lowering_observation(
+            lowering_rejections_out,
+            rule_id=source_carried_rule_id,
+            family="source_context_elaboration",
+            reason_code=(
+                "definition_insert_anchor_resolved_from_parent_source"
+                if source_carried_rule_id
+                == UK_APPROPRIATE_PLACE_DEFINITION_ENTRY_INSERT_RULE_ID
+                else "definition_substitution_anchor_resolved_from_parent_source"
+            ),
+            reason=(
+                "UK source payload contains only a definition entry while the "
+                "parent source instruction owns its action and target context; "
+                "lowering emits a typed definition-entry text patch before the "
+                "generic structural payload gate can widen the mutation."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "target_ref": target_ref,
+                "target": legal_address_identity_token(target),
+                "source_parent_id": str(
+                    source_carried_definition_entry_fragment.get("source_parent_id") or ""
+                ),
+                "source_parent_context_preview": str(
+                    source_carried_definition_entry_fragment.get(
+                        "source_parent_context_preview"
+                    )
+                    or ""
+                ),
+                "source_definition_term": str(
+                    source_carried_definition_entry_fragment.get("definition_term") or ""
+                ),
+                "source_original_definition_term": str(
+                    source_carried_definition_entry_fragment.get(
+                        "source_original_definition_term"
+                    )
+                    or ""
+                ),
+                "source_anchor_definition_term": str(
+                    source_carried_definition_entry_fragment.get(
+                        "source_anchor_definition_term"
+                    )
+                    or ""
+                ),
+                "source_deictic_sibling_id": str(
+                    source_carried_definition_entry_fragment.get(
+                        "source_deictic_sibling_id"
+                    )
+                    or ""
+                ),
+                "text_match": str(
+                    source_carried_definition_entry_fragment.get("original") or ""
+                ),
+                "replacement": str(
+                    source_carried_definition_entry_fragment.get("replacement") or ""
+                ),
+                "payload_normalization_rule_ids": tuple(
+                    rule_id
+                    for rule_id in str(
+                        source_carried_definition_entry_fragment.get(
+                            "payload_normalization_rule_ids"
+                        )
+                        or ""
+                    ).split(US)
+                    if rule_id
+                ),
+            },
+        )
+        text_match = str(source_carried_definition_entry_fragment.get("original") or "")
+        replacement = str(
+            source_carried_definition_entry_fragment.get("replacement") or ""
+        )
+        return UKTextFragmentLowering(
+            target=target,
+            curr_action="text_replace",
+            content_ir=None,
+            fragment_subs=[source_carried_definition_entry_fragment],
+            op_text_match=text_match,
+            op_text_replacement=replacement,
+            op_text_occurrence=0,
+            op_text_end_occurrence=0,
+        )
+
     appropriate_place_definition_entry = parse_uk_appropriate_place_definition_entry(
         fragment_parse_text
     )
