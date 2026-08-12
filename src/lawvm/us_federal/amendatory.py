@@ -4023,8 +4023,15 @@ def _itertext_excluding_sidenotes(
     marker lane; parser callers leave that flag false so routing witnesses remain
     visible. The statutory body text is preserved verbatim.
     """
+    cache = _US_ITER_TEXT_CACHE_CTX.get()
+    cache_key = (id(elem), prune_unclassified_sidenotes)
+    if cache is not None and cache_key in cache:
+        return cache[cache_key]
     if len(elem) == 0:
-        return elem.text or ""
+        text = elem.text or ""
+        if cache is not None:
+            cache[cache_key] = text
+        return text
     parts: list[str] = []
 
     def _walk(
@@ -4059,7 +4066,10 @@ def _itertext_excluding_sidenotes(
                 parts.append(child.tail)
 
     _walk(elem, emit_own_text=True, inside_quoted_content=False)
-    return "".join(parts)
+    text = "".join(parts)
+    if cache is not None:
+        cache[cache_key] = text
+    return text
 
 
 _QUOTED_STRUCTURAL_PAYLOAD_KINDS: dict[str, IRNodeKind] = {
@@ -17499,6 +17509,9 @@ _US_RAW_SOURCE_CTX: "contextvars.ContextVar[tuple[str, bytes] | None]" = (
 _US_TEXT_OF_CACHE_CTX: "contextvars.ContextVar[dict[int, str] | None]" = (
     contextvars.ContextVar("lawvm_text_of_cache_ctx", default=None)
 )
+_US_ITER_TEXT_CACHE_CTX: "contextvars.ContextVar[dict[tuple[int, bool], str] | None]" = (
+    contextvars.ContextVar("lawvm_iter_text_cache_ctx", default=None)
+)
 _US_SHALLOW_TEXT_CACHE_CTX: "contextvars.ContextVar[dict[tuple[int, tuple[int, ...]], str] | None]" = (
     contextvars.ContextVar("lawvm_shallow_text_cache_ctx", default=None)
 )
@@ -17860,6 +17873,7 @@ def lower_plaw_amendatory(
     # provenance metadata only — grounding-neutral (replay output byte-identical).
     _raw_source_token = set_us_raw_source_context(statute_id, data)
     _text_cache_token = _US_TEXT_OF_CACHE_CTX.set({})
+    _iter_text_cache_token = _US_ITER_TEXT_CACHE_CTX.set({})
     _shallow_text_cache_token = _US_SHALLOW_TEXT_CACHE_CTX.set({})
     _unit_children_cache_token = _US_AMENDATORY_UNIT_CHILDREN_CACHE_CTX.set({})
     try:
@@ -17874,6 +17888,7 @@ def lower_plaw_amendatory(
     finally:
         _US_AMENDATORY_UNIT_CHILDREN_CACHE_CTX.reset(_unit_children_cache_token)
         _US_SHALLOW_TEXT_CACHE_CTX.reset(_shallow_text_cache_token)
+        _US_ITER_TEXT_CACHE_CTX.reset(_iter_text_cache_token)
         _US_TEXT_OF_CACHE_CTX.reset(_text_cache_token)
         reset_us_raw_source_context(_raw_source_token)
 
