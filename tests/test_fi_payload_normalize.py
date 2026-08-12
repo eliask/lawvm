@@ -5786,6 +5786,95 @@ def test_assign_item_matched_slot_ops_reuses_same_moment_before_duplicate_item_s
     )
 
 
+def test_elaborate_item_slots_respects_explicit_moment_labels_for_repeated_items() -> None:
+    """Dotted coordinates keep equal leaf labels in separate labelled moments.
+
+    ``4.1`` and ``6.1`` share item label ``1`` but are not ambiguous when the
+    source payload carries subsection labels ``4`` and ``6``.  The duplicate
+    item pathology is reserved for payloads whose containing moment remains
+    unresolved.
+    """
+    live_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="17",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="4",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="old 4.1"),),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="6",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="old 6.1"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _mock_ctx("section", "17", live_node=live_section)
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="17",
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="4",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="new 4.1"),),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="6",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="new 6.1"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ops = [
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="17",
+            target_paragraph=4,
+            target_item="1",
+        ),
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="17",
+            target_paragraph=6,
+            target_item="1",
+        ),
+    ]
+
+    got = elaborate_payload_against_live(ctx, ops, payload, set())
+
+    assert got.subsec_map.for_op(ops[0]).label == "4"
+    assert got.subsec_map.for_op(ops[1]).label == "6"
+    assert _pathologies(got) == ()
+
+
 def test_subsection_slot_assignment_result_summary_surfaces_binding_and_leftover_labels() -> None:
     op = AmendmentOp(op_type=OpType.REPLACE, target_kind=TargetKind.SECTION, target_section="14", target_paragraph=1)
     assignment = SubsectionSlotAssignmentResult(

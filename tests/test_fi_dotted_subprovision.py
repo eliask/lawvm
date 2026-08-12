@@ -468,6 +468,11 @@ def test_real_2002_1000_dotted_repeal_survives_explicit_sv_body_lane() -> None:
         and finding.source_statute == "2003/101"
     }
     assert dotted_proof_coordinates == {"4.1", "4.2", "4.4", "6.1"}
+    assert not any(
+        finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+        and finding.source_statute == "2003/101"
+        for finding in replay.findings
+    )
     section_four = next(
         child
         for child in folded.children
