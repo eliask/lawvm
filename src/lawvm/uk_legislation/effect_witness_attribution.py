@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from lawvm.core.ir import LegalOperation
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _action_name
 from lawvm.uk_legislation.effects import (
     UKEffectRecord,
@@ -243,7 +244,7 @@ def build_uk_effect_witness_attribution(
             UKEffectWitnessAttributionRecord(
                 op_id=str(getattr(op, "op_id", "") or ""),
                 sequence=int(getattr(op, "sequence", 0) or 0),
-                target=str(op.target),
+                target=legal_address_identity_token(op.target),
                 action=_action_name(op.action),
                 witness_rule_id=witness_rule_id,
                 witness_attributed=witness_attributed,

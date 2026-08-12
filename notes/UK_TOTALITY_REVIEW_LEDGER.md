@@ -1866,3 +1866,30 @@ This closes the text-rewrite lowering evidence tranche under W0B.  Remaining
 identity strings are explicitly triaged as source witnesses, semantic
 prefilters, or non-UK projections; they are not silently promoted to replay
 authority.
+
+### v335 UK replay-lineage and attribution identity projections (2026-08-12)
+
+Replay renumber diagnostics, replacement recovery witnesses, schedule-root
+normalization, replay preparation rejects, nonstructural applicability rows,
+range-to-container lowering records, and effect-witness attribution still had
+typed addresses crossing an evidence boundary through ``str(LegalAddress)``.
+Rootless output remains byte-compatible, but duplicate occurrences could lose
+their sparse ordinal identity.  These projections now use the shared
+``legal_address_identity_token`` (or the replay record's equivalent typed
+helper), including renumber destinations and recovery parent/target witnesses.
+No token is fed back into lookup or used as replay authority.
+
+Evidence and gates:
+
+- ordinal-bearing renumber gaps preserve the destination token in a production
+  replay adjudication;
+- effect-witness attribution preserves rooted/ordinal target identity;
+- replay, migration, descendant-renumber, effect-witness, schedule, and
+  effect-tooling subsets pass (focused replay/migration: 457 passed);
+- targeted Ruff/Ty and inventory checks are clean; the catalog now records
+  571 sites under the project runtime;
+- committed as ``pending``.
+
+This closes the remaining replay-lineage and attribution projection family in
+the W0B identity inventory.  Raw source witnesses and semantic table-name
+prefilters remain intentionally separate and non-authoritative.

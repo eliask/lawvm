@@ -648,7 +648,7 @@ class UKReplayExecutor(
                             op,
                             stamped_target,
                             family="target_resolution_recovery",
-                            recovery_target=str(stamped_target),
+                            recovery_target=legal_address_identity_token(stamped_target),
                             source_shape="legacy_rootless_schedule_address",
                             normalization_rule=UK_REPLAY_SCHEDULE_ROOT_STAMPED_RULE_ID,
                         ),

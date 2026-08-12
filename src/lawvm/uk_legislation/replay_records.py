@@ -236,7 +236,7 @@ def append_schedule_entry_repeal_granularity_blocked_adjudication(
         op=op,
         detail={
             "action": legacy_text_action_value(op),
-            "target": str(op.target),
+            "target": _target_identity_text(op.target),
             "reason": "schedule_entry_repeal_widened_to_schedule",
             "family": "source_schedule_list_entry_elaboration",
             "blocking": True,
@@ -264,7 +264,7 @@ def append_untyped_whole_container_structural_blocked_adjudication(
         op=op,
         detail={
             "action": legacy_text_action_value(op),
-            "target": str(op.target),
+            "target": _target_identity_text(op.target),
             "reason": "empty_children_whole_container_replace_would_clobber_children",
             "family": "source_container_replacement_payload_empty",
             "blocking": True,
@@ -293,7 +293,7 @@ def append_ordering_cycle_blocked_adjudication(
         op=op,
         detail={
             "action": legacy_text_action_value(op),
-            "target": str(op.target),
+            "target": _target_identity_text(op.target),
             "cycle_operation_ids": cycle_operation_ids,
             "reason": "typed_before_edge_cycle",
             "family": "amendment_program_ordering",
@@ -323,7 +323,7 @@ def append_same_source_text_patch_overlap_disjoint_adjudication(
         op=op,
         detail={
             "action": legacy_text_action_value(op),
-            "target": str(op.target),
+            "target": _target_identity_text(op.target),
             "match_text": match_text,
             "occurrence": occurrence,
             "ordered_before_op_ids": ordered_before_op_ids,
@@ -353,7 +353,7 @@ def append_same_source_text_patch_overlap_blocked_adjudication(
         op=op,
         detail={
             "action": legacy_text_action_value(op),
-            "target": str(op.target),
+            "target": _target_identity_text(op.target),
             "match_text": match_text,
             "occurrence": occurrence,
             "reason": "same_source_same_target_overlapping_text_patch",
@@ -385,7 +385,7 @@ def append_unsupported_whole_act_prepare_filter_adjudication(
         op=op,
         detail={
             "action": legacy_text_action_value(op),
-            "target": str(op.target),
+            "target": _target_identity_text(op.target),
             "reason": "whole_act_prepare_filter",
         },
     )

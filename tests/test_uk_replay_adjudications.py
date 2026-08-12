@@ -12,6 +12,7 @@ from lawvm.core.adjudication_evidence import adjudication_finding_evidence_rows
 from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, OperationSource, TextPatchKindEnum, TextPatchSpec, TextSelector, StructuralAction
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.statute_tree_paths import root_statute_tree_path, statute_forest_root_path
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.tree_ops import TreeInvariantViolation
 
 from lawvm.core.ir import IRNode
@@ -8137,6 +8138,38 @@ def test_executor_classifies_missing_source_for_supported_descendant_renumber() 
     assert adjudication.detail["reason_code"] == "renumber_source_target_absent"
     assert adjudication.detail["family"] == "source_shape_gap"
     assert classify_uk_replay_adjudication_bucket(adjudication.kind) == "source_shape"
+
+
+def test_executor_preserves_ordinal_destination_identity_in_renumber_gap() -> None:
+    """A renumber gap keeps destination occurrence evidence losslessly."""
+
+    destination = LegalAddress(
+        path=(
+            ("section", "676af"),
+            ("subsection", "1"),
+        ),
+        ordinals=((0, 2),),
+        root="body",
+    )
+    adjudications: list[CompileAdjudication] = []
+    executor = UKReplayExecutor(_base_statute(), adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_renumber_ordinal_destination_gap",
+            sequence=1,
+            action=StructuralAction.RENUMBER,
+            target=LegalAddress(path=(("section", "676af"),), root="body"),
+            destination=destination,
+            source=_source(),
+            witness_rule_id="uk_effect_metadata_renumber_lowered",
+        )
+    )
+
+    assert len(adjudications) == 1
+    adjudication = adjudications[0]
+    assert adjudication.kind == "uk_replay_missing_source_target_gap"
+    assert adjudication.detail["destination"] == legal_address_identity_token(destination)
 
 
 def test_executor_classifies_existing_destination_for_supported_sibling_renumber() -> None:

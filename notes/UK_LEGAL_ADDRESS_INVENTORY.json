@@ -1,6 +1,6 @@
 {
   "schema": "lawvm.uk_legal_address_inventory.v3",
-  "site_count": 561,
+  "site_count": 571,
   "sites": [
     {
       "classification": "projection_only",
@@ -2790,6 +2790,20 @@
     },
     {
       "classification": "projection_only",
+      "column": 23,
+      "function": "build_uk_effect_witness_attribution",
+      "line": 247,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/effect_witness_attribution.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "f87dd2e8e92b7f6243d0",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
       "column": 29,
       "function": "_crossheading_and_structural_repeal_selector",
       "line": 756,
@@ -2800,6 +2814,20 @@
       "review_reason": "typed identity-token projection preserves root and sparse ordinals",
       "root_shape": "serialized_root_field",
       "site_id": "2eb2ef3cafef8b032760",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 8,
+      "function": "_range_to_container_substitution_detail",
+      "line": 183,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/lowering_records.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "ae545574a9675d4d8731",
       "site_kind": "projection"
     },
     {
@@ -2944,6 +2972,20 @@
     },
     {
       "classification": "projection_only",
+      "column": 28,
+      "function": "should_replay_nonstructural_ops",
+      "line": 92,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_applicability.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "ffb1855cfc49611dcc78",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
       "column": 25,
       "function": "_uk_geometry_issue_detail",
       "line": 281,
@@ -2954,6 +2996,20 @@
       "review_reason": "path-only string projection",
       "root_shape": "omitted",
       "site_id": "31b595928603d7564254",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 44,
+      "function": "UKReplayExecutor::apply_op",
+      "line": 651,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_executor.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "96c44f0d22f3f591002b",
       "site_kind": "projection"
     },
     {
@@ -3097,10 +3153,38 @@
       "site_kind": "projection"
     },
     {
+      "classification": "projection_only",
+      "column": 12,
+      "function": "UKReplayRenumberApplyMixin::_apply_renumber_op",
+      "line": 121,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_renumber_apply.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "543dbe267af2c6c92a63",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 12,
+      "function": "UKReplayRenumberApplyMixin::_apply_nested_text_split_renumber",
+      "line": 219,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_renumber_apply.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "989e2fc20c9d8bae42f2",
+      "site_kind": "projection"
+    },
+    {
       "classification": "intentional_dynamic_source_witness",
       "column": 24,
       "function": "UKReplayRenumberApplyMixin::_apply_nested_text_split_renumber",
-      "line": 334,
+      "line": 345,
       "ordinal_shape": "attribute",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_renumber_apply.py",
@@ -3111,10 +3195,38 @@
       "site_kind": "constructor"
     },
     {
+      "classification": "projection_only",
+      "column": 28,
+      "function": "UKReplayRenumberApplyMixin::_apply_nested_text_split_renumber",
+      "line": 390,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_renumber_apply.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "9ba7aca65b62192d7b4c",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 32,
+      "function": "UKReplayRenumberApplyMixin::_apply_same_parent_sibling_renumber",
+      "line": 531,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_renumber_apply.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "269198ee93217f8bc360",
+      "site_kind": "projection"
+    },
+    {
       "classification": "typed_coordinate_replacement",
       "column": 29,
       "function": "UKReplayRenumberApplyMixin::_apply_parent_sibling_promotion_renumber",
-      "line": 586,
+      "line": 597,
       "ordinal_shape": "call",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_renumber_apply.py",
@@ -3142,7 +3254,7 @@
       "classification": "typed_coordinate_replacement",
       "column": 24,
       "function": "UKReplayReplaceApplyMixin::_replace_historical_table_chain_substitution",
-      "line": 229,
+      "line": 230,
       "ordinal_shape": "call",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_replace_apply.py",
@@ -3156,7 +3268,7 @@
       "classification": "typed_coordinate_replacement",
       "column": 24,
       "function": "UKReplayReplaceApplyMixin::_replace_definition_child_structural_substitution",
-      "line": 412,
+      "line": 413,
       "ordinal_shape": "call",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_replace_apply.py",
@@ -3170,7 +3282,7 @@
       "classification": "typed_coordinate_replacement",
       "column": 32,
       "function": "UKReplayReplaceApplyMixin::_apply_replace_op",
-      "line": 738,
+      "line": 739,
       "ordinal_shape": "call",
       "owner": "lawvm",
       "path": "src/lawvm/uk_legislation/replay_replace_apply.py",
@@ -3179,6 +3291,34 @@
       "root_shape": "preserved_by_replacement",
       "site_id": "bb6d669e5694269252c9",
       "site_kind": "address_replacement"
+    },
+    {
+      "classification": "projection_only",
+      "column": 44,
+      "function": "UKReplayReplaceApplyMixin::_apply_replace_op",
+      "line": 785,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_replace_apply.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "19f310ccc33eb016c14d",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
+      "column": 40,
+      "function": "UKReplayReplaceApplyMixin::_apply_replace_op",
+      "line": 787,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_replace_apply.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "4728e36369394370515d",
+      "site_kind": "projection"
     },
     {
       "classification": "intentional_dynamic_source_witness",
