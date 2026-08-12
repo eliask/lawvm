@@ -33,12 +33,22 @@ ScopeFactDependence = Literal[
     "state_bound_live_unique",
     "source_body_unique",
 ]
-ScopeProjectionStatus = Literal["complete", "declined"]
+ScopeProjectionStatus = Literal["complete", "partial", "declined"]
 
 _SOURCE_EXPLICIT_RULE_ID = "fi_cited_scope_source_explicit"
 _LIVE_UNIQUE_RULE_ID = "fi_cited_scope_live_unique"
 _SOURCE_BODY_UNIQUE_RULE_ID = "fi_body_chapter_scope_from_source_body"
-CITED_SCOPE_ARTIFACT_SCHEMA = "lawvm.fi.cited_scope_artifact.v1"
+CITED_SCOPE_ARTIFACT_SCHEMA = "lawvm.fi.cited_scope_artifact.v2"
+
+# These are the only source-stage declines that may retain a usable subset of
+# facts.  Every other decline is treated as opaque by the projection seam;
+# retaining facts in its envelope is evidence preservation, never authority.
+_PARTIAL_DECLINE_REASONS = frozenset(
+    {
+        "whole-section insert scope lacks source-body witness",
+        "whole-section insert lacks one unique source-body chapter",
+    }
+)
 
 # A compact, typed view of the exact topology index needed by this artifact.
 # Paths are canonical structural paths; runtime node handles and ordinals never
@@ -209,6 +219,7 @@ class CitedVersionScopeArtifact:
     source_sha256: str
     facts: tuple[CitedScopeFact, ...]
     declined_reason: str | None = None
+    blocked_sections: tuple[str, ...] = ()
     schema: str = CITED_SCOPE_ARTIFACT_SCHEMA
 
     def __post_init__(self) -> None:
@@ -226,6 +237,21 @@ class CitedVersionScopeArtifact:
             type(self.declined_reason) is not str or not self.declined_reason
         ):
             raise ValueError("cited scope artifact declined_reason must be non-empty")
+        if type(self.blocked_sections) is not tuple or not all(
+            type(section) is str for section in self.blocked_sections
+        ):
+            raise TypeError("cited scope artifact blocked_sections must be a tuple of strings")
+        blocked_sections = tuple(
+            sorted({_norm_num_token(section) for section in self.blocked_sections})
+        )
+        if any(not section for section in blocked_sections):
+            raise ValueError("cited scope artifact blocked_sections must be non-empty labels")
+        if blocked_sections and self.declined_reason is None:
+            raise ValueError("blocked cited sections require a declined_reason")
+        fact_sections = {fact.section for fact in self.facts}
+        if fact_sections.intersection(blocked_sections):
+            raise ValueError("cited scope facts may not overlap blocked sections")
+        object.__setattr__(self, "blocked_sections", blocked_sections)
 
     def to_wire(self) -> Mapping[str, object]:
         """Return a complete, ordered, detached artifact envelope."""
@@ -236,6 +262,7 @@ class CitedVersionScopeArtifact:
             "source_sha256": self.source_sha256,
             "facts": [fact.to_wire() for fact in self.facts],
             "declined_reason": self.declined_reason,
+            "blocked_sections": list(self.blocked_sections),
         }
 
     def canonical_bytes(self) -> bytes:
@@ -274,6 +301,7 @@ class CitedVersionScopeArtifact:
             "source_sha256",
             "facts",
             "declined_reason",
+            "blocked_sections",
         }:
             raise ValueError("cited scope artifact fields do not match schema")
         rows = decoded["facts"]
@@ -283,12 +311,18 @@ class CitedVersionScopeArtifact:
         declined_reason = decoded["declined_reason"]
         if declined_reason is not None and not isinstance(declined_reason, str):
             raise ValueError("cited scope artifact declined_reason is malformed")
+        raw_blocked_sections = decoded["blocked_sections"]
+        if not isinstance(raw_blocked_sections, list) or not all(
+            type(section) is str for section in raw_blocked_sections
+        ):
+            raise ValueError("cited scope artifact blocked_sections is malformed")
         try:
             artifact = cls(
                 cited_id=decoded["cited_id"],
                 source_sha256=decoded["source_sha256"],
                 facts=facts,
                 declined_reason=declined_reason,
+                blocked_sections=tuple(raw_blocked_sections),
                 schema=decoded["schema"],
             )
         except (TypeError, ValueError) as exc:
@@ -299,7 +333,13 @@ class CitedVersionScopeArtifact:
 
     @property
     def complete(self) -> bool:
-        return bool(self.facts) and self.declined_reason is None
+        return bool(self.facts) and self.declined_reason is None and not self.blocked_sections
+
+    @property
+    def partial(self) -> bool:
+        """Whether this artifact has safe facts plus an explicit residual lane."""
+
+        return bool(self.facts) and bool(self.blocked_sections) and self.declined_reason in _PARTIAL_DECLINE_REASONS
 
     @classmethod
     def _declined(
@@ -309,12 +349,14 @@ class CitedVersionScopeArtifact:
         source_bytes: bytes | None,
         reason: str,
         facts: Iterable[CitedScopeFact] = (),
+        blocked_sections: Iterable[str] = (),
     ) -> "CitedVersionScopeArtifact":
         return cls(
             cited_id=cited_id,
             source_sha256=_source_digest(source_bytes),
             facts=tuple(facts),
             declined_reason=reason,
+            blocked_sections=tuple(blocked_sections),
         )
 
     @classmethod
@@ -421,32 +463,43 @@ class CitedVersionScopeArtifact:
             StructuralAction.TEXT_PATCH,
         }
         facts: list[CitedScopeFact] = []
+        blocked_sections: set[str] = set()
+        partial_reason: str | None = None
+
+        def _decline(reason: str) -> "CitedVersionScopeArtifact":
+            return cls._declined(
+                cited_id=cited_id,
+                source_bytes=source_bytes,
+                facts=facts,
+                blocked_sections=blocked_sections,
+                reason=reason,
+            )
+
+        def _block_sections(reason: str, sections_to_block: Iterable[str]) -> None:
+            nonlocal partial_reason
+            partial_reason = partial_reason or reason
+            blocked_sections.update(
+                _norm_num_token(section)
+                for section in sections_to_block
+                if _norm_num_token(section)
+            )
+            # A later source operation cannot re-authorize a section whose
+            # whole-section placement is unresolved.  Remove any earlier
+            # candidate for the same label so the evidence envelope cannot
+            # carry contradictory fact/blocked ownership.
+            facts[:] = [fact for fact in facts if fact.section not in blocked_sections]
+
         for operation in operations:
             if operation.action not in supported_actions:
-                return cls._declined(
-                    cited_id=cited_id,
-                    source_bytes=source_bytes,
-                    facts=facts,
-                    reason="unsupported cited action requires full elaboration",
-                )
+                return _decline("unsupported cited action requires full elaboration")
             by_kind: dict[str, list[str]] = {}
             for kind, label in operation.target.path:
                 by_kind.setdefault(kind, []).append(label)
             sections = by_kind.get("section", [])
             if len(sections) != 1 or not sections[0]:
-                return cls._declined(
-                    cited_id=cited_id,
-                    source_bytes=source_bytes,
-                    facts=facts,
-                    reason="non-section cited operation requires full elaboration",
-                )
+                return _decline("non-section cited operation requires full elaboration")
             if any(len(values) > 1 for values in by_kind.values()):
-                return cls._declined(
-                    cited_id=cited_id,
-                    source_bytes=source_bytes,
-                    facts=facts,
-                    reason="duplicate cited address components require full elaboration",
-                )
+                return _decline("duplicate cited address components require full elaboration")
             descendants = set(by_kind).difference({"part", "chapter", "section"})
             whole_section_insert = (
                 operation.action is StructuralAction.INSERT
@@ -455,54 +508,51 @@ class CitedVersionScopeArtifact:
             )
             chapter = by_kind.get("chapter", [None])[0]
             part = by_kind.get("part", [None])[0]
-            dependence: ScopeFactDependence
-            rule_id: str
+            dependence: ScopeFactDependence = "state_bound_live_unique"
+            rule_id = _LIVE_UNIQUE_RULE_ID
             if whole_section_insert:
                 if chapter is not None or part is not None:
-                    return cls._declined(
-                        cited_id=cited_id,
-                        source_bytes=source_bytes,
-                        facts=facts,
-                        reason="whole-section insert scope is order/container dependent",
-                    )
+                    return _decline("whole-section insert scope is order/container dependent")
+                expanded_sections = tuple(_expand_section_range(sections[0]))
                 if body_chapter_scopes is None:
-                    return cls._declined(
-                        cited_id=cited_id,
-                        source_bytes=source_bytes,
-                        facts=facts,
-                        reason="whole-section insert scope lacks source-body witness",
+                    _block_sections(
+                        "whole-section insert scope lacks source-body witness",
+                        expanded_sections,
                     )
+                    continue
                 body_chapters: set[str] = set()
-                for section in _expand_section_range(sections[0]):
+                for section in expanded_sections:
                     body_chapter = body_chapter_scopes.get(
                         (_norm_num_token(section), None)
                     )
                     if body_chapter is None:
-                        return cls._declined(
-                            cited_id=cited_id,
-                            source_bytes=source_bytes,
-                            facts=facts,
-                            reason="whole-section insert lacks one unique source-body chapter",
+                        _block_sections(
+                            "whole-section insert lacks one unique source-body chapter",
+                            expanded_sections,
                         )
+                        break
                     normalized_body_chapter = _norm_num_token(body_chapter)
                     if not normalized_body_chapter:
-                        return cls._declined(
-                            cited_id=cited_id,
-                            source_bytes=source_bytes,
-                            facts=facts,
-                            reason="whole-section insert lacks one unique source-body chapter",
+                        _block_sections(
+                            "whole-section insert lacks one unique source-body chapter",
+                            expanded_sections,
                         )
+                        break
                     body_chapters.add(normalized_body_chapter)
-                if len(body_chapters) != 1:
-                    return cls._declined(
-                        cited_id=cited_id,
-                        source_bytes=source_bytes,
-                        facts=facts,
-                        reason="whole-section insert lacks one unique source-body chapter",
-                    )
-                chapter = next(iter(body_chapters))
-                dependence = "source_body_unique"
-                rule_id = _SOURCE_BODY_UNIQUE_RULE_ID
+                else:
+                    if len(body_chapters) != 1:
+                        _block_sections(
+                            "whole-section insert lacks one unique source-body chapter",
+                            expanded_sections,
+                        )
+                        continue
+                    chapter = next(iter(body_chapters))
+                    dependence = "source_body_unique"
+                    rule_id = _SOURCE_BODY_UNIQUE_RULE_ID
+                if partial_reason is not None and set(
+                    _norm_num_token(section) for section in expanded_sections
+                ).intersection(blocked_sections):
+                    continue
             elif chapter is not None or part is not None:
                 dependence = "source_explicit"
                 rule_id = _SOURCE_EXPLICIT_RULE_ID
@@ -515,9 +565,12 @@ class CitedVersionScopeArtifact:
                 else None
             )
             for section in _expand_section_range(sections[0]):
+                section_norm = _norm_num_token(section)
+                if section_norm in blocked_sections:
+                    continue
                 facts.append(
                     CitedScopeFact(
-                        section=section,
+                        section=section_norm,
                         part=part,
                         chapter=chapter,
                         operation=operation.action.value,
@@ -527,6 +580,11 @@ class CitedVersionScopeArtifact:
                     )
                 )
         if not facts:
+            if blocked_sections:
+                return _decline(
+                    partial_reason
+                    or "cited scope artifact has no resolvable section facts"
+                )
             return cls._declined(
                 cited_id=cited_id,
                 source_bytes=source_bytes,
@@ -536,6 +594,8 @@ class CitedVersionScopeArtifact:
             cited_id=cited_id,
             source_sha256=_source_digest(source_bytes),
             facts=tuple(facts),
+            declined_reason=partial_reason,
+            blocked_sections=tuple(sorted(blocked_sections)),
         )
 
 
@@ -548,7 +608,7 @@ class CitedScopeArtifactCodec:
     replay phase.
     """
 
-    payload_schema = "lawvm.fi.cited_scope_artifact.payload.v1"
+    payload_schema = "lawvm.fi.cited_scope_artifact.payload.v2"
 
     def encode(self, value: CitedVersionScopeArtifact) -> bytes:
         if not isinstance(value, CitedVersionScopeArtifact):
@@ -574,13 +634,31 @@ class CitedScopeProjection:
     status: ScopeProjectionStatus
     scopes: tuple[tuple[str, tuple[str | None, str | None]], ...] = ()
     reason: str | None = None
+    unresolved_sections: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if self.status not in {"complete", "declined"}:
+        if self.status not in {"complete", "partial", "declined"}:
             raise ValueError(f"unknown cited scope projection status: {self.status!r}")
+        if type(self.scopes) is not tuple:
+            raise TypeError("cited scope projection scopes must be a tuple")
+        if type(self.unresolved_sections) is not tuple or not all(
+            type(section) is str for section in self.unresolved_sections
+        ):
+            raise TypeError("cited scope projection unresolved_sections must be a tuple of strings")
+        unresolved_sections = tuple(
+            sorted({_norm_num_token(section) for section in self.unresolved_sections})
+        )
+        if any(not section for section in unresolved_sections):
+            raise ValueError("cited scope projection unresolved sections must be non-empty labels")
+        object.__setattr__(self, "unresolved_sections", unresolved_sections)
         if self.status == "complete":
-            if not self.scopes or self.reason is not None:
+            if not self.scopes or self.reason is not None or unresolved_sections:
                 raise ValueError("complete cited scope projection must carry scopes only")
+        elif self.status == "partial":
+            if not self.scopes or not self.reason or not unresolved_sections:
+                raise ValueError(
+                    "partial cited scope projection must carry scopes, reason, and residual sections"
+                )
         elif not self.reason or self.scopes:
             raise ValueError("declined cited scope projection must carry one reason only")
 
@@ -604,56 +682,103 @@ def project_cited_scope_artifact(
 
     if not isinstance(artifact, CitedVersionScopeArtifact):
         raise TypeError("project_cited_scope_artifact expects CitedVersionScopeArtifact")
-    if not artifact.complete:
-        return CitedScopeProjection("declined", reason=artifact.declined_reason or "incomplete artifact")
+    if not artifact.complete and not artifact.partial:
+        return CitedScopeProjection(
+            "declined",
+            reason=artifact.declined_reason or "incomplete artifact",
+            unresolved_sections=artifact.blocked_sections,
+        )
 
     scopes: dict[str, tuple[str | None, str]] = {}
+    unresolved_sections = set(artifact.blocked_sections)
+    partial = artifact.partial
+
+    def _failure(section: str, reason: str) -> CitedScopeProjection | None:
+        if partial:
+            unresolved_sections.add(section)
+            return None
+        return CitedScopeProjection("declined", reason=reason)
+
     for fact in artifact.facts:
+        if fact.section in unresolved_sections:
+            continue
         candidates = section_paths_for_label(
             provision_index,
             fact.section,
             target_part=fact.part,
         )
         if len(candidates) != 1:
-            return CitedScopeProjection(
-                "declined",
-                reason=f"section {fact.section!r} is missing or ambiguous in current topology",
+            failure = _failure(
+                fact.section,
+                f"section {fact.section!r} is missing or ambiguous in current topology",
             )
+            if failure is not None:
+                return failure
+            continue
         path = candidates[0]
         chapters = tuple(label for kind, label in path if kind == "chapter")
         if len(chapters) != 1:
-            return CitedScopeProjection(
-                "declined",
-                reason=f"section {fact.section!r} does not have one chapter path",
+            failure = _failure(
+                fact.section,
+                f"section {fact.section!r} does not have one chapter path",
             )
+            if failure is not None:
+                return failure
+            continue
         chapter = _norm_num_token(chapters[0])
         if fact.dependence in {"source_explicit", "source_body_unique"}:
             if fact.dependence == "source_body_unique" and fact.chapter is None:
-                return CitedScopeProjection(
-                    "declined",
-                    reason=f"section {fact.section!r} lacks source-body chapter scope",
+                failure = _failure(
+                    fact.section,
+                    f"section {fact.section!r} lacks source-body chapter scope",
                 )
+                if failure is not None:
+                    return failure
+                continue
             if fact.chapter is not None and _norm_num_token(fact.chapter) != chapter:
-                return CitedScopeProjection(
-                    "declined",
-                    reason=f"section {fact.section!r} conflicts with source chapter scope",
+                failure = _failure(
+                    fact.section,
+                    f"section {fact.section!r} conflicts with source chapter scope",
                 )
+                if failure is not None:
+                    return failure
+                continue
             if fact.part is not None and not any(
                 kind == "part" and _norm_num_token(label) == _norm_num_token(fact.part)
                 for kind, label in path
             ):
-                return CitedScopeProjection(
-                    "declined",
-                    reason=f"section {fact.section!r} conflicts with source part scope",
+                failure = _failure(
+                    fact.section,
+                    f"section {fact.section!r} conflicts with source part scope",
                 )
+                if failure is not None:
+                    return failure
+                continue
         scope = (fact.part, chapter)
         previous = scopes.get(fact.section)
         if previous is not None and previous != scope:
+            if partial:
+                scopes.pop(fact.section, None)
+                unresolved_sections.add(fact.section)
+                continue
             return CitedScopeProjection(
                 "declined",
                 reason=f"section {fact.section!r} has conflicting scope candidates",
             )
         scopes[fact.section] = scope
+    if not scopes:
+        return CitedScopeProjection(
+            "declined",
+            reason=artifact.declined_reason or "cited scope artifact has no resolved scopes",
+            unresolved_sections=tuple(sorted(unresolved_sections)),
+        )
+    if unresolved_sections:
+        return CitedScopeProjection(
+            "partial",
+            scopes=tuple(sorted(scopes.items())),
+            reason=artifact.declined_reason or "cited scope projection has unresolved sections",
+            unresolved_sections=tuple(sorted(unresolved_sections)),
+        )
     return CitedScopeProjection(
         "complete",
         scopes=tuple(sorted(scopes.items())),

@@ -2187,6 +2187,7 @@ class _CitedScopeTopologyCacheKey:
     cited_id: str
     topology: _ProvisionTopology
     parse_totality_policy_key: str
+    required_sections: tuple[str, ...] | None = None
 
 
 @dataclass(slots=True)
@@ -2474,6 +2475,7 @@ class _CitedScopeCacheKey:
     cited_id: str
     master_identity: int
     parse_totality_policy_key: str
+    required_sections: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2831,6 +2833,7 @@ def _cited_scope_artifact_projection(
     legal_ops: Sequence[LegalOperation] | None = None,
     parent_id: str = "",
     parse_totality_policy_key: str = "off",
+    required_sections: Sequence[str] | None = None,
 ) -> dict[str, tuple[str | None, str | None]] | None:
     """Project the narrow cited-scope artifact against one live topology.
 
@@ -2907,7 +2910,20 @@ def _cited_scope_artifact_projection(
         artifact,
         provision_index=master.provision_index,
     )
-    if projection.status != "complete":
+    if projection.status == "complete":
+        return projection.scope_map
+    if projection.status != "partial":
+        return None
+    # A partial artifact is useful only when every exact subject requested by
+    # the caller is proven and none is in the residual lane.  Callers that do
+    # not identify their subjects remain on the incumbent recursive compiler;
+    # this prevents an incomplete map from silently becoming a negative fact.
+    if required_sections is None:
+        return None
+    required = {_norm_num_token(section) for section in required_sections}
+    if not required or not required.issubset(projection.scope_map):
+        return None
+    if required.intersection(projection.unresolved_sections):
         return None
     return projection.scope_map
 
@@ -2984,14 +3000,21 @@ def _compiled_cited_section_scopes(
     parent_id: str,
     master: "ReplayState",
     parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
+    required_sections: Sequence[str] | None = None,
 ) -> dict[str, tuple[str | None, str | None]]:
     if not cited_id or cited_id == amendment_id:
         return {}
+    required_sections_key = (
+        None
+        if required_sections is None
+        else tuple(sorted({_norm_num_token(section) for section in required_sections}))
+    )
     cache_key = _CitedScopeCacheKey(
         parent_id=parent_id,
         cited_id=cited_id,
         master_identity=id(master.ir),
         parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+        required_sections=required_sections_key,
     )
     cached = _cited_scope_cache.get(cache_key)
     if cached is not None:
@@ -3005,6 +3028,7 @@ def _compiled_cited_section_scopes(
             cited_id=cited_id,
             topology=topology_cache.topology_for(master),
             parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+            required_sections=required_sections_key,
         )
         cached = topology_cache.get(topology_key)
         if cached is not None:
@@ -3065,6 +3089,7 @@ def _compiled_cited_section_scopes(
         ),
         parent_id=parent_id,
         parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+        required_sections=required_sections,
     )
     if artifact_scopes is not None:
         _store_cited_scope_cache(cache_key, artifact_scopes)
@@ -3238,6 +3263,7 @@ def _cited_repealed_section_scope_for_replacement(
             parent_id=parent_id,
             master=master,
             parse_totality_policy=parse_totality_policy,
+            required_sections=(section_norm,),
         ).get(section_norm)
         if scoped_target is not None and scoped_target[1] is not None:
             return scoped_target
@@ -3287,18 +3313,19 @@ def _lift_explicit_scopes_from_cited_version_ops(
             return op.target_cols.target_chapter is None
         return current.confidence is ScopeResolutionConfidence.INFERRED
 
-    relevant_cited_ids = sorted(
-        {
-            str(op.target_version_statute_id or "")
-            for op in ops
-            if (
-                op.target_version_statute_id
-                and op.target_cols.target_unit_kind == "section"
-                and op.target_cols.target_section
-                and _may_replace_existing_scope(op)
-            )
-        }
-    )
+    required_sections_by_cited_id: dict[str, set[str]] = {}
+    for op in ops:
+        if (
+            op.target_version_statute_id
+            and op.target_cols.target_unit_kind == "section"
+            and op.target_cols.target_section
+            and _may_replace_existing_scope(op)
+        ):
+            required_sections_by_cited_id.setdefault(
+                str(op.target_version_statute_id),
+                set(),
+            ).add(_norm_num_token(op.target_cols.target_section))
+    relevant_cited_ids = sorted(required_sections_by_cited_id)
     if not relevant_cited_ids:
         return ops
 
@@ -3310,6 +3337,7 @@ def _lift_explicit_scopes_from_cited_version_ops(
             parent_id=parent_id,
             master=master,
             parse_totality_policy=parse_totality_policy,
+            required_sections=tuple(sorted(required_sections_by_cited_id[cited_id])),
         )
         if cited_scopes:
             cited_scope_map[cited_id] = cited_scopes

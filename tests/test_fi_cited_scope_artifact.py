@@ -212,6 +212,113 @@ def test_cited_scope_artifact_declines_whole_insert_without_body_scope() -> None
     assert artifact.declined_reason == "whole-section insert scope lacks source-body witness"
 
 
+def test_cited_scope_artifact_preserves_safe_facts_around_blocked_insert() -> None:
+    operations = tuple(
+        LegalOperation(
+            op_id=f"{action.value}-{section}",
+            sequence=index,
+            action=action,
+            target=LegalAddress(path=(("section", section),)),
+        )
+        for index, (action, section) in enumerate(
+            (
+                (StructuralAction.REPLACE, "9"),
+                (StructuralAction.INSERT, "10"),
+                (StructuralAction.REPLACE, "11"),
+            ),
+            start=1,
+        )
+    )
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=operations,
+    )
+
+    assert artifact.partial
+    assert tuple(fact.section for fact in artifact.facts) == ("9", "11")
+    assert artifact.blocked_sections == ("10",)
+    assert artifact.declined_reason == "whole-section insert scope lacks source-body witness"
+    assert CitedVersionScopeArtifact.from_bytes(artifact.canonical_bytes()) == artifact
+
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="2",
+                    children=tuple(
+                        IRNode(kind=IRNodeKind.SECTION, label=section, children=())
+                        for section in ("9", "11")
+                    ),
+                ),
+            ),
+        )
+    )
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=master.provision_index,
+    )
+
+    assert projection.status == "partial"
+    assert projection.scope_map == {"9": (None, "2"), "11": (None, "2")}
+    assert projection.unresolved_sections == ("10",)
+
+
+def test_cited_scope_artifact_blocked_label_cannot_be_reauthorized_by_later_fact() -> None:
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(
+            LegalOperation(
+                op_id="replace-9",
+                sequence=0,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(path=(("section", "9"),)),
+            ),
+            LegalOperation(
+                op_id="replace-10",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(path=(("section", "10"),)),
+            ),
+            LegalOperation(
+                op_id="insert-10",
+                sequence=2,
+                action=StructuralAction.INSERT,
+                target=LegalAddress(path=(("section", "10"),)),
+            ),
+        ),
+    )
+
+    assert artifact.partial
+    assert tuple(fact.section for fact in artifact.facts) == ("9",)
+    assert artifact.blocked_sections == ("10",)
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="2",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="9", children=()),
+                        IRNode(kind=IRNodeKind.SECTION, label="10", children=()),
+                    ),
+                ),
+            ),
+        )
+    )
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=master.provision_index,
+    )
+    assert projection.status == "partial"
+    assert projection.scope_map == {"9": (None, "2")}
+    assert projection.unresolved_sections == ("10",)
+
+
 def test_cited_scope_artifact_has_strict_canonical_detached_encoding() -> None:
     artifact = CitedVersionScopeArtifact(
         cited_id="2018/575",
@@ -525,6 +632,92 @@ def test_production_cited_scope_lane_uses_unique_source_body_for_whole_insert(
 
     assert result == {"9": (None, "2")}
     assert extract_calls == 1
+
+
+def test_partial_cited_scope_cache_is_subject_scoped_and_keeps_blocked_request_on_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A safe partial map must never answer a different blocked section."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+        parsed_ops=[SimpleNamespace(chapter="", part="")],
+    )
+    legal_ops = (
+        LegalOperation(
+            op_id="replace-9",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "9"),)),
+        ),
+        LegalOperation(
+            op_id="insert-10",
+            sequence=2,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("section", "10"),)),
+        ),
+    )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return b"<body><section><num>10</num></section></body>"
+
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda _result, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result, diagnostics_out=None: legal_ops,
+    )
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+
+    fallback_calls = 0
+
+    def _fallback(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        nonlocal fallback_calls
+        fallback_calls += 1
+        return SimpleNamespace(output=())
+
+    monkeypatch.setattr(
+        frontend_compile,
+        "normalize_and_compile_ops",
+        _fallback,
+    )
+    frontend_compile.clear_cited_scope_caches()
+    frontend_compile._cited_scope_source_artifact_cache.clear()
+    try:
+        safe = frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=_master(),
+            required_sections=("9",),
+        )
+        blocked = frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=_master(),
+            required_sections=("10",),
+        )
+    finally:
+        frontend_compile.clear_cited_scope_caches()
+        frontend_compile._cited_scope_source_artifact_cache.clear()
+
+    assert safe == {"9": (None, "2")}
+    assert blocked == {}
+    assert fallback_calls == 1
 
 
 def test_cited_scope_recursive_lane_reuses_typed_operation_product(
