@@ -8680,6 +8680,12 @@ def elaborate_payload_against_live(
     )
     group_ops = list(table_row_named_replaces.group_ops)
     muutos_ir = table_row_named_replaces.muutos_ir
+    # The named-row seam may conservatively reject an unresolved row rather
+    # than let it fall through as a broad section operation.  Preserve that
+    # typed rejection at this phase boundary; otherwise the operation is
+    # removed from ``group_ops`` with no receipt, violating replay
+    # conservation even though the legal state itself remains unchanged.
+    rejected_ops.extend(table_row_named_replaces.rejected_ops)
     if not table_row_named_replaces.rewritten:
         province_table_named_replaces = _rewrite_named_row_province_table_replaces(
             ctx,

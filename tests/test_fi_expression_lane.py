@@ -1999,6 +1999,71 @@ def test_real_fi_sv_replay_bridges_compound_named_row_pair() -> None:
         store.close()
 
 
+def test_real_fi_sv_replay_keeps_unresolved_named_row_as_typed_receipt() -> None:
+    """An unproved FI/SV row name cannot widen into a section replacement.
+
+    In 2000/1040 the Finnish johtolause names ``Iisalmen`` while the paired
+    Swedish body publishes ``Idensalmi``.  The structural seam has no typed
+    cross-language alias for that pair, so the named-row operation must remain
+    rejected evidence and the Swedish table must stay intact.
+    """
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_sv_body()
+    try:
+        try:
+            lane.source_pair(store, "2000/1040")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2000/1040 expression pair")
+
+        compiled_ops = []
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1993/821",
+                mode="legal_pit",
+                stop_before="2026/324",
+                corpus=store,
+                quiet=True,
+                build_full_products=False,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(compiled_ops_out=compiled_ops),
+        )
+
+        assert not [
+            op for op in compiled_ops if op.get("source_statute") == "2000/1040"
+        ]
+        row_receipts = [
+            finding
+            for finding in replay.findings
+            if finding.source_statute == "2000/1040"
+            and finding.detail.get("amendment_id") == "2000/1040"
+            and finding.detail.get("reason_code") == "UNRESOLVED_NAMED_ROW_REPLACE"
+        ]
+        assert {finding.kind for finding in row_receipts} >= {
+            "ELAB.REJECTED_OPERATION",
+            "ELAB.STRICT_REJECTED_OPERATION",
+        }
+        assert {finding.role for finding in row_receipts} >= {
+            "observation",
+            "obligation",
+        }
+
+        section_one = next(
+            node
+            for node in replay.materialized_state.ir.children
+            if node.kind is IRNodeKind.SECTION and node.label == "1"
+        )
+        section_text = irnode_to_text(section_one)
+        assert "Idensalmi" in section_text
+        assert len(section_text) > 2000
+    finally:
+        store.close()
+
+
 def test_real_fi_sv_replay_bridges_coordinated_translated_named_rows() -> None:
     """The FI row names ``Kauhava/Oulu`` bind to the SV payload rows."""
     archive_path = Path("data/finlex.farchive")
