@@ -1439,9 +1439,9 @@ def receipt_from_diff(
     kept for the bound→landed divergence check at lanes that have a real
     resolver binding. ``observed_paths`` lets a caller reuse the exact diff it
     already computed for this before/after pair; when omitted this helper owns
-    the diff computation itself. compute_hashes=False is reserved for an
+    the diff computation itself. ``compute_hashes=False`` is reserved for an
     internal receipt-construction seam that immediately finalizes hashes after
-    declared-footprint refinement; the default remains True so standalone
+    declared-footprint refinement; the default remains ``True`` so standalone
     callers receive a complete receipt by construction.
     """
     if type(compute_hashes) is not bool:

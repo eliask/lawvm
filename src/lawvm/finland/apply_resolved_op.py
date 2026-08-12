@@ -5133,7 +5133,7 @@ def _collect_op_write_receipt(
         # run, and its final hash maps are rebuilt from the final declared
         # footprint immediately before the independent write audit. Avoid a
         # throwaway hash pass over the pre-refinement footprint; the public
-        # receipt_from_diff default remains complete for standalone users.
+        # ``receipt_from_diff`` default remains complete for standalone users.
         compute_hashes=False,
         recovery_rule_ids=recovery_rule_ids,
     )
