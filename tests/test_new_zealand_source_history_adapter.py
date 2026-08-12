@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import json
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -11,6 +12,7 @@ from lawvm.new_zealand.acquisition import open_farchive as open_real_farchive
 from lawvm.new_zealand.source_history_adapter import (
     NZSourceHistoryAdapterError,
     NZSourceHistoryStrictError,
+    NZSourceHistoryTransitionCodec,
     build_nz_source_history_from_archive,
 )
 from lawvm.substrate.source_account_checker import (
@@ -189,6 +191,48 @@ def test_nz_real_archive_source_account_has_independent_head_and_correction_owne
     assert report.production_adapter.acquisition_crosswalk.manifestation_id == _MANIFESTATION_IDS[-1]
     assert not report.production_adapter.acquisition_crosswalk.authorizes_mutation
     assert not report.production_adapter.acquisition_crosswalk.replay_authorized
+
+
+def test_nz_transition_codec_roundtrip_legacy_read_and_integrity_guards() -> None:
+    report = _report(strict=True, historical_version_id=_OLDEST_VERSION)
+    evidence = report.correction_evidence[0]
+    codec = NZSourceHistoryTransitionCodec()
+    encoded = codec.encode_transition(evidence)
+
+    assert encoded == codec.encode_transition(evidence)
+    assert codec.decode_transition(encoded) == evidence
+    assert codec.decode_transition(
+        json.dumps(evidence.to_canonical_dict(), sort_keys=True).encode()
+    ) == evidence
+
+    envelope = json.loads(encoded)
+    assert envelope["schema"] == "lawvm.nz.source_history.codec.v1"
+    assert envelope["kind"] == "transition_evidence"
+
+    bad_schema = dict(envelope)
+    bad_schema["schema"] = "lawvm.nz.source_history.codec.attacker.v1"
+    with pytest.raises(ValueError, match="codec schema"):
+        codec.decode_transition(json.dumps(bad_schema).encode())
+
+    missing_field = dict(envelope)
+    del missing_field["payload_hash"]
+    with pytest.raises(ValueError, match="missing or extra fields"):
+        codec.decode_transition(json.dumps(missing_field).encode())
+
+    extra_field = dict(envelope)
+    extra_field["unexpected"] = True
+    with pytest.raises(ValueError, match="missing or extra fields"):
+        codec.decode_transition(json.dumps(extra_field).encode())
+
+    bad_hash = dict(envelope)
+    bad_hash["payload_hash"] = "sha256:" + "0" * 64
+    with pytest.raises(ValueError, match="payload hash mismatch"):
+        codec.decode_transition(json.dumps(bad_hash).encode())
+
+    bad_length = dict(envelope)
+    bad_length["payload_length"] += 1
+    with pytest.raises(ValueError, match="payload length mismatch"):
+        codec.decode_transition(json.dumps(bad_length).encode())
 
 
 def test_nz_source_account_checker_detects_tampered_event_against_committed_head() -> None:

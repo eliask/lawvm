@@ -29,7 +29,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 import hashlib
+import json
 from pathlib import Path
+from collections.abc import Mapping
 from typing import ClassVar, Protocol, cast
 
 from lawvm.core.source_document.extraction import SourceManifestation as AcquisitionSourceManifestation
@@ -37,6 +39,7 @@ from lawvm.new_zealand.acquisition import ArchiveStore, open_farchive
 from lawvm.new_zealand.source_tree import NZHistoryWitness, NZSourceDocument, parse_nz_source_document
 from lawvm.new_zealand.version_diff import (
     NZArchivedVersion,
+    NZNodeChange,
     NZVersionDiff,
     archived_xml_versions_for_work,
     diff_source_documents,
@@ -87,6 +90,9 @@ from lawvm.substrate.source_history import (
 
 NZ_SOURCE_HISTORY_ADAPTER_RULE_ID = "nz.source_history.archive_account.v1"
 _NZ_SOURCE_HISTORY_EVIDENCE_DOMAIN = "nz_source_history_version_transition"
+NZ_SOURCE_HISTORY_CODEC_SCHEMA = "lawvm.nz.source_history.codec.v1"
+NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID = "nz.source_history.codec.shape"
+NZ_SOURCE_HISTORY_CODEC_INTEGRITY_RULE_ID = "nz.source_history.codec.integrity"
 
 
 class NZSourceHistoryAdapterError(ValueError):
@@ -111,6 +117,305 @@ class NZSourceHistoryStrictError(NZSourceHistoryAdapterError):
                 f"currentness={report.production_adapter.currentness.status.value}"
             )
         super().__init__("NZ source-history qualification blocked: " + ", ".join(reasons))
+
+
+class NZSourceHistoryTransitionCodec:
+    """Canonical framing for append-only NZ transition evidence.
+
+    The codec is storage framing only.  It preserves the existing raw
+    transition projection as a legacy decode path and never turns source
+    history, currentness, or version dates into replay authority.
+    """
+
+    _ENVELOPE_KEYS = frozenset(
+        {"schema", "kind", "payload", "payload_hash", "payload_length"}
+    )
+    _PAYLOAD_KEYS = frozenset(
+        {
+            "schema",
+            "work_id",
+            "before_version_id",
+            "after_version_id",
+            "before_manifestation_id",
+            "after_manifestation_id",
+            "before_raw_witness_hash",
+            "after_raw_witness_hash",
+            "diff",
+            "before_history_witness_ids",
+            "after_history_witness_ids",
+            "transition_kind",
+            "legal_effect",
+            "authorizes_mutation",
+            "replay_authorized",
+            "evidence_id",
+        }
+    )
+
+    @staticmethod
+    def _canonical_bytes(value: Mapping[str, object]) -> bytes:
+        return json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+
+    @classmethod
+    def _decode_payload_bytes(cls, data: bytes) -> Mapping[str, object]:
+        if type(data) is not bytes:
+            raise TypeError(
+                "NZ source-history codec input must be bytes; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        try:
+            decoded = json.loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                "NZ source-history codec payload is not UTF-8 JSON; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            ) from exc
+        if not isinstance(decoded, Mapping):
+            raise TypeError(
+                "NZ source-history codec record must be a JSON object; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        # The raw pre-codec transition projection has its own internal schema.
+        if decoded.get("schema") == "lawvm.nz.source_version_transition_evidence.internal.v1":
+            return decoded
+        if set(decoded) != set(cls._ENVELOPE_KEYS):
+            raise ValueError(
+                "NZ source-history codec envelope has missing or extra fields; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        if decoded["schema"] != NZ_SOURCE_HISTORY_CODEC_SCHEMA:
+            raise ValueError(
+                "NZ source-history codec schema is unsupported; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        if decoded["kind"] != "transition_evidence":
+            raise ValueError(
+                "NZ source-history codec record kind is unsupported; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        payload = decoded["payload"]
+        if not isinstance(payload, Mapping):
+            raise TypeError(
+                "NZ source-history codec payload must be a JSON object; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        payload_bytes = cls._canonical_bytes(payload)
+        if decoded["payload_hash"] != (
+            "sha256:" + hashlib.sha256(payload_bytes).hexdigest()
+        ):
+            raise ValueError(
+                "NZ source-history codec payload hash mismatch; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_INTEGRITY_RULE_ID}"
+            )
+        if type(decoded["payload_length"]) is not int:
+            raise TypeError(
+                "NZ source-history codec payload length must be an integer; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        if decoded["payload_length"] != len(payload_bytes):
+            raise ValueError(
+                "NZ source-history codec payload length mismatch; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_INTEGRITY_RULE_ID}"
+            )
+        return payload
+
+    @classmethod
+    def _text(
+        cls, value: object, *, field_name: str, allow_empty: bool = False
+    ) -> str:
+        if type(value) is not str or (not allow_empty and not value.strip()):
+            raise NZSourceHistoryAdapterError(
+                f"NZ source-history codec field {field_name!r} must be text; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        return value
+
+    @classmethod
+    def _decode_transition(
+        cls, payload: Mapping[str, object]
+    ) -> "NZSourceVersionTransitionEvidence":
+        if set(payload) != set(cls._PAYLOAD_KEYS):
+            raise ValueError(
+                "NZ source-history codec payload has missing or extra fields; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        if payload["schema"] != "lawvm.nz.source_version_transition_evidence.internal.v1":
+            raise ValueError(
+                "NZ source-history transition schema is unsupported; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        diff_value = payload["diff"]
+        if not isinstance(diff_value, Mapping) or set(diff_value) != {
+            "summary",
+            "changes",
+        }:
+            raise ValueError(
+                "NZ source-history codec diff shape is invalid; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        typed_diff = cast(Mapping[str, object], diff_value)
+        summary = typed_diff["summary"]
+        changes = typed_diff["changes"]
+        if not isinstance(summary, Mapping) or not isinstance(changes, list):
+            raise TypeError(
+                "NZ source-history codec diff summary/changes are malformed; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        typed_summary = cast(Mapping[str, object], summary)
+        typed_changes = cast(list[object], changes)
+        parsed_changes: list[NZNodeChange] = []
+        for index, change_value in enumerate(typed_changes):
+            change = change_value
+            if not isinstance(change, Mapping):
+                raise TypeError(
+                    f"NZ source-history codec change {index} is not an object; "
+                    f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+                )
+            expected_change_keys = {
+                "path",
+                "change_type",
+                "before_xml_id",
+                "after_xml_id",
+                "before_heading",
+                "after_heading",
+            }
+            if set(change) != expected_change_keys:
+                raise ValueError(
+                    "NZ source-history codec change has missing or extra fields; "
+                    f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+                )
+            typed_change = cast(Mapping[str, object], change)
+            path = typed_change["path"]
+            if not isinstance(path, list) or any(type(item) is not str for item in path):
+                raise TypeError(
+                    "NZ source-history codec change path is malformed; "
+                    f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+                )
+            parsed_changes.append(
+                NZNodeChange(
+                    path=tuple(cast(str, item) for item in path),
+                    change_type=cls._text(
+                        typed_change["change_type"], field_name="change_type"
+                    ),
+                    before_xml_id=cls._text(
+                        typed_change["before_xml_id"],
+                        field_name="before_xml_id",
+                        allow_empty=True,
+                    ),
+                    after_xml_id=cls._text(
+                        typed_change["after_xml_id"],
+                        field_name="after_xml_id",
+                        allow_empty=True,
+                    ),
+                    before_heading=cls._text(
+                        typed_change["before_heading"],
+                        field_name="before_heading",
+                        allow_empty=True,
+                    ),
+                    after_heading=cls._text(
+                        typed_change["after_heading"],
+                        field_name="after_heading",
+                        allow_empty=True,
+                    ),
+                )
+            )
+        diff = NZVersionDiff(
+            before_version_id=cls._text(
+                typed_summary.get("before_version_id"), field_name="before_version_id"
+            ),
+            after_version_id=cls._text(
+                typed_summary.get("after_version_id"), field_name="after_version_id"
+            ),
+            before_xml_locator=cls._text(
+                typed_summary.get("before_xml_locator"), field_name="before_xml_locator"
+            ),
+            after_xml_locator=cls._text(
+                typed_summary.get("after_xml_locator"), field_name="after_xml_locator"
+            ),
+            changes=tuple(parsed_changes),
+        )
+        if diff.to_jsonable() != dict(typed_diff):
+            raise ValueError(
+                "NZ source-history codec diff commitment mismatch; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_INTEGRITY_RULE_ID}"
+            )
+        before_history = payload["before_history_witness_ids"]
+        after_history = payload["after_history_witness_ids"]
+        if not isinstance(before_history, list) or not isinstance(after_history, list):
+            raise TypeError(
+                "NZ source-history codec history witnesses must be lists; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        evidence = NZSourceVersionTransitionEvidence(
+            work_id=cls._text(payload["work_id"], field_name="work_id"),
+            before_version_id=cls._text(
+                payload["before_version_id"], field_name="before_version_id"
+            ),
+            after_version_id=cls._text(
+                payload["after_version_id"], field_name="after_version_id"
+            ),
+            before_manifestation_id=cls._text(
+                payload["before_manifestation_id"], field_name="before_manifestation_id"
+            ),
+            after_manifestation_id=cls._text(
+                payload["after_manifestation_id"], field_name="after_manifestation_id"
+            ),
+            before_raw_witness_hash=cls._text(
+                payload["before_raw_witness_hash"], field_name="before_raw_witness_hash"
+            ),
+            after_raw_witness_hash=cls._text(
+                payload["after_raw_witness_hash"], field_name="after_raw_witness_hash"
+            ),
+            diff=diff,
+            before_history_witness_ids=tuple(
+                cls._text(item, field_name="before_history_witness_id")
+                for item in before_history
+            ),
+            after_history_witness_ids=tuple(
+                cls._text(item, field_name="after_history_witness_id")
+                for item in after_history
+            ),
+            transition_kind=cls._text(
+                payload["transition_kind"], field_name="transition_kind"
+            ),
+            legal_effect=cls._text(payload["legal_effect"], field_name="legal_effect"),
+        )
+        if payload["authorizes_mutation"] is not False or payload["replay_authorized"] is not False:
+            raise ValueError(
+                "NZ source-history codec cannot carry authority flags; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_INTEGRITY_RULE_ID}"
+            )
+        if payload["evidence_id"] != evidence.evidence_id:
+            raise ValueError(
+                "NZ source-history codec evidence id mismatch; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_INTEGRITY_RULE_ID}"
+            )
+        return evidence
+
+    def encode_transition(self, evidence: "NZSourceVersionTransitionEvidence") -> bytes:
+        if type(evidence) is not NZSourceVersionTransitionEvidence:
+            raise TypeError(
+                "NZ source-history codec requires exact transition evidence; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        payload = evidence.to_canonical_dict()
+        return self._canonical_bytes(
+            {
+                "kind": "transition_evidence",
+                "payload": payload,
+                "payload_hash": "sha256:"
+                + hashlib.sha256(self._canonical_bytes(payload)).hexdigest(),
+                "payload_length": len(self._canonical_bytes(payload)),
+                "schema": NZ_SOURCE_HISTORY_CODEC_SCHEMA,
+            }
+        )
+
+    def decode_transition(self, data: bytes) -> "NZSourceVersionTransitionEvidence":
+        return self._decode_transition(self._decode_payload_bytes(data))
 
 
 class _ArchiveHistorySpan(Protocol):
@@ -727,6 +1032,7 @@ def build_nz_source_history_from_archive(
 
 __all__ = [
     "NZSourceHistoryAdapterError",
+    "NZSourceHistoryTransitionCodec",
     "NZSourceHistoryQualification",
     "NZSourceHistoryStrictError",
     "NZSourceVersionTransitionEvidence",
