@@ -46,6 +46,9 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.helpers import _norm_num_token, may_attach_post_list_loppukappale
 from lawvm.finland.labels import roman_to_arabic as _roman_to_arabic
+from lawvm.finland.source_normalization_kinds import (
+    FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
+)
 from lawvm.xml_ingest import (
     _SENTENCING_START_RE,
     _paragraph_ends_with_terminal_punctuation,
@@ -534,12 +537,18 @@ def _split_embedded_numbered_paragraph(
             )
             for grandchild in child.children
         )
+        prefix_attrs = {
+            **dict(child.attrs),
+            FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR: tuple(
+                label.lower() for label, _segment in segments
+            ),
+        }
         rewritten.append(
             IRNode(
                 kind=child.kind,
                 label=child.label,
                 text=child.text,
-                attrs=child.attrs,
+                attrs=prefix_attrs,
                 children=prefix_children,
             )
         )

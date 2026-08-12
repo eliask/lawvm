@@ -47,6 +47,7 @@ DISCIPLINE (AGENTS.md §0-§4, mirroring UK §2.9):
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Optional, Sequence
 
 from lawvm.core.commencement_totality_audit import (
@@ -83,6 +84,40 @@ EE_COMMENCEMENT_EFFECT_TOTALITY_KIND = (
 EE_COMMENCEMENT_EFFECT_TOTALITY_SKIPPED_KIND = (
     "ee_replay_commencement_effect_totality_probe_skipped"
 )
+
+
+@dataclass(frozen=True, slots=True)
+class EECommencementProbeFailure:
+    """Typed witness for a D7 audit boundary failure."""
+
+    statute_id: str
+    reason: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "reason", self.reason[:400])
+
+    def to_adjudication(self) -> CompileAdjudication:
+        return _ee_commencement_totality_skip_adjudication(
+            statute_id=self.statute_id,
+            reason=self.reason,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EEObservationDetailRenderFailure:
+    """Typed witness for defensive JSON projection of an observation detail."""
+
+    detail: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "detail", self.detail[:200])
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "detail_render_failed": self.detail,
+            "detail_render_failure_rule": EE_COMMENCEMENT_EFFECT_TOTALITY_SKIPPED_KIND,
+        }
 
 
 def mutation_boundary_probe_enabled() -> bool:
@@ -233,14 +268,15 @@ def probe_ee_commencement_effect_totality(
         )
     except Exception as exc:  # noqa: BLE001 — fail-loud-as-no-op, never strict
         if adjudications_out is not None:
+            failure = EECommencementProbeFailure(
+                statute_id=statute_id,
+                reason=(
+                    f"probe_unexpected_error: "
+                    f"{exc.__class__.__name__}: {exc!r}"
+                ),
+            )
             adjudications_out.append(
-                _ee_commencement_totality_skip_adjudication(
-                    statute_id=statute_id,
-                    reason=(
-                        f"probe_unexpected_error: "
-                        f"{exc.__class__.__name__}: {exc!r}"
-                    ),
-                )
+                failure.to_adjudication()
             )
         return ()
     if not observations:
@@ -343,8 +379,11 @@ def _observation_detail_to_json_safe_dict(detail: Any) -> dict[str, Any]:
                 ]
             else:
                 out[str(key)] = str(value)
-    except Exception:  # noqa: BLE001 — best-effort stringification, never strict
-        return {"detail_render_failed": str(detail)[:200]}
+    except Exception as exc:  # noqa: BLE001 — best-effort stringification, never strict
+        failure = EEObservationDetailRenderFailure(
+            detail=f"{type(exc).__name__}: {exc}; source={detail!r}"
+        )
+        return failure.as_dict()
     return out
 
 

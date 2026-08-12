@@ -561,6 +561,62 @@ def test_build_fi_lightweight_records_missing_source_skip(
     ]
 
 
+def test_build_fi_lightweight_retains_worker_failure_rows(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    corpus_path = tmp_path / "corpus.csv"
+    corpus_path.write_text("row,1999/1\n", encoding="utf-8")
+    output_dir = tmp_path / "graph"
+
+    def fake_parallel(statute_ids, _n_workers, _verbose):
+        assert statute_ids == ["1999/1"]
+        yield {
+            "statute_id": "1999/1",
+            "title": "Demo",
+            "statute_type": "statute",
+            "citations": [],
+            "delegations": [],
+            "worker_failures": (
+                build_tools.BuildWorkerFailure(
+                    stage="citation_extract",
+                    statute_id="1999/1",
+                    detail="ValueError: malformed citation",
+                ),
+            ),
+        }
+
+    monkeypatch.setattr(build_tools, "_build_fi_lightweight_parallel", fake_parallel)
+    monkeypatch.setattr("lawvm.finland.amendment_index.get_amendment_children", lambda: {})
+
+    build_tools.main(
+        Namespace(
+            jurisdiction="fi",
+            output=str(output_dir),
+            verbose=False,
+            full=False,
+            corpus=str(corpus_path),
+            with_timelines=False,
+            concurrency=1,
+        )
+    )
+
+    stats = json.loads((output_dir / "stats.json").read_text())
+    assert stats["n_statutes"] == 1
+    assert stats["worker_failures"] == [
+        {
+            "rule_id": "fi_build_citation_extract_failed",
+            "phase": "build",
+            "family": "source_pathology",
+            "statute_id": "1999/1",
+            "stage": "citation_extract",
+            "error": "ValueError: malformed citation",
+            "blocking": "false",
+            "strict_disposition": "record",
+        }
+    ]
+
+
 def test_build_fi_timelines_records_graph_failure_skip(
     tmp_path: Path,
     monkeypatch,

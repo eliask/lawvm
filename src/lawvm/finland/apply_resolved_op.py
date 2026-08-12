@@ -103,7 +103,10 @@ from lawvm.finland.apply_policy import (
 )
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
-from lawvm.finland.source_normalize import strip_native_source_positional_witnesses
+from lawvm.finland.source_normalization_kinds import (
+    EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
+    FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
+)
 from lawvm.finland.relabel_identity import (
     FI_ATOMIC_SUBSECTION_RELABEL_WAVE_RULE_ID,
     AtomicSubsectionRelabelAuthorization,
@@ -2190,9 +2193,180 @@ def _source_witness_projected_observed_paths(
     the published replay state is sanitized at the process boundary.
     """
 
-    return diff_ir_paths_identity_pruned(
-        strip_native_source_positional_witnesses(before_ir),
-        strip_native_source_positional_witnesses(after_ir),
+    return _diff_source_witness_projected_paths(before_ir, after_ir, ())
+
+
+def _source_witness_projected_attrs(node: IRNode) -> Mapping[str, object]:
+    """Return attrs after the two evidence-only metadata projections.
+
+    This is intentionally local to the receipt comparison seam.  It does not
+    mutate or re-home source evidence; published IR still uses
+    ``strip_native_source_positional_witnesses`` at its existing phase
+    boundary.  Avoiding a full projected-tree allocation here is important:
+    persistent replay shares untouched subtrees, so the receipt diff should
+    inspect only the changed identity branches.
+    """
+
+    attrs = node.attrs
+    if (
+        "lawvm_source_positional_label" not in attrs
+        and FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR not in attrs
+    ):
+        return attrs
+    projected = dict(attrs)
+    if (
+        "lawvm_source_positional_label" in projected
+        and projected.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+        is not True
+    ):
+        projected.pop("lawvm_source_positional_label", None)
+    projected.pop(FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR, None)
+    return projected
+
+
+def _source_witness_projected_shape(node: IRNode) -> tuple[object, ...]:
+    """Return the direct node shape used by the witness-projected diff."""
+
+    return (
+        node.kind,
+        node.label,
+        node.text,
+        tuple(sorted(_source_witness_projected_attrs(node).items())),
+    )
+
+
+def _diff_source_witness_projected_paths(
+    before: IRNode,
+    after: IRNode,
+    path: TreePath,
+) -> TreePaths:
+    """Diff two IR trees while ignoring source-only metadata, lazily.
+
+    The ordinary replay state is persistent: an operation normally rebuilds
+    only one ancestor chain and shares every untouched subtree by identity.
+    The old implementation first projected both complete roots, defeating
+    that invariant for every op.  This walker compares projected direct
+    shapes, prunes identical children, and descends only into changed slots.
+    A rekey or an ambiguous duplicate suffix returns the same conservative
+    parent-path receipt as the established projected-tree diff.
+    """
+
+    if before is after:
+        return ()
+    if _source_witness_projected_shape(before) != _source_witness_projected_shape(after):
+        return (path,)
+    before_children = before.children
+    after_children = after.children
+    if len(before_children) != len(after_children):
+        return (path,)
+    changed_indices = [
+        index
+        for index, (before_child, after_child) in enumerate(
+            zip(before_children, after_children, strict=True)
+        )
+        if before_child is not after_child
+    ]
+    if not changed_indices:
+        return ()
+
+    before_keys = tuple(
+        (str(child.kind), child.label or "") for child in before_children
+    )
+    after_keys = tuple(
+        (str(child.kind), child.label or "") for child in after_children
+    )
+    changed_keys: list[tuple[str, str]] = []
+    if any(
+        before_keys[index] != after_keys[index] for index in changed_indices
+    ):
+        changed_keys = []
+    else:
+        changed_keys = [before_keys[index] for index in changed_indices]
+    if not changed_keys:
+        # A changed child key is a rekey/insert/delete at this level.  Keep
+        # the established conservative parent-path receipt; no source-only
+        # projection can make that identity change more precise.
+        return (path,)
+    duplicate_changed_keys = {
+        changed_key
+        for index, changed_key in zip(changed_indices, changed_keys, strict=True)
+        if changed_key in before_keys[:index] or changed_key in before_keys[index + 1 :]
+        or changed_key in after_keys[:index] or changed_key in after_keys[index + 1 :]
+    }
+    if duplicate_changed_keys:
+        # The core diff only descends through a duplicate-key group when its
+        # direct shapes already distinguish every sibling.  Keep the same
+        # conservative boundary here; absent a stable source id, a nested
+        # suffix is not enough to identify one duplicate legal unit.
+        for duplicate_key in duplicate_changed_keys:
+            before_group = [
+                _source_witness_projected_shape(child)
+                for child, child_key in zip(before_children, before_keys, strict=True)
+                if child_key == duplicate_key
+            ]
+            after_group = [
+                _source_witness_projected_shape(child)
+                for child, child_key in zip(after_children, after_keys, strict=True)
+                if child_key == duplicate_key
+            ]
+            if (
+                len(set(before_group)) != len(before_group)
+                or len(set(after_group)) != len(after_group)
+            ):
+                return (path,)
+        # Match the core duplicate-sibling proof without materialising a
+        # projected copy of the complete subtree.  A changed suffix is useful
+        # only when no sibling with the same emitted key contains that suffix;
+        # otherwise the conservative parent path is mandatory.
+        out: list[tuple[tuple[str, str], ...]] = []
+        for index, changed_key in zip(changed_indices, changed_keys, strict=True):
+            relative_paths = _diff_source_witness_projected_paths(
+                before_children[index],
+                after_children[index],
+                (),
+            )
+            for relative_path in relative_paths:
+                if any(
+                    other_index != index
+                    and before_keys[other_index] == changed_key
+                    and (
+                        _source_witness_tree_contains_relative_path(
+                            before_children[other_index], relative_path
+                        )
+                        or _source_witness_tree_contains_relative_path(
+                            after_children[other_index], relative_path
+                        )
+                    )
+                    for other_index in range(len(before_keys))
+                ):
+                    return (path,)
+                out.append((changed_key, *relative_path))
+        return tuple(path + relative_path for relative_path in out)
+
+    return tuple(
+        changed_path
+        for index, changed_key in zip(changed_indices, changed_keys, strict=True)
+        for changed_path in _diff_source_witness_projected_paths(
+            before_children[index],
+            after_children[index],
+            path + (changed_key,),
+        )
+    )
+
+
+def _source_witness_tree_contains_relative_path(
+    node: IRNode,
+    path: TreePath,
+) -> bool:
+    """Return whether a structural suffix exists, ignoring source attrs."""
+
+    if not path:
+        return True
+    step = path[0]
+    return any(
+        (str(child.kind), child.label or "") == step
+        and _source_witness_tree_contains_relative_path(child, path[1:])
+        for child in node.children
     )
 
 

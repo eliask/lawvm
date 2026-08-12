@@ -246,6 +246,7 @@ def test_split_embedded_numbered_paragraph_continuation_fires():
         "4) hakemuksen käsittelyyn;",
         "5) hakemuksen käsittelyn keskeyttämiseen;",
     ]
+    assert result[0].attrs.get("lawvm_fi_embedded_paragraph_split_labels") == ("4",)
     assert result[1].attrs == {}
 
 

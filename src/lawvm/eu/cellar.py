@@ -78,6 +78,33 @@ class ManifestFetchReport:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class CellarInspectionFailure:
+    """Bounded witness for a per-file Cellar inspection failure.
+
+    Inspection is a read-only diagnostic surface: a malformed XML/payload file
+    must remain visible in the JSON stream rather than disappearing behind a
+    best-effort ``except``.  The carrier is deliberately local to this CLI
+    boundary and does not grant any replay authority.
+    """
+
+    path: str
+    stage: str
+    detail: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "path", self.path[:400])
+        object.__setattr__(self, "stage", self.stage[:80])
+        object.__setattr__(self, "detail", self.detail[:400])
+
+    def as_record(self) -> dict[str, str]:
+        return {
+            "error": self.detail,
+            "error_rule": "eu_cellar_inspection_failed",
+            "error_stage": self.stage,
+        }
+
+
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
@@ -946,7 +973,10 @@ def inspect_xml(paths: list[Path]) -> int:
         try:
             summary.update(_extract_urls_from_xml(path))
         except Exception as exc:
-            summary["error"] = str(exc)
+            failure = CellarInspectionFailure(
+                path=str(path), stage="inspect_xml", detail=str(exc)
+            )
+            summary.update(failure.as_record())
         print(json.dumps(summary, ensure_ascii=False))
     return 0
 
@@ -957,7 +987,10 @@ def inspect_payload(paths: list[Path]) -> int:
         try:
             summary.update(summarize_payload_bytes(path.read_bytes(), path_hint=path.name))
         except Exception as exc:
-            summary["error"] = str(exc)
+            failure = CellarInspectionFailure(
+                path=str(path), stage="inspect_payload", detail=str(exc)
+            )
+            summary.update(failure.as_record())
         print(json.dumps(summary, ensure_ascii=False))
     return 0
 

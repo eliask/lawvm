@@ -36,6 +36,25 @@ def test_missing_source_returns_typed_error() -> None:
     assert "parser_lane" not in record
 
 
+def test_johtolause_extraction_failure_is_retained(monkeypatch) -> None:
+    import lawvm.tools.fi_parse_explain as explain
+
+    def _raise(_sid: str):
+        raise explain.ParseExplainSourceError(
+            explain.ParseExplainFailure(
+                rule_id="fi_parse_explain_johtolause_extract_failed",
+                detail="synthetic source failure",
+            )
+        )
+
+    monkeypatch.setattr(explain, "_load_johtolause", _raise)
+    record = explain._collect("2099/1", want_ops=False)
+
+    assert record["error_rule_id"] == "fi_parse_explain_johtolause_extract_failed"
+    assert record["error_detail"] == "synthetic source failure"
+    assert "synthetic source failure" in record["error"]
+
+
 # ---------------------------------------------------------------------------
 # Corpus-gated
 # ---------------------------------------------------------------------------

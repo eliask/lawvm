@@ -32,6 +32,45 @@ from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_
 from lawvm.core.tree_ops import normalized_label_key
 
 
+@dataclass(frozen=True, slots=True)
+class FailureReplayDiagnostic:
+    """A bounded replay-boundary failure retained by the failures tool."""
+
+    stage: str
+    statute_id: str
+    detail: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "stage", self.stage[:100])
+        object.__setattr__(self, "statute_id", self.statute_id[:160])
+        object.__setattr__(self, "detail", self.detail[:400])
+
+    def render(self) -> str:
+        return (
+            f"failures.{self.stage} statute={self.statute_id}: "
+            f"{self.detail}"
+        )
+
+
+def _replay_failure_diagnostic(
+    *,
+    stage: str,
+    statute_id: str,
+    exc: Exception,
+) -> FailureReplayDiagnostic:
+    """Build a typed residual for a replay boundary that could not run."""
+    return FailureReplayDiagnostic(
+        stage=stage,
+        statute_id=statute_id,
+        detail=f"{type(exc).__name__}: {exc}",
+    )
+
+
+def _emit_replay_failure(diagnostic: FailureReplayDiagnostic) -> None:
+    """Print a retained replay residual without turning it into a failure row."""
+    print(f"[failure diagnostic] {diagnostic.render()}", file=sys.stderr)
+
+
 # ---------------------------------------------------------------------------
 # Corpus loading (match bench.py defaults)
 # ---------------------------------------------------------------------------
@@ -173,7 +212,9 @@ def _failure_target_unit_kind(record: Dict[str, Any]) -> TargetUnitKind:
 # Replay collection (sequential + parallel)
 # ---------------------------------------------------------------------------
 
-def _replay_one_for_failures(sid: str) -> List[Dict[str, Any]]:
+def _replay_one_for_failures(
+    sid: str,
+) -> List[Dict[str, Any] | FailureReplayDiagnostic]:
     """Replay one statute, return serializable failure dicts.
 
     Designed for use with ProcessPoolExecutor (no unpicklable objects).
@@ -187,8 +228,14 @@ def _replay_one_for_failures(sid: str) -> List[Dict[str, Any]]:
         )
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
-    except Exception:
-        pass
+    except Exception as exc:
+        return [
+            _replay_failure_diagnostic(
+                stage="worker_replay",
+                statute_id=sid,
+                exc=exc,
+            )
+        ]
     return [
         {
             "sid": sid,
@@ -253,8 +300,14 @@ def _collect_failures(
             ok += 1
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
-        except Exception:
-            pass
+        except Exception as exc:
+            _emit_replay_failure(
+                _replay_failure_diagnostic(
+                    stage="sequential_replay",
+                    statute_id=sid,
+                    exc=exc,
+                )
+            )
     if verbose:
         elapsed = time.time() - t0
         print(
@@ -294,9 +347,19 @@ def _collect_failures_parallel(
                 records = future.result()
             except (NameError, TypeError, AttributeError):
                 raise  # programming bugs — fail loud
-            except Exception:
+            except Exception as exc:
+                _emit_replay_failure(
+                    _replay_failure_diagnostic(
+                        stage="parallel_worker_future",
+                        statute_id=futures[future],
+                        exc=exc,
+                    )
+                )
                 continue
             for r in records:
+                if isinstance(r, FailureReplayDiagnostic):
+                    _emit_replay_failure(r)
+                    continue
                 all_failures.append(FailedOp(
                     amendment_id=r["amendment_id"],
                     description=r["description"],
@@ -370,8 +433,14 @@ def _collect_detail_masters(
             pathologies_by_sid[sid] = _source_pathology_keys(source_pathologies)
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
-        except Exception:
-            continue
+        except Exception as exc:
+            _emit_replay_failure(
+                _replay_failure_diagnostic(
+                    stage="detail_master_replay",
+                    statute_id=sid,
+                    exc=exc,
+                )
+            )
     return masters_by_sid, pathologies_by_sid
 
 

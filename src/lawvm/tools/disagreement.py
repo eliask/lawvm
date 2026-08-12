@@ -27,8 +27,53 @@ import io
 import json
 import sys
 from contextlib import redirect_stdout
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+
+@dataclass(frozen=True, slots=True)
+class DisagreementFailure:
+    """Bounded witness for a capture or capture-analysis failure."""
+
+    statute_id: str
+    stage: str
+    detail: str
+    path: str = ""
+    rule_id: str = "lawvm_disagreement_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "path", self.path[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "statute_id": self.statute_id,
+            "stage": self.stage,
+            "detail": self.detail,
+            "path": self.path,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class DisagreementPopulateResult:
+    """Accounting result for a capture population run."""
+
+    captured: int
+    skipped: int
+    failures: tuple[DisagreementFailure, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class DisagreementCaptureResult:
+    """Findings plus failures for one capture file."""
+
+    findings: tuple[dict[str, Any], ...]
+    failures: tuple[DisagreementFailure, ...] = ()
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -102,7 +147,7 @@ def _is_suspect(sid: str) -> bool:
     return False
 
 
-def populate(label: str, top: int, force: bool = False) -> None:
+def populate(label: str, top: int, force: bool = False) -> DisagreementPopulateResult:
     """Populate data/disagreement/<label>/ with capture JSONs for top-N worst statutes."""
     from lawvm.tools.capture import build_capture
 
@@ -111,12 +156,12 @@ def populate(label: str, top: int, force: bool = False) -> None:
 
     if not worst:
         print(f"No eligible statutes found in bench run '{label}'.")
-        return
+        return DisagreementPopulateResult(captured=0, skipped=0)
 
     print(f"Populating {len(worst)} captures for label='{label}' → {out_dir}")
     ok = 0
     skipped = 0
-    errors = 0
+    failures: list[DisagreementFailure] = []
 
     for i, (sid, sim) in enumerate(worst, 1):
         fname = _sid_to_filename(sid)
@@ -137,10 +182,23 @@ def populate(label: str, top: int, force: bool = False) -> None:
             ok += 1
             print(" OK")
         except Exception as e:
-            errors += 1
+            failures.append(
+                DisagreementFailure(
+                    statute_id=sid,
+                    stage="populate_capture",
+                    detail=f"{type(e).__name__}: {e}",
+                    path=str(out_path),
+                    rule_id="lawvm_disagreement_capture_failed",
+                )
+            )
             print(f" ERROR: {e}")
 
-    print(f"\nDone: {ok} captured, {skipped} cached, {errors} errors.")
+    print(f"\nDone: {ok} captured, {skipped} cached, {len(failures)} errors.")
+    return DisagreementPopulateResult(
+        captured=ok,
+        skipped=skipped,
+        failures=tuple(failures),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -289,13 +347,24 @@ def _analyze_amendment(
     return findings
 
 
-def _analyze_capture(path: Path) -> list[dict[str, Any]]:
+def _analyze_capture(path: Path) -> DisagreementCaptureResult:
     """Load one capture JSON and analyze all its amendments."""
     try:
         bundle = json.loads(path.read_text(encoding="utf-8"))
     except Exception as e:
         print(f"  WARNING: could not read {path.name}: {e}", file=sys.stderr)
-        return []
+        return DisagreementCaptureResult(
+            findings=(),
+            failures=(
+                DisagreementFailure(
+                    statute_id=path.stem.replace("_", "/"),
+                    stage="analyze_capture",
+                    detail=f"{type(e).__name__}: {e}",
+                    path=str(path),
+                    rule_id="lawvm_disagreement_capture_read_failed",
+                ),
+            ),
+        )
 
     statute_id = bundle.get("statute_id", path.stem.replace("_", "/"))
     findings: list[dict[str, Any]] = []
@@ -303,7 +372,7 @@ def _analyze_capture(path: Path) -> list[dict[str, Any]]:
         if not amend.get("included", True):
             continue  # excluded from this replay
         findings.extend(_analyze_amendment(statute_id, amend))
-    return findings
+    return DisagreementCaptureResult(findings=tuple(findings))
 
 
 # ---------------------------------------------------------------------------
@@ -369,14 +438,16 @@ def analyze(label: str, verbose: bool = False) -> None:
 
     print(f"Analyzing {len(capture_files)} captures for label='{label}'...")
     all_findings: list[dict[str, Any]] = []
+    failures: list[DisagreementFailure] = []
 
     for path in capture_files:
-        findings = _analyze_capture(path)
-        if verbose and findings:
-            for f in findings:
+        analysis = _analyze_capture(path)
+        failures.extend(analysis.failures)
+        if verbose and analysis.findings:
+            for f in analysis.findings:
                 print(f"  {f['pattern']:25s} {f.get('amendment_id','?'):15s} → {f['statute_id']}  "
                       f"~{f.get('est_affected_sections',0)} secs")
-        all_findings.extend(findings)
+        all_findings.extend(analysis.findings)
 
     _print_worklist(all_findings, label)
 
@@ -388,12 +459,17 @@ def analyze(label: str, verbose: bool = False) -> None:
                 "label": label,
                 "capture_count": len(capture_files),
                 "findings": all_findings,
+                "failures": [failure.to_dict() for failure in failures],
             },
             indent=2,
             ensure_ascii=False,
         ) + "\n",
         encoding="utf-8",
     )
+    if failures:
+        print(f"Capture failures retained: {len(failures)}", file=sys.stderr)
+        for failure in failures:
+            print(json.dumps(failure.to_dict(), ensure_ascii=False), file=sys.stderr)
     print(f"Worklist saved to {worklist_path}")
 
 

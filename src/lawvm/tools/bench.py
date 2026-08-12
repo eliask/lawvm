@@ -131,6 +131,34 @@ _LATEST_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.latest_cached_edito
 _BENCH_CONSOLIDATED_SELECTOR = ConsolidatedArtifactSelector.bench_comparable()
 
 
+@dataclass(frozen=True, slots=True)
+class BenchBoundaryFailure:
+    """Bounded witness for a non-scoring or cache-boundary bench failure."""
+
+    stage: str
+    detail: str
+    statute_id: str = ""
+    rule_id: str = "lawvm_bench_boundary_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "stage", self.stage[:100])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def as_message(self) -> str:
+        subject = f"{self.statute_id}: " if self.statute_id else ""
+        return f"{subject}{self.stage}: {self.detail}"
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "stage": self.stage,
+            "statute": self.statute_id,
+            "detail": self.detail,
+        }
+
+
 def _expression_lane_source_unavailable(
     error: Exception,
 ) -> tuple[str, Counter[str]]:
@@ -1007,7 +1035,14 @@ def _lev_sim_fast(sid: str, master: Any, *, lang: str = "fi") -> float:
         if not c_truth:
             return -1.0
         return _levenshtein_ratio(c_res, c_truth)
-    except Exception:
+    except Exception as exc:
+        failure = BenchBoundaryFailure(
+            stage="levenshtein_metric",
+            statute_id=sid,
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_bench_levenshtein_failed",
+        )
+        py_warnings.warn(failure.as_message(), RuntimeWarning, stacklevel=2)
         return -1.0
 
 
@@ -1782,6 +1817,7 @@ def _source_pathology_finding_projection(
         or kind
         in {
             "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+            "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
             "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
         }
     ):
@@ -2092,6 +2128,7 @@ def _semantic_section_score(
                 or str(getattr(finding, "kind", ""))
                 in {
                     "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+                    "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
                     "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
                 }
             )
@@ -5098,8 +5135,14 @@ def _diagnose_run(
             )
         except (NameError, TypeError, AttributeError):
             raise
-        except Exception:
-            rows.append((sid, sim, Counter(), "replay_error", proof))
+        except Exception as exc:
+            failure = BenchBoundaryFailure(
+                stage="diagnose_section_diff",
+                statute_id=sid,
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_bench_diagnose_section_diff_failed",
+            )
+            rows.append((sid, sim, Counter(), f"replay_error:{failure.detail}", proof))
             continue
 
         if oracle_absent:
@@ -5287,8 +5330,14 @@ def _warm_oracle(sids: list[str], *, force: bool = False) -> int:
     try:
         oracle_index = cs.oracle_path_index()
         missing = [s for s in sids if s not in oracle_index]
-    except (AttributeError, Exception):
+    except Exception as exc:
         # Fallback: check each statute individually (slow path)
+        failure = BenchBoundaryFailure(
+            stage="warm_oracle_index",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_bench_warm_oracle_index_failed",
+        )
+        print(f"  {json.dumps(failure.to_dict(), ensure_ascii=False)}", file=sys.stderr)
         missing = [s for s in sids if cs.read_oracle(s) is None]
 
     if not missing:
@@ -5304,8 +5353,14 @@ def _warm_oracle(sids: list[str], *, force: bool = False) -> int:
                 fetched += 1
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
-        except Exception:
-            pass
+        except Exception as exc:
+            failure = BenchBoundaryFailure(
+                stage="warm_oracle_refresh",
+                statute_id=sid,
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_bench_warm_oracle_refresh_failed",
+            )
+            print(f"  {json.dumps(failure.to_dict(), ensure_ascii=False)}", file=sys.stderr)
         if i % 20 == 0 or i == len(missing):
             print(f"    [{i}/{len(missing)}] {fetched} fetched")
 
@@ -5362,8 +5417,14 @@ def _warm_sources(sids: list[str]) -> int:
                 fetched += 1
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
-        except Exception:
-            pass
+        except Exception as exc:
+            failure = BenchBoundaryFailure(
+                stage="warm_source_refresh",
+                statute_id=sid,
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_bench_warm_source_refresh_failed",
+            )
+            print(f"  {json.dumps(failure.to_dict(), ensure_ascii=False)}", file=sys.stderr)
         if i % 20 == 0 or i == len(missing):
             print(f"    [{i}/{len(missing)}] {fetched} fetched")
 
@@ -5768,7 +5829,13 @@ def _show_all_pit_anchor_touch(sids: List[str], *, workers: int) -> None:
         try:
             attributions.append(attribute_statute(sid))
         except Exception as exc:  # noqa: BLE001 — surface, don't crash the batch
-            print(f"  {sid:12s}  ERROR: {exc}")
+            failure = BenchBoundaryFailure(
+                stage="anchor_touch_attribution",
+                statute_id=sid,
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_bench_anchor_touch_failed",
+            )
+            print(f"  {sid:12s}  ERROR: {failure.as_message()}")
     ok = [a for a in attributions if a.status == "OK"]
     hidden = [a for a in ok if a.has_hidden_mid_life_divergence]
     n_candidate = sum(len(a.candidate_bug_observations) for a in ok)

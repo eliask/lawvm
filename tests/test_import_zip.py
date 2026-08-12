@@ -171,6 +171,36 @@ def test_import_consolidated_zip_uses_xml_version_for_all_stored_locators(
     assert "zip_entry_mtime" in xml_call.metadata
 
 
+def test_import_statute_zip_error_retains_entry_witness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    zip_path = tmp_path / "broken-statute.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr(
+            "akn/fi/act/statute/1988/46/fin@/main.xml",
+            _statute_xml(),
+        )
+
+    def fail_read(*_args, **_kwargs):
+        raise RuntimeError("read exploded")
+
+    monkeypatch.setattr(import_zip, "safe_zip_read", fail_read)
+    report = import_statute_zip(zip_path, cast(Any, _FakeFarchive()))
+
+    assert report.total_errors == 1
+    assert report.errors == [
+        {
+            "rule_id": "finlex_import_entry_read_failed",
+            "phase": "acquisition",
+            "family": "transport_cleanup",
+            "reason": "RuntimeError: read exploded",
+            "source": "broken-statute.zip",
+            "entry_name": "akn/fi/act/statute/1988/46/fin@/main.xml",
+            "locator": "finlex://sd/1988/46/fin/main.xml",
+        }
+    ]
+
+
 def test_import_consolidated_zip_dry_run_does_not_store(tmp_path: Path) -> None:
     zip_path = tmp_path / "consolidated.zip"
     with zipfile.ZipFile(zip_path, "w") as zf:

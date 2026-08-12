@@ -1079,7 +1079,7 @@ def effective_workers(
     return max(1, min(wanted, bound, MAX_WORKERS))
 
 
-def _failed_scan(pair: LintPair, exc: BaseException) -> LintDiagnostic:
+def _failed_scan_diagnostic(pair: LintPair, exc: BaseException) -> LintDiagnostic:
     return LintDiagnostic(
         "parallel_lint_pair_failed",
         f"{type(exc).__name__}: {exc}",
@@ -1132,7 +1132,7 @@ def _iter_scan_results(
             try:
                 yield scan_pair(pair, spec=spec, include_text=include_text), None
             except (OSError, sqlite3.Error, ValueError, TypeError, json.JSONDecodeError) as exc:
-                yield None, _failed_scan(pair, exc)
+                yield None, _failed_scan_diagnostic(pair, exc)
         return
     context = multiprocessing.get_context("spawn")
     pending: dict[Future[PairScanResult], tuple[int, LintPair]] = {}
@@ -1160,7 +1160,7 @@ def _iter_scan_results(
                     try:
                         completed[index] = (future.result(), None)
                     except Exception as exc:  # noqa: BLE001 - worker boundary emits a typed diagnostic
-                        completed[index] = (None, _failed_scan(pair, exc))
+                        completed[index] = (None, _failed_scan_diagnostic(pair, exc))
                 while next_yield in completed:
                     yield completed.pop(next_yield)
                     next_yield += 1
@@ -1168,7 +1168,7 @@ def _iter_scan_results(
         scheduler_error = exc
     if scheduler_error is not None:
         while next_yield < len(ordered):
-            yield None, _failed_scan(ordered[next_yield], scheduler_error)
+            yield None, _failed_scan_diagnostic(ordered[next_yield], scheduler_error)
             next_yield += 1
 
 

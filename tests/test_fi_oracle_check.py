@@ -2387,6 +2387,40 @@ def test_classify_statute_surfaces_html_noncommensurable_reason(monkeypatch) -> 
     }
 
 
+def test_classify_statute_preserves_html_audit_failure(monkeypatch) -> None:
+    class FakeMaster:
+        title = "Test statute"
+        materialized_state = SimpleNamespace(ir=IRNode(kind=IRNodeKind.BODY, children=()))
+        source_adjudication = SimpleNamespace(source_pathologies=[])
+        findings = ()
+
+        def serialize_text(self) -> str:
+            return ""
+
+        def source_pathology_rows(self):
+            return ()
+
+    monkeypatch.setattr(
+        "lawvm.tools.oracle_check.replay_xml",
+        lambda *_args, **_kwargs: FakeMaster(),
+    )
+    monkeypatch.setattr(
+        "lawvm.tools.oracle_check.get_ground_truth_tree",
+        lambda _sid: etree.fromstring("<act><body /></act>"),
+    )
+    monkeypatch.setattr(
+        "lawvm.tools.audit._audit_html_one",
+        lambda _sid: (_ for _ in ()).throw(RuntimeError("html broken")),
+    )
+
+    result = _classify_statute("1994/1205", "legal_pit")
+
+    assert result is not None
+    assert result.html_topology["html_error"].startswith(
+        "fi_oracle_check_html_audit_failure:RuntimeError: html broken"
+    )
+
+
 def test_oracle_section_duplicates_adjacent_section_detects_neighbor_copy() -> None:
     assert oracle_section_duplicates_adjacent_section(
         "section:13",

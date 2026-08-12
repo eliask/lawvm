@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossierResult,
     )
+    from lawvm.finland.fi_s2_member_account import FiS2MemberSlotScopeAccount
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
     )
@@ -125,6 +126,8 @@ class ReplayXmlSinks:
     ordinary_candidate_dossiers_out: Optional[
         list["FiOrdinaryCandidateDossierResult"]
     ] = None
+    # Evidence-only fixed S2 member/slot/scope account sink.
+    fi_s2_member_accounts_out: Optional[list["FiS2MemberSlotScopeAccount"]] = None
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
     ] = None
@@ -191,6 +194,7 @@ class ResolvedReplayXmlCall:
     ordinary_candidate_dossiers_out: Optional[
         list["FiOrdinaryCandidateDossierResult"]
     ]
+    fi_s2_member_accounts_out: Optional[list["FiS2MemberSlotScopeAccount"]]
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
     ]
@@ -271,6 +275,7 @@ def _call_replay_xml_unsuppressed(
         or sinks.canonical_op_stages_out is not None
         or sinks.source_group_binding_results_out is not None
         or sinks.ordinary_candidate_dossiers_out is not None
+        or sinks.fi_s2_member_accounts_out is not None
         or sinks.source_witness_projections_out is not None
         or sinks.promotion_apply_occurrences_out is not None
         or sinks.ordinary_operation_account_results_out is not None
@@ -374,6 +379,7 @@ def resolve_replay_xml_request(
             sinks.source_group_binding_results_out
         ),
         ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
+        fi_s2_member_accounts_out=sinks.fi_s2_member_accounts_out,
         source_witness_projections_out=sinks.source_witness_projections_out,
         promotion_apply_occurrences_out=sinks.promotion_apply_occurrences_out,
         ordinary_operation_account_results_out=(

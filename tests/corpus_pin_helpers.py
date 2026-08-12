@@ -422,6 +422,10 @@ def replay_xml_for_test(parent_id: str, **kwargs):
             "ordinary_candidate_dossiers_out",
             None,
         ),
+        fi_s2_member_accounts_out=kwargs.pop(
+            "fi_s2_member_accounts_out",
+            None,
+        ),
         source_witness_projections_out=kwargs.pop(
             "source_witness_projections_out",
             None,

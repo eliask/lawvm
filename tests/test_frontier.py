@@ -291,7 +291,12 @@ def test_apply_refreshed_scores_replaces_stale_similarity() -> None:
 
     assert refreshed == [
         {"statute_id": "2003/605", "similarity": 1.0, "amendments": 8},
-        {"statute_id": "1994/1472", "similarity": 0.873, "amendments": 43},
+        {
+            "statute_id": "1994/1472",
+            "similarity": 0.873,
+            "amendments": 43,
+            "score_refresh_error": "ERR",
+        },
     ]
 
 

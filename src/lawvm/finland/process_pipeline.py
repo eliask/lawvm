@@ -114,12 +114,19 @@ from lawvm.finland.replay_cache_scope import fi_amendment_cache_scope
 from lawvm.finland.replay_history_emission import (
     sanitize_timeline_projection_operation,
 )
-from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.source_model import (
+    AmendmentSourceModel,
+    strip_expression_payload_projection_markers,
+)
 from lawvm.finland.source_normalize import strip_native_source_positional_witnesses
 from lawvm.finland.statute_id import engine_statute_id
 from lawvm.finland.source_group_binding import (
     FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID,
     bind_fi_source_groups_to_canonical_stage,
+)
+from lawvm.finland.fi_s2_member_account import (
+    FI_S2_AFFECTING_WORK_ID,
+    build_fi_s2_member_slot_scope_account,
 )
 from lawvm.finland.ordinary_candidate_population import (
     FiOrdinaryCandidateDossier,
@@ -425,6 +432,7 @@ def process_muutoslaki_resolved(
     ordinary_candidate_dossiers_out = (
         process_call.ordinary_candidate_dossiers_out
     )
+    fi_s2_member_accounts_out = process_call.fi_s2_member_accounts_out
     ordinary_candidate_dossier_for_apply: FiOrdinaryCandidateDossier | None = None
     source_witness_projections_out = (
         process_call.source_witness_projections_out
@@ -683,6 +691,12 @@ def process_muutoslaki_resolved(
     ordinary_candidate_dossier_requested = (
         ordinary_candidate_dossiers_out is not None
         and amendment_id == FI_2026_87_AFFECTING_WORK_ID
+    )
+    fi_s2_member_account_requested = (
+        fi_s2_member_accounts_out is not None
+        and amendment_id == FI_S2_AFFECTING_WORK_ID
+        and parent_id == "2021/978"
+        and engine_statute_id(ctx.id) == "2021/978"
     )
     ordinary_candidate_dossier_terminal_emitted = False
 
@@ -1628,6 +1642,7 @@ def process_muutoslaki_resolved(
             )
             or source_group_binding_requested
             or ordinary_candidate_dossier_requested
+            or fi_s2_member_account_requested
             else None
         )
         canonical_stage_sink = (
@@ -1652,6 +1667,16 @@ def process_muutoslaki_resolved(
                 parse_result=canonical_parse_result,
             )
         resolved = compile_result.output
+        if fi_s2_member_account_requested and fi_s2_member_accounts_out is not None:
+            fi_s2_member_accounts_out.append(
+                build_fi_s2_member_slot_scope_account(
+                    canonical_parse_result,
+                    tuple(canonical_stage_capture or ()),
+                    source_artifact_hash=(
+                        "sha256:" + hashlib.sha256(xml_bytes).hexdigest()
+                    ),
+                )
+            )
         if source_group_binding_requested:
             source_group_binding_result = (
                 bind_fi_source_groups_to_canonical_stage(
@@ -2655,7 +2680,9 @@ def process_muutoslaki_resolved(
                     "FI_PILOT_PUBLICATION_RESULT_UNKNOWN: production "
                     "publication returned an unregistered terminal type"
                 )
-        projected_ir = strip_native_source_positional_witnesses(final_state.ir)
+        projected_ir = strip_expression_payload_projection_markers(
+            strip_native_source_positional_witnesses(final_state.ir)
+        )
         if projected_ir is not final_state.ir:
             # Source-order labels are source evidence, not legal-state
             # identity.  Publish the pilot fold first, then clear the native

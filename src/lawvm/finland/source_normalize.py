@@ -130,6 +130,7 @@ from lawvm.xml_ingest import (
     _paragraph_is_content_only,
 )
 from lawvm.finland.source_normalization_kinds import (
+    FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
     BASE_DIGIT_RESET_SPLIT,
     BASE_DOTTED_PARAGRAPH_SUBSECTION_PROMOTION,
     BASE_INTRO_LIST_RESTART_SPLIT,
@@ -149,7 +150,10 @@ from lawvm.finland.source_normalization_kinds import (
     BASE_SECTION_ITEM_SUBSECTION_FOLD,
     BASE_TABLE_NOTE_SUBSECTION_FOLD,
     BASE_TAIL_PROSE_ABSORB,
+    BASE_EXPRESSION_PAYLOAD_FLAT_ITEM_MARKER,
+    BASE_EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_SPLIT,
     BASE_EXPRESSION_PAYLOAD_POSITIONAL_LABEL_UNRESOLVED,
+    EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_SPLIT_RULE_ATTR,
     EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
     BASE_PENAL_SENTENCING_WRAPUP_FOLD,
     BASE_TABLE_CONTINUATION_SUBSECTION_MERGE,
@@ -180,6 +184,24 @@ _DUPLICATE_NUM_CONTENT_RE = re.compile(
 )
 _DOTTED_NUM_IN_SUBPARAGRAPH_INTRO_RE = re.compile(
     r"^\s*(?P<parent>\d+)\.(?P<label>\d+)\.\s+(?P<body>.+?)\s*$",
+    re.S,
+)
+_EXPRESSION_FLAT_MARKER_RE = re.compile(
+    r"^\s*(?P<label>[a-z])\)\s+(?P<body>.+?)\s*$",
+    re.S,
+)
+_EXPRESSION_FLAT_INTRO_RE = re.compile(
+    r"^\s*(?P<label>\d+)\.\s+(?P<body>.+?)\s*$",
+    re.S,
+)
+_EXPRESSION_LEADING_NUMERIC_INTRO_RE = re.compile(r"^\s*(?P<label>\d+)\.\s+", re.S)
+# A few historical parallel expressions omit the punctuation from the first
+# numeric paragraph marker (``1 Trafiktraktorer ...``) while the importer has
+# supplied a positional paragraph label.  This is only a source-payload
+# witness; the contiguous-run check below must still prove the complete shape
+# before it can affect the payload IR.
+_EXPRESSION_POSITIONAL_NUMERIC_MARKER_RE = re.compile(
+    r"^\s*(?P<label>\d+)\s*(?:[.)])?\s+",
     re.S,
 )
 
@@ -353,6 +375,559 @@ def _first_text_segment(node: IRNode) -> str:
         if text:
             return text
     return ""
+
+
+def _expression_flat_marker_candidate(
+    subsection: IRNode,
+) -> tuple[str, str, IRNode] | None:
+    """Return one typed candidate from a content-only expression slot.
+
+    The candidate is deliberately only a syntax observation.  A single
+    ``a)``-prefixed prose slot is not enough to authorize a paragraph; the
+    contiguous-run validator below admits the structure before this helper's
+    result can affect replay payload shape.
+    """
+
+    if subsection.kind is not IRNodeKind.SUBSECTION or len(subsection.children) != 1:
+        return None
+    content = subsection.children[0]
+    if content.kind is not IRNodeKind.CONTENT or content.children:
+        return None
+    text = str(content.text or "")
+    item_match = _EXPRESSION_FLAT_MARKER_RE.fullmatch(text)
+    if item_match is not None:
+        return "item", item_match.group("label"), content
+    intro_match = _EXPRESSION_FLAT_INTRO_RE.fullmatch(text)
+    if intro_match is not None:
+        return "intro", intro_match.group("label"), content
+    return None
+
+
+def _normalize_expression_flat_item_slots(
+    children: list[IRNode],
+    statute_id: str,
+    path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
+    """Parse a proven flat expression-language item run into typed children.
+
+    Parallel bodies sometimes serialize an FI-shaped ``INTRO + a) … d)``
+    paragraph list as sibling ``subsection`` slots.  The source profile keeps
+    those slots intact, but once at least two letter markers form one
+    contiguous source-order run, their grammar is proven well enough to expose
+    typed ``PARAGRAPH``/``NUM``/``CONTENT`` children for the paired structural
+    projection.  No legal target is selected here; the FI operation structure
+    still owns that decision downstream.
+    """
+
+    candidates: list[tuple[int, IRNode, tuple[str, str, IRNode]]] = []
+    for index, child in enumerate(children):
+        candidate = _expression_flat_marker_candidate(child)
+        if candidate is not None:
+            candidates.append((index, child, candidate))
+    item_candidates = [entry for entry in candidates if entry[2][0] == "item"]
+    if len(item_candidates) < 2:
+        return children
+    item_indices = [entry[0] for entry in item_candidates]
+    if item_indices != list(range(item_indices[0], item_indices[-1] + 1)):
+        return children
+    item_labels = [entry[2][1] for entry in item_candidates]
+    if any(
+        ord(label) != ord(item_labels[0]) + offset
+        for offset, label in enumerate(item_labels)
+    ):
+        return children
+
+    intro_candidates = [entry for entry in candidates if entry[2][0] == "intro"]
+    intro_entry = next(
+        (
+            entry
+            for entry in intro_candidates
+            if entry[0] == item_indices[0] - 1
+        ),
+        None,
+    )
+    rewritten = list(children)
+    if intro_entry is not None:
+        index, subsection, (_kind, intro_label, content) = intro_entry
+        intro = IRNode(
+            kind=IRNodeKind.INTRO,
+            text=content.text,
+            attrs=dict(content.attrs),
+            children=content.children,
+        )
+        rewritten[index] = IRNode(
+            kind=subsection.kind,
+            label=subsection.label,
+            text=subsection.text,
+            attrs={
+                **dict(subsection.attrs),
+                "lawvm_expression_payload_flat_item_marker": f"{intro_label}.",
+            },
+            children=(intro,),
+        )
+        facts.append(
+            SourceNormalizationFact(
+                statute_id=statute_id,
+                kind=BASE_EXPRESSION_PAYLOAD_FLAT_ITEM_MARKER,
+                basis=SourceNormalizationBasis.PROFILE_INVALID,
+                before=content.text[:400],
+                after=f"typed INTRO marker {intro_label}.",
+                explanation=(
+                    "A paired expression payload exposed one numeric intro immediately "
+                    "before a contiguous letter-marker run; the intro was parsed as a "
+                    "typed source-surface INTRO while FI structural ownership remains "
+                    "the replay authority."
+                ),
+                path=path,
+                confidence=0.96,
+            )
+        )
+
+    for index, subsection, (_kind, label, content) in item_candidates:
+        paragraph = IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label=label,
+            attrs={
+                **dict(subsection.attrs),
+                "lawvm_expression_payload_flat_item_marker": f"{label})",
+            },
+            children=(
+                IRNode(kind=IRNodeKind.NUM, text=f"{label})"),
+                IRNode(
+                    kind=IRNodeKind.CONTENT,
+                    text=content.text[len(label) + 1 :].lstrip(),
+                    attrs=dict(content.attrs),
+                    children=content.children,
+                ),
+            ),
+        )
+        rewritten[index] = IRNode(
+            kind=subsection.kind,
+            label=subsection.label,
+            text=subsection.text,
+            attrs={
+                **dict(subsection.attrs),
+                "lawvm_expression_payload_flat_item_marker": f"{label})",
+            },
+            children=(paragraph,),
+        )
+        facts.append(
+            SourceNormalizationFact(
+                statute_id=statute_id,
+                kind=BASE_EXPRESSION_PAYLOAD_FLAT_ITEM_MARKER,
+                basis=SourceNormalizationBasis.PROFILE_INVALID,
+                before=content.text[:400],
+                after=f"typed PARAGRAPH marker {label})",
+                explanation=(
+                    "A contiguous source-order run proved a flat expression-language "
+                    "item marker; the marker was parsed into typed NUM/CONTENT children "
+                    "without selecting a legal target or reparenting sibling state."
+                ),
+                path=path,
+                confidence=0.96,
+            )
+        )
+    return rewritten
+
+
+def _expression_numeric_marker(node: IRNode) -> tuple[int, bool] | None:
+    """Return one explicit numeric moment marker from typed source syntax.
+
+    A parser label by itself is not enough: an ordinary numbered paragraph can
+    also carry ``label="5"``.  The expression-profile split therefore requires
+    a dotted source marker (``5.``) in the label, a typed NUM child, or the
+    leading marker of an INTRO.  The boolean records that the marker was
+    explicit rather than inferred from an arbitrary sibling ordinal.
+    """
+
+    label = str(node.label or "").strip()
+    if re.fullmatch(r"\d+\.", label):
+        return int(label[:-1]), True
+    if node.kind is IRNodeKind.INTRO:
+        match = _EXPRESSION_LEADING_NUMERIC_INTRO_RE.match(irnode_to_text(node))
+        if match is not None:
+            return int(match.group("label")), True
+    for child in node.children:
+        if child.kind is IRNodeKind.NUM:
+            match = re.fullmatch(r"\s*(\d+)\s*\.\s*", irnode_to_text(child))
+            if match is not None:
+                return int(match.group(1)), True
+    for child in node.children:
+        if child.kind is not IRNodeKind.INTRO:
+            continue
+        match = _EXPRESSION_LEADING_NUMERIC_INTRO_RE.match(irnode_to_text(child))
+        if match is not None:
+            return int(match.group("label")), True
+    # In one historical Swedish payload family the first paragraph is
+    # parser-labelled ``1`` (with the expression-payload witness) and its
+    # source text begins with ``1 `` rather than carrying a <num>.  Admit that
+    # marker only at the expression source-normalization waist, and only when
+    # the marker agrees with the parser's source-order witness.  The enclosing
+    # contiguous-run proof remains mandatory before a subsection is exposed.
+    if (
+        node.kind is IRNodeKind.PARAGRAPH
+        and node.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR) is True
+        and re.fullmatch(r"\d+", label) is not None
+    ):
+        match = _EXPRESSION_POSITIONAL_NUMERIC_MARKER_RE.match(irnode_to_text(node))
+        if match is not None and int(match.group("label")) == int(label):
+            return int(label), True
+    return None
+
+
+def _expression_positional_numeric_content(
+    node: IRNode,
+    marker: int,
+) -> IRNode | None:
+    """Strip one witnessed positional numeric marker from paragraph content.
+
+    This helper is deliberately narrower than the native ``num_in_intro``
+    recovery: it accepts only the expression-payload positional witness, a
+    single plain CONTENT child, and a marker equal to the parser-assigned
+    source-order label.  It returns ``None`` for inline markup or any shape
+    whose ownership would require interpreting prose.
+    """
+
+    if node.kind is not IRNodeKind.PARAGRAPH:
+        return None
+    if node.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR) is not True:
+        return None
+    contents = tuple(child for child in node.children if child.kind is IRNodeKind.CONTENT)
+    if len(contents) != 1 or len(node.children) != 1:
+        return None
+    content = contents[0]
+    if content.children:
+        return None
+    text = str(content.text or "")
+    match = _EXPRESSION_POSITIONAL_NUMERIC_MARKER_RE.match(text)
+    if match is None or int(match.group("label")) != marker:
+        return None
+    remainder = text[match.end() :].strip()
+    if not remainder:
+        return None
+    return IRNode(
+        kind=IRNodeKind.CONTENT,
+        label=content.label,
+        text=remainder,
+        attrs=dict(content.attrs),
+        children=content.children,
+    )
+
+
+def _expression_letter_paragraph(node: IRNode) -> IRNode | None:
+    """Convert one typed lettered source item to a PARAGRAPH child.
+
+    This is a source-language conversion only.  It does not select a Finnish
+    legal address; the later FI-operation projection owns that hierarchy.
+    """
+
+    label = str(node.label or "")
+    if node.kind not in {IRNodeKind.PARAGRAPH, IRNodeKind.SUBPARAGRAPH}:
+        return None
+    if _LETTER_LABEL_RE.fullmatch(label) is None:
+        return None
+    nums = tuple(child for child in node.children if child.kind is IRNodeKind.NUM)
+    contents = tuple(child for child in node.children if child.kind is IRNodeKind.CONTENT)
+    if (
+        len(nums) != 1
+        or len(contents) != 1
+        or any(child.kind not in {IRNodeKind.NUM, IRNodeKind.CONTENT} for child in node.children)
+        or not irnode_to_text(contents[0]).strip()
+    ):
+        return None
+    return IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label=label,
+        text=node.text,
+        attrs=dict(node.attrs),
+        children=(nums[0], contents[0]),
+    )
+
+
+def _expression_nested_numeric_moment(
+    node: IRNode,
+) -> tuple[tuple[IRNode, ...], tuple[int, ...], bool] | None:
+    """Parse one numeric moment and any typed nested numeric moments.
+
+    The accepted shape is deliberately small: one numeric source marker, one
+    INTRO plus a contiguous letter-item run, optionally followed by unlabelled
+    nested nodes of the same shape; or one numeric NUM + CONTENT pair for a
+    content-only moment.  Everything else is left to adjudication.
+    """
+
+    marker_info = _expression_numeric_marker(node)
+    if marker_info is None:
+        return None
+    marker, _explicit = marker_info
+    attrs = dict(node.attrs)
+    attrs["lawvm_source_normalization_rule"] = (
+        EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_SPLIT_RULE_ATTR
+    )
+    attrs[EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR] = True
+
+    children = tuple(node.children)
+    intro_children = tuple(child for child in children if child.kind is IRNodeKind.INTRO)
+    nested_children = tuple(
+        child
+        for child in children
+        if child.kind is IRNodeKind.SUBPARAGRAPH and child.label is None
+    )
+    letter_children = tuple(
+        child
+        for child in children
+        if child.kind in {IRNodeKind.PARAGRAPH, IRNodeKind.SUBPARAGRAPH}
+        and child.label is not None
+    )
+
+    if not intro_children and not nested_children and not letter_children:
+        nums = tuple(child for child in children if child.kind is IRNodeKind.NUM)
+        contents = tuple(child for child in children if child.kind is IRNodeKind.CONTENT)
+        if len(contents) != 1 or any(
+            child.kind not in {IRNodeKind.NUM, IRNodeKind.CONTENT} for child in children
+        ):
+            return None
+        if len(nums) == 1:
+            content = contents[0]
+        else:
+            content = _expression_positional_numeric_content(node, marker)
+            if content is None:
+                return None
+        if not irnode_to_text(content).strip():
+            return None
+        subsection = IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label=str(marker),
+            text=node.text,
+            attrs=attrs,
+            children=(content,),
+        )
+        return (subsection,), (marker,), False
+
+    if len(intro_children) != 1 or not letter_children:
+        return None
+    if any(
+        child.kind not in {IRNodeKind.INTRO, IRNodeKind.PARAGRAPH, IRNodeKind.SUBPARAGRAPH}
+        or (
+            child.kind is IRNodeKind.SUBPARAGRAPH
+            and child.label is None
+            and child not in nested_children
+        )
+        for child in children
+    ):
+        return None
+    intro = intro_children[0]
+    intro_marker = _expression_numeric_marker(intro)
+    if intro_marker is not None and intro_marker[0] != marker:
+        return None
+    converted_letters = tuple(
+        _expression_letter_paragraph(child) for child in letter_children
+    )
+    if any(child is None for child in converted_letters):
+        return None
+    converted = tuple(child for child in converted_letters if child is not None)
+    if len({str(child.label) for child in converted}) != len(converted):
+        return None
+    nested_nodes: list[IRNode] = []
+    nested_markers: list[int] = []
+    nested_seen = False
+    for nested in nested_children:
+        parsed = _expression_nested_numeric_moment(nested)
+        if parsed is None:
+            return None
+        parsed_nodes, markers, _nested_flag = parsed
+        nested_nodes.extend(parsed_nodes)
+        nested_markers.extend(markers)
+        nested_seen = True
+    subsection = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label=str(marker),
+        text=node.text,
+        attrs=attrs,
+        children=(intro, *converted),
+    )
+    return (subsection, *nested_nodes), (marker, *nested_markers), nested_seen
+
+
+def _normalize_expression_nested_numeric_subsections(
+    children: list[IRNode],
+    statute_id: str,
+    path: tuple[str, ...],
+    facts: list[SourceNormalizationFact],
+) -> list[IRNode]:
+    """Expose a witnessed nested numeric moment run as subsection slots.
+
+    A paired-language Finlex body can keep moments 2–4 inside one paragraph's
+    nested subparagraph run while the FI operation expression exposes them as
+    sibling subsections.  The profile recognizes only a section with one
+    substantive subsection host, a typed numeric marker chain, and an exact
+    contiguous sequence.  The generated labels are source-position witnesses;
+    FI operation structure remains the legal hierarchy owner.
+    """
+
+    subsection_indexes = [
+        index for index, child in enumerate(children) if child.kind is IRNodeKind.SUBSECTION
+    ]
+    if len(subsection_indexes) != 1:
+        return children
+    host_index = subsection_indexes[0]
+    host = children[host_index]
+    host_intros = tuple(child for child in host.children if child.kind is IRNodeKind.INTRO)
+
+    # A parallel payload may flatten FI's content-only moments into one
+    # subsection containing a contiguous run of numeric paragraphs.  The
+    # paragraph markers (including a punctuation-less positional first marker)
+    # are parsed by the typed expression source profile above.  Do not infer a
+    # slot from order alone: every direct child must be a marker-bearing
+    # paragraph, there must be at least two, and the markers must be contiguous.
+    if not host_intros:
+        direct_moments = tuple(
+            child
+            for child in host.children
+            if child.kind is IRNodeKind.PARAGRAPH
+            and _expression_numeric_marker(child) is not None
+        )
+        if len(direct_moments) < 2 or len(direct_moments) != len(host.children):
+            return children
+        expanded: list[IRNode] = []
+        marker_sequence: list[int] = []
+        for moment in direct_moments:
+            parsed = _expression_nested_numeric_moment(moment)
+            if parsed is None:
+                return children
+            parsed_subsections, markers, _nested = parsed
+            expanded.extend(parsed_subsections)
+            marker_sequence.extend(markers)
+        if marker_sequence != list(
+            range(marker_sequence[0], marker_sequence[0] + len(marker_sequence))
+        ):
+            return children
+        if any(
+            int(str(subsection.label or "0")) != marker
+            for subsection, marker in zip(expanded, marker_sequence, strict=True)
+        ):
+            return children
+        rewritten = list(children[:host_index]) + expanded + list(children[host_index + 1 :])
+        facts.append(
+            SourceNormalizationFact(
+                statute_id=statute_id,
+                kind=BASE_EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_SPLIT,
+                basis=SourceNormalizationBasis.PROFILE_INVALID,
+                before=(
+                    "one expression subsection contained a contiguous numeric "
+                    f"paragraph run; markers={tuple(marker_sequence)!r}"
+                ),
+                after=(
+                    "typed subsection slots exposed for FI structural projection; "
+                    f"labels={tuple(str(node.label or '') for node in expanded)!r}"
+                ),
+                explanation=(
+                    "The paired body carries FI content-only moments as a typed "
+                    "numeric paragraph run.  The exact contiguous source markers "
+                    "prove the source-shape split, while FI operation structure "
+                    "remains the authority for legal subsection identity and scope."
+                ),
+                path=path,
+                confidence=0.98,
+            )
+        )
+        return rewritten
+
+    if len(host_intros) != 1:
+        return children
+    host_marker = _expression_numeric_marker(host_intros[0])
+    if host_marker is None:
+        return children
+
+    direct_moments = tuple(
+        child
+        for child in host.children
+        if child.kind is IRNodeKind.PARAGRAPH
+        and _expression_numeric_marker(child) is not None
+    )
+    direct_letters = tuple(
+        child
+        for child in host.children
+        if child.kind is IRNodeKind.PARAGRAPH
+        and _LETTER_LABEL_RE.fullmatch(str(child.label or "")) is not None
+    )
+    if not direct_moments or not direct_letters:
+        return children
+    if any(
+        child.kind not in {IRNodeKind.INTRO, IRNodeKind.PARAGRAPH}
+        or (
+            child.kind is IRNodeKind.PARAGRAPH
+            and child not in direct_letters
+            and child not in direct_moments
+        )
+        for child in host.children
+    ):
+        return children
+    converted_host_letters = tuple(
+        _expression_letter_paragraph(child) for child in direct_letters
+    )
+    if any(child is None for child in converted_host_letters):
+        return children
+
+    host_attrs = dict(host.attrs)
+    host_attrs["lawvm_source_normalization_rule"] = (
+        EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_SPLIT_RULE_ATTR
+    )
+    host_attrs[EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR] = True
+    host_subsection = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label=str(host.label or "1"),
+        text=host.text,
+        attrs=host_attrs,
+        children=(host_intros[0], *tuple(child for child in converted_host_letters if child is not None)),
+    )
+
+    expanded: list[IRNode] = [host_subsection]
+    marker_sequence = [host_marker[0]]
+    nested_found = False
+    for moment in direct_moments:
+        parsed = _expression_nested_numeric_moment(moment)
+        if parsed is None:
+            return children
+        parsed_subsections, markers, nested = parsed
+        expanded.extend(parsed_subsections)
+        marker_sequence.extend(markers)
+        nested_found = nested_found or nested
+    if not nested_found:
+        return children
+    if marker_sequence != list(range(marker_sequence[0], marker_sequence[0] + len(marker_sequence))):
+        return children
+    if any(
+        int(str(subsection.label or "0")) != marker
+        for subsection, marker in zip(expanded, marker_sequence, strict=True)
+    ):
+        return children
+
+    rewritten = list(children[:host_index]) + expanded + list(children[host_index + 1 :])
+    facts.append(
+        SourceNormalizationFact(
+            statute_id=statute_id,
+            kind=BASE_EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_SPLIT,
+            basis=SourceNormalizationBasis.PROFILE_INVALID,
+            before=(
+                "one expression subsection contained a nested numeric-moment run; "
+                f"markers={tuple(marker_sequence)!r}"
+            ),
+            after=(
+                "typed subsection slots exposed for FI structural projection; "
+                f"labels={tuple(str(node.label or '') for node in expanded)!r}"
+            ),
+            explanation=(
+                "The paired body carries later numbered moments inside one typed "
+                "paragraph/subparagraph run.  The exact contiguous source markers "
+                "prove a source-shape split, while FI operation structure remains "
+                "the authority for legal subsection identity and scope."
+            ),
+            path=path,
+            confidence=0.98,
+        )
+    )
+    return rewritten
 
 
 def _relabel_subsection_with_source_label(subsection: IRNode, label: int) -> IRNode:
@@ -5504,9 +6079,12 @@ def _strip_native_source_positional_witnesses(
     if not strips_local_marker and projected_children is None:
         return node, False
 
-    if strips_local_marker:
+    strips_embedded_split_marker = FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR in node.attrs
+    if strips_local_marker or strips_embedded_split_marker:
         attrs = dict(node.attrs)
-        attrs.pop("lawvm_source_positional_label", None)
+        if strips_local_marker:
+            attrs.pop("lawvm_source_positional_label", None)
+        attrs.pop(FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR, None)
     else:
         attrs = node.attrs
     children = (
@@ -5811,6 +6389,30 @@ def normalize_source_ir(
             children_changed = True
     if len(initial_children) != len(ir.children) or any(a is not b for a, b in zip(initial_children, ir.children, strict=True)):
         children_changed = True
+
+    # A separately acquired expression body may flatten one FI-shaped
+    # paragraph list into sibling subsection slots.  Parse the source-language
+    # marker run after child normalization, before native section-shape repairs
+    # can mistake the slots for numbered Finnish momentit.
+    if ir.kind is IRNodeKind.SECTION and profile is SourceNormalizationProfile.EXPRESSION_PAYLOAD:
+        expression_children = _normalize_expression_flat_item_slots(
+            new_children,
+            statute_id,
+            current_path,
+            facts,
+        )
+        expression_children = _normalize_expression_nested_numeric_subsections(
+            expression_children,
+            statute_id,
+            current_path,
+            facts,
+        )
+        if len(new_children) != len(expression_children) or any(
+            before is not after
+            for before, after in zip(new_children, expression_children, strict=True)
+        ):
+            children_changed = True
+        new_children = expression_children
 
     # Step 2: strip editorial block children (image, note, footnote, authorialNote).
     stripped_children = _strip_editorial_blocks(new_children, statute_id, current_path, facts)

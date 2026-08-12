@@ -107,6 +107,7 @@ class ImportReport:
     bytes_stored: int = 0
     sources: list[str] = field(default_factory=list)
     skipped_entries: list[dict[str, Any]] = field(default_factory=list)
+    errors: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _record_import_skip(
@@ -145,6 +146,34 @@ def _record_import_skip(
             f"WARNING: {locator or zip_entry_name} skipped in {source_label}: {reason}",
             file=sys.stderr,
         )
+
+
+def _record_import_error(
+    report: ImportReport,
+    *,
+    rule_id: str,
+    reason: str,
+    source_label: str,
+    zip_entry_name: str,
+    locator: str | None = None,
+) -> None:
+    """Record a non-skippable acquisition error with its exact entry witness."""
+    record: dict[str, Any] = {
+        "rule_id": rule_id,
+        "phase": "acquisition",
+        "family": "transport_cleanup",
+        "reason": reason,
+        "source": source_label,
+        "entry_name": zip_entry_name,
+    }
+    if locator:
+        record["locator"] = locator
+    report.total_errors += 1
+    report.errors.append(record)
+    print(
+        f"ERROR: {locator or zip_entry_name} failed in {source_label}: {reason}",
+        file=sys.stderr,
+    )
 
 
 def _is_http_url(source: Path | str) -> bool:
@@ -399,8 +428,14 @@ def import_statute_zip(
                 )
                 continue
             except Exception as exc:
-                print(f"  ERROR reading {name}: {exc}", file=sys.stderr)
-                report.total_errors += 1
+                _record_import_error(
+                    report,
+                    rule_id="finlex_import_entry_read_failed",
+                    reason=f"{type(exc).__name__}: {str(exc)[:360]}",
+                    source_label=zip_label,
+                    zip_entry_name=name,
+                    locator=locator,
+                )
                 continue
 
             meta = _metadata_for_zip_entry(
@@ -488,8 +523,13 @@ def import_consolidated_zip(
                 )
                 continue
             except Exception as exc:
-                print(f"  ERROR reading {name}: {exc}", file=sys.stderr)
-                report.total_errors += 1
+                _record_import_error(
+                    report,
+                    rule_id="finlex_import_family_probe_failed",
+                    reason=f"{type(exc).__name__}: {str(exc)[:360]}",
+                    source_label=zip_label,
+                    zip_entry_name=name,
+                )
                 continue
             pit_version = extract_consolidated_xml_identity(data).embedded_version_tag
             if not pit_version:
@@ -575,8 +615,14 @@ def import_consolidated_zip(
                 )
                 continue
             except Exception as exc:
-                print(f"  ERROR reading {name}: {exc}", file=sys.stderr)
-                report.total_errors += 1
+                _record_import_error(
+                    report,
+                    rule_id="finlex_import_consolidated_entry_read_failed",
+                    reason=f"{type(exc).__name__}: {str(exc)[:360]}",
+                    source_label=zip_label,
+                    zip_entry_name=name,
+                    locator=locator,
+                )
                 continue
 
             meta = _metadata_for_zip_entry(
@@ -683,8 +729,14 @@ def import_consolidated_zip(
                 )
                 continue
             except Exception as exc:
-                print(f"  ERROR reading {name}: {exc}", file=sys.stderr)
-                report.total_errors += 1
+                _record_import_error(
+                    report,
+                    rule_id="finlex_import_corrigendum_read_failed",
+                    reason=f"{type(exc).__name__}: {str(exc)[:360]}",
+                    source_label=zip_label,
+                    zip_entry_name=name,
+                    locator=locator,
+                )
                 continue
 
             meta = _metadata_for_zip_entry(
@@ -791,6 +843,7 @@ def main(args: object) -> None:
             overall.bytes_raw += report.bytes_raw
             overall.bytes_stored += report.bytes_stored
             overall.skipped_entries.extend(report.skipped_entries)
+            overall.errors.extend(report.errors)
             print(
                 f"  statute: scanned={report.total_scanned:,}  "
                 f"imported={report.total_imported:,}  "
@@ -822,6 +875,7 @@ def main(args: object) -> None:
             overall.bytes_raw += report.bytes_raw
             overall.bytes_stored += report.bytes_stored
             overall.skipped_entries.extend(report.skipped_entries)
+            overall.errors.extend(report.errors)
             print(
                 f"  consolidated: scanned={report.total_scanned:,}  "
                 f"imported={report.total_imported:,}  "

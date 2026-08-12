@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossierResult,
     )
+    from lawvm.finland.fi_s2_member_account import FiS2MemberSlotScopeAccount
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.pilot_authorization_assessment import (
         FiPilotAuthorizationAssessmentResult,
@@ -193,6 +194,9 @@ class ProcessAmendmentSinks:
     ordinary_candidate_dossiers_out: Optional[
         List["FiOrdinaryCandidateDossierResult"]
     ] = None
+    # Evidence-only fixed 2022/526 member/slot/scope account.  Replay never
+    # consumes it and it carries no candidate, subject, or mutation authority.
+    fi_s2_member_accounts_out: Optional[List["FiS2MemberSlotScopeAccount"]] = None
     # Evidence-only source-root projection from the real staged acquisition.
     # This is not consumed by replay or promotion admission.
     source_witness_projections_out: Optional[

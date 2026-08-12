@@ -1322,11 +1322,19 @@ def _parallel_export_outcomes(
             ),
         )
 
+    def _record_scheduler_failure(job: ViewerExportJob, exc: Exception) -> None:
+        """Retain a scheduler/worker failure as the job's typed outcome."""
+        outcomes.append(failed(job, exc))
+
+    def _record_scheduler_error(exc: Exception) -> Exception:
+        """Return the scheduler teardown failure for unscheduled-job ownership."""
+        return exc
+
     def submit(pool: ProcessPoolExecutor, job: ViewerExportJob) -> None:
         try:
             pending[pool.submit(_export_job_worker, job)] = job
         except Exception as exc:  # noqa: BLE001 - preserve submission failures
-            outcomes.append(failed(job, exc))
+            _record_scheduler_failure(job, exc)
 
     try:
         with ProcessPoolExecutor(
@@ -1346,12 +1354,12 @@ def _parallel_export_outcomes(
                     try:
                         outcomes.append(future.result())
                     except Exception as exc:  # noqa: BLE001 - preserve worker failure
-                        outcomes.append(failed(job, exc))
+                        _record_scheduler_failure(job, exc)
                     next_job = next(job_iter, None)
                     if next_job is not None:
                         submit(pool, next_job)
     except Exception as exc:  # noqa: BLE001 - keep every unscheduled job visible
-        scheduler_error = exc
+        scheduler_error = _record_scheduler_error(exc)
     if scheduler_error is None:
         scheduler_error = RuntimeError(
             "viewer export scheduler stopped before dispatching all jobs"

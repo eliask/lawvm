@@ -1194,13 +1194,7 @@ def _classify_statute(
             sid,
             selector=_LATEST_CONSOLIDATED_SELECTOR,
         )
-        meta_cutoff_date = None
-        meta_oracle_version_amendment_id = None
-        try:
-            meta_cutoff_date, meta_oracle_version_amendment_id = get_consolidated_meta(sid)
-        except Exception:
-            meta_cutoff_date = None
-            meta_oracle_version_amendment_id = None
+        meta_cutoff_date, meta_oracle_version_amendment_id = get_consolidated_meta(sid)
         if oracle_root is None:
             oracle_root = get_ground_truth_tree(sid)
             if oracle_root is None:
@@ -1265,8 +1259,12 @@ def _classify_statute(
             }
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
-        except Exception:
-            pass
+        # lawvm-failloud: fi_oracle_check_html_audit_failure is preserved in html_error.
+        except Exception as exc:
+            html_topology["html_error"] = (
+                f"fi_oracle_check_html_audit_failure:{type(exc).__name__}: "
+                f"{str(exc)[:360]}"
+            )
         contingent_effective_sources = sorted(
             {
                 str(finding.source_statute)
@@ -1505,14 +1503,9 @@ def _classify_statute(
         # (LawVM > Finlex), not replay bugs.  Detection: blame_source is in the
         # corrigendum patch table (any correction type).
         if mode == "legal_pit":
-            try:
-                from lawvm.finland.corrigendum import get_patch_table as _gpt
-                _pt = _gpt()
-                _patched_mids = set(_pt._patches.keys())  # YEAR/NUM keys
-            except (NameError, TypeError, AttributeError):
-                raise  # programming bugs — fail loud
-            except Exception:
-                _patched_mids = set()
+            from lawvm.finland.corrigendum import get_patch_table as _gpt
+            _pt = _gpt()
+            _patched_mids = set(_pt._patches.keys())  # YEAR/NUM keys
             for sec in section_results:
                 blame = sec.get("blame_source", "")
                 if blame and blame in _patched_mids and sec["diagnosis"] in (
@@ -1910,8 +1903,15 @@ def _classify_statute(
             oracle_version_amendment_id=oracle_version_amendment_id or "",
             oracle_sections=oracle_secs,
         )
+    # lawvm-failloud: fi_oracle_check_classify_failure is preserved in ClassifyResult.error.
     except Exception as e:
-        return ClassifyResult(sid=sid, error=str(e)[:100])
+        return ClassifyResult(
+            sid=sid,
+            error=(
+                f"fi_oracle_check_classify_failure:{type(e).__name__}: "
+                f"{str(e)[:360]}"
+            ),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -2249,9 +2249,16 @@ def _run_corpus(sids: list[str], mode: Literal["official_consolidation", "legal_
             for fut in concurrent.futures.as_completed(futs):
                 try:
                     result = fut.result()
+                # lawvm-failloud: fi_oracle_check_worker_failure is preserved in ClassifyResult.error.
                 except Exception as e:
                     sid = futs[fut]
-                    result = ClassifyResult(sid=sid, error=str(e)[:100])
+                    result = ClassifyResult(
+                        sid=sid,
+                        error=(
+                            f"fi_oracle_check_worker_failure:{type(e).__name__}: "
+                            f"{str(e)[:360]}"
+                        ),
+                    )
                 if result:
                     results.append(result)
                 done += 1

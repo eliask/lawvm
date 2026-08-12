@@ -164,11 +164,54 @@ in parallel, but shared semantic owners retain one serialized writer.
   candidate/apply prerequisites, retaining the `2022/526` subset stop, and
   providing exact Luna/Sol dispatch, test, commit, and deletion gates.
 
+- [SIX_ALGEBRA_REMAINING_IMPLEMENTATION_PLAN_2026-08-12.md](SIX_ALGEBRA_REMAINING_IMPLEMENTATION_PLAN_2026-08-12.md) —
+  adjudicated execution overlay after the bounded FI operation vertical, FS0,
+  CNF0, public-claim foundations, and STORE0; records the exact bounded
+  qualification, separates the legacy A3 and dossier propositions, and gives
+  dependency-ordered owner, falsifier, stop/bank, agent, test, commit, and
+  active-branch integration gates for every remaining or blocked lane.
+
+- [FI_A3_LEGACY_CONSUMER_IDENTITY_INVENTORY_2026-08-12.md](FI_A3_LEGACY_CONSUMER_IDENTITY_INVENTORY_2026-08-12.md) —
+  R1 pinned inventory and freeze artifact for legacy FI source-group consumers,
+  IDs, snapshots, migration/deletion triggers, and the explicit
+  no-production-relation-consumer result.
+
+- [FI_S2_MEMBER_SLOT_SCOPE_OWNER_AUDIT_2026-08-12.md](FI_S2_MEMBER_SLOT_SCOPE_OWNER_AUDIT_2026-08-12.md) —
+  archive-backed, observation-only 2022/526→2021/978 source/canonical member,
+  sparse-slot, scope, and total-accounting packet; no candidate, apply, or
+  replay authority.
+
+- [FI_R4A_SELECTION_OWNER_FIT_AUDIT_2026-08-12.md](FI_R4A_SELECTION_OWNER_FIT_AUDIT_2026-08-12.md) —
+  real four-cell finite-selection census for 2023/127 sections 3/4 around
+  2026-01-26; typed temporal boundary observed, population/version owner
+  missing, and no selection authority minted.
+
+- [FI_R5A_CNF_OWNER_FIT_AUDIT_2026-08-12.md](FI_R5A_CNF_OWNER_FIT_AUDIT_2026-08-12.md) —
+  CNF owner-fit matrix for the bounded structure/text profile; existing core
+  carriers fit, while selected-state/address/identity/occupancy ownership
+  remains upstream and no FI-local CNF carrier is justified.
+
+- [FI_A5_A6_BOUNDED_PROFILE_SUPPORT_MANIFEST_2026-08-12.md](FI_A5_A6_BOUNDED_PROFILE_SUPPORT_MANIFEST_2026-08-12.md) —
+  R0 roots, anchors, bounded test matrix, and explicit archive-recheck
+  availability/qualification limits for the evidence-only FI 2026/87 pair.
+
 - [STORE0_SEMANTIC_STREAM_BOUNDARY_ADR_2026-08-12.md](STORE0_SEMANTIC_STREAM_BOUNDARY_ADR_2026-08-12.md) —
   documentation-only storage boundary proposal; inventories immutable stage,
   source, claim, provenance, API/SQLite, and performance stores and defines
   the reviewed CAS/crash/reopen/idempotency requirements without adding a
   semantic store or authority.
+- [FI_R6B_ARCHIVE_HISTORY_CENSUS_2026-08-12.md](FI_R6B_ARCHIVE_HISTORY_CENSUS_2026-08-12.md) —
+  archive-backed FI source-history census; records the available source spans
+  and explicitly leaves keeper/current head and revision history uncomputed.
+- [HISTORICAL_CHECKED_TRANSITION_E1_DECISION_2026-08-12.md](HISTORICAL_CHECKED_TRANSITION_E1_DECISION_2026-08-12.md) —
+  public-claim transition decision; banks the no-named-consumer result without
+  introducing a public atom or transition authority.
+- [STORE_R8A_TWO_CONSUMER_REQUIREMENTS_2026-08-12.md](STORE_R8A_TWO_CONSUMER_REQUIREMENTS_2026-08-12.md) —
+  two-real-consumer storage requirement packet for manual claims and NZ source
+  history; codecs/backend remain conditional on reviewed compatibility.
+- [UK_R9A_PRODUCTION_OPERATION_WITNESS_CENSUS_2026-08-12.md](UK_R9A_PRODUCTION_OPERATION_WITNESS_CENSUS_2026-08-12.md) —
+  archive-backed UK landed/no-write witness census; source/effect-to-actual
+  operation ownership remains blocked and no R9b adapter is authorized.
 
 - [CANONICAL_OPERATION_CALCULUS_INTEGRATION_PLAN.md](CANONICAL_OPERATION_CALCULUS_INTEGRATION_PLAN.md) —
   proposed, non-normative convergence plan for closed operations, intrinsic

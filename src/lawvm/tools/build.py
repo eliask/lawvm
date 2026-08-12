@@ -53,6 +53,32 @@ _SCHEMA_VERSION = "11.0"
 _BATCH_SIZE = 500   # statutes per asyncio.gather() call (replay/timelines path only)
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class BuildWorkerFailure:
+    """A bounded extraction failure retained in the build artifact."""
+
+    stage: str
+    statute_id: str
+    detail: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "stage", self.stage[:100])
+        object.__setattr__(self, "statute_id", self.statute_id[:160])
+        object.__setattr__(self, "detail", self.detail[:400])
+
+    def as_record(self) -> dict[str, str]:
+        return {
+            "rule_id": f"fi_build_{self.stage}_failed",
+            "phase": "build",
+            "family": "source_pathology",
+            "statute_id": self.statute_id,
+            "stage": self.stage,
+            "error": self.detail,
+            "blocking": "false",
+            "strict_disposition": "record",
+        }
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -62,8 +88,8 @@ def _git_commit() -> str:
         return subprocess.check_output(
             ["git", "rev-parse", "--short", "HEAD"], stderr=subprocess.DEVNULL
         ).decode().strip()
-    except Exception:
-        return ""
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return "unknown"
 
 
 def _sha256_file(path: str) -> str:
@@ -160,6 +186,7 @@ def _worker_fn(sid: str) -> Optional[dict[str, Any]]:
     # delegations + citations from consolidated ZIP
     delegations: list[dict[str, Any]] = []
     citations: list[dict[str, Any]] = []
+    worker_failures: list[BuildWorkerFailure] = []
     con_xml = _w_corpus.read_oracle(sid)
     if con_xml:
         try:
@@ -176,8 +203,14 @@ def _worker_fn(sid: str) -> Optional[dict[str, Any]]:
             ]
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
-        except Exception:
-            pass
+        except Exception as exc:
+            worker_failures.append(
+                BuildWorkerFailure(
+                    stage="delegation_extract",
+                    statute_id=sid,
+                    detail=f"{type(exc).__name__}: {exc}",
+                )
+            )
         try:
             # The preamble "N §:n nojalla" authority-basis merge (ISSUED_UNDER
             # section + drafting kind) is applied centrally inside
@@ -191,8 +224,14 @@ def _worker_fn(sid: str) -> Optional[dict[str, Any]]:
             citations += [dataclasses.asdict(e) for e in extract_eu_refs(base_xml, sid)]
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
-        except Exception:
-            pass
+        except Exception as exc:
+            worker_failures.append(
+                BuildWorkerFailure(
+                    stage="citation_extract",
+                    statute_id=sid,
+                    detail=f"{type(exc).__name__}: {exc}",
+                )
+            )
 
     # Stamp each citation edge with target's current consolidated XML hash (D2).
     # Compute once per unique target to avoid redundant reads.
@@ -207,8 +246,14 @@ def _worker_fn(sid: str) -> Optional[dict[str, Any]]:
                     target_hashes[tgt] = hashlib.sha256(tgt_xml).hexdigest()[:16]
             except (NameError, TypeError, AttributeError):
                 raise  # programming bugs — fail loud
-            except Exception:
-                pass
+            except Exception as exc:
+                worker_failures.append(
+                    BuildWorkerFailure(
+                        stage="target_hash_read",
+                        statute_id=tgt,
+                        detail=f"{type(exc).__name__}: {exc}",
+                    )
+                )
         for e in citations:
             tgt = e.get('target_statute_id', '')
             if tgt in target_hashes:
@@ -223,6 +268,7 @@ def _worker_fn(sid: str) -> Optional[dict[str, Any]]:
         "citations": citations,
         "delegations": delegations,
         "amendment_chain": amendment_chain,
+        "worker_failures": tuple(worker_failures),
     }
 
 
@@ -368,6 +414,7 @@ def _write_fi_artifact(
     n_delegs: int,
     with_timelines: bool,
     skipped_statutes: Optional[List[dict[str, str]]] = None,
+    worker_failures: Optional[List[dict[str, str]]] = None,
 ) -> None:
     from lawvm.finland.amendment_index import get_amendment_children
 
@@ -398,6 +445,7 @@ def _write_fi_artifact(
         "n_delegation_edges": n_delegs,
         "n_amendment_links": n_amendment_links,
         "skipped_statutes": skipped_statutes or [],
+        "worker_failures": worker_failures or [],
     }
     with open(output_dir / "stats.json", "w", encoding="utf-8") as f:
         json.dump(stats, f, ensure_ascii=False, indent=2)
@@ -613,6 +661,7 @@ def main(args: "argparse.Namespace") -> None:
     n_ok = n_skip = n_cites = n_eu_cites = n_delegs = 0
     statutes_meta: dict[str, dict[str, str]] = {}
     skipped_statutes: list[dict[str, str]] = []
+    worker_failures: list[dict[str, str]] = []
 
     with (
         open(output_dir / "citations.jsonl", "w", encoding="utf-8") as cite_f,
@@ -637,6 +686,15 @@ def main(args: "argparse.Namespace") -> None:
                 continue
             n_ok += 1
             sid = result["statute_id"]
+            for failure in result.get("worker_failures", ()):
+                if not isinstance(failure, BuildWorkerFailure):
+                    raise TypeError("build worker returned an untyped failure record")
+                worker_failures.append(failure.as_record())
+                print(
+                    f"  [worker failure] {failure.stage} {failure.statute_id}: "
+                    f"{failure.detail}",
+                    file=sys.stderr,
+                )
             statutes_meta[sid] = {
                 "title": result["title"],
                 "statute_type": result["statute_type"],
@@ -658,4 +716,5 @@ def main(args: "argparse.Namespace") -> None:
         output_dir, statutes_meta, n_ok, n_skip, n_cites, n_eu_cites, n_delegs,
         with_timelines=False,
         skipped_statutes=skipped_statutes,
+        worker_failures=worker_failures,
     )

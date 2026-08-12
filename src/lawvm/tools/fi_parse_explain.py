@@ -24,9 +24,33 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from dataclasses import dataclass
 from typing import Any
 
 _WS_RE = re.compile(r"\s+")
+
+
+@dataclass(frozen=True, slots=True)
+class ParseExplainFailure:
+    """Typed source/parser failure retained by the one-clause diagnostic."""
+
+    rule_id: str
+    detail: str
+
+
+class ParseExplainSourceError(RuntimeError):
+    """Source extraction boundary carrying a typed failure witness."""
+
+    def __init__(self, failure: ParseExplainFailure) -> None:
+        self.failure = failure
+        super().__init__(f"{failure.rule_id}: {failure.detail}")
+
+
+def _record_parse_explain_failure(
+    diff: dict[str, Any], key: str, exc: Exception
+) -> None:
+    """Retain a bounded old/new parser failure in the comparison projection."""
+    diff[key] = f"{type(exc).__name__}: {exc}"[:400]
 
 
 def _normalize_ws(text: str) -> str:
@@ -51,8 +75,13 @@ def _load_johtolause(sid: str) -> str | None:
         return None
     try:
         return get_johtolause(xb) or ""
-    except Exception:
-        return ""
+    except Exception as exc:
+        raise ParseExplainSourceError(
+            ParseExplainFailure(
+                rule_id="fi_parse_explain_johtolause_extract_failed",
+                detail=f"{type(exc).__name__}: {exc}"[:400],
+            )
+        ) from exc
 
 
 def _ops_payload(parsed_ops: list[Any]) -> list[dict[str, Any]]:
@@ -90,7 +119,15 @@ def _collect(sid: str, *, want_ops: bool) -> dict[str, Any]:
     )
     from lawvm.finland.johtolause.totality import predicate
 
-    raw = _load_johtolause(sid)
+    try:
+        raw = _load_johtolause(sid)
+    except ParseExplainSourceError as exc:
+        return {
+            "statute_id": sid,
+            "error": str(exc),
+            "error_rule_id": exc.failure.rule_id,
+            "error_detail": exc.failure.detail,
+        }
     if raw is None:
         return {"statute_id": sid, "error": "no source for statute id"}
     johto = _normalize_ws(raw)
@@ -116,14 +153,14 @@ def _collect(sid: str, *, want_ops: bool) -> dict[str, Any]:
     try:
         old_model = parse_text_with(johto, surface_parse.parse)
     except Exception as exc:  # noqa: BLE001
-        diff = {"old_parse_error": f"{type(exc).__name__}: {exc}"}
+        _record_parse_explain_failure(diff, "old_parse_error", exc)
     else:
         try:
             new_model = parse_text_with(johto, new_parser.parse)
         except new_parser.OutOfScope as exc:
             diff = {"new_declined": str(exc)}
         except Exception as exc:  # noqa: BLE001
-            diff = {"new_parse_error": f"{type(exc).__name__}: {exc}"}
+            _record_parse_explain_failure(diff, "new_parse_error", exc)
         else:
             report = compare_surface_models(old_model, new_model)
             diff = {"equal": report.equal, "deltas": list(report.deltas)}

@@ -39,6 +39,39 @@ PROJECTION_WORKER_FAILED_RULE_ID = "tool_export_projection_worker_failed"
 PROJECTION_FINDING_EMISSION_FAILED_RULE_ID = (
     "tool_export_projection_finding_emission_failed"
 )
+ORACLE_TEXT_READ_FAILED_RULE_ID = "tool_export_projection_oracle_text_read_failed"
+ORACLE_VERSION_READ_FAILED_RULE_ID = "tool_export_projection_oracle_version_read_failed"
+
+
+def _oracle_lookup_failed_finding(
+    statute_id: str,
+    rule_id: str,
+    exc: Exception,
+) -> Dict[str, Any]:
+    """Retain an oracle lookup failure instead of treating it as empty text."""
+    return {
+        "statute_id": statute_id,
+        "claim_kind": rule_id,
+        "claim_rule": "EXPORT.ORACLE_LOOKUP_FAILED",
+        "section_key": "",
+        "severity": "warning",
+        "detail": str(exc)[:400],
+        "rule_id": rule_id,
+        "phase": "oracle_projection",
+        "blocking": False,
+        "strict_disposition": "record",
+        "quirks_disposition": QuirksDisposition.RECORD,
+        "error_type": type(exc).__name__,
+    }
+
+
+def _report_projection_prewarm_failure(exc: Exception) -> None:
+    """Report an optional cache-prewarm failure; projection remains authoritative."""
+    print(
+        "  projection cache prewarm skipped: "
+        f"{type(exc).__name__}: {str(exc)[:400]}",
+        file=sys.stderr,
+    )
 
 
 def _projection_failure_result(
@@ -257,7 +290,12 @@ def _project_one_statute(
     # --- Score: text similarity ---
     try:
         truth = get_ground_truth(statute_id)
-    except Exception:
+    except Exception as exc:
+        result["findings"].append(
+            _oracle_lookup_failed_finding(
+                statute_id, ORACLE_TEXT_READ_FAILED_RULE_ID, exc
+            )
+        )
         truth = ""
 
     replay_text = master.serialize_text() if master else ""
@@ -275,8 +313,12 @@ def _project_one_statute(
     oracle_version = ""
     try:
         oracle_version = _oracle_version_label(statute_id) or ""
-    except Exception:
-        pass
+    except Exception as exc:
+        result["findings"].append(
+            _oracle_lookup_failed_finding(
+                statute_id, ORACLE_VERSION_READ_FAILED_RULE_ID, exc
+            )
+        )
 
     # --- Section diffs ---
     diff_kind_counter: Counter[str] = Counter()
@@ -752,8 +794,8 @@ def export_projections(
         # Pre-warm corpus cache in main process for COW sharing
         try:
             _get_corpus_store()
-        except Exception:
-            pass
+        except Exception as exc:
+            _report_projection_prewarm_failure(exc)
 
         work = [(count, sid, mode) for count, sid in corpus]
 

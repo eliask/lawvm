@@ -50,6 +50,11 @@ class SvDifferenceCause(StrEnum):
     SV_OPERATION_SILENTLY_MISSING = "SV_OPERATION_SILENTLY_MISSING"
     SV_OPERATION_UNSUPPORTED = "SV_OPERATION_UNSUPPORTED"
     SV_TARGET_BINDING_GAP = "SV_TARGET_BINDING_GAP"
+    # A compile-timelines export was withheld because the FI operation did not
+    # prove its exact target/payload/source.  This is a Finland-side proof
+    # frontier, not evidence that the Swedish target resolver chose the wrong
+    # address.
+    FI_TIMELINE_EXPORT_AUTHORITY_GAP = "FI_TIMELINE_EXPORT_AUTHORITY_GAP"
     SV_PAYLOAD_BINDING_GAP = "SV_PAYLOAD_BINDING_GAP"
     SV_PAYLOAD_SHAPE_DIVERGENCE = "SV_PAYLOAD_SHAPE_DIVERGENCE"
     SV_TEMPORAL_PAIRING_GAP = "SV_TEMPORAL_PAIRING_GAP"
@@ -470,11 +475,20 @@ def _cause_from_source_pathology(
     upper_codes = tuple(code.upper() for code in codes)
     if any("ABRIDGED_BASE" in code or "SOURCE_INCOMPLETE" in code for code in upper_codes):
         return SvDifferenceCause.SV_SOURCE_INCOMPLETE
+    # A raw pair-shape witness may be accompanied by a typed source-model
+    # reconciliation.  The latter proves that the ordinary FI structural
+    # normalizer consumed the shape difference; it must not be charged as a
+    # Swedish expression contradiction.  Continue through the remaining
+    # event-family checks so an independently witnessed structural residual can
+    # still receive its own cause.
+    reconciled_pair_shape = any(
+        "EXPRESSION_PAIR_STRUCTURE_RECONCILED" in code for code in upper_codes
+    )
     if any(
         "EXPRESSION_PAIR_STRUCTURE_DIVERGENCE" in code
         or "EXPRESSION_BASE_STRUCTURE_DIVERGENCE" in code
         for code in upper_codes
-    ):
+    ) and not reconciled_pair_shape:
         return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
     has_shape = any(
         code.startswith("BASE_")
@@ -523,13 +537,13 @@ def _cause_from_source_pathology(
         return None
     if has_shape:
         return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+    if any(
+        "TIMELINE_EXPORT_AUTHORITY_UNRESOLVED" in code for code in upper_codes
+    ):
+        return SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
     if any("UNRESOLVED_DESCENDANT_SCOPE_CUE" in code for code in upper_codes):
         return SvDifferenceCause.SV_TARGET_BINDING_GAP
-    if any(
-        "TIMELINE_EXPORT_AUTHORITY_UNRESOLVED" in code
-        or "SUBSECTION_TARGET_REBOUND" in code
-        for code in upper_codes
-    ):
+    if any("SUBSECTION_TARGET_REBOUND" in code for code in upper_codes):
         return SvDifferenceCause.SV_TARGET_BINDING_GAP
     if any("UNCOVERED_BODY" in code for code in upper_codes):
         if any(

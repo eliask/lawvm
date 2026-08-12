@@ -48,6 +48,34 @@ class HeBranchResult:
     package: ProposalPackage
     materialized: Tuple[dict, ...]  # one per resolved provision: statute/section/diff/findings
     findings: Tuple[str, ...]
+    failures: Tuple["HeBranchFailure", ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class HeBranchFailure:
+    """Bounded witness for one HE branch acquisition/materialization failure."""
+
+    stage: str
+    detail: str
+    statute_id: str = ""
+    provision_ref: str = ""
+    rule_id: str = "lawvm_fi_he_branch_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "provision_ref", self.provision_ref[:200])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "stage": self.stage,
+            "detail": self.detail,
+            "statute_id": self.statute_id,
+            "provision_ref": self.provision_ref,
+        }
 
 
 def _section_label(provision_ref: str) -> str:
@@ -57,7 +85,12 @@ def _section_label(provision_ref: str) -> str:
 
 
 def load_he_manifestation(
-    year: int, number: int, *, lang: str = "fin", farchive_path: str = _DEFAULT_FARCHIVE
+    year: int,
+    number: int,
+    *,
+    lang: str = "fin",
+    farchive_path: str = _DEFAULT_FARCHIVE,
+    failure_sink: Optional[List[HeBranchFailure]] = None,
 ) -> Optional[SourceManifestation]:
     """Load an HE ``main.pdf`` from the gov-proposal farchive, or ``None`` if absent."""
     locator = he_locator(year, number, lang, "main.pdf")
@@ -65,7 +98,15 @@ def load_he_manifestation(
         return load_manifestation_from_farchive(
             locator, farchive_path=farchive_path, source_role="government_proposal_draft"
         )
-    except Exception:
+    except Exception as exc:
+        if failure_sink is not None:
+            failure_sink.append(
+                HeBranchFailure(
+                    stage="load_manifestation",
+                    detail=f"{type(exc).__name__}: {exc}",
+                    rule_id="lawvm_fi_he_branch_manifestation_load_failed",
+                )
+            )
         return None
 
 
@@ -81,8 +122,15 @@ def run_he_branch(
     """Lower one farchive HE PDF to conditional branches (+ optional materialization)."""
     proposal_id = f"fi:he:{year}/{number}"
     findings: List[str] = []
+    failures: List[HeBranchFailure] = []
 
-    manifestation = load_he_manifestation(year, number, lang=lang, farchive_path=farchive_path)
+    manifestation = load_he_manifestation(
+        year,
+        number,
+        lang=lang,
+        farchive_path=farchive_path,
+        failure_sink=failures,
+    )
     if manifestation is None:
         findings.append(
             f"HE {year}/{number} main.pdf ({lang}) not in {farchive_path} — "
@@ -101,7 +149,7 @@ def run_he_branch(
             authority_status=ProposalAuthorityStatus.CONSULTATION_DRAFT,
             findings=(),  # run-level finding lives on the result, not the package
         )
-        return HeBranchResult(proposal_id, empty, (), tuple(findings))
+        return HeBranchResult(proposal_id, empty, (), tuple(findings), tuple(failures))
 
     adjudicator = None
     if adjudicate:
@@ -132,8 +180,21 @@ def run_he_branch(
                 try:
                     enacted = asyncio.run(load_enacted_provision(sid, sec))
                 except Exception as exc:  # replay error is a typed skip, not a crash
+                    failure = HeBranchFailure(
+                        stage="materialize_enacted_provision",
+                        detail=f"{type(exc).__name__}: {exc}",
+                        statute_id=sid,
+                        provision_ref=f"section:{sec}",
+                        rule_id="lawvm_fi_he_branch_materialize_failed",
+                    )
+                    failures.append(failure)
                     materialized.append(
-                        {"statute": sid, "section": sec, "materialize_status": f"replay_error:{type(exc).__name__}"}
+                        {
+                            "statute": sid,
+                            "section": sec,
+                            "materialize_status": f"replay_error:{type(exc).__name__}",
+                            "failure": failure.to_dict(),
+                        }
                     )
                     continue
                 if enacted is None:
@@ -156,7 +217,13 @@ def run_he_branch(
                     }
                 )
 
-    return HeBranchResult(proposal_id, package, tuple(materialized), tuple(findings))
+    return HeBranchResult(
+        proposal_id,
+        package,
+        tuple(materialized),
+        tuple(findings),
+        tuple(failures),
+    )
 
 
 def _render_text(result: HeBranchResult) -> str:
@@ -183,6 +250,8 @@ def _render_text(result: HeBranchResult) -> str:
             out.append(f"  MATERIALIZE {m['statute']} §{m['section']}: {m['materialize_status']} (typed skip)")
     for f in list(pkg.findings) + list(result.findings):
         out.append(f"  finding: {f}")
+    for failure in result.failures:
+        out.append(f"  failure: {failure.to_dict()}")
     return "\n".join(out)
 
 
@@ -223,6 +292,7 @@ def main(args: argparse.Namespace) -> None:
             ],
             "materialized": list(result.materialized),
             "findings": list(pkg.findings) + list(result.findings),
+            "failures": [failure.to_dict() for failure in result.failures],
         }
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:

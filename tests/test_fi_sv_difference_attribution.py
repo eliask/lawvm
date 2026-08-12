@@ -512,6 +512,49 @@ def test_unresolved_scope_pathology_classifies_target_gap() -> None:
     assert rows[0].cause is SvDifferenceCause.SV_TARGET_BINDING_GAP
 
 
+def test_timeline_export_authority_pathology_is_not_sv_target_gap() -> None:
+    """A FI export proof frontier must not masquerade as SV target failure."""
+
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2010/290",
+            address="chapter:9/section:85b",
+            source_pathology_codes=("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["chapter:9", "section:85b"],
+                "left_text": "replay",
+                "right_text": "oracle",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
+    assert rows[0].cause is not SvDifferenceCause.SV_TARGET_BINDING_GAP
+
+
+def test_subsection_rebound_pathology_remains_sv_target_gap() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2010/290",
+            address="chapter:9/section:85b",
+            source_pathology_codes=("SUBSECTION_TARGET_REBOUND",),
+        ),
+        events=(
+            {
+                "kind": "wording_text_changed",
+                "semantic_path": ["chapter:9", "section:85b"],
+                "left_text": "replay",
+                "right_text": "oracle",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_TARGET_BINDING_GAP
+
+
 def test_unrelated_source_pathology_is_not_inferred_without_a_join() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(

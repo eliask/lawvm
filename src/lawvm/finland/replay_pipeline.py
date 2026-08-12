@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossierResult,
     )
+    from lawvm.finland.fi_s2_member_account import FiS2MemberSlotScopeAccount
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalCommitResult,
         FiPilotMainFoldPublicationResult,
@@ -196,6 +197,7 @@ class ReplaySignalBuffers:
         "StageResult[tuple[FiSourceGroupBinding, ...]]"
     ]
     ordinary_candidate_dossiers: list["FiOrdinaryCandidateDossierResult"]
+    fi_s2_member_accounts: list["FiS2MemberSlotScopeAccount"]
     source_witness_projections: list["FiSourceWitnessProjection"]
     pilot_local_transition_commits: list["FiPilotLocalCommitResult"]
     pilot_main_fold_publications: list["FiPilotMainFoldPublicationResult"]
@@ -230,6 +232,7 @@ class ReplaySignalBuffers:
             canonical_op_stages=[],
             source_group_binding_results=[],
             ordinary_candidate_dossiers=[],
+            fi_s2_member_accounts=[],
             source_witness_projections=[],
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],
@@ -311,6 +314,7 @@ class ReplaySignalBuffers:
             canonical_op_stages=[],
             source_group_binding_results=[],
             ordinary_candidate_dossiers=[],
+            fi_s2_member_accounts=[],
             source_witness_projections=(
                 source_witness_projections_out
                 if source_witness_projections_out is not None
@@ -355,6 +359,9 @@ class ReplaySignalBuffers:
         ordinary_candidate_dossiers_out: Optional[
             List["FiOrdinaryCandidateDossierResult"]
         ] = None,
+        fi_s2_member_accounts_out: Optional[
+            List["FiS2MemberSlotScopeAccount"]
+        ] = None,
         promotion_apply_occurrences_out: Optional[
             List["FiPromotionApplyOccurrence"]
         ] = None,
@@ -388,6 +395,11 @@ class ReplaySignalBuffers:
                 ordinary_candidate_dossiers_out
                 if ordinary_candidate_dossiers_out is not None
                 else None
+            ),
+            fi_s2_member_accounts_out=(
+                fi_s2_member_accounts_out
+                if fi_s2_member_accounts_out is not None
+                else self.fi_s2_member_accounts
             ),
             source_witness_projections_out=self.source_witness_projections,
             pilot_local_transition_commits_out=(
@@ -1037,6 +1049,7 @@ def execute_replay_plan(
     pilot_evidence_inputs: Optional["FiPilotReplayEvidenceInputs"] = None,
     capture_source_group_bindings: bool = False,
     capture_ordinary_candidate_dossiers: bool = False,
+    capture_fi_s2_member_accounts: bool = False,
 ) -> ReplayState:
     """Execute the replay fold for a prepared plan."""
     state = plan.initial_state
@@ -1311,6 +1324,11 @@ def execute_replay_plan(
                 ordinary_candidate_dossiers_out=(
                     signals.ordinary_candidate_dossiers
                     if capture_ordinary_candidate_dossiers
+                    else None
+                ),
+                fi_s2_member_accounts_out=(
+                    signals.fi_s2_member_accounts
+                    if capture_fi_s2_member_accounts
                     else None
                 ),
                 promotion_apply_occurrences_out=(
