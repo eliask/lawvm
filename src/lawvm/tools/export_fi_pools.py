@@ -16,11 +16,37 @@ Called from export_parquet:
 """
 from __future__ import annotations
 
+import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from lawvm.finland.pool_mention_primitive import pool_mention_to_row
+
+
+@dataclass(frozen=True, slots=True)
+class FIPoolsExportFailure:
+    """Bounded witness for one pool projection boundary failure."""
+
+    statute_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_fi_pools_export_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> Dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "statute_id": self.statute_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
 
 
 def _load_corpus_store() -> Any:
@@ -29,11 +55,23 @@ def _load_corpus_store() -> Any:
     return get_corpus_store()
 
 
-def _get_statute_xml(statute_id: str, store: Any) -> Optional[bytes]:
+def _get_statute_xml(
+    statute_id: str,
+    store: Any,
+    diagnostics: Optional[List[Dict[str, Any]]] = None,
+) -> Optional[bytes]:
     """Get XML bytes for a statute from the corpus store."""
     try:
         return store.read_oracle(statute_id)
-    except Exception:
+    except Exception as exc:
+        failure = FIPoolsExportFailure(
+            statute_id=statute_id,
+            stage="read_oracle",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_fi_pools_oracle_read_failed",
+        )
+        if diagnostics is not None:
+            diagnostics.append(failure.to_dict())
         return None
 
 
@@ -47,9 +85,19 @@ def _project_pools_for_statute(
     """
     from lawvm.finland.pool_mention_extractor import extract_pool_mentions
 
-    xml_bytes = _get_statute_xml(statute_id, store)
+    diag_rows: List[Dict[str, Any]] = []
+    xml_bytes = _get_statute_xml(statute_id, store, diag_rows)
     if xml_bytes is None:
-        return [], []
+        if not diag_rows:
+            diag_rows.append(
+                FIPoolsExportFailure(
+                    statute_id=statute_id,
+                    stage="read_oracle",
+                    detail="corpus store returned no consolidated XML",
+                    rule_id="lawvm_fi_pools_oracle_unavailable",
+                ).to_dict()
+            )
+        return [], diag_rows
 
     result = extract_pool_mentions(xml_bytes, statute_id)
 
@@ -60,8 +108,6 @@ def _project_pools_for_statute(
         mention_rows.append(row)
 
     # Emit diagnostics for audit trail (AGENTS.md §1.8)
-    diag_rows: List[Dict[str, Any]] = []
-
     for rej in result.rejected:
         diag_rows.append({
             "statute_id": statute_id,
@@ -192,7 +238,13 @@ def export_fi_pools(
     try:
         store = _load_corpus_store()
     except Exception as exc:
-        print(f"  warning: could not load corpus store: {exc}", file=sys.stderr)
+        failure = FIPoolsExportFailure(
+            statute_id="",
+            stage="load_corpus_store",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_fi_pools_corpus_store_failed",
+        )
+        print(json.dumps(failure.to_dict(), ensure_ascii=False), file=sys.stderr)
         return 0
 
     if limit:
