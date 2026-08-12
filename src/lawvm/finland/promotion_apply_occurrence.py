@@ -11,7 +11,12 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, cast
+
+if TYPE_CHECKING:
+    from lawvm.finland.ordinary_apply_subject_crosswalk import (
+        FiOrdinaryApplySubjectCrosswalk,
+    )
 
 from lawvm.core.canonical_intent import ExecutionContract
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
@@ -865,6 +870,9 @@ class FiPromotionApplyOccurrence:
     exception_type: str = ""
     exception_diagnostic: str = ""
     projection_residuals: tuple[FiOccurrenceProjectionResidual, ...] = ()
+    ordinary_subject_crosswalk: (
+        "FiOrdinaryApplySubjectCrosswalk | None"
+    ) = None
 
     phase: ClassVar[str] = "post_apply_occurrence"
     authorizes_mutation: ClassVar[bool] = False
@@ -946,6 +954,26 @@ class FiPromotionApplyOccurrence:
             or not is_content_hash(self.resolver_binding_account_leaf_hash)
         ):
             raise ValueError("occurrence member and resolver identities must be content hashes")
+        crosswalk = self.ordinary_subject_crosswalk
+        if crosswalk is not None:
+            from lawvm.finland.ordinary_apply_subject_crosswalk import (
+                FiOrdinaryApplySubjectCrosswalk,
+            )
+
+            if type(crosswalk) is not FiOrdinaryApplySubjectCrosswalk:
+                raise TypeError(
+                    "ordinary_subject_crosswalk must be exactly "
+                    "FiOrdinaryApplySubjectCrosswalk or None"
+                )
+            if (
+                crosswalk.resolved_op != self.resolved_op
+                or crosswalk.apply_subject_root != self.execution_subject_root
+                or crosswalk.apply_subject_leaf_hash != self.subject_leaf_hash
+                or crosswalk.before_state != self.before_state
+            ):
+                raise ValueError(
+                    "ordinary subject crosswalk disagrees with occurrence apply facts"
+                )
         if len(self.exception_diagnostic) > 400:
             raise ValueError("exception_diagnostic must be at most 400 characters")
         if proposition is not None and (
@@ -1092,6 +1120,9 @@ class FiPromotionApplyTerminalResidual:
     original_terminal_phase: FiPromotionApplyExceptionPhase | None = None
     original_exception_type: str = ""
     original_exception_diagnostic: str = ""
+    ordinary_subject_crosswalk: (
+        "FiOrdinaryApplySubjectCrosswalk | None"
+    ) = None
 
     authorizes_mutation: ClassVar[bool] = False
     proves_occupancy_transition: ClassVar[bool] = False
@@ -1115,6 +1146,25 @@ class FiPromotionApplyTerminalResidual:
             self.subject_leaf_hash
         ):
             raise ValueError("terminal residual roots must be content hashes")
+        crosswalk = self.ordinary_subject_crosswalk
+        if crosswalk is not None:
+            from lawvm.finland.ordinary_apply_subject_crosswalk import (
+                FiOrdinaryApplySubjectCrosswalk,
+            )
+
+            if type(crosswalk) is not FiOrdinaryApplySubjectCrosswalk:
+                raise TypeError(
+                    "ordinary_subject_crosswalk must be exactly "
+                    "FiOrdinaryApplySubjectCrosswalk or None"
+                )
+            if (
+                crosswalk.apply_subject_root != self.execution_subject_root
+                or crosswalk.apply_subject_leaf_hash != self.subject_leaf_hash
+                or crosswalk.before_state != self.before_state
+            ):
+                raise ValueError(
+                    "ordinary subject crosswalk disagrees with terminal residual"
+                )
         if type(self.before_state) is not ImmutableIRStateSnapshot:
             raise TypeError("before_state must be exactly ImmutableIRStateSnapshot")
         if type(self.failure_phase) is not FiPromotionApplyExceptionPhase:

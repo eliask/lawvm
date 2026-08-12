@@ -5749,6 +5749,7 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
         StageResult[tuple[FiSourceGroupBinding, ...]]
     ] = []
     ordinary_candidate_dossiers: list[Any] = []
+    promotion_apply_occurrences: list[Any] = []
     real_aggregate = replay_entrypoint.aggregate_canonical_op_stage
 
     def recording_aggregate(
@@ -5771,6 +5772,7 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
         canonical_op_stages_out=canonical_op_stages,
         source_group_binding_results_out=source_group_binding_results,
         ordinary_candidate_dossiers_out=ordinary_candidate_dossiers,
+        promotion_apply_occurrences_out=promotion_apply_occurrences,
     )
     source_ops = tuple(
         op
@@ -5929,6 +5931,25 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     assert len(ordinary_candidate_dossiers) == 1
     dossier = ordinary_candidate_dossiers[0]
     assert dossier.valid
+    assert len(promotion_apply_occurrences) == 2
+    assert tuple(
+        occurrence.resolved_op.op_id
+        for occurrence in promotion_apply_occurrences
+    ) == ("op_0", "op_1")
+    assert all(
+        occurrence.ordinary_subject_crosswalk is not None
+        and occurrence.ordinary_subject_crosswalk.dossier.dossier_id
+        == dossier.dossier_id
+        and occurrence.ordinary_subject_crosswalk.dossier.outer_population_root
+        == dossier.outer_population_root
+        and occurrence.ordinary_subject_crosswalk.apply_subject_root
+        == occurrence.execution_subject_root
+        and occurrence.ordinary_subject_crosswalk.apply_subject_leaf_hash
+        == occurrence.subject_leaf_hash
+        and occurrence.ordinary_subject_crosswalk.before_state
+        == occurrence.before_state
+        for occurrence in promotion_apply_occurrences
+    )
     assert dossier.source_artifact_hash == source_group_binding_obj.source_artifact_hash
     assert dossier.group_context is not None
     assert dossier.group_context.execution_status == (

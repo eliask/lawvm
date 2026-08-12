@@ -135,6 +135,9 @@ from lawvm.finland.apply_policy import (
 from lawvm.finland.execution_subject_adapter import (
     extract_closed_executable_operation,
 )
+from lawvm.finland.ordinary_apply_subject_crosswalk import (
+    FiOrdinaryApplySubjectCrosswalk,
+)
 from lawvm.finland.promotion_apply_occurrence import (
     FiAppliedOperationValidationFrame,
     FiExpiredTemporarySectionInsertProof,
@@ -375,6 +378,7 @@ class ApplyResolvedOpRequest:
     ) = None
     temporal_events: tuple[TemporalEvent, ...] = ()
     temporal_target_statute: str = ""
+    ordinary_apply_subject_crosswalk: FiOrdinaryApplySubjectCrosswalk | None = None
 
 
 FI_APPLY_OP_WRITE_HELPER = "fi.apply.resolved_op_write"
@@ -447,6 +451,21 @@ class _PromotionPostWriteError(Exception):
 
 class FiPreApplyOccupancyExpectationMismatch(ValueError):
     """The actual immediate-before-write assessment differs from its preview."""
+
+
+def _section_attempt_since(
+    sinks: ApplyResolvedOpSinks,
+    cursor: int,
+) -> FiSectionResolverAttempt | None:
+    """Return the one live resolver attempt emitted by this apply pass."""
+
+    attempts = sinks.section_attempts_out[cursor:]
+    if len(attempts) > 1:
+        raise RuntimeError(
+            "FI_SECTION_RESOLVER_ATTEMPT_CARDINALITY: one resolved op emitted "
+            f"{len(attempts)} section resolver attempts"
+        )
+    return attempts[0] if attempts else None
 
 
 def _capture_promotion_operation_frame(
@@ -611,6 +630,7 @@ def apply_resolved_op_with_audit(
     failed_cursor = 0
     mutation_cursor = 0
     migration_cursor = 0
+    section_attempt_cursor = len(sinks.section_attempts_out)
     exact_assessment_types = {
         FiPreApplyOccupancyAssessed,
         FiPreApplyOccupancyNotApplicable,
@@ -711,6 +731,7 @@ def apply_resolved_op_with_audit(
             failed_cursor=failed_cursor,
             mutation_cursor=mutation_cursor,
             migration_cursor=migration_cursor,
+            section_attempt=_section_attempt_since(sinks, section_attempt_cursor),
             error=transport.original,
             exception_phase=FiPromotionApplyExceptionPhase.POST_WRITE_AUDIT,
         )
@@ -732,6 +753,7 @@ def apply_resolved_op_with_audit(
                 failed_cursor=failed_cursor,
                 mutation_cursor=mutation_cursor,
                 migration_cursor=migration_cursor,
+                section_attempt=_section_attempt_since(sinks, section_attempt_cursor),
                 error=error,
                 exception_phase=FiPromotionApplyExceptionPhase.PRE_RETURN,
             )
@@ -768,6 +790,7 @@ def apply_resolved_op_with_audit(
             failed_cursor=failed_cursor,
             mutation_cursor=mutation_cursor,
             migration_cursor=migration_cursor,
+            section_attempt=_section_attempt_since(sinks, section_attempt_cursor),
             error=None,
             exception_phase=None,
         )
@@ -790,6 +813,7 @@ def _append_promotion_apply_occurrence(
     failed_cursor: int,
     mutation_cursor: int,
     migration_cursor: int,
+    section_attempt: FiSectionResolverAttempt | None,
     error: Exception | None,
     exception_phase: FiPromotionApplyExceptionPhase | None,
 ) -> None:
@@ -814,6 +838,7 @@ def _append_promotion_apply_occurrence(
             failed_cursor=failed_cursor,
             mutation_cursor=mutation_cursor,
             migration_cursor=migration_cursor,
+            section_attempt=section_attempt,
             error=error,
             exception_phase=exception_phase,
         )
@@ -852,6 +877,9 @@ def _append_promotion_apply_occurrence(
                         if error is not None
                         else ""
                     ),
+                    ordinary_subject_crosswalk=(
+                        request.ordinary_apply_subject_crosswalk
+                    ),
                 )
             )
         if error is not None:
@@ -873,6 +901,7 @@ def _build_and_append_promotion_apply_occurrence(
     failed_cursor: int,
     mutation_cursor: int,
     migration_cursor: int,
+    section_attempt: FiSectionResolverAttempt | None,
     error: Exception | None,
     exception_phase: FiPromotionApplyExceptionPhase | None,
 ) -> None:
@@ -898,6 +927,23 @@ def _build_and_append_promotion_apply_occurrence(
         raise TypeError(
             "promotion occurrence requires its immediate-pre-apply operation frame"
         )
+    ordinary_crosswalk = request.ordinary_apply_subject_crosswalk
+    if ordinary_crosswalk is not None:
+        if type(ordinary_crosswalk) is not FiOrdinaryApplySubjectCrosswalk:
+            raise TypeError(
+                "ordinary apply subject crosswalk has the wrong exact type"
+            )
+        if (
+            section_attempt != ordinary_crosswalk.resolver_attempt
+            or before_snapshot != ordinary_crosswalk.before_state
+            or assessment.execution_subject_root
+            != ordinary_crosswalk.apply_subject_root
+            or assessment.subject_leaf_hash
+            != ordinary_crosswalk.apply_subject_leaf_hash
+        ):
+            raise ValueError(
+                "ordinary apply subject crosswalk disagrees with live apply facts"
+            )
     projection_residuals: list[FiOccurrenceProjectionResidual] = []
     failure_records_list: list[FiFailedApplyRecord] = []
     for index, failed in enumerate(failed_ops[failed_cursor:]):
@@ -1022,6 +1068,7 @@ def _build_and_append_promotion_apply_occurrence(
             exception_type=f"{type(error).__module__}.{type(error).__qualname__}",
             exception_diagnostic=diagnostic,
             projection_residuals=tuple(projection_residuals),
+            ordinary_subject_crosswalk=ordinary_crosswalk,
         )
     else:
         if exception_phase is not None:
@@ -1097,6 +1144,7 @@ def _build_and_append_promotion_apply_occurrence(
                     idempotent_no_write_observation
                 ),
                 projection_residuals=tuple(projection_residuals),
+                ordinary_subject_crosswalk=ordinary_crosswalk,
             )
         except Exception as capture_error:
             if after_snapshot is None:
@@ -1143,6 +1191,7 @@ def _build_and_append_promotion_apply_occurrence(
                 ),
                 exception_diagnostic=diagnostic,
                 projection_residuals=tuple(projection_residuals),
+                ordinary_subject_crosswalk=ordinary_crosswalk,
             )
             occurrences.append(occurrence)
             raise

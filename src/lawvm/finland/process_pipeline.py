@@ -118,6 +118,7 @@ from lawvm.finland.source_group_binding import (
     bind_fi_source_groups_to_canonical_stage,
 )
 from lawvm.finland.ordinary_candidate_population import (
+    FiOrdinaryCandidateDossier,
     FiOrdinaryCandidateDossierRejection,
     _build_fi_2026_87_ordinary_candidate_dossier_production,
 )
@@ -420,6 +421,7 @@ def process_muutoslaki_resolved(
     ordinary_candidate_dossiers_out = (
         process_call.ordinary_candidate_dossiers_out
     )
+    ordinary_candidate_dossier_for_apply: FiOrdinaryCandidateDossier | None = None
     source_witness_projections_out = (
         process_call.source_witness_projections_out
     )
@@ -1769,7 +1771,7 @@ def process_muutoslaki_resolved(
                         (*source_population.residuals, *profile_residuals)
                     ),
                 )
-            ordinary_candidate_dossiers_out.append(
+            ordinary_candidate_dossier = (
                 _build_fi_2026_87_ordinary_candidate_dossier_production(
                     canonical_parse_result,
                     tuple(canonical_stage_capture or ()),
@@ -1779,6 +1781,12 @@ def process_muutoslaki_resolved(
                     ),
                 )
             )
+            ordinary_candidate_dossiers_out.append(ordinary_candidate_dossier)
+            if (
+                type(ordinary_candidate_dossier) is FiOrdinaryCandidateDossier
+                and ordinary_candidate_dossier.valid
+            ):
+                ordinary_candidate_dossier_for_apply = ordinary_candidate_dossier
             ordinary_candidate_dossier_terminal_emitted = True
         if (
             canonical_stage_capture is not None
@@ -2013,6 +2021,7 @@ def process_muutoslaki_resolved(
                 pilot_local_namespace_owner=(
                     process_call.pilot_local_namespace_owner
                 ),
+                ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
             ),
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,

@@ -47,6 +47,9 @@ if TYPE_CHECKING:
         FiPilotLocalNamespaceHeadOwner,
         FiPilotMainFoldPublicationResult,
     )
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossier,
+    )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
     )
@@ -96,6 +99,9 @@ class ApplyOpsRequest:
     pilot_local_namespace_owner: Optional[
         "FiPilotLocalNamespaceHeadOwner"
     ] = None
+    # Private process-owned A3 evidence used only to reconstruct an apply-local
+    # A5 subject crosswalk. Callers cannot supply this carrier directly.
+    ordinary_candidate_dossier: Optional["FiOrdinaryCandidateDossier"] = None
 
 
 @dataclass(frozen=True, slots=True)
