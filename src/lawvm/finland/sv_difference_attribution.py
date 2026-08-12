@@ -21,6 +21,7 @@ from lawvm.core.semantic_event_account import (
     SemanticEventAccount,
     account_semantic_event,
 )
+from lawvm.substrate.canonical_json import JsonValue
 
 from lawvm.core.ctsf import (
     CTSFElisionWitness,
@@ -127,7 +128,7 @@ class SvOracleSuspectCandidate:
                 "source effect must be effective no later than the oracle cutoff"
             )
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "rule_id": self.rule_id,
             "effect_id": self.effect_id,
@@ -314,7 +315,7 @@ class SvDifferenceAttribution:
                 f"labels; got {self.address!r}, expected {canonical_address!r}"
             )
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "rule_id": self.witness_rule_id,
             "work_id": self.work_id,

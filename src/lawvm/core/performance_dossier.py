@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Iterable, Literal, Mapping
 
+from lawvm.substrate.canonical_json import JsonValue
+
 
 DOSSIER_SCHEMA = "lawvm.performance_dossier.v1"
 OrderSemantics = Literal["ordered", "multiset"]
@@ -55,7 +57,7 @@ def _canonical_json(value: object) -> bytes:
     ).encode("utf-8")
 
 
-def canonical_json_bytes(value: object) -> bytes:
+def canonical_json_bytes(value: JsonValue) -> bytes:
     """Encode a JSON-boundary projection canonically for one dossier part."""
 
     return _canonical_json(value)
