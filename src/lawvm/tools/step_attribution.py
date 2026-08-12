@@ -54,6 +54,30 @@ class SectionResult:
     has_recovery_finding: bool = False  # a replay recovery finding targeted this section
 
 
+@dataclass(frozen=True, slots=True)
+class StepAttributionFailure:
+    """Bounded witness for a step-attribution boundary failure."""
+
+    statute_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_step_attribution_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "statute_id": self.statute_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
+
+
 @dataclass
 class StepAttributionResult:
     """Full step-attribution record for one statute."""
@@ -74,7 +98,31 @@ class StepAttributionResult:
     attr_oracle_pct: float       # REPLAY_EXTRA (Finlex behind LawVM)
     attr_unknown_pct: float      # CONTENT_DRIFT with no clear cause
     error: str = ""
+    failure: StepAttributionFailure | None = None
     section_results: List[SectionResult] = field(default_factory=list)
+
+
+def _failure_result(failure: StepAttributionFailure) -> StepAttributionResult:
+    """Construct a zero-valued result while retaining the failure witness."""
+    return StepAttributionResult(
+        statute_id=failure.statute_id,
+        n_amendments=0,
+        n_compiled_ops=0,
+        n_canonical_ops=0,
+        n_failed_ops=0,
+        n_sections_match=0,
+        n_content_drift=0,
+        n_replay_extra=0,
+        n_replay_missing=0,
+        n_sections_total=0,
+        overall_score=0.0,
+        attr_extraction_pct=0.0,
+        attr_application_pct=0.0,
+        attr_oracle_pct=0.0,
+        attr_unknown_pct=0.0,
+        error=failure.detail[:120],
+        failure=failure,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -257,25 +305,16 @@ def _run_single(
                 error="no_oracle",
             )
 
+    # lawvm-failloud: retain the complete typed witness for a statute boundary
+    # failure; the compact ``error`` field remains the legacy display surface.
     except Exception as exc:
-        return StepAttributionResult(
+        failure = StepAttributionFailure(
             statute_id=statute_id,
-            n_amendments=0,
-            n_compiled_ops=0,
-            n_canonical_ops=0,
-            n_failed_ops=0,
-            n_sections_match=0,
-            n_content_drift=0,
-            n_replay_extra=0,
-            n_replay_missing=0,
-            n_sections_total=0,
-            overall_score=0.0,
-            attr_extraction_pct=0.0,
-            attr_application_pct=0.0,
-            attr_oracle_pct=0.0,
-            attr_unknown_pct=0.0,
-            error=str(exc)[:120],
+            stage="single_statute",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_step_attribution_single_failed",
         )
+        return _failure_result(failure)
 
     # Amendment count from lineage
     source_adjudication = _effective_source_adjudication(
@@ -542,18 +581,16 @@ def _run_corpus(
                 idx = future_to_idx[future]
                 try:
                     results[idx] = future.result()
+                # lawvm-failloud: preserve worker exceptions in the corpus result
+                # instead of reducing them to an untyped error string.
                 except Exception as exc:
-                    results[idx] = StepAttributionResult(
+                    failure = StepAttributionFailure(
                         statute_id=sids[idx],
-                        n_amendments=0, n_compiled_ops=0, n_canonical_ops=0,
-                        n_failed_ops=0,
-                        n_sections_match=0, n_content_drift=0,
-                        n_replay_extra=0, n_replay_missing=0,
-                        n_sections_total=0, overall_score=0.0,
-                        attr_extraction_pct=0.0, attr_application_pct=0.0,
-                        attr_oracle_pct=0.0, attr_unknown_pct=0.0,
-                        error=str(exc)[:120],
+                        stage="corpus_worker",
+                        detail=f"{type(exc).__name__}: {exc}",
+                        rule_id="lawvm_step_attribution_worker_failed",
                     )
+                    results[idx] = _failure_result(failure)
                 done += 1
                 if done % 50 == 0 or done == total:
                     print(f"  [{done}/{total}]", flush=True)
@@ -619,6 +656,12 @@ def _run_corpus(
         print(f"\n  Errors ({len(errors)}): "
               + ", ".join(r.statute_id for r in errors[:5])
               + ("..." if len(errors) > 5 else ""))
+        for result in errors[:5]:
+            if result.failure is not None:
+                print(
+                    f"    {result.failure.rule_id} "
+                    f"stage={result.failure.stage}: {result.failure.detail}"
+                )
 
     # Worst statutes by divergence count
     worst = sorted(ok, key=lambda r: (
@@ -662,7 +705,7 @@ def _save_corpus_csv(results: List[StepAttributionResult], path: Path) -> None:
             "overall_score",
             "attr_extraction_pct", "attr_application_pct",
             "attr_oracle_pct", "attr_unknown_pct",
-            "error",
+            "error", "failure_rule_id", "failure_stage", "failure_detail",
         ])
         for r in results:
             w.writerow([
@@ -674,6 +717,9 @@ def _save_corpus_csv(results: List[StepAttributionResult], path: Path) -> None:
                 f"{r.attr_extraction_pct:.1f}", f"{r.attr_application_pct:.1f}",
                 f"{r.attr_oracle_pct:.1f}", f"{r.attr_unknown_pct:.1f}",
                 r.error,
+                r.failure.rule_id if r.failure is not None else "",
+                r.failure.stage if r.failure is not None else "",
+                r.failure.detail if r.failure is not None else "",
             ])
 
 
