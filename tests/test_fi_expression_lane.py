@@ -1692,6 +1692,54 @@ def test_real_fi_sv_replay_materializes_expression_child_rows() -> None:
         store.close()
 
 
+def test_real_fi_sv_replay_preserves_source_owned_subsection_ordinals() -> None:
+    """Visible ordinals in an SV body are not native-FI cleanup residue.
+
+    The Swedish expression for 1997/671 §218a stores ``1.`` and ``2.`` in
+    otherwise positional subsection bodies.  The expression-payload witness
+    keeps those markers through replay, so the body text remains source-faithful
+    while the positional labels stay evidence rather than legal identity.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "1992/1256")
+            lane.source_pair(store, "1997/671")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 1992/1256 FI/SV expression pair")
+
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1992/1256",
+                mode="official_consolidation",
+                as_of="2018-06-27",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
+        )
+
+        section = result.materialized_state.find_section("218a", "13")
+        assert section is not None
+        text = irnode_to_text(section)
+        assert "1. En påhängsvagn skall kunna vända" in text
+        assert "2. På tillverkarens begäran kan kraven" in text
+    finally:
+        store.close()
+
+
 def test_real_fi_sv_complete_section_payload_replaces_old_expression_shape() -> None:
     """A complete SV section payload must not inherit the prior FI/SV shape.
 
