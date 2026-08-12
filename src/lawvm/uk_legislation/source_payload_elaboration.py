@@ -362,11 +362,34 @@ def _extract_crossheading_payload_from_extracted(
     if extracted_el is None or "cross-heading" not in affected_provisions.lower():
         return None
 
+    # The source waist normally hands us the BlockAmendment itself, but the
+    # archive extraction lane may select the enclosing amendment paragraph
+    # (P2/P3/P4).  In that shape the authoritative Pblock is still a nested
+    # source wrapper; do not treat the instruction paragraph as a payload and
+    # do not search arbitrary live text.  Admit only one titled Pblock so a
+    # multi-wrapper amendment remains a typed residual for the caller.
+    candidates: list[ET._Element] = []
     candidate = extracted_el
-    if _tag(candidate) in ("BlockAmendment", "InlineAmendment") and len(list(candidate)) == 1:
-        candidate = list(candidate)[0]
-    if _tag(candidate) != "Pblock":
+    if _tag(candidate) == "Pblock":
+        candidates.append(candidate)
+    elif _tag(candidate) in ("BlockAmendment", "InlineAmendment"):
+        direct_children = [child for child in candidate if _tag(child) == "Pblock"]
+        if direct_children:
+            candidates.extend(direct_children)
+        else:
+            candidates.extend(
+                child
+                for child in candidate.iter()
+                if child is not candidate and _tag(child) == "Pblock"
+            )
+    else:
+        candidates.extend(
+            child for child in candidate.iter() if _tag(child) == "Pblock"
+        )
+    if len(candidates) != 1:
         return None
+
+    candidate = candidates[0]
 
     title_el = candidate.find(f"./{{{_LEG_NS}}}Title")
     if title_el is None:

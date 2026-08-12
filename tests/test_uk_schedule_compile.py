@@ -34,6 +34,9 @@ from lawvm.uk_legislation.source_adjudication import (
     classify_uk_effect_source_pathology,
     classify_uk_manual_compile_frontier,
 )
+from lawvm.uk_legislation.heading_facets import (
+    UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
+)
 from lawvm.uk_legislation.nlp_parser import (
     UK_AFTER_ANCHOR_TO_END_UNQUOTED_SUBSTITUTION_RULE_ID,
     UK_AFTER_QUOTED_ANCHOR_EXCEPT_CHILD_INSERT_RULE_ID,
@@ -2880,6 +2883,83 @@ def test_compile_inserted_schedule_paragraph_p1group_title_becomes_crossheading_
         and record["blocking"] is False
         for record in lowering_records
     )
+
+
+def test_compile_nested_amendment_wrapper_preserves_crossheading_with_section_insert() -> None:
+    """A Pblock nested below an amendment paragraph still owns its outer heading.
+
+    The archive extraction waist may select the enclosing P2/P3/P4 rather than
+    the BlockAmendment node itself.  The typed source wrapper must therefore
+    survive that extra container and lower both facets of ``s. 252A and
+    cross-heading``: a source-owned crossheading placement carrier and the
+    inserted section payload.  Replay ordering is covered by the scheduler
+    regression below.
+    """
+    extracted_el = ET.fromstring(
+        f"""
+        <P2 xmlns="{_LEG_NS}">
+          <Pnumber>2</Pnumber>
+          <P2para>
+            <Text>In section 252A and the cross-heading before it insert—</Text>
+            <BlockAmendment>
+              <Pblock>
+                <Title>Special custodial sentence for terrorist offenders</Title>
+                <P1group>
+                  <Title>Required special sentence of detention for terrorist offenders of particular concern</Title>
+                  <P1>
+                    <Pnumber>252A</Pnumber>
+                    <P1para><Text>Body.</Text></P1para>
+                  </P1>
+                </P1group>
+              </Pblock>
+            </BlockAmendment>
+          </P2para>
+        </P2>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_nested_crossheading_and_section_insert",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2021-11-01",
+        affected_uri="/id/ukpga/2020/17/section/252a",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2020",
+        affected_number="17",
+        affected_provisions="s. 252A and cross-heading",
+        affecting_uri="/id/ukpga/2021/11",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2021",
+        affecting_number="11",
+        affecting_provisions="s. 22(2)",
+        affecting_title="Test amendment",
+        in_force_dates=[{"date": "2021-11-01", "prospective": "false"}],
+    )
+
+    observations: list[dict[str, Any]] = []
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=observations,
+    )
+
+    assert len(ops) == 2
+    crossheading_op, section_op = ops
+    assert crossheading_op.payload is not None
+    assert crossheading_op.payload.kind is IRNodeKind.CROSSHEADING
+    assert crossheading_op.payload.text == "Special custodial sentence for terrorist offenders"
+    assert crossheading_op.payload.attrs["source_rule_id"] == (
+        UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID
+    )
+    assert section_op.payload is not None
+    assert section_op.payload.kind is IRNodeKind.SECTION
+    assert section_op.payload.label == "252A"
+    assert crossheading_op.target == section_op.target == LegalAddress(
+        path=(("section", "252a"),)
+    )
+    assert not [row for row in observations if row.get("blocking")]
 
 
 def test_compile_crossheading_preserves_typed_target_root_and_duplicate_ordinal(
@@ -59797,6 +59877,74 @@ def test_order_schedule_materialization_ops_places_shape_creation_before_depende
 
     paragraph = executor.statute.body.children[0].children[0].children[1].children[0]
     assert paragraph.text == "tenant"
+
+
+def test_order_schedule_materialization_ops_places_structural_target_before_crossheading_wrapper() -> None:
+    """A nested ``Pblock`` crossheading cannot resolve before its new target exists."""
+    source = OperationSource(
+        statute_id="ukpga/2021/11",
+        title="Test amendment",
+        effective="2021-11-01",
+    )
+    target = LegalAddress(path=(("section", "252a"),))
+    crossheading = LegalOperation(
+        op_id="crossheading",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=IRNode(
+            kind=IRNodeKind.CROSSHEADING,
+            text="Special custodial sentence for terrorist offenders",
+            attrs={"source_rule_id": UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID},
+        ),
+        source=source,
+    )
+    section = LegalOperation(
+        op_id="section",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="252A", text="Body."),
+        source=source,
+    )
+
+    ordered = _order_schedule_materialization_ops([crossheading, section])
+
+    assert [op.op_id for op in ordered] == ["section", "crossheading"]
+
+
+def test_order_schedule_materialization_ops_does_not_authorize_unowned_crossheading_reorder() -> None:
+    """Only the typed source-owned carrier may add the target-creation edge."""
+    source = OperationSource(
+        statute_id="ukpga/2021/11",
+        title="Test amendment",
+        effective="2021-11-01",
+    )
+    target = LegalAddress(path=(("section", "252a"),))
+    crossheading = LegalOperation(
+        op_id="crossheading",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=IRNode(
+            kind=IRNodeKind.CROSSHEADING,
+            text="Unowned heading",
+            attrs={"source_rule_id": "test_unowned_crossheading"},
+        ),
+        source=source,
+    )
+    section = LegalOperation(
+        op_id="section",
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=target,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="252A", text="Body."),
+        source=source,
+    )
+
+    ordered = _order_schedule_materialization_ops([crossheading, section])
+
+    assert [op.op_id for op in ordered] == ["crossheading", "section"]
 
 
 def test_order_uk_effects_for_replay_uses_source_provision_order_within_same_act_date() -> None:

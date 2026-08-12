@@ -2526,3 +2526,32 @@ Evidence and gates:
   one test), preserving rootless legacy aliases and both inserted parts;
 - no raw-text fallback or oracle alignment is used; definition-entry recovery
   remains leaf-scoped and the structural substitution remains auditable.
+
+### v355 UK nested amendment wrappers preserve cross-heading facets (2026-08-12)
+
+The source extraction lane can hand a UK amendment paragraph (`P2`/`P3`/`P4`)
+to payload elaboration instead of its direct `BlockAmendment` child.  For an
+instruction such as `s. 252A and cross-heading`, the authoritative titled
+`Pblock` may therefore be nested below that paragraph.  The cross-heading
+extractor now admits exactly one nested `Pblock` (and remains conservative for
+multiple wrappers), preserving the outer cross-heading title as a typed
+`CROSSHEADING` placement payload while the inner section remains the ordinary
+structural insert.
+
+Because both lowered operations share the named section address, the UK
+materialization scheduler now carries the source-owned ordering dependency:
+the section `INSERT`/`REPLACE` must land before the structural cross-heading
+placement resolver runs.  The edge is gated by
+`uk_effect_crossheading_structural_insert_before_target`; an arbitrary or
+unowned cross-heading payload does not acquire replay-order authority.
+
+Evidence and gates:
+
+- synthetic nested-wrapper positive and unowned-order negative witnesses in
+  `tests/test_uk_schedule_compile.py`, including a no-blocking-residual replay;
+- production `ukpga/2020/17` compilation (`ukpga/2021/11`, sequence 1776) now
+  emits `SECTION` then `CROSSHEADING` for `section:252a`; replay against the
+  enacted base emits `uk_replay_crossheading_structural_insert_resolved` with
+  the explicit wrapper-parent recovery and no blocking adjudication;
+- the focused compile/order tests pass, and no target search or replay
+  authority is re-derived from the wrapper's raw prose.
