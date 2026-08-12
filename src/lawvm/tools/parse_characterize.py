@@ -41,6 +41,7 @@ import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, asdict
+from typing import Sequence
 
 _AMENDMENT_VERB_PREFIXES = ("muute", "kumot", "lisät", "siirre", "korva")
 
@@ -62,6 +63,38 @@ class CharRow:
     fp: str
 
 
+@dataclass(frozen=True, slots=True)
+class CharacterizationFailure:
+    """Bounded witness for one characterization boundary failure."""
+
+    sid: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_fi_parse_characterize_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "sid", self.sid[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "sid": self.sid,
+            "stage": self.stage,
+            "detail": self.detail,
+            "rule_id": self.rule_id,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class CharacterizationRun:
+    """Rows plus typed residuals for one corpus characterization run."""
+
+    rows: tuple[CharRow, ...]
+    failures: tuple[CharacterizationFailure, ...] = ()
+
+
 def _fingerprint(ops: tuple[str, ...], rules: tuple[str, ...]) -> str:
     h = hashlib.sha1()
     h.update("\x1f".join(ops).encode("utf-8"))
@@ -70,7 +103,7 @@ def _fingerprint(ops: tuple[str, ...], rules: tuple[str, ...]) -> str:
     return h.hexdigest()[:16]
 
 
-def _characterize_one(sid: str) -> CharRow | None:
+def _characterize_one(sid: str) -> CharRow | CharacterizationFailure | None:
     from farchive import Farchive
     from lawvm.finland.transparent_store import TransparentCorpusStore
     from lawvm.finland.metadata import get_johtolause
@@ -83,8 +116,13 @@ def _characterize_one(sid: str) -> CharRow | None:
         return None
     try:
         johto = get_johtolause(xb) or ""
-    except Exception:
-        return None
+    except Exception as exc:
+        return CharacterizationFailure(
+            sid=sid,
+            stage="read_johtolause",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_fi_parse_characterize_metadata_failed",
+        )
     if not johto or "§" not in johto:
         return None
     head = " ".join(johto.split())[:24].lower()
@@ -104,8 +142,13 @@ def _characterize_one(sid: str) -> CharRow | None:
             and c.tier in ("verb_no_op", "unmatched_section")
         ]
         clean = not drops
-    except Exception:
-        ops, rules, clean = (), (), False
+    except Exception as exc:
+        return CharacterizationFailure(
+            sid=sid,
+            stage="parse_clause",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_fi_parse_characterize_parse_failed",
+        )
 
     return CharRow(
         sid=sid,
@@ -117,7 +160,7 @@ def _characterize_one(sid: str) -> CharRow | None:
     )
 
 
-def _all_rows(limit: int, workers: int) -> list[CharRow]:
+def _all_rows(limit: int, workers: int) -> CharacterizationRun:
     from farchive import Farchive
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
@@ -127,17 +170,24 @@ def _all_rows(limit: int, workers: int) -> list[CharRow]:
         ids = ids[:limit]
     print(f"parse-characterize: scanning {len(ids)} statutes...", file=sys.stderr)
     rows: list[CharRow] = []
+    failures: list[CharacterizationFailure] = []
     with ProcessPoolExecutor(max_workers=workers) as ex:
         for i, r in enumerate(ex.map(_characterize_one, ids, chunksize=50)):
-            if r is not None:
+            if isinstance(r, CharRow):
                 rows.append(r)
+            elif isinstance(r, CharacterizationFailure):
+                failures.append(r)
             if i and i % 10000 == 0:
                 print(f"  {i}/{len(ids)}", file=sys.stderr)
     rows.sort(key=lambda r: r.sid)
-    return rows
+    return CharacterizationRun(tuple(rows), tuple(failures))
 
 
-def _write_golden(rows: list[CharRow], path: str) -> None:
+def _write_golden(
+    rows: Sequence[CharRow],
+    path: str,
+    failures: Sequence[CharacterizationFailure] = (),
+) -> None:
     clean = sum(1 for r in rows if r.clean)
     corpus_hash = hashlib.sha1(
         "\n".join(f"{r.sid}:{r.fp}" for r in rows).encode("utf-8")
@@ -152,6 +202,7 @@ def _write_golden(rows: list[CharRow], path: str) -> None:
                         "n_clean": clean,
                         "n_known_drop": len(rows) - clean,
                         "corpus_hash": corpus_hash,
+                        "failures": [failure.to_dict() for failure in failures],
                     }
                 }
             )
@@ -161,7 +212,8 @@ def _write_golden(rows: list[CharRow], path: str) -> None:
             f.write(json.dumps(asdict(r), ensure_ascii=False, separators=(",", ":")) + "\n")
     print(
         f"wrote {len(rows)} rows ({clean} clean / {len(rows) - clean} known-drop) "
-        f"to {path}\ncorpus_hash={corpus_hash}",
+        f"to {path}\ncorpus_hash={corpus_hash}"
+        + (f"\nfailures={len(failures)}" if failures else ""),
         file=sys.stderr,
     )
 
@@ -178,16 +230,16 @@ def _read_golden(path: str) -> dict[str, dict]:
 
 
 def cmd_snapshot(args) -> None:
-    rows = _all_rows(getattr(args, "limit", 0) or 0, getattr(args, "workers", 0) or 8)
+    run = _all_rows(getattr(args, "limit", 0) or 0, getattr(args, "workers", 0) or 8)
     out = getattr(args, "out", "") or "data/finland/parse_characterization_golden.jsonl"
-    _write_golden(rows, out)
+    _write_golden(run.rows, out, run.failures)
 
 
 def cmd_verify(args) -> None:
     golden_path = getattr(args, "golden", "") or "data/finland/parse_characterization_golden.jsonl"
     old = _read_golden(golden_path)
-    new_rows = _all_rows(getattr(args, "limit", 0) or 0, getattr(args, "workers", 0) or 8)
-    new = {r.sid: asdict(r) for r in new_rows}
+    run = _all_rows(getattr(args, "limit", 0) or 0, getattr(args, "workers", 0) or 8)
+    new = {r.sid: asdict(r) for r in run.rows}
 
     regressions: list[str] = []  # was clean, ops changed
     fixes: list[str] = []  # was known-drop, now clean
@@ -219,6 +271,8 @@ def cmd_verify(args) -> None:
         "removed_statutes": gone_sids,
         "n_regressions": len(regressions),
         "n_fixes": len(fixes),
+        "failures": [failure.to_dict() for failure in run.failures],
+        "n_failures": len(run.failures),
     }
     if as_json:
         json.dump(result, sys.stdout)
@@ -234,6 +288,9 @@ def cmd_verify(args) -> None:
         print(f"  drop-row ops changed (still drop): {len(drop_changes)}")
         print(f"  new statutes                    : {len(new_sids)}")
         print(f"  removed statutes                : {len(gone_sids)}")
+        print(f"  characterization failures      : {len(run.failures)}")
+        for failure in run.failures[:20]:
+            print(f"    ! {failure.sid} [{failure.stage}]: {failure.detail}")
     # Non-zero exit on regression so this is usable as a gate.
     if regressions:
         sys.exit(1)
