@@ -6284,6 +6284,45 @@ def test_replay_xml_2023_127_prepares_one_apply_owned_resolver_per_member(
     assert prepared_op_ids == ["op_0", "op_1"]
 
 
+def test_replay_xml_2023_127_resolver_failure_has_no_second_chance_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed A5 preparation is terminal, never retried by dispatch."""
+
+    import lawvm.finland.apply_typed_dispatch as apply_typed_dispatch
+
+    calls: list[str] = []
+
+    def failing_prepare(*args: Any, **kwargs: Any) -> Any:
+        calls.append(args[1].op_id)
+        raise RuntimeError("synthetic transient resolver failure")
+
+    monkeypatch.setattr(
+        apply_typed_dispatch,
+        "prepare_section_resolution",
+        failing_prepare,
+    )
+    dossiers: list[Any] = []
+    rejections: list[Any] = []
+    failed = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_candidate_dossiers_out=dossiers,
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+
+    assert len(dossiers) == 1
+    assert calls == ["op_0", "op_1"]
+    assert len(rejections) == 2
+    assert all(
+        rejection.code.value
+        == "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID"
+        for rejection in rejections
+    )
+    assert failed.write_receipts == ()
+
+
 def test_replay_xml_2021_978_ordinary_ops_keep_move_fields_empty() -> None:
     """Ordinary 2022/526 scope qualifiers are not move destinations."""
 

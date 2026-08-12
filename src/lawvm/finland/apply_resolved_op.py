@@ -120,7 +120,12 @@ from lawvm.finland.op_provenance import (
     has_recognizer,
     mode_for,
 )
-from lawvm.finland.ops import FailedOp, ResolvedOp, SectionPathResolutionReason
+from lawvm.finland.ops import (
+    FailedOp,
+    ResolvedOp,
+    SectionPathResolution,
+    SectionPathResolutionReason,
+)
 from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessment,
     FiPreApplyOccupancyAssessed,
@@ -543,6 +548,17 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
     def reject(code: FiOrdinaryApplySubjectCrosswalkCode, detail: str) -> tuple[
         ApplyResolvedOpRequest, FiSectionResolverAttempt | None
     ]:
+        nonlocal prepared_attempt
+        bounded_detail = nfc(detail.strip())[:400] or code.value
+        if prepared_attempt is None:
+            prepared_attempt = FiSectionResolverAttempt(
+                resolution=SectionPathResolution(
+                    path=None,
+                    rung_id="fi.ordinary_a5.apply_owned_preparation_failed",
+                ),
+                binding=None,
+                rejection_diagnostic=bounded_detail,
+            )
         rejection_sink = sinks.ordinary_apply_subject_crosswalk_rejections_out
         if type(rejection_sink) is not list:
             raise RuntimeError(
@@ -553,7 +569,7 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
                 dossier_id=dossier.dossier_id,
                 member_id=ordinary_member.member_id,
                 code=code,
-                detail=nfc(detail.strip())[:400] or code.value,
+                detail=bounded_detail,
             )
         )
         return (
