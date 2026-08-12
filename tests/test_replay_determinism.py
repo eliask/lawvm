@@ -53,7 +53,10 @@ from lawvm.tools.certificate_bundle import (
     build_stage_account_row,
     stage_accounts_root,
 )
-from tests.corpus_pin_helpers import pinned_replay
+from tests.corpus_pin_helpers import (
+    clear_pinned_replay_dossier_cache,
+    pinned_replay,
+)
 
 # A SMALL, memory-bounded sample. Each statute:
 #   * is pinned to a fixed oracle version in corpus_pin_helpers.ORACLE_VERSIONS
@@ -240,6 +243,55 @@ def test_replay_twice_is_byte_identical(statute_id: str) -> None:
     )
     # Whole fingerprint is byte-identical.
     assert first.as_json() == second.as_json()
+
+
+def test_opt_in_pinned_replay_dossier_returns_fresh_verified_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The developer-loop cache reuses only an exact, detached replay dossier.
+
+    This is deliberately opt-in so the ordinary determinism gate remains a
+    reference replay.  ``read`` must return a fresh result object (never the
+    cached object or its derived state caches), and the cache must be bypassed
+    for a caller-owned sink.
+    """
+
+    import tests.corpus_pin_helpers as pin_helpers
+
+    clear_pinned_replay_dossier_cache()
+    original = pin_helpers.replay_xml_for_test
+    calls = 0
+
+    def counted_replay(parent_id: str, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return original(parent_id, **kwargs)
+
+    monkeypatch.setattr(pin_helpers, "replay_xml_for_test", counted_replay)
+    monkeypatch.setenv("LAWVM_TEST_REPLAY_CACHE", "write")
+    first = pin_helpers.pinned_replay("2020/87", quiet=True)
+    monkeypatch.setenv("LAWVM_TEST_REPLAY_CACHE", "read")
+    second = pin_helpers.pinned_replay("2020/87", quiet=True)
+
+    assert calls == 1
+    assert first is not second
+    assert first.ir is not second.ir
+    assert first.ir.to_jsonable_dict() == second.ir.to_jsonable_dict()
+
+    monkeypatch.setenv("LAWVM_TEST_REPLAY_CACHE", "verify")
+    verified = pin_helpers.pinned_replay("2020/87", quiet=True)
+    assert calls == 2
+    assert verified.ir.to_jsonable_dict() == first.ir.to_jsonable_dict()
+
+    sink: list[object] = []
+    uncached = pin_helpers.pinned_replay(
+        "2020/87",
+        quiet=True,
+        lo_ops_out=sink,
+    )
+    assert calls == 3
+    assert uncached.id == first.id
+    assert sink
 
 
 @pytest.mark.parametrize("statute_id", SAMPLE_STATUTES)

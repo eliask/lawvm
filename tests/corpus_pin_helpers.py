@@ -21,7 +21,92 @@ Then update the ORACLE_VERSIONS entry and any changed assertions.
 """
 from __future__ import annotations
 
+import os
 from typing import Any
+
+from tests.pinned_replay_dossier import (
+    PinnedReplayCacheKey,
+    PinnedReplayDossierStore,
+)
+
+
+_PINNED_REPLAY_DOSSIER_STORE = PinnedReplayDossierStore()
+_PINNED_REPLAY_CACHE_MODES = frozenset({"off", "read", "write", "verify"})
+_PINNED_REPLAY_CACHE_INPUTS = frozenset(
+    {
+        "mode",
+        "stop_before",
+        "strict_profile",
+        "quiet",
+        "build_full_products",
+        "as_of",
+        "strict_johto_temporal",
+        "corpus",
+        "checkpoint_callback",
+        "compiled_ops_out",
+        "replay_meta_out",
+        "lo_ops_out",
+        "failed_ops_out",
+        "temporal_events_out",
+        "source_pathologies_out",
+        "migration_ledger",
+        "canonical_op_stages_out",
+        "source_group_binding_results_out",
+        "source_witness_projections_out",
+    }
+)
+_PINNED_REPLAY_CACHE_BYPASS_INPUTS = _PINNED_REPLAY_CACHE_INPUTS - {
+    "mode",
+    "stop_before",
+    "strict_profile",
+    "quiet",
+    "build_full_products",
+    "as_of",
+    "strict_johto_temporal",
+}
+
+
+def _pinned_replay_cache_mode() -> str:
+    mode = os.environ.get("LAWVM_TEST_REPLAY_CACHE", "off").strip().lower()
+    if mode not in _PINNED_REPLAY_CACHE_MODES:
+        raise ValueError(
+            "LAWVM_TEST_REPLAY_CACHE must be one of off, read, write, verify; "
+            f"got {mode!r}"
+        )
+    return mode
+
+
+def _pinned_replay_cache_key(
+    *,
+    parent_id: str,
+    oracle_version: str,
+    kwargs: dict[str, Any],
+) -> PinnedReplayCacheKey:
+    return PinnedReplayCacheKey.from_call(
+        parent_id=parent_id,
+        oracle_version=oracle_version,
+        mode=kwargs.get("mode", "official_consolidation"),
+        stop_before=kwargs.get("stop_before", ""),
+        strict_profile=kwargs.get("strict_profile"),
+        quiet=kwargs.get("quiet", False),
+        build_full_products=kwargs.get("build_full_products", True),
+        as_of=kwargs.get("as_of", ""),
+        strict_johto_temporal=kwargs.get("strict_johto_temporal", False),
+    )
+
+
+def _pinned_replay_cache_allowed(kwargs: dict[str, Any]) -> bool:
+    """Return whether this call has no caller-owned or live-state bypass input."""
+
+    if not set(kwargs).issubset(_PINNED_REPLAY_CACHE_INPUTS):
+        return False
+    return not any(kwargs.get(name) is not None for name in _PINNED_REPLAY_CACHE_BYPASS_INPUTS)
+
+
+def clear_pinned_replay_dossier_cache() -> None:
+    """Clear the process-local test cache between explicitly isolated runs."""
+
+    _PINNED_REPLAY_DOSSIER_STORE.clear()
 
 # Maps statute ID -> latest pinned oracle version tag.
 # Updated by running: uv run farchive locators data/finlex.farchive --pattern '%YEAR/NUM%'
@@ -273,7 +358,33 @@ def pinned_replay(
             )
 
     selector = ConsolidatedArtifactSelector.exact_embedded_version(oracle_version)
-    return replay_xml_for_test(parent_id, oracle_selector=selector, **kwargs)
+    cache_mode = _pinned_replay_cache_mode()
+    cache_key = (
+        _pinned_replay_cache_key(
+            parent_id=parent_id,
+            oracle_version=oracle_version,
+            kwargs=kwargs,
+        )
+        if cache_mode != "off" and _pinned_replay_cache_allowed(kwargs)
+        else None
+    )
+    if cache_key is not None:
+        cached = _PINNED_REPLAY_DOSSIER_STORE.get(cache_key)
+        if cached is not None and cache_mode == "read":
+            return cached.clone_result()
+        if cached is not None and cache_mode == "verify":
+            reference = replay_xml_for_test(
+                parent_id,
+                oracle_selector=selector,
+                **kwargs,
+            )
+            _PINNED_REPLAY_DOSSIER_STORE.verify(cached, reference)
+            return reference
+
+    result = replay_xml_for_test(parent_id, oracle_selector=selector, **kwargs)
+    if cache_key is not None and cache_mode in {"write", "verify"}:
+        _PINNED_REPLAY_DOSSIER_STORE.put(cache_key, result)
+    return result
 
 
 def replay_xml_for_test(parent_id: str, **kwargs):
