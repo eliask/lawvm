@@ -104,6 +104,7 @@ from lawvm.core.operation_calculus import (
     OperationOutcome,
     OperationOutcomeResidual,
     OperationStateCarrier,
+    StateHeadMemo,
     derive_operation_outcome,
     project_operation_identity,
 )
@@ -1751,6 +1752,7 @@ def _blocked_before_replay(
 
     del provenance  # closure blocking is source-bound to ``typed_op`` already
     identity = project_operation_identity(typed_op)
+    state_head_memo = StateHeadMemo()
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=identity,
@@ -1766,6 +1768,7 @@ def _blocked_before_replay(
         no_op=None,
         receipt_present=False,
         additional_residuals=_closure_outcome_residuals(closure),
+        state_head_memo=state_head_memo,
     )
     declared = DeclaredFootprint.from_operation(typed_op, complete=True)
     observed = _tree_observed_footprint(
@@ -1808,6 +1811,7 @@ def _blocked_before_replay(
             base_state,
             outcome_residuals=outcome.residuals,
             outcome_subtype=outcome.subtype,
+            state_head_memo=state_head_memo,
         )
         if isinstance(base_state, (IRNode, IRStatute))
         else None
@@ -2567,6 +2571,7 @@ def apply_op(
     # already-computed metric/account facts: it never resolves a target, reads
     # raw prose, or turns an assessment into mutation authority.
     operation_identity = project_operation_identity(typed_op)
+    state_head_memo = StateHeadMemo()
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=operation_identity,
@@ -2582,6 +2587,7 @@ def apply_op(
         no_op=result.no_op,
         receipt_present=write_receipt is not None,
         additional_residuals=closure_outcome_residuals,
+        state_head_memo=state_head_memo,
     )
 
     # CO7 production capture is deliberately independent of the producer-side
@@ -2603,6 +2609,7 @@ def apply_op(
             no_op_record=outcome.no_op_record,
             outcome_residuals=outcome.residuals,
             outcome_subtype=outcome.subtype,
+            state_head_memo=state_head_memo,
         )
 
     observed_audit = None
