@@ -7,7 +7,7 @@ from typing import Any, cast
 import pytest
 from lxml import etree
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import _jsonable_value, freeze_mapping
 from lawvm.core.ir import FrozenDict, IRNode, IRStatute
 from lawvm.core.ir_helpers import ir_statute_from_dict
 from lawvm.contracts import to_wire_jsonable
@@ -32,6 +32,26 @@ def test_irnode_to_jsonable_dict_accepts_nested_jsonable_values() -> None:
     assert got["attrs"]["meta"]["count"] == 2
     assert got["children"][0]["text"] == "hello"
     assert sorted(got["attrs"]["tags"]) == ["x", "y"]
+
+
+def test_jsonable_value_keeps_builtin_container_subclass_compatibility() -> None:
+    class DictSubclass(dict[str, object]):
+        pass
+
+    class ListSubclass(list[object]):
+        pass
+
+    class SetSubclass(set[str]):
+        pass
+
+    value = DictSubclass(
+        items=ListSubclass([1, DictSubclass(label="ok")]),
+        tags=SetSubclass({"b", "a"}),
+    )
+    assert _jsonable_value(value, path="root") == {
+        "items": [1, {"label": "ok"}],
+        "tags": ["a", "b"],
+    }
 
 
 def test_irnode_freezes_nested_attrs_recursively() -> None:

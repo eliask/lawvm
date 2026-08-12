@@ -93,10 +93,38 @@ def freeze_mapping(values: Mapping[str, Any]) -> FrozenDict:
 
 def _jsonable_value(value: Any, *, path: str) -> Any:
     """Validate and convert a Python value into a JSON-safe value."""
-    if value is None or isinstance(value, (str, int, float, bool)):
+    # IR attributes and metadata overwhelmingly contain exact builtin values
+    # plus the core FrozenDict wrapper. Keep the broad isinstance branches
+    # below for subclasses and third-party containers, but avoid repeating
+    # their dispatch on the recursive hot path.
+    value_type = type(value)
+    if (
+        value is None
+        or value_type is str
+        or value_type is int
+        or value_type is float
+        or value_type is bool
+    ):
+        return value
+    if value_type is dict or value_type is FrozenDict:
+        out: Dict[str, Any] = {}
+        for key, inner in value.items():
+            if not isinstance(key, str):
+                raise TypeError(f"Non-string key at {path}: {key!r}")
+            out[key] = _jsonable_value(inner, path=f"{path}.{key}")
+        return out
+    if value_type is list or value_type is tuple:
+        return [_jsonable_value(inner, path=f"{path}[{idx}]") for idx, inner in enumerate(value)]
+    if value_type is set or value_type is frozenset:
+        normalized = [_jsonable_value(inner, path=f"{path}[]") for inner in value]
+        return sorted(normalized, key=repr)
+    # Preserve the incumbent acceptance/error surface for subclasses and
+    # third-party containers.  These are cold relative to frozen builtin IR
+    # payloads, but remain part of the helper's typed boundary contract.
+    if isinstance(value, (str, int, float, bool)):
         return value
     if isinstance(value, dict):
-        out: Dict[str, Any] = {}
+        out = {}
         for key, inner in value.items():
             if not isinstance(key, str):
                 raise TypeError(f"Non-string key at {path}: {key!r}")
