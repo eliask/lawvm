@@ -121,6 +121,24 @@ class TestExpectedPlans:
         assert _has_lit(p, "real"), f"expected 'real' in plan but got {p!r}"
         assert not _has_lit(p, "lookahead"), f"'lookahead' should not appear in plan but got {p!r}"
 
+    def test_flat_literal_checks_precompute_mixed_case_flags(self) -> None:
+        """The flat evaluator caches case mode without changing soundness."""
+        rx = re.compile(r"foo.*(?i:bar)")
+        plan = And((Lit("foo"), Lit("bar", re.IGNORECASE)))
+        wrapped = PrefilteredPattern(rx, plan)
+
+        checks = wrapped._flat_clause_checks
+        assert checks is not None
+        assert checks[0][0].text == "foo"
+        assert checks[0][0].ignore_case is False
+        assert checks[1][0].text == "bar"
+        assert checks[1][0].ignore_case is True
+
+        # Both the case-sensitive and case-insensitive literal branches must
+        # reach the full regex with the same acceptance as the reference.
+        assert wrapped.search("foo x BAR") is not None
+        assert wrapped.search("FOO x bar") is None
+
 
 # ---------------------------------------------------------------------------
 # 2. Soundness battery
