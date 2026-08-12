@@ -1574,11 +1574,13 @@ def _has_oracle_subsection_heading_projection(
     """Prove that a typed subsection catchline is outside the oracle body.
 
     The payload must carry exactly one subsection child matching the operation's
-    target and at least one typed paragraph child.  The first paragraph's source
-    text is the body boundary; it must be unique in the materialized text, absent
-    from the before edition, and preceded only by the matching typed subsection
-    prefix.  Removing that prefix is a comparison projection, never a replay
-    rewrite.
+    target.  When typed paragraph children are present, the first paragraph's
+    source text is the body boundary.  A whole-subsection payload may instead
+    carry only its own text; in that case the first bounded em dash in the
+    subsection catchline supplies the body boundary.  In either form the body
+    must be unique in the materialized text, absent from the before edition, and
+    preceded only by the matching typed subsection prefix.  Removing that prefix
+    is a comparison projection, never a replay rewrite.
     """
     if not before_text or not materialized or not oracle_text:
         return False
@@ -1606,10 +1608,36 @@ def _has_oracle_subsection_heading_projection(
             for child in subsection.children
             if child.kind is IRNodeKind.PARAGRAPH and child.text
         )
-        if not paragraphs:
-            continue
-        body = paragraphs[0].text
-        body_start = subsection.text.find(body)
+        if paragraphs:
+            body = paragraphs[0].text
+            body_start = subsection.text.find(body)
+        else:
+            # Some source payloads own a complete subsection as one typed text
+            # node without paragraph children (PL 117-58 §40221 / 42 U.S.C.
+            # §15882).  Recover only the explicit catchline/body seam carried by
+            # that typed node; never infer a body boundary from the raw section
+            # text or from an oracle surface.
+            if subsection.label is None:
+                continue
+            marker = f"({subsection.label})"
+            marker_surface = subsection.text.lstrip().translate(
+                {ord(char): None for char in _EDITORIAL_QUOTE_CHARS}
+            )
+            if not marker_surface.startswith(marker):
+                continue
+            dash = subsection.text.find("—", 0, 280)
+            if dash <= 0:
+                continue
+            body_start = dash + 1
+            while body_start < len(subsection.text) and subsection.text[body_start].isspace():
+                body_start += 1
+            # USLM may wrap a whole quoted subsection in editorial curly quotes;
+            # those wrappers are not part of the section-body oracle.  Strip
+            # only the typed quote markers for the literal witness, retaining
+            # the original prefix boundary for the comparison projection.
+            body = subsection.text[body_start:].translate(
+                {ord(char): None for char in _EDITORIAL_QUOTE_CHARS}
+            )
         if len(body) < 40 or body_start <= 0:
             continue
         source_prefix = subsection.text[:body_start]
@@ -1626,9 +1654,34 @@ def _has_oracle_subsection_heading_projection(
         if len(hits) != 1:
             continue
         body_position = hits[0]
-        if _norm_editorial(materialized[:body_position]) != _norm_editorial(source_prefix):
+        prefix_candidates = [source_prefix.strip()]
+        quote_stripped = source_prefix.strip().translate(
+            {ord(char): None for char in _EDITORIAL_QUOTE_CHARS}
+        )
+        if quote_stripped and quote_stripped not in prefix_candidates:
+            prefix_candidates.append(quote_stripped)
+        if subsection.label:
+            marker = f"({subsection.label})"
+            for candidate in tuple(prefix_candidates):
+                if candidate.casefold().startswith(marker.casefold()):
+                    without_marker = candidate[len(marker) :].lstrip()
+                    if without_marker and without_marker not in prefix_candidates:
+                        prefix_candidates.append(without_marker)
+        prefix_start: int | None = None
+        for candidate in prefix_candidates:
+            candidate_start = body_position - len(candidate)
+            if (
+                candidate_start >= 0
+                and _norm_editorial(
+                    materialized[candidate_start:body_position]
+                )
+                == _norm_editorial(candidate)
+            ):
+                prefix_start = candidate_start
+                break
+        if prefix_start is None:
             continue
-        projected = materialized[body_position:]
+        projected = materialized[:prefix_start] + materialized[body_position:]
         if _norm_editorial(projected) == _norm_editorial(oracle_text):
             return True
     return False

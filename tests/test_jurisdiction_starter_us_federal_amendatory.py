@@ -16622,6 +16622,44 @@ def test_heading_insert_emits_typed_not_section_representable_finding():
     assert instr.finding.rule_id == HEADING_INSERT_FINDING_RULE_ID
 
 
+def test_compact_section_heading_insert_emits_typed_not_section_representable_finding():
+    # PL 117-58 §40332(a)(1): the Statutes-at-Large compact spelling places the
+    # heading qualifier before the action (``in the section heading, by
+    # inserting ...``).  It must not fall through to a body anchor patch.
+    body = (
+        '<section identifier="/us/pl/117/58/dD/tIII/stD/s40332/a/1">'
+        "<num>(1)</num><content>"
+        '<ref href="/us/usc/t42/s15882">Section 15882 of title 42, United States Code</ref>, '
+        'in the section heading, by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>incentives</quotedText>” after '
+        '“<quotedText>improvement</quotedText>”;'
+        "</content></section>"
+    )
+    instr = lower_plaw_amendatory(
+        _synthetic_plaw(body),
+        statute_id="PL 117-58",
+        enacted="2021-11-15",
+        proof_title="42",
+    ).instructions[0]
+    assert instr.action == "insert_after"
+    assert instr.operation is None
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.finding is not None
+    assert instr.finding.rule_id == HEADING_INSERT_FINDING_RULE_ID
+
+    # A nearby body-level insert-after remains outside the compact heading
+    # classifier and is not mislabeled as a heading residual.
+    nearby = body.replace("in the section heading, by ", "after the section body, by ")
+    nearby_instr = lower_plaw_amendatory(
+        _synthetic_plaw(nearby),
+        statute_id="PL 117-58",
+        enacted="2021-11-15",
+        proof_title="42",
+    ).instructions[0]
+    assert nearby_instr.finding is None or nearby_instr.finding.rule_id != HEADING_INSERT_FINDING_RULE_ID
+
+
 def test_heading_capitalization_emits_typed_not_section_representable_finding():
     # PL 116-92 §1114(b)(2): capitalization changes the heading surface, not
     # the section body. It must not fall into the generic unknown-form bucket.

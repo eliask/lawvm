@@ -4626,6 +4626,60 @@ def test_real_title42_10303_compound_subsection_catchlines_are_oracle_projection
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2020, 2022), 42),
+    reason="canonical USC 2020/2022 Title 42 editions not present in the archive",
+)
+def test_real_title42_15882_heading_insert_and_subsection_heading_projection() -> None:
+    """PL 117-58 §40332 keeps a compact heading edit out of body replay."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=42,
+            before_year=2020,
+            after_year=2022,
+            plaw_locators={"PL 117-58": plaw_locator(117, 58)},
+            enacted="2021-11-15",
+        )
+        pl11758 = read_plaw(archive, 117, 58)
+    finally:
+        archive.close()
+
+    assert pl11758 is not None
+    lowered = lower_plaw_amendatory(
+        pl11758,
+        statute_id="PL 117-58",
+        enacted="2021-11-15",
+        proof_title="42",
+    )
+    heading_instruction = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s40332/a/1")
+    )
+    assert heading_instruction.operation is None
+    assert heading_instruction.finding is not None
+    assert heading_instruction.finding.rule_id == HEADING_INSERT_FINDING_RULE_ID
+
+    row = next(item for item in report.rows if item.section_key == "42:15882")
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "capital improvement concerned" in row.materialized_text
+    assert "improvement incentives" not in row.materialized_text
+    assert "Authorization of Appropriations.—" in row.materialized_text
+    assert "Authorization of Appropriations.—" not in row.oracle_text
+    assert report.effect_execution_authorization is False
+    assert report.summary()["replay_claims"] is False
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2016, 2018), 11),
     reason="canonical USC 2016/2018 Title 11 editions not present in the archive",
 )
@@ -12508,12 +12562,15 @@ def test_source_witnessed_subsection_heading_is_oracle_projection(
         enacted = "2024-01-01"
         instructions = ()
 
+        def __init__(self, reported_operation: LegalOperation) -> None:
+            self._reported_operation = reported_operation
+
         def operations(self) -> tuple[LegalOperation, ...]:
-            return (operation,)
+            return (self._reported_operation,)
 
     monkeypatch.setattr(
         "lawvm.us_federal.dry_run.lower_plaw_amendatory",
-        lambda *a, **k: _Report(),
+        lambda *a, **k: _Report(operation),
     )
     report = build_us_dry_run(
         before_htm=_htm("(a) Old subsection body."),
@@ -12539,6 +12596,63 @@ def test_source_witnessed_subsection_heading_is_oracle_projection(
     )
     assert negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
     assert negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
+
+    # A whole-subsection source payload may own only typed subsection text,
+    # without paragraph children.  The same catchline projection remains
+    # admissible when the target subsection is a sibling after earlier body
+    # text, but the operation still retains the enacted catchline in replay.
+    subsection_without_paragraphs = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="a",
+        text=subsection_text,
+        children=(),
+    )
+    operation_without_paragraphs = LegalOperation(
+        op_id="PL 99-405#subsection",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("title", "99"),
+                ("section", "40"),
+                ("subsection", "a"),
+            )
+        ),
+        payload=IRNode(
+            kind=IRNodeKind.CONTENT,
+            text=subsection_text,
+            children=(subsection_without_paragraphs,),
+        ),
+        source=OperationSource(statute_id="PL 99-405", enacted="2024-01-01"),
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(operation_without_paragraphs),
+    )
+    no_paragraph_report = build_us_dry_run(
+        before_htm=_htm("(a) Old subsection body."),
+        after_htm=_htm(body_text),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    no_paragraph_row = no_paragraph_report.rows[0]
+    assert no_paragraph_row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID
+    assert no_paragraph_row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "(a) Notification.—" in no_paragraph_row.materialized_text
+    assert "(a) Notification.—" not in no_paragraph_row.oracle_text
+
+    no_paragraph_negative = build_us_dry_run(
+        before_htm=_htm("(a) Old subsection body."),
+        after_htm=_htm(body_text + " Extra oracle text."),
+        plaw_blobs={"PL 99-405": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    assert no_paragraph_negative.rows[0].rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert no_paragraph_negative.rows[0].disposition == DISPOSITION_LAWVM_WRONG
 
 
 def test_source_witnessed_compound_subsection_catchlines_are_oracle_projection(

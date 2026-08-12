@@ -1004,9 +1004,10 @@ _US_RULE_SPECS: Dict[str, str] = {
         "section-text patch."
     ),
     "us_amendatory_heading_insert_not_section_representable": (
-        "A 'the heading of such section is amended by inserting' instruction edits "
-        "the heading surface, not the statutory body; hold it out rather than "
-        "applying the heading operand to a matching body phrase."
+        "A 'the heading of such section is amended by inserting' or compact 'in "
+        "the section heading, by inserting' instruction edits the heading surface, "
+        "not the statutory body; hold it out rather than applying the heading "
+        "operand to a matching body phrase."
     ),
     "us_amendatory_heading_capitalization_not_section_representable": (
         "A 'heading ... is amended by capitalizing' instruction edits the OLRC "

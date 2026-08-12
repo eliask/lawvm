@@ -6089,6 +6089,17 @@ _IN_HEADING_STRIKE_RE = re.compile(
     r"\bin\s+the\s+heading(?:\s*,)?\s+by\s+striking\b",
     re.IGNORECASE,
 )
+# A source-published heading insert may use the shorter ``in the section
+# heading, by inserting ...`` form rather than the ``the heading of such
+# section is amended by inserting ...`` form above.  It still names the
+# heading surface, not the running statutory body.  Keep this as a classifier
+# prefilter only; the lowering branch emits the typed heading residual and no
+# body operation (§1.11).
+_IN_HEADING_INSERT_RE = compile_classifier_regex(
+    r"\bin the (?:section )?heading, by inserting\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.in_heading_insert",
+)
 _DESIGNATION_STRIKE_RE = re.compile(
     r"striking\s+(?:the\s+)?(?:section|subsection|paragraph|subparagraph|clause|subclause)\s+designation\b",
     re.IGNORECASE,
@@ -11804,6 +11815,17 @@ def _lower_instruction(
         # dry-run.  Preserve the source clause as a typed residual rather than
         # letting the generic insert-after parser patch the first matching body
         # phrase and duplicate the enacted change.
+        finding = _finding(
+            HEADING_INSERT_FINDING_RULE_ID,
+            "heading-only insert is not section-representable; held out rather "
+            "than applying its operand to statutory text",
+        )
+    elif _IN_HEADING_INSERT_RE.search(raw_text) is not None:
+        # Statutes-at-Large also publish the compact ``in the section heading,
+        # by inserting ...`` spelling.  It has the same heading-only ownership
+        # boundary as the longer ``heading of such section`` form; do not let
+        # the generic anchor parser apply the heading operand to the first body
+        # occurrence.
         finding = _finding(
             HEADING_INSERT_FINDING_RULE_ID,
             "heading-only insert is not section-representable; held out rather "
