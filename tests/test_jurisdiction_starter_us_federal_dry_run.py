@@ -155,6 +155,11 @@ from lawvm.us_federal.dry_run import (
     build_us_dry_run_conserved_account,
 )
 from lawvm.us_federal.sunset import US_SUNSET_REVERSION_RULE_ID
+from lawvm.us_federal.temporal_overlays import (
+    US_TEMPORAL_OVERLAY_UNRESOLVED_RULE_ID,
+    US_TEMPORAL_REVERSION_RULE_ID,
+    USOverlaySelection,
+)
 from lawvm.us_federal.us_ordering import US_SAME_MOMENT_CONFLICT_KIND
 from lawvm.us_federal.source_tree import (
     UscSection,
@@ -267,6 +272,25 @@ def test_claimed_expired_target_is_sunset_classified_but_live_target_stays_billa
     assert row.disposition == DISPOSITION_SUNSET_REVERSION
     assert report.sunset_reversions
     assert report.sunset_reversions[0].witness.sunset_date == "2024-01-01"
+    assert len(report.sunset_overlay_materializations) == 1
+    overlay_materialization = report.sunset_overlay_materializations[0]
+    assert overlay_materialization.selection is USOverlaySelection.BACKGROUND
+    assert overlay_materialization.reverted is True
+    assert overlay_materialization.rule_id == US_TEMPORAL_REVERSION_RULE_ID
+    assert overlay_materialization.selected_version is not None
+    assert overlay_materialization.selected_version.content is not None
+    assert overlay_materialization.selected_version.content.text == (
+        "(a) Permanent."
+    )
+    assert overlay_materialization.lineage_event_id == "us:sunset:99:10:2023->2024"
+    assert overlay_materialization.replay_authorized is False
+    assert report.to_jsonable()["summary"]["sunset_overlay_reverted_count"] == 1
+    assert report.temporal_account is not None
+    assert report.temporal_account.operation_count == 1
+    assert report.temporal_account.records[0].op_id == operation.op_id
+    conserved = build_us_dry_run_conserved_account(report)
+    assert conserved.sunset_overlay_materialization_count == 1
+    assert conserved.temporal_operation_count == 1
 
     # Nearby valid shape: the target survives in the after edition.  Even though
     # the after text still matches the prior witness, the source op is not an
@@ -288,6 +312,7 @@ def test_claimed_expired_target_is_sunset_classified_but_live_target_stays_billa
     live_row = next(row for row in live_report.rows if row.section_key == "99:10")
     assert live_row.disposition == DISPOSITION_LAWVM_WRONG
     assert not live_report.sunset_reversions
+    assert not live_report.sunset_overlay_materializations
 
 
 def test_probable_intent_note_classifies_source_substitution_as_oracle_suspect(
@@ -2673,6 +2698,12 @@ def test_conflicting_whole_section_inserts_are_refused_before_synthetic_seed(
         before_year="2023",
         after_year="2024",
     )
+    assert report.temporal_duplicate_operation_ids == (
+        "PL 99-200#insert-30",
+        "PL 99-201#insert-30",
+    )
+    assert report.temporal_account is not None
+    assert report.temporal_account.operation_count == 2
 
     refusals = [
         refusal
@@ -3875,6 +3906,24 @@ def test_real_title11_pl118_42_window_507d_insert_after_anchor_materializes_in_a
     assert set(rev_by_section) == {"109", "1182"}
     assert rev_by_section["109"].witness.sunset_date == "2024-06-21"
     assert rev_by_section["1182"].witness.sunset_date == "2024-06-21"
+    # These are note/quote-backed sunsets without a source-proven permanent
+    # edition in this window.  The overlay fold accounts for both claims but
+    # withholds state rather than treating the after edition as an inferred
+    # permanent background.
+    overlay_by_address = {
+        str(materialization.address): materialization
+        for materialization in report.sunset_overlay_materializations
+    }
+    assert set(overlay_by_address) == {
+        "title:11/section:109",
+        "title:11/section:1182",
+    }
+    assert all(
+        materialization.selection is USOverlaySelection.WITHHELD
+        and materialization.rule_id == US_TEMPORAL_OVERLAY_UNRESOLVED_RULE_ID
+        and not materialization.replay_authorized
+        for materialization in overlay_by_address.values()
+    )
     # The gate stays closed.
     assert report.effect_execution_authorization is False
 

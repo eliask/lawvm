@@ -150,6 +150,15 @@ from lawvm.us_federal.sunset import (
     SunsetFinding,
     classify_sunset_reversion,
 )
+from lawvm.us_federal.temporal_overlays import (
+    US_TEMPORAL_OVERLAY_UNRESOLVED_RULE_ID,
+    USTemporalAccount,
+    USOverlayMaterialization,
+    USOverlaySelection,
+    build_us_sunset_overlay,
+    build_us_temporal_account,
+    materialize_us_temporary_overlay,
+)
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.us_federal.us_write_receipts import emit_us_op_receipt
 
@@ -3583,6 +3592,19 @@ class USDryRunReport:
     # ``sunset_findings`` carries ambiguous temporal residuals (no reversion claim).
     sunset_reversions: tuple[SunsetClassification, ...] = ()
     sunset_findings: tuple[SunsetFinding, ...] = ()
+    # Stage 7 overlay fold: one point-in-time selection for each proven sunset
+    # classification.  ``WITHHELD`` is an explicit residual when the detector
+    # lacks a source-proven permanent background or expiry coordinate; it never
+    # synthesizes legal state from the after edition.
+    sunset_overlay_materializations: tuple[USOverlayMaterialization, ...] = ()
+    # Conserved temporal disposition for every lowered source operation.  This
+    # is an evidence/account plane carrier; the existing dry-run temporal guard
+    # and ordering admission remain the replay boundary.
+    temporal_account: USTemporalAccount | None = None
+    # Minimal adapters can repeat one typed operation identity while expanding
+    # several source rows.  Preserve that source-shape pathology explicitly;
+    # the temporal account itself is keyed by stable operation identity.
+    temporal_duplicate_operation_ids: tuple[str, ...] = ()
     # Owned target-resolution recoveries (AGENTS.md §0 typed emission, family
     # ``target_resolution_recovery``): one row per op whose bare-leaf sub-section
     # target was resolved via the suffix-match fallback in
@@ -4086,6 +4108,35 @@ class USDryRunReport:
             "sunset_finding_rule_counts": _counts(
                 finding.rule_id for finding in self.sunset_findings
             ),
+            "sunset_overlay_materialization_count": len(
+                self.sunset_overlay_materializations
+            ),
+            "sunset_overlay_selection_counts": _counts(
+                materialization.selection.value
+                for materialization in self.sunset_overlay_materializations
+            ),
+            "sunset_overlay_reverted_count": sum(
+                materialization.reverted
+                for materialization in self.sunset_overlay_materializations
+            ),
+            "temporal_account_status": (
+                self.temporal_account.status.value
+                if self.temporal_account is not None
+                else "missing"
+            ),
+            "temporal_operation_count": (
+                self.temporal_account.operation_count
+                if self.temporal_account is not None
+                else 0
+            ),
+            "temporal_blocked_count": (
+                self.temporal_account.blocked_count
+                if self.temporal_account is not None
+                else 0
+            ),
+            "temporal_duplicate_operation_ids": list(
+                self.temporal_duplicate_operation_ids
+            ),
             "same_moment_finding_count": len(self.same_moment_findings),
             "same_moment_finding_kind_counts": _counts(
                 finding.kind for finding in self.same_moment_findings
@@ -4158,6 +4209,18 @@ class USDryRunReport:
         payload["agreement_surface"] = self.agreement_surface()
         payload["sunset_reversions"] = [c.to_jsonable() for c in self.sunset_reversions]
         payload["sunset_findings"] = [f.to_jsonable() for f in self.sunset_findings]
+        payload["sunset_overlay_materializations"] = [
+            materialization.to_jsonable()
+            for materialization in self.sunset_overlay_materializations
+        ]
+        payload["temporal_account"] = (
+            self.temporal_account.to_jsonable()
+            if self.temporal_account is not None
+            else None
+        )
+        payload["temporal_duplicate_operation_ids"] = list(
+            self.temporal_duplicate_operation_ids
+        )
         payload["target_recoveries"] = [r.to_jsonable() for r in self.target_recoveries]
         payload["migration_observations"] = [
             observation.to_jsonable() for observation in self.migration_observations
@@ -4225,6 +4288,9 @@ class USDryRunConservedAccount:
     lowering_findings: tuple[USAmendatoryFinding, ...] = ()
     act_section_reference_mappings: tuple[USActSectionReferenceMapping, ...] = ()
     sunset_findings: tuple[SunsetFinding, ...] = ()
+    sunset_overlay_materializations: tuple[USOverlayMaterialization, ...] = ()
+    temporal_account: USTemporalAccount | None = None
+    temporal_duplicate_operation_ids: tuple[str, ...] = ()
     same_moment_findings: tuple[CompileAdjudication, ...] = ()
 
     @property
@@ -4246,6 +4312,18 @@ class USDryRunConservedAccount:
     @property
     def sunset_finding_count(self) -> int:
         return len(self.sunset_findings)
+
+    @property
+    def sunset_overlay_materialization_count(self) -> int:
+        return len(self.sunset_overlay_materializations)
+
+    @property
+    def temporal_operation_count(self) -> int:
+        return self.temporal_account.operation_count if self.temporal_account else 0
+
+    @property
+    def temporal_duplicate_operation_count(self) -> int:
+        return len(self.temporal_duplicate_operation_ids)
 
     @property
     def same_moment_finding_count(self) -> int:
@@ -4270,6 +4348,9 @@ def build_us_dry_run_conserved_account(report: USDryRunReport) -> USDryRunConser
         lowering_findings=report.lowering_findings,
         act_section_reference_mappings=report.act_section_reference_mappings,
         sunset_findings=report.sunset_findings,
+        sunset_overlay_materializations=report.sunset_overlay_materializations,
+        temporal_account=report.temporal_account,
+        temporal_duplicate_operation_ids=report.temporal_duplicate_operation_ids,
         same_moment_findings=report.same_moment_findings,
     )
 
@@ -8568,6 +8649,29 @@ def build_us_dry_run(
                 detail={**detail, "replay_authorized": False},
             )
         )
+    temporal_unique_ops: list[LegalOperation] = []
+    temporal_duplicate_operation_ids: list[str] = []
+    temporal_seen_ids: set[str] = set()
+    for operation in flat_ops:
+        if operation.op_id in temporal_seen_ids:
+            if operation.op_id not in temporal_duplicate_operation_ids:
+                temporal_duplicate_operation_ids.append(operation.op_id)
+            continue
+        temporal_seen_ids.add(operation.op_id)
+        temporal_unique_ops.append(operation)
+    temporal_as_of = (
+        after_cutoff.isoformat()
+        if after_cutoff is not None
+        else (
+            f"{after_year}-12-31"
+            if re.fullmatch(r"[0-9]{4}", after_year)
+            else "0001-01-01"
+        )
+    )
+    temporal_account = build_us_temporal_account(
+        temporal_unique_ops,
+        temporal_as_of,
+    )
     admitted_ops = ordered_result.ops
 
     # Same-target whole-section INSERTs are a distinct ambiguity from the
@@ -9801,6 +9905,14 @@ def build_us_dry_run(
         claimed_rows=claimed_rows,
         claimed_operations=claimed_operations,
     )
+    sunset_overlay_materializations = _materialize_sunset_overlays(
+        title=title,
+        before_year=before_year,
+        after_year=after_year,
+        before_doc=before_doc,
+        after_doc=after_doc,
+        classifications=sunset_reversions,
+    )
 
     # A claimed sunset row still carries its source operation and materialized
     # text as evidence, but its residual family is temporal rather than a replay
@@ -9860,6 +9972,9 @@ def build_us_dry_run(
         act_section_reference_mappings=tuple(act_section_reference_mappings),
         sunset_reversions=sunset_reversions,
         sunset_findings=sunset_findings,
+        sunset_overlay_materializations=sunset_overlay_materializations,
+        temporal_account=temporal_account,
+        temporal_duplicate_operation_ids=tuple(temporal_duplicate_operation_ids),
         target_recoveries=unique_target_recoveries,
         target_recovery_duplicate_count=(
             len(target_recoveries) - len(unique_target_recoveries)
@@ -9882,6 +9997,103 @@ def build_us_dry_run(
             sorted(f"{title}:{s}" for s in lowering_sentence_strike_sections)
         ),
     )
+
+
+def _materialize_sunset_overlays(
+    *,
+    title: int,
+    before_year: str,
+    after_year: str,
+    before_doc: UscSourceDocument,
+    after_doc: UscSourceDocument,
+    classifications: Sequence[SunsetClassification],
+) -> tuple[USOverlayMaterialization, ...]:
+    """Fold proven sunset classifications over source-owned section state.
+
+    The detector owns the temporal claim; this helper owns only the
+    point-in-time overlay fold.  A classification with a source-proven prior
+    permanent version and an expiry date is materialized at the after-edition
+    cutoff and must select that permanent background with ``reverted=True``.
+    A note-only or date-incomplete classification is retained as an explicit
+    ``WITHHELD`` materialization rather than borrowing the after text as an
+    unowned legal-time background.
+    """
+
+    before_candidates = _section_text_candidates(before_doc)
+    after_candidates = _section_text_candidates(after_doc)
+    after_cutoff = (
+        f"{after_year}-12-31"
+        if re.fullmatch(r"[0-9]{4}", after_year)
+        else ""
+    )
+    materializations: list[USOverlayMaterialization] = []
+    for classification in classifications:
+        section = classification.section
+        address = LegalAddress(
+            path=(("title", str(title)), ("section", section))
+        )
+        lineage_event_id = (
+            f"us:sunset:{title}:{section}:{before_year}->{after_year}"
+        )
+        witness = classification.witness
+        before_texts = before_candidates.get(section, ())
+        after_texts = after_candidates.get(section, ())
+        if (
+            not after_cutoff
+            or len(before_texts) != 1
+            or len(after_texts) != 1
+            or witness.permanent_version is None
+            or witness.temporary_version is None
+        ):
+            materializations.append(
+                USOverlayMaterialization(
+                    address=address,
+                    # The fallback is an explicit carrier sentinel for a
+                    # malformed edition label; the selection is WITHHELD and
+                    # therefore cannot be interpreted as legal-time authority.
+                    as_of=after_cutoff or "0001-01-01",
+                    selection=USOverlaySelection.WITHHELD,
+                    selected_version=None,
+                    reverted=False,
+                    lineage_event_id=lineage_event_id,
+                    rule_id=US_TEMPORAL_OVERLAY_UNRESOLVED_RULE_ID,
+                )
+            )
+            continue
+
+        permanent_content = IRNode(
+            kind=IRNodeKind.SECTION,
+            label=section,
+            text=after_texts[0],
+            attrs={
+                "title": str(title),
+                "section": section,
+                "source_year": after_year,
+                "source_role": "usc_after",
+            },
+        )
+        temporary_content = IRNode(
+            kind=IRNodeKind.SECTION,
+            label=section,
+            text=before_texts[0],
+            attrs={
+                "title": str(title),
+                "section": section,
+                "source_year": before_year,
+                "source_role": "usc_before",
+            },
+        )
+        overlay = build_us_sunset_overlay(
+            classification,
+            address,
+            permanent_content,
+            temporary_content,
+            lineage_event_id,
+        )
+        materializations.append(
+            materialize_us_temporary_overlay(overlay, after_cutoff)
+        )
+    return tuple(materializations)
 
 
 def _detect_sunsets(
