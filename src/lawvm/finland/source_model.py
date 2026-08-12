@@ -150,6 +150,7 @@ class SourcePayloadLookupResult:
         "body_inventory",
         "coverage_payload_ref",
         "sectionless_body_root",
+        "flat_dotted_body",
         "none",
     ]
     payload_ir: IRNode | None
@@ -242,6 +243,7 @@ class SourcePayloadTextLookupResult:
         "body_inventory",
         "coverage_payload_ref",
         "sectionless_body_root",
+        "flat_dotted_body",
         "none",
     ]
     text: str
@@ -3018,6 +3020,42 @@ class AmendmentSourceModel:
         if payload_ir is not None:
             self._sectionless_body_payload_ir_cache[key] = result
         return result
+
+    def lookup_flat_dotted_body_payload_ir(
+        self,
+        target_norm: str,
+        target_addresses: tuple[LegalAddress, ...],
+    ) -> SourcePayloadLookupResult:
+        """Return exact descendant payloads from a flat source-body wrapper.
+
+        This is a source-shape adapter for partial sections whose XML body is a
+        flat ``p`` stream.  The target addresses have already been proved by the
+        FI structural resolver; this method only pairs those typed coordinates
+        with the corresponding payload-language rows and never broadens them to
+        a whole section.
+        """
+
+        key = SourceUnitLookup(unit_kind="section", label=_norm_num_token(target_norm))
+        from lawvm.finland.amendment_payload_lookup import (
+            _flat_dotted_body_payload_ir,
+        )
+
+        payload_ir = _flat_dotted_body_payload_ir(
+            self._payload_muutos_tree,
+            target_section=key.label,
+            target_addresses=target_addresses,
+        )
+        return SourcePayloadLookupResult(
+            lookup_status="unique" if payload_ir is not None else "missing",
+            query=SourceBodyUnitQuery(unit_kind="section", label=key.label),
+            body_lookup_status="missing",
+            body_candidates=(),
+            payload_basis=(
+                "flat_dotted_body" if payload_ir is not None else "none"
+            ),
+            payload_ir=payload_ir,
+            cross_heading_ir=None,
+        )
 
     def lookup_payload_ir_for_coverage_ref(
         self,

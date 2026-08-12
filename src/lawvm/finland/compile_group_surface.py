@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Optional, cast
 
 from lawvm.core.compile_result import SourcePathology
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.core.payload_surface import GroupSurface, build_group_surface as _build_group_surface_factory
@@ -44,6 +44,47 @@ _TYPED_DESCENDANT_PAYLOAD_PROJECTION = (
 _PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES = (
     "ELAB.PAIRED_EXPRESSION_EXPLICIT_SUBSECTION_BOUNDARIES"
 )
+_FLAT_DOTTED_BODY_PAYLOAD_SURFACE = "ELAB.FLAT_DOTTED_BODY_PAYLOAD_SURFACE"
+
+
+def _flat_dotted_group_target_addresses(
+    group_ops: list[AmendmentOp],
+    *,
+    target_norm: str,
+    target_chapter: str | None,
+    target_part: str | None,
+) -> tuple[LegalAddress, ...]:
+    """Project only explicit descendant op targets for flat-body lookup."""
+
+    addresses: list[LegalAddress] = []
+    for op in group_ops:
+        cols = op.target_cols
+        if (
+            cols.target_unit_kind != "section"
+            or cols.target_paragraph is None
+            or not cols.target_item
+            or cols.target_special
+            or op.op_type not in {OpType.REPLACE, OpType.INSERT}
+        ):
+            continue
+        path: list[tuple[str, str]] = []
+        if target_part:
+            path.append(("part", _norm_num_token(target_part)))
+        if target_chapter:
+            path.append(("chapter", str(target_chapter)))
+        path.extend(
+            (
+                ("section", _norm_num_token(target_norm)),
+                ("subsection", str(cols.target_paragraph)),
+                ("item", str(cols.target_item)),
+            )
+        )
+        if cols.target_subitem:
+            path.append(("subitem", str(cols.target_subitem)))
+        address = LegalAddress(path=tuple(path))
+        if address not in addresses:
+            addresses.append(address)
+    return tuple(addresses)
 
 
 def _paired_payload_requires_explicit_subsection_boundaries(
@@ -719,6 +760,56 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
                         blocking=False,
                     )
                 )
+    flat_dotted_addresses = _flat_dotted_group_target_addresses(
+        group_ops,
+        target_norm=target_norm,
+        target_chapter=target_chapter,
+        target_part=target_part,
+    )
+    if (
+        source_payload.payload_ir is None
+        and target_unit_kind == "section"
+        and flat_dotted_addresses
+        and len(flat_dotted_addresses)
+        == sum(
+            1
+            for op in group_ops
+            if (
+                op.target_cols.target_unit_kind == "section"
+                and op.target_cols.target_paragraph is not None
+                and op.target_cols.target_item
+                and not op.target_cols.target_special
+                and op.op_type in {OpType.REPLACE, OpType.INSERT}
+            )
+        )
+    ):
+        flat_payload = request.source_model.lookup_flat_dotted_body_payload_ir(
+            target_norm,
+            flat_dotted_addresses,
+        )
+        if flat_payload.payload_ir is not None:
+            source_payload = flat_payload
+            surface_findings.append(
+                Finding(
+                    kind=_FLAT_DOTTED_BODY_PAYLOAD_SURFACE,
+                    role="observation",
+                    stage="_build_group_surface",
+                    detail={
+                        "rule_id": "fi.finlex.flat_dotted_body_payload.v1",
+                        "target_unit_kind": target_unit_kind,
+                        "target_norm": target_norm,
+                        "target_chapter": target_chapter or "",
+                        "target_part": target_part or "",
+                        "target_addresses": [
+                            str(address) for address in flat_dotted_addresses
+                        ],
+                        "payload_basis": flat_payload.payload_basis,
+                        "strict_disposition": "record_exact_typed_descendants",
+                    },
+                    source_statute=source_statute,
+                    blocking=False,
+                )
+            )
     if (
         source_payload.payload_ir is None
         and target_unit_kind == "section"
