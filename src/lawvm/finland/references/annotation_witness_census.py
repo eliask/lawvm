@@ -74,6 +74,17 @@ from lawvm.finland.references.ref_mention_extractor import (
 CENSUS_FAMILIES: tuple[str, ...] = FAMILIES
 
 
+@dataclass(frozen=True, slots=True)
+class WitnessCensusResidual:
+    """One statute-level census failure retained outside family tallies."""
+
+    statute_id: str
+    stage: str
+    reason_code: str
+    detail: str
+    source_snippet: str
+
+
 def _grammar_byte_span(m: ReferenceMention) -> Optional[tuple[int, int]]:
     """The grammar mention's authoritative byte span (offset, end), or None."""
     sp = m.source_span
@@ -258,6 +269,9 @@ class WitnessCensus:
 
     statutes_scanned: int = 0
     families: dict[str, FamilyComparison] = field(default_factory=dict)
+    #: Typed failures from a per-statute comparison or optional cheap-signal
+    #: pass.  They are not silently removed from the corpus denominator.
+    residuals: list[WitnessCensusResidual] = field(default_factory=list)
 
     def family(self, name: str) -> FamilyComparison:
         fc = self.families.get(name)
@@ -489,7 +503,16 @@ def run_annotation_witness_census(
         scanned += 1
         try:
             per_family = census_one_statute(xb, sid)
-        except Exception:
+        except Exception as exc:
+            census.residuals.append(
+                WitnessCensusResidual(
+                    statute_id=sid,
+                    stage="census_one_statute",
+                    reason_code="annotation_census_failure",
+                    detail=type(exc).__name__,
+                    source_snippet=xb[:400].decode("utf-8", errors="replace"),
+                )
+            )
             continue
         if cheap_signal:
             try:
@@ -504,8 +527,18 @@ def run_annotation_witness_census(
                 add_cheap_signal(
                     per_family, body_text=body_text, grammar_surfaces=grammar_surfaces
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                census.residuals.append(
+                    WitnessCensusResidual(
+                        statute_id=sid,
+                        stage="cheap_signal",
+                        reason_code="cheap_signal_failure",
+                        detail=type(exc).__name__,
+                        source_snippet=xb[:400].decode(
+                            "utf-8", errors="replace"
+                        ),
+                    )
+                )
         for fam, fc in per_family.items():
             agg = census.family(fam)
             agg.grammar_mentions += fc.grammar_mentions

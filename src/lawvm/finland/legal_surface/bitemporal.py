@@ -289,7 +289,9 @@ def legal_pit_tree_as_of(
                 quiet=True,
             )
             result = replay_xml(request=request)
-        except Exception:
+        # lawvm-failloud: replay failure returns None, which the detector
+        # promotes to BrokenCheckUnavailable rather than a broken finding.
+        except Exception:  # lawvm-failloud: typed BrokenCheckUnavailable path
             return None
         state = getattr(getattr(result, "products", None), "materialized_state", None)
         ir = getattr(state, "ir", None)
@@ -662,7 +664,9 @@ class LifecycleCache:
             src = self._store.read_source(statute_id) or self._store.read_amendment(
                 statute_id
             )
-        except Exception:
+        # lawvm-failloud: source read failure yields known=False and therefore
+        # a typed StatuteLifecycleUnverifiable outcome.
+        except Exception:  # lawvm-failloud: typed lifecycle unverifiable path
             src = None
         if src:
             saw_any = True
@@ -672,7 +676,9 @@ class LifecycleCache:
 
         try:
             oracle = self._store.read_oracle(statute_id)
-        except Exception:
+        # lawvm-failloud: oracle read failure yields known=False and therefore
+        # a typed StatuteLifecycleUnverifiable outcome.
+        except Exception:  # lawvm-failloud: typed lifecycle unverifiable path
             oracle = None
         if oracle:
             saw_any = True

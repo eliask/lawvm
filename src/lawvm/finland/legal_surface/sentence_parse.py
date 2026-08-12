@@ -740,7 +740,9 @@ def build_full_extractor_oracle(statute_id: str, body: str) -> _FullOracleContex
     try:
         store = TransparentCorpusStore(Farchive(_archive_path(), readonly=True))
         xb = store.read_source(statute_id) or store.read_amendment(statute_id)
-    except Exception:
+    # lawvm-failloud: full-oracle source acquisition is observation-only; an
+    # unavailable artifact is represented by the empty typed oracle context.
+    except Exception:  # lawvm-failloud: typed empty oracle context
         xb = None
     if not xb:
         return _FullOracleContext(by_segment={})
@@ -765,7 +767,9 @@ def _bucket_full_extractor_oracle(
 
     try:
         result = extract_all_reference_mentions(xml_bytes, statute_id)
-    except Exception:
+    # lawvm-failloud: full-oracle extraction failure remains a typed empty
+    # observation context; the census never treats it as replay authority.
+    except Exception:  # lawvm-failloud: typed empty oracle context
         return _FullOracleContext(by_segment=by_segment)
 
     # Segment the body the SAME way the census selector does, so the segment text

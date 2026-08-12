@@ -25,7 +25,11 @@ from lawvm.finland.legal_surface.graph_build import build_legal_surface_graph
 from lawvm.finland.legal_surface.lenses.annotation_witness import (
     AnnotationWitnessLens,
 )
-from lawvm.finland.references.annotation_witness_census import census_one_statute
+from lawvm.finland.references.annotation_witness_census import (
+    WitnessCensusResidual,
+    census_one_statute,
+    run_annotation_witness_census,
+)
 from lawvm.finland.references.cross_refs import iter_body_annotation_refs
 
 
@@ -328,6 +332,37 @@ def test_census_one_statute_classifies_per_family() -> None:
     for fc in per_family.values():
         assert fc.matched + fc.grammar_only >= 0
         assert fc.annotation_only >= 0
+
+
+def test_corpus_census_retains_statute_failure_as_typed_residual(monkeypatch) -> None:
+    """A failed per-statute comparison is visible in the observation ledger."""
+    import farchive
+    import lawvm.finland.references.annotation_witness_census as census
+    import lawvm.finland.transparent_store as transparent_store
+    import lawvm.tools.parse_bench as parse_bench
+
+    class _Store:
+        def list_statute_ids(self):
+            return ["1/2020"]
+
+        def read_oracle(self, _sid):
+            return b"<akomaNtoso><body><p>witness</p></body></akomaNtoso>"
+
+    def _boom(_xb, _sid):
+        raise RuntimeError("synthetic census failure")
+
+    monkeypatch.setattr(farchive, "Farchive", lambda *_a, **_k: object())
+    monkeypatch.setattr(transparent_store, "TransparentCorpusStore", lambda *_a, **_k: _Store())
+    monkeypatch.setattr(parse_bench, "_archive_path", lambda: "synthetic.farchive")
+    monkeypatch.setattr(census, "census_one_statute", _boom)
+
+    result = run_annotation_witness_census(limit=1, cheap_signal=False)
+    assert result.statutes_scanned == 1
+    assert len(result.residuals) == 1
+    row = result.residuals[0]
+    assert isinstance(row, WitnessCensusResidual)
+    assert row.reason_code == "annotation_census_failure"
+    assert "witness" in row.source_snippet
 
 
 # A body where the grammar text lane finds an explicit id in PROSE (asetusta

@@ -1091,7 +1091,9 @@ def sample_entries_from_farchive(
             continue
         try:
             tree = etree.fromstring(xb)
-        except Exception:
+        # lawvm-failloud: bounded sample utility skips malformed XML entries;
+        # production registry generation uses the strict parser path.
+        except Exception:  # lawvm-failloud: typed bounded sample skip
             continue
         title_el = tree.find(".//{*}docTitle")
         if title_el is None:

@@ -1979,7 +1979,9 @@ def run_curated_tests(nlp=None, verbose: bool = False) -> bool:
             features = derive_features(tc_text, ops)
             actual = [op.code() for op in ops]
             feature_hits.update(features)
-        except Exception as e:
+        # lawvm-failloud: curated reports retain parser crashes as visible
+        # ERROR rows; this lane has no replay authority.
+        except Exception as e:  # lawvm-failloud: typed curated ERROR row
             actual = [f"ERROR: {e}"]
             features = set()
 
