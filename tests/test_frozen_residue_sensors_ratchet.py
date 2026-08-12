@@ -26,14 +26,14 @@ preclears excluded):
 
 HONESTY (the generator's stopping rule)
 =======================================
-This is IMPL-at-frozen-baseline, NOT clean-at-0. The current tree carries 71
-sites of frozen structural debt (per_op_fstring_regex 36, multi_finditer_same_src
-20, clause_boundary_dup 8, span_overlap_dedup 7). FW-08's job is to FENCE that
-debt: it may only fall, never grow. Each category is a STRUCTURAL sensor (a shape),
-not a semantic proof — a near-duplicate clause boundary differing by one char is
-NOT caught (verbatim-repeat only), and the span/dedup sensor is a co-occurrence
-heuristic, not a dataflow proof. The lock is "no NEW frozen-residue shape without
-a conscious baseline bump".
+This is IMPL-at-frozen-baseline, NOT clean-at-0. The current tree carries 430
+occurrences of frozen structural debt (per_op_fstring_regex 280,
+multi_finditer_same_src 116, clause_boundary_dup 14, span_overlap_dedup 20).
+FW-08's job is to FENCE that debt: it may only fall, never grow. Each category
+is a STRUCTURAL sensor (a shape), not a semantic proof — a near-duplicate clause
+boundary differing by one char is NOT caught (verbatim-repeat only), and the
+span/dedup sensor is a co-occurrence heuristic, not a dataflow proof. The lock
+is "no NEW frozen-residue shape without a conscious baseline bump".
 """
 from __future__ import annotations
 
@@ -89,7 +89,7 @@ class TestFrozenResidueSensorsRatchet:
         reason=(
             "Reviewed pre-existing cross-frontend FW-08 frontier: current totals "
             "are per_op_fstring_regex=280, multi_finditer_same_src=116, "
-            "span_overlap_dedup=20, clause_boundary_dup=53; UK/US/FI owner lanes "
+            "span_overlap_dedup=20, clause_boundary_dup=14; UK/US/FI owner lanes "
             "expire 2026-09-30 (see "
             "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
         ),
@@ -153,8 +153,8 @@ class TestFrozenResidueSensorsRatchet:
 
     @pytest.mark.xfail(
         reason=(
-            "Same reviewed FW-08 frontier; current grand total is 469 against a "
-            "baseline of 427, and UK/US/FI owner lanes expire 2026-09-30 (see "
+            "Same reviewed FW-08 frontier; current grand total is 430 against a "
+            "baseline of 388, and UK/US/FI owner lanes expire 2026-09-30 (see "
             "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
         ),
         strict=False,
@@ -266,21 +266,30 @@ class TestFrozenResidueGuardLiveness:
 
     def test_three_repeats_of_boundary_literal_flags_third(self) -> None:
         lit = r'"\\s*§\\s*"'
-        src = f"a = {lit}\nb = {lit}\nc = {lit}\n"
+        src = f"A_RE = {lit}\nB_RE = {lit}\nC_RE = {lit}\n"
         # 3 verbatim repeats of a §-boundary regex literal -> 1 over-threshold.
         assert len(_INV._fw08_clause_boundary_dup(src)) == 1
 
     def test_two_repeats_not_flagged(self) -> None:
         lit = r'"\\s*§\\s*"'
-        src = f"a = {lit}\nb = {lit}\n"
+        src = f"A_RE = {lit}\nB_RE = {lit}\n"
         assert _INV._fw08_clause_boundary_dup(src) == []
 
     def test_distinct_boundary_literals_not_flagged(self) -> None:
-        src = 'a = "§+"\nb = "subsection\\\\d+"\nc = "kohta\\\\s"\n'
+        src = 'A_RE = "§+"\nB_RE = "subsection\\\\d+"\nC_RE = "kohta\\\\s"\n'
         # three DISTINCT literals — no verbatim repeat -> no duplication debt.
         assert _INV._fw08_clause_boundary_dup(src) == []
 
     def test_non_boundary_repeat_not_flagged(self) -> None:
-        src = 'a = "x+y"\nb = "x+y"\nc = "x+y"\n'
+        src = 'A_RE = "x+y"\nB_RE = "x+y"\nC_RE = "x+y"\n'
         # repeated but NOT a clause-boundary literal.
+        assert _INV._fw08_clause_boundary_dup(src) == []
+
+    def test_boundary_text_outside_pattern_context_is_not_flagged(self) -> None:
+        src = (
+            'annotation: "SubsectionSlotAssignmentResult | None"\n'
+            'message = "Parent echo of § 6(2) item 4 [surface only]"\n'
+            'other = "Parent echo of § 6(2) item 4 [surface only]"\n'
+            'third = "Parent echo of § 6(2) item 4 [surface only]"\n'
+        )
         assert _INV._fw08_clause_boundary_dup(src) == []
