@@ -451,7 +451,7 @@ def test_projection_export_preserves_store_failure(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     exporter_name: str,
-    exporter_kwargs: dict[str, object],
+    exporter_kwargs: dict[str, Any],
 ) -> None:
     """An unavailable corpus is not confused with an empty projection."""
     monkeypatch.setattr(
@@ -459,12 +459,18 @@ def test_projection_export_preserves_store_failure(
         "_load_corpus_store",
         lambda: (_ for _ in ()).throw(RuntimeError("store unavailable")),
     )
-    exporter = {
-        "fi_refs": export_fi_refs,
-        "successors": export_fi_reference_successors,
-        "candidates": export_fi_repealed_by_candidates,
-        "promoted_successors": export_fi_reference_successors_from_promoted_candidates,
-    }[exporter_name]
+    # The parameterized table intentionally exercises four incompatible
+    # exporter signatures.  This is test-only dispatch plumbing; the exporter
+    # functions themselves retain their typed public signatures.
+    exporter = cast(
+        Any,
+        {
+            "fi_refs": export_fi_refs,
+            "successors": export_fi_reference_successors,
+            "candidates": export_fi_repealed_by_candidates,
+            "promoted_successors": export_fi_reference_successors_from_promoted_candidates,
+        }[exporter_name],
+    )
     with pytest.raises(RuntimeError, match="store unavailable"):
         exporter(
             [(0, "2099/1")],

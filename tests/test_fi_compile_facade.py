@@ -13,7 +13,7 @@ from typing import Any, cast
 
 import pytest
 
-from lawvm.contracts import ArtifactEnvelope, ProcessingStatus
+from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, WireEncodingError
 from lawvm.core.compile_facade import (
     CompileFacade,
 )
@@ -1946,7 +1946,7 @@ class TestWireArtifact:
         )
         payload = cast(Any, artifact.payload)
 
-    def test_wire_projection_normalizes_non_jsonable_detail_values(self):
+    def test_wire_projection_rejects_non_jsonable_detail_values(self):
         obs = Observation(
             kind="ELAB.SOURCE_PATHOLOGY",
             stage="test_stage",
@@ -1957,10 +1957,8 @@ class TestWireArtifact:
             replay_mode="legal_pit",
         )
 
-        artifact = facade.to_wire_artifact()
-        payload = cast(Any, artifact.payload)
-
-        assert sorted(payload["findings"][0]["detail"]["bad"]) == [1, 2]
+        with pytest.raises(WireEncodingError, match="no exact codec"):
+            facade.to_wire_artifact()
 
 
 class TestFacadeSummaryPrinting:

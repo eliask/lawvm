@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, FrozenSet, Literal, Tuple
 
+from lawvm.contracts import WireValue
 from lawvm.core.branch_authority import AuthorityLayer, BranchContext, COMMENCED_STATUS, ENACTED_AUTHORITY, LegalStatus
 
 if TYPE_CHECKING:
@@ -87,7 +88,7 @@ class SourceAnchor:
                 "SourceAnchor.quote_hash must be a 'sha256:'-prefixed lowercase 64-hex digest"
             )
 
-    def as_jsonable(self) -> dict[str, object]:
+    def as_jsonable(self) -> dict[str, WireValue]:
         """Stable JSON projection for certificate transition rows (§5.1)."""
         return {
             "source_artifact_id": self.source_artifact_id,

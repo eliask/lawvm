@@ -11,7 +11,7 @@ import os
 from collections.abc import Iterable as IterableABC
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any, Literal, Mapping, Sequence, cast
+from typing import Any, Literal, Mapping, Sequence, cast, final
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
@@ -633,6 +633,122 @@ class PerOpMutationBoundaryAudit:
         return self.verdict.within_boundary
 
 
+def _finding_json_value(value: object, *, path: str) -> JsonValue:
+    """Validate one exact JSON value used by a typed finding detail."""
+    value_type = type(value)
+    if value is None or value_type in (str, bool, int):
+        return cast(JsonValue, value)
+    if value_type is list or value_type is tuple:
+        sequence = cast(list[object] | tuple[object, ...], value)
+        return [
+            _finding_json_value(item, path=f"{path}[{index}]")
+            for index, item in enumerate(sequence)
+        ]
+    if value_type is dict:
+        mapping = cast(dict[object, object], value)
+        result: dict[str, JsonValue] = {}
+        for key, item in mapping.items():
+            if type(key) is not str:
+                raise TypeError(
+                    f"mutation-boundary detail key at {path} must be an exact str"
+                )
+            result[key] = _finding_json_value(item, path=f"{path}.{key}")
+        return result
+    raise TypeError(
+        f"mutation-boundary detail at {path} is not canonical JSON: "
+        f"{value_type.__name__}"
+    )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class MutationBoundaryFindingDetail:
+    """Typed, immutable detail payload for the per-op APPLY finding family.
+
+    The public ``Finding.detail`` projection remains the established mapping
+    shape. This carrier owns the fields before projection, preventing the
+    mutation-boundary producer from constructing authority-facing detail from
+    an untyped ``dict[str, Any]``.
+    """
+
+    message: str
+    op_id: str
+    source_statute: str
+    changed_paths: tuple[str, ...]
+    out_of_boundary_paths: tuple[str, ...]
+    boundary_status: PerOpBoundaryStatus
+    allowed_mutation_regions: tuple[str, ...]
+    declared_migration_paths: tuple[str, ...]
+    declared_recovery_paths: tuple[str, ...]
+    declared_editorial_projection_paths: tuple[str, ...]
+    action: str = ""
+    target: str = ""
+    operation_source_statute: str = ""
+    extras: tuple[tuple[str, JsonValue], ...] = ()
+
+    def __post_init__(self) -> None:
+        for name in (
+            "message",
+            "op_id",
+            "source_statute",
+            "action",
+            "target",
+            "operation_source_statute",
+        ):
+            value = getattr(self, name)
+            if type(value) is not str:
+                raise TypeError(f"mutation-boundary detail {name} must be an exact str")
+        if self.boundary_status not in ("within_boundary", "out_of_boundary"):
+            raise ValueError("mutation-boundary detail boundary_status is not registered")
+        for name in (
+            "changed_paths",
+            "out_of_boundary_paths",
+            "allowed_mutation_regions",
+            "declared_migration_paths",
+            "declared_recovery_paths",
+            "declared_editorial_projection_paths",
+        ):
+            values = getattr(self, name)
+            if type(values) is not tuple or any(type(item) is not str for item in values):
+                raise TypeError(f"mutation-boundary detail {name} must be a string tuple")
+        if type(self.extras) is not tuple:
+            raise TypeError("mutation-boundary detail extras must be a tuple")
+        names: set[str] = set()
+        for key, value in self.extras:
+            if type(key) is not str or key in names:
+                raise TypeError("mutation-boundary detail extras must have unique string keys")
+            names.add(key)
+            _finding_json_value(value, path=f"extras.{key}")
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        """Project the typed detail to the established finding mapping."""
+        result: dict[str, JsonValue] = {
+            "message": self.message,
+            "op_id": self.op_id,
+            "source_statute": self.source_statute,
+            "changed_paths": list(self.changed_paths),
+            "out_of_boundary_paths": list(self.out_of_boundary_paths),
+            "boundary_status": self.boundary_status,
+            "allowed_mutation_regions": list(self.allowed_mutation_regions),
+            "declared_migration_paths": list(self.declared_migration_paths),
+            "declared_recovery_paths": list(self.declared_recovery_paths),
+            "declared_editorial_projection_paths": list(
+                self.declared_editorial_projection_paths
+            ),
+        }
+        if self.action:
+            result["action"] = self.action
+        if self.target:
+            result["target"] = self.target
+        if self.operation_source_statute:
+            result["operation_source_statute"] = self.operation_source_statute
+        for key, value in self.extras:
+            if key in result:
+                raise ValueError(f"mutation-boundary detail extra collides with {key!r}")
+            result[key] = value
+        return result
+
+
 def mutation_boundary_finding_detail(
     verdict: PerOpMutationBoundaryVerdict,
     *,
@@ -642,8 +758,8 @@ def mutation_boundary_finding_detail(
     declared_migration_prefixes: Sequence[TreePath] = (),
     declared_recovery_prefixes: Sequence[TreePath] = (),
     declared_editorial_projection_prefixes: Sequence[TreePath] = (),
-    extra: Mapping[str, Any] | None = None,
-) -> dict[str, JsonValue]:
+    extra: dict[str, JsonValue] | None = None,
+) -> MutationBoundaryFindingDetail:
     """Build the canonical ``Finding.detail`` payload for a per-op escape.
 
     Single owner of the diagnostic shape so every consumer (FI apply lane, the
@@ -652,46 +768,41 @@ def mutation_boundary_finding_detail(
     (never an opaque "boundary violated" with no escaped path, the §1.10
     forbidden diagnostic shape).
     """
-    detail: dict[str, Any] = {
-        "message": (
+    return MutationBoundaryFindingDetail(
+        message=(
             "Per-op mutation boundary escaped: the op's changed tree paths are not "
             "a subset of its declared target/migration/recovery/editorial boundary."
         ),
-        "op_id": verdict.op_id,
-        "source_statute": str(source_statute or ""),
-        "changed_paths": list(verdict.changed_paths),
-        "out_of_boundary_paths": list(verdict.out_of_boundary_paths),
-        "boundary_status": verdict.boundary_status,
-        # The escaped paths are only useful for repair when the record also
-        # states what the operation was permitted to touch.  Keep this context
-        # on the core-owned finding rather than making each frontend reconstruct
-        # it from a lossy adjudication row (§3.2 evidence path).
-        "allowed_mutation_regions": [
+        op_id=verdict.op_id,
+        source_statute=str(source_statute or ""),
+        changed_paths=verdict.changed_paths,
+        out_of_boundary_paths=verdict.out_of_boundary_paths,
+        boundary_status=verdict.boundary_status,
+        allowed_mutation_regions=tuple(
             _cached_tree_path_to_diagnostic_string(path)
             for path in allowed_mutation_regions
-        ],
-        "declared_migration_paths": [
+        ),
+        declared_migration_paths=tuple(
             _cached_tree_path_to_diagnostic_string(path)
             for path in declared_migration_prefixes
-        ],
-        "declared_recovery_paths": [
+        ),
+        declared_recovery_paths=tuple(
             _cached_tree_path_to_diagnostic_string(path)
             for path in declared_recovery_prefixes
-        ],
-        "declared_editorial_projection_paths": [
+        ),
+        declared_editorial_projection_paths=tuple(
             _cached_tree_path_to_diagnostic_string(path)
             for path in declared_editorial_projection_prefixes
-        ],
-    }
-    if operation is not None:
-        detail["action"] = operation.action.value
-        detail["target"] = str(operation.target)
-        detail["operation_source_statute"] = str(
-            operation.source.statute_id if operation.source is not None else ""
-        )
-    if extra:
-        detail.update(extra)
-    return detail
+        ),
+        action=operation.action.value if operation is not None else "",
+        target=str(operation.target) if operation is not None else "",
+        operation_source_statute=(
+            str(operation.source.statute_id)
+            if operation is not None and operation.source is not None
+            else ""
+        ),
+        extras=tuple(sorted(extra.items())) if extra else (),
+    )
 
 
 def audit_op_mutation_boundary(
@@ -707,7 +818,7 @@ def audit_op_mutation_boundary(
     declared_editorial_projection_prefixes: Sequence[TreePath] = (),
     strip_root_prefix: TreePath = (),
     observed_paths: TreePaths | None = None,
-    detail_extra: Mapping[str, Any] | None = None,
+    detail_extra: dict[str, JsonValue] | None = None,
 ) -> PerOpMutationBoundaryAudit:
     """Core-owned per-op mutation-boundary audit (LS-01 / §1.0): verify + emit.
 
@@ -757,6 +868,7 @@ def audit_op_mutation_boundary(
         declared_editorial_projection_prefixes=declared_editorial_projection_prefixes,
         extra=detail_extra,
     )
+    projected_detail = detail.to_jsonable()
     if is_strict:
         finding = Finding(
             kind=MUTATION_BOUNDARY_VIOLATION_AT_OP_CODE,
@@ -764,7 +876,7 @@ def audit_op_mutation_boundary(
             stage="apply",
             blocking=True,
             source_statute=str(source_statute or ""),
-            detail=detail,
+            detail=projected_detail,
         )
     else:
         finding = Finding(
@@ -773,7 +885,7 @@ def audit_op_mutation_boundary(
             stage="apply",
             blocking=False,
             source_statute=str(source_statute or ""),
-            detail={**detail, "strict_disposition": "record"},
+            detail={**projected_detail, "strict_disposition": "record"},
         )
     return PerOpMutationBoundaryAudit(verdict=verdict, findings=(finding,))
 

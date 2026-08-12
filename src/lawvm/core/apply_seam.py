@@ -67,6 +67,7 @@ from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRNode, IRStatute, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import legacy_text_action_value
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.occupancy import (
     InvalidOccupancyTransition,
     OccupancyAction,
@@ -2789,6 +2790,15 @@ def _tree_mutation_boundary_audit(
         # without re-diffing these IRNode arguments.  The body nodes are honest
         # typed carriers for the existing verifier API; every observed path and
         # every allowed path is already in the full-statute rooted frame.
+        detail_extra: dict[str, JsonValue] = {
+            "address_frame": "ir_statute_rooted_v1",
+            "original_target": str(op.target),
+            "original_target_root": str(op.target.root or "body"),
+            "declared_recovery_rule_ids": list(declared_recovery_rule_ids),
+            "recovery_paths_without_rule_id": bool(
+                declared_recovery_prefixes and not declared_recovery_rule_ids
+            ),
+        }
         return audit_op_mutation_boundary(
             before_state.body,
             after_state.body,
@@ -2798,15 +2808,7 @@ def _tree_mutation_boundary_audit(
             is_strict=is_strict,
             declared_recovery_prefixes=admitted_recovery_prefixes,
             observed_paths=observed_paths,
-            detail_extra={
-                "address_frame": "ir_statute_rooted_v1",
-                "original_target": str(op.target),
-                "original_target_root": str(op.target.root or "body"),
-                "declared_recovery_rule_ids": list(declared_recovery_rule_ids),
-                "recovery_paths_without_rule_id": bool(
-                    declared_recovery_prefixes and not declared_recovery_rule_ids
-                ),
-            },
+            detail_extra=detail_extra,
         )
     raise TypeError(
         "tree RegionMetric does not match the materialized state type: "

@@ -10,7 +10,7 @@ from lxml import etree
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import FrozenDict, IRNode, IRStatute
 from lawvm.core.ir_helpers import ir_statute_from_dict
-from lawvm.contracts import to_wire_jsonable
+from lawvm.contracts import WireEncodingError, to_wire_jsonable
 from lawvm.xml_ingest import xml_body_to_ir
 from lawvm.core.semantic_types import IRNodeKind
 
@@ -151,7 +151,7 @@ def test_ir_statute_supplements_are_authoritative_and_serialized() -> None:
     assert payload["supplements"][0]["label"] == "1"
 
 
-def test_to_wire_jsonable_prefers_to_jsonable_dict_for_dict_like_values() -> None:
+def test_to_wire_jsonable_rejects_unregistered_dict_subclasses() -> None:
     class DualProjectionDict(dict[str, Any]):
         def to_dict(self) -> dict[str, Any]:
             return {"kind": "alternate", "value": self["value"]}
@@ -161,9 +161,15 @@ def test_to_wire_jsonable_prefers_to_jsonable_dict_for_dict_like_values() -> Non
 
     value = DualProjectionDict(value={"nested": IRNode(kind=IRNodeKind.CONTENT, text="hello")})
 
-    got = to_wire_jsonable(value)
+    with pytest.raises(WireEncodingError, match="no exact codec"):
+        to_wire_jsonable(value)
 
-    assert got == {"kind": "preferred", "value": {"nested": {"kind": "content", "label": None, "text": "hello", "attrs": {}, "children": []}}}
+
+def test_to_wire_jsonable_rejects_non_string_keys_and_non_finite_floats() -> None:
+    with pytest.raises(WireEncodingError, match="mapping key must be an exact str"):
+        to_wire_jsonable(cast(Any, {1: "not-a-wire-key"}))
+    with pytest.raises(WireEncodingError, match="non-finite float"):
+        to_wire_jsonable({"nan": float("nan")})
 
 
 def test_ir_statute_from_dict_rejects_schedules_payload() -> None:

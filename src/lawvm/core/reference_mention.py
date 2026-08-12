@@ -28,6 +28,7 @@ from datetime import date
 from enum import Enum
 from typing import Optional, Tuple
 
+from lawvm.contracts import WireValue
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -656,7 +657,7 @@ class ReferenceResolution:
             )
 
 
-def reference_mention_to_row(mention: ReferenceMention) -> dict[str, object]:
+def reference_mention_to_row(mention: ReferenceMention) -> dict[str, WireValue]:
     """Serialize a ReferenceMention to a flat dict for Parquet/JSONL output.
 
     Column names are stable per the brief's schema spec (REFERENCE_MENTION_EXTRACTION.md).

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Literal, Optional, get_args
+from typing import Literal, Optional, final, get_args
 
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus
 from lawvm.core.ir import IRStatute, LegalAddress, ProvisionTimeline
@@ -86,7 +86,8 @@ def _normalize_timelines(timelines: Mapping[LegalAddress, ProvisionTimeline]) ->
     return MappingProxyType(normalized)
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MaterializationLineagePlan:
     """Typed PIT lineage plan chosen by a producer or caller."""
 
@@ -210,7 +211,8 @@ def assert_acyclic(migration_events: tuple[MigrationEvent, ...]) -> None:
             raise LineageCycleError(cycle)
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MaterializationLineageDecision:
     """Typed PIT lineage decision coupling timeline source and execution plan."""
 
@@ -332,7 +334,8 @@ MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON = (
 )
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MaterializationCoverage:
     """Positive certificate summarizing one PIT materialization decision."""
 
@@ -385,7 +388,8 @@ def _address_wire_path(address: Optional[LegalAddress]) -> tuple[dict[str, str],
     return tuple({"kind": kind, "label": label} for kind, label in address.path)
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineIssue:
     """Typed diagnostic emitted while compiling timelines."""
 
@@ -487,6 +491,34 @@ class TimelineIssue:
         }
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineIssueFindingDetail:
+    """Typed projection carrier for one ``TimelineIssue`` finding.
+
+    ``TimelineIssue`` owns the timeline diagnostic semantics.  This wrapper
+    owns the TIME finding projection boundary so the producer does not pass an
+    untyped detail mapping directly into ``Finding``.  It is intentionally
+    evidence-only: projecting a timeline issue cannot grant replay authority
+    or alter the issue's blocking/severity decision.
+    """
+
+    issue: TimelineIssue
+
+    def __post_init__(self) -> None:
+        if type(self.issue) is not TimelineIssue:
+            raise TypeError("TimelineIssueFindingDetail.issue must be TimelineIssue")
+
+    def _to_jsonable(self) -> dict[str, object]:
+        """Project the established timeline finding detail without mutation.
+
+        The projection is deliberately private: it is a compatibility wire
+        mapping for the legacy ``Finding.detail`` boundary, not a second
+        public semantic carrier.
+        """
+        return self.issue.to_jsonable_dict()
+
+
 def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
     """Project one timeline issue into the governed finding ledger shape.
 
@@ -540,7 +572,7 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
         stage=issue.phase,
         source_statute=issue.source_statute,
         blocking=issue.blocking,
-        detail=issue.to_jsonable_dict(),
+        detail=TimelineIssueFindingDetail(issue=issue)._to_jsonable(),
     )
 
 
@@ -550,7 +582,8 @@ def timeline_issues_to_findings(issues: tuple[TimelineIssue, ...]) -> tuple[Find
     return tuple(timeline_issue_to_finding(issue) for issue in issues)
 
 
-@dataclass(frozen=True, slots=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TombstoneRecord:
     """Typed tombstone for an address whose selected PIT version is a sourced repeal.
 
@@ -649,7 +682,8 @@ class TombstoneRecord:
         }
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MaterializationResult:
     """Explicit PIT materialization result with degradation metadata."""
 
@@ -923,7 +957,8 @@ def materialization_result_to_stage_account(
     )
 
 
-@dataclass(frozen=True)
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineCompilationResult:
     """Explicit compile_timelines result with typed diagnostics."""
 

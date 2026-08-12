@@ -9,8 +9,9 @@ these helpers project that receipt into CertifiedTreeTransition core rows
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Literal, Mapping, Sequence
+from typing import Iterable, Literal, Mapping, Sequence, cast
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 
 CertifiedTreeTransitionAction = Literal["set_subtree", "delete_subtree"]
@@ -36,7 +37,7 @@ class CertifiedTreeTransitionCore:
     source_refs: tuple[str, ...] = ()
     source_anchors: tuple[SourceAnchor, ...] = ()
 
-    def to_jsonable_dict(self) -> dict[str, object]:
+    def to_jsonable_dict(self) -> dict[str, WireValue]:
         """Return the trace-spec row core with list-valued arrays."""
         return {
             "transition_id": self.transition_id,
@@ -47,8 +48,11 @@ class CertifiedTreeTransitionCore:
             "pre_hash": self.pre_hash,
             "post_hash": self.post_hash,
             "payload_hash": self.payload_hash,
-            "source_refs": list(self.source_refs),
-            "source_anchors": [dict(anchor) for anchor in self.source_anchors],
+            "source_refs": cast(list[WireValue], list(self.source_refs)),
+            "source_anchors": [
+                to_wire_jsonable(anchor, path="source_anchors")
+                for anchor in self.source_anchors
+            ],
         }
 
 

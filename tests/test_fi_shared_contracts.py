@@ -4441,6 +4441,9 @@ def test_processing_status_validates_degraded_blockers() -> None:
     with pytest.raises(ValueError, match="must not carry blockers"):
         ProcessingStatus(kind="complete", blockers=("unexpected",))
 
+    with pytest.raises(TypeError, match="only exact strings"):
+        ProcessingStatus(kind="partial", blockers=cast(Any, [object()]))
+
 
 def test_artifact_envelope_validates_identity_fields() -> None:
     with pytest.raises(ValueError, match="schema"):
@@ -5196,21 +5199,17 @@ def test_evidence_row_kind_classifies_shared_evidence_rows() -> None:
     assert evidence_row_kind({"rule_id": "starter.unsupported.v1"}) == "finding"
 
 
-def test_to_wire_jsonable_normalizes_nested_runtime_shapes() -> None:
+def test_to_wire_jsonable_rejects_implicit_runtime_shape_coercions() -> None:
     class Weird:
         @override
         def __repr__(self) -> str:
             return "<weird>"
 
-    got = to_wire_jsonable({
-        "tuple": (1, 2),
-        "set": {"a", "b"},
-        "nested": {"value": Weird()},
-    })
-
-    assert got["tuple"] == [1, 2]
-    assert sorted(got["set"]) == ["a", "b"]
-    assert got["nested"]["value"] == "<weird>"
+    assert to_wire_jsonable({"tuple": (1, 2)}) == {"tuple": [1, 2]}
+    with pytest.raises(TypeError, match="no exact codec"):
+        to_wire_jsonable({"set": {"a", "b"}})
+    with pytest.raises(TypeError, match="no exact codec"):
+        to_wire_jsonable({"nested": {"value": Weird()}})
 
 
 def test_artifact_envelope_to_wire_jsonable_serializes_schema_and_status() -> None:
@@ -5220,16 +5219,18 @@ def test_artifact_envelope_to_wire_jsonable_serializes_schema_and_status() -> No
         version="1",
         payload={
             "body": {"kind": "content", "text": "hello"},
-            "tags": {"a", "b"},
+            "tags": ("a", "b"),
         },
         processing_status=ProcessingStatus(kind="partial", blockers=("missing.source",)),
     )
 
-    got = to_wire_jsonable(envelope)
+    got = cast(dict[str, object], to_wire_jsonable(envelope))
+    payload = cast(dict[str, object], got["payload"])
+    body = cast(dict[str, object], payload["body"])
 
     assert got["schema"] == "lawvm.test"
     assert got["producer"] == "tests"
     assert got["version"] == "1"
-    assert got["payload"]["body"]["text"] == "hello"
-    assert sorted(got["payload"]["tags"]) == ["a", "b"]
+    assert body["text"] == "hello"
+    assert payload["tags"] == ["a", "b"]
     assert got["processing_status"] == {"kind": "partial", "blockers": ["missing.source"]}

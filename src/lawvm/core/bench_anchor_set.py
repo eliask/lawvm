@@ -89,8 +89,9 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from typing import Mapping, Optional, Sequence
+from typing import Mapping, Optional, Sequence, cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.ctsf_residual_report import RESIDUAL_VERDICT_FAMILIES
 
 # The residual-verdict families that raise a reported FAILURE signal when they
@@ -261,14 +262,14 @@ class BenchAnchorSet:
     def statute_id_set(self) -> frozenset[str]:
         return frozenset(self.statute_ids)
 
-    def canonical_payload(self) -> dict[str, object]:
+    def canonical_payload(self) -> dict[str, WireValue]:
         """The deterministic, order-independent payload the id hashes over."""
         return {
             "source_bundle_hash": self.source_bundle_hash,
             "oracle_manifestation_hash": self.oracle_manifestation_hash,
             "oracle_zip_id": self.oracle_zip_id,
-            "statute_ids": sorted(self.statute_ids),
-            "pit_queries": sorted(self.pit_queries),
+            "statute_ids": cast(list[WireValue], sorted(self.statute_ids)),
+            "pit_queries": cast(list[WireValue], sorted(self.pit_queries)),
             "scorer_profile": self.scorer_profile,
             "code_revision": self.code_revision,
             "source_snapshot": self.source_snapshot,
@@ -277,7 +278,7 @@ class BenchAnchorSet:
             "policy_fingerprint": self.policy_fingerprint,
             "profile_fingerprint": self.profile_fingerprint,
             "denominators": {k: int(v) for k, v in sorted(self.denominators.items())},
-            "exclusions": sorted(self.exclusions),
+            "exclusions": cast(list[WireValue], sorted(self.exclusions)),
             "diagnostic_registry_root": self.diagnostic_registry_root,
         }
 
@@ -286,7 +287,7 @@ class BenchAnchorSet:
         blob = json.dumps(self.canonical_payload(), sort_keys=True, ensure_ascii=False)
         return "anchor:" + hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         payload = self.canonical_payload()
         payload["anchor_set_id"] = self.anchor_set_id()
         return payload
@@ -476,7 +477,7 @@ class ResidualSetDiff:
     def passed(self) -> bool:
         return not self.failures
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "anchor_set_id": self.anchor_set_id,
             "passed": self.passed,

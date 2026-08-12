@@ -7,7 +7,7 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
-from typing import Any, Mapping, cast
+from typing import Any, Mapping, cast, final
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
@@ -682,6 +682,55 @@ class ObservationPromotedToAuthority:
     owner_phase: str = "apply"
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ObservationPromotedFindingDetail:
+    """Typed detail carrier for an evidence→authority firewall violation."""
+
+    promoted_kind: str
+    op_id: str
+    owner_phase: str
+    rule_id: str
+    roles_excluded: tuple[str, ...]
+    reason: str
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "promoted_kind",
+            "op_id",
+            "owner_phase",
+            "rule_id",
+            "reason",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str:
+                raise TypeError(
+                    f"ObservationPromotedFindingDetail.{field_name} must be a string"
+                )
+            if not value:
+                raise ValueError(
+                    f"ObservationPromotedFindingDetail.{field_name} must be non-empty"
+                )
+        if type(self.roles_excluded) is not tuple or any(
+            type(role) is not str or not role for role in self.roles_excluded
+        ):
+            raise TypeError(
+                "ObservationPromotedFindingDetail.roles_excluded must be a tuple "
+                "of non-empty strings"
+            )
+
+    def to_jsonable(self) -> dict[str, JsonValue]:
+        """Project onto the established violation-finding detail shape."""
+        return {
+            "promoted_kind": self.promoted_kind,
+            "op_id": self.op_id,
+            "owner_phase": self.owner_phase,
+            "rule_id": self.rule_id,
+            "roles_excluded": self.roles_excluded,
+            "reason": self.reason,
+        }
+
+
 def authority_source_set_observation_audit(
     authority_source_kinds: Iterable[str],
     *,
@@ -748,24 +797,24 @@ def observation_promoted_findings(
         # any non-registered finding kind on construction).
         if spec is None:  # pragma: no cover - defensive: registry-row present
             continue
-        detail: dict[str, Any] = {
-            "promoted_kind": promotion.promoted_kind,
-            "op_id": promotion.op_id,
-            "owner_phase": promotion.owner_phase,
-            "rule_id": EVID_AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS_RULE_ID,
-            "roles_excluded": ("observation",),
-            "reason": (
+        detail = ObservationPromotedFindingDetail(
+            promoted_kind=promotion.promoted_kind,
+            op_id=promotion.op_id,
+            owner_phase=promotion.owner_phase,
+            rule_id=EVID_AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS_RULE_ID,
+            roles_excluded=("observation",),
+            reason=(
                 "apply-path authority source set contained a finding whose "
                 "registry role is 'observation', breaching the §2.10 "
                 "evidence->authority firewall"
             ),
-        }
+        )
         findings.append(
             Finding(
                 kind=EVID_OBSERVATION_PROMOTED_TO_AUTHORITY_FINDING_CODE,
                 role=VIOLATION_ROLE,
                 stage=_EVID_AUTHORITY_AUDIT_STAGE,
-                detail=detail,
+                detail=detail.to_jsonable(),
                 source_statute=promotion.op_id,
                 blocking=True,
             )
@@ -776,6 +825,7 @@ def observation_promoted_findings(
 __all__ = [
     "EVID_AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS_RULE_ID",
     "EVID_OBSERVATION_PROMOTED_TO_AUTHORITY_FINDING_CODE",
+    "ObservationPromotedFindingDetail",
     "ObservationPromotedToAuthority",
     "authority_source_set_observation_audit",
     "observation_promoted_findings",
