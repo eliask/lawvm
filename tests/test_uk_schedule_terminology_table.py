@@ -329,6 +329,14 @@ def test_source_definition_entry_text_actions_bind_named_schedule_entries() -> N
             "uk_effect_source_definition_entry_internal_text_insertion",
         ),
         (
+            'd in the definition of “enactment”, before “does” insert '
+            '“includes any retained direct EU legislation but”, and',
+            "enactment",
+            "TEXT_IN_DEFINITION_enactment\x1fBEFORE\x1fdoes",
+            "includes any retained direct EU legislation but",
+            "uk_effect_source_definition_entry_internal_text_insertion",
+        ),
+        (
             'In Schedule 1, in the entry headed “Construction of certain references '
             'to relationships”, in paragraph (b), after “married to” insert '
             '“, or civil partners of,”.',
@@ -396,6 +404,23 @@ def test_source_definition_entry_text_classifier_does_not_widen_bare_word_edit()
     assert operations[0].target.path == (("schedule", "1"),)
     assert not any(
         row.get("rule_id", "").startswith("uk_effect_source_definition_entry_")
+        for row in records
+    )
+
+
+def test_source_definition_entry_text_classifier_rejects_material_trailing_clause() -> None:
+    operations, records = _compile(
+        _definition_entry_source_root(
+            'In Schedule 1, in the definition of “enactment”, before “does” insert '
+            '“includes any retained direct EU legislation but”, subject to paragraph 3.'
+        ),
+        _effect(affected_provisions="Sch. 1", effect_type="words inserted"),
+    )
+    assert operations
+    assert operations[0].action is StructuralAction.INSERT
+    assert operations[0].target.path == (("schedule", "1"),)
+    assert not any(
+        row.get("rule_id") == "uk_effect_source_definition_entry_internal_text_insertion"
         for row in records
     )
 

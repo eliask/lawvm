@@ -67,6 +67,10 @@ UK_SOURCE_DEFINITION_ENTRY_REPEAL_RULE_ID = (
 
 _SOURCE_DEFINITION_ENTRY_QUOTED_TERM = r"[\u201c\"'\u2018](?P<term>[^\u201d\"'\u2019]{1,240})[\u201d\"'\u2019]"
 _SOURCE_DEFINITION_ENTRY_QUOTED_TEXT = r"[\u201c\"'\u2018](?P<text>[^\u201d\"'\u2019]{1,500})[\u201d\"'\u2019]"
+_SOURCE_DEFINITION_ENTRY_TRAILING_CONJUNCTION_RE = re.compile(
+    r"^(?:[,;]\s*)?(?:and|or)$",
+    flags=re.I,
+)
 
 
 def _has_definition_entry_context(
@@ -173,8 +177,10 @@ def source_definition_entry_text_fragments(
         # the canonical fragment parser, not this simple definition-entry
         # production; reject the candidate rather than truncating the payload
         # at the first inner quote.
-        trailing_source = text[insert_match.end() :].strip().strip(".;")
-        if trailing_source:
+        trailing_source = text[insert_match.end() :].strip().strip(".;").strip()
+        if trailing_source and not _SOURCE_DEFINITION_ENTRY_TRAILING_CONJUNCTION_RE.fullmatch(
+            trailing_source
+        ):
             insert_match = None
     if insert_match is not None:
         term = " ".join(insert_match.group("term").split()).strip()

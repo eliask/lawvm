@@ -2432,3 +2432,34 @@ Evidence and gates:
 The remaining six definition-entry shape gaps are source/live chronology or
 entry-shape residuals and remain conserved; this change does not synthesize
 missing definitions or widen a repeal target.
+
+### v352 UK definition-entry insertion with trailing conjunction (2026-08-12)
+
+Some UK subparagraph rows end a complete definition-entry formula with a
+joining conjunction for the next source clause, for example: `d in the
+definition of “enactment”, before “does” insert “includes any retained direct
+EU legislation but”, and`.  The source-owned definition recognizer now admits
+only the bounded trailing `and`/`or` conjunction (optionally preceded by a
+comma or semicolon) as part of that witness.  Other trailing prose remains a
+non-match and stays on the conservative canonical lane.
+
+The production `ukpga/2018/16` row now lowers to the typed
+`TEXT_IN_DEFINITION_enactment` selector and replay applies the before-anchor
+rewrite against the flat enacted definition carrier.  The prior schedule-list
+anchor residual is removed without widening the target or treating the
+conjunction as payload.
+
+Evidence and gates:
+
+- synthetic positive with the exact trailing conjunction and a negative with
+  material trailing clause text through `compile_effect_to_ir_ops`;
+- terminology-table suite: 14 passed; production `ukpga/1978/30` replay:
+  121 operations, 120 adjudications, 905 compile observations, source-shape
+  residuals 26→25, and similarity .8878504673→.8971962617;
+- the real row emits
+  `uk_replay_definition_entry_flat_target_recovered` plus
+  `uk_replay_in_definition_before_anchor_text_rewrite_applied`, with no
+  `uk_replay_schedule_list_entry_anchor_unresolved` for `ukpga/2018/16`.
+
+No generic schedule-list anchor fallback or oracle-backed mutation was added;
+the remaining source-shape and preimage-drift rows remain explicit residuals.
