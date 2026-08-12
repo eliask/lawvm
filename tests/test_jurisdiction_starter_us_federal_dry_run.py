@@ -4584,6 +4584,17 @@ def test_real_title38_320_parent_patch_keeps_typed_paragraph_and_editorial_resid
         for refusal in report.refusals
     )
 
+    row_5702 = next(item for item in report.rows if item.section_key == "38:5702")
+    assert row_5702.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row_5702.disposition != DISPOSITION_LAWVM_WRONG
+    assert row_5702.materialized_text.index("(3) the format") < row_5702.materialized_text.index(
+        "(b)(1)"
+    )
+    assert _norm_editorial(row_5702.materialized_text) == _norm_editorial(
+        row_5702.oracle_text
+    )
+    assert not any("title:38/section:5702" in refusal.target_address for refusal in report.refusals)
+
 
 @pytest.mark.skipif(
     not _usc_editions_present((2010, 2012), 42),
@@ -9900,6 +9911,78 @@ def test_subsection_text_patch_preserves_typed_children_through_cross_references
     assert disposition == ""
     assert "(2) identify civilian transition training and placement." in materialized
     assert "(2) identify job training and placement." not in materialized
+
+
+def test_add_at_end_stays_before_sibling_inserted_after_same_subsection() -> None:
+    """A retained insert-after composition span must not hijack add-at-end.
+
+    PL 118-21 §2(a)(2)/(b)(4) first inserts a new subsection after ``(a)`` and
+    then adds paragraph ``(3)`` at the end of ``(a)``.  The anchor's combined
+    span is useful for a later second insert-after, but the add-at-end target
+    owns only the ``(a)`` subtree.  Typed structural boundaries must therefore
+    place ``(3)`` before the inserted ``(b)`` sibling.
+    """
+    before_htm = (
+        '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+        "<title>T38</title><!-- AUTHORITIES-USC-TITLE-ENUM:38 --></head><body><div>"
+        "<!-- expcite:TITLE 38!@!CHAPTER 1-PROVISIONS!@!Sec. 5702 -->"
+        '<!-- field-start:head --><h3 class="section-head">&sect;5702</h3>'
+        "<!-- field-end:head --><!-- field-start:statute -->"
+        '<p class="statutory-body">(a) Parent body.</p>'
+        '<p class="statutory-body-1em">(1) First paragraph;</p>'
+        '<p class="statutory-body-1em">(2) Second paragraph.</p>'
+        '<p class="statutory-body">(b) Native sibling.</p>'
+        "<!-- field-end:statute --></div></body></html>"
+    ).encode("utf-8")
+    section = parse_usc_title_document(before_htm, title=38, year="2022").sections[0]
+    nodes, _findings = split_statutory_subsections(section)
+    overrides = {_subsection_segments(node.address): node.text for node in nodes}
+    base = (("title", "38"), ("section", "5702"))
+
+    def address(*parts: tuple[str, str]) -> LegalAddress:
+        return LegalAddress(path=base + parts)
+
+    renumber = LegalOperation(
+        op_id="synthetic-5702-renumber-b-c",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=address(("subsection", "b")),
+        destination=address(("subsection", "c")),
+    )
+    insert_after = LegalOperation(
+        op_id="synthetic-5702-insert-b-after-a",
+        sequence=2,
+        action=StructuralAction.INSERT,
+        target=address(("subsection", "b")),
+        anchor=address(("subsection", "a")),
+        payload=IRNode(kind=IRNodeKind.CONTENT, text="(b)(1) New sibling."),
+        witness_rule_id=RULE_INSERT_NODE_AFTER,
+    )
+    add_at_end = LegalOperation(
+        op_id="synthetic-5702-add-paragraph-three",
+        sequence=3,
+        action=StructuralAction.INSERT,
+        target=address(("subsection", "a")),
+        payload=IRNode(kind=IRNodeKind.CONTENT, text="(3) New paragraph."),
+        witness_rule_id=RULE_ADD_AT_END,
+    )
+
+    running = section.statutory_text
+    for index, operation in enumerate((renumber, insert_after, add_at_end)):
+        outcome = _materialize_one(
+            operation,
+            running,
+            before_section=section,
+            node_overrides=overrides,
+            rekey_destination=index == 0,
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        running, rule_id, disposition = outcome
+        assert rule_id == ""
+        assert disposition == ""
+
+    assert running.index("(3) New paragraph.") < running.index("(b)(1) New sibling.")
+    assert running.index("(b)(1) New sibling.") < running.index("(c) Native sibling.")
 
 
 def test_subsection_replace_op_materializes_at_the_target_node() -> None:

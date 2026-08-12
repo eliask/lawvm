@@ -6892,6 +6892,7 @@ def _running_node_text(
     *,
     op_id: str = "",
     recoveries: list[USDryRunTargetRecovery] | None = None,
+    include_descendants: bool = False,
 ) -> str | None:
     """Return the targeted node's text AS IT CURRENTLY STANDS in ``running``.
 
@@ -6918,8 +6919,34 @@ def _running_node_text(
     falling back to the pristine before-edition span (which may already be stale).
     The recovery observation is emitted via ``recoveries`` (AGENTS.md §0 typed
     emission, family ``target_resolution_recovery``).
+    ``include_descendants`` is used by append-at-end operations.  A prior
+    structural INSERT-after may retain an anchor-plus-sibling span as a live
+    composition aid; the typed boundary trims that span to the target subtree
+    before a later node-local operation, so an append to ``(a)`` cannot land
+    after a newly inserted sibling ``(b)``.
     """
     segments = _subsection_segments(address)
+
+    def _typed_live_span(current: str) -> str:
+        if before_section is None or not segments or running.count(current) != 1:
+            return current
+        start = running.find(current)
+        if start < 0:
+            return current
+        boundary = _running_structural_boundary(
+            before_section,
+            segments,
+            running,
+            node_overrides,
+            start=start,
+            include_descendants=include_descendants,
+            own_text=current,
+        )
+        if boundary is None or boundary <= start:
+            return current
+        live = running[start:boundary].rstrip()
+        return live or current
+
     implicit_resolution = _source_parent_path_implicit_paragraph_resolution(
         before_section, segments
     )
@@ -6951,7 +6978,7 @@ def _running_node_text(
             )
             case_recovery_emitted = True
         if current in running:
-            return current
+            return _typed_live_span(current)
         # Stale override: the stored text isn't an exact substring of the
         # running text (a sibling op's ancestor refresh shifted the descendant
         # text). Try a prefix-match fallback: the first 60 chars include the
@@ -6968,7 +6995,7 @@ def _running_node_text(
                 running,
                 node_overrides,
                 start=start,
-                include_descendants=False,
+                include_descendants=include_descendants,
                 own_text=current,
             )
             if end is not None:
@@ -7002,7 +7029,7 @@ def _running_node_text(
                 node_overrides[resolved_key] if resolved_key is not None else None
             )
             if candidate is not None and candidate in running:
-                return candidate
+                return _typed_live_span(candidate)
     return resolved.text if resolved.text in running else None
 
 
@@ -8495,6 +8522,7 @@ def _materialize_one(
                     node_overrides,
                     op_id=op_id,
                     recoveries=recoveries,
+                    include_descendants=True,
                 )
                 if node_text is None:
                     return _refuse_absent_text_target(
@@ -9403,6 +9431,7 @@ def _materialize_one(
                     node_overrides,
                     op_id=op_id,
                     recoveries=recoveries,
+                    include_descendants=(action is StructuralAction.INSERT),
                 )
             if node_text is None:
                 # We could not locate the targeted node in the running section (the
