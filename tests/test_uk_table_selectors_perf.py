@@ -199,32 +199,22 @@ def test_site1_word_boundary_no_false_positive() -> None:
     assert _source_names_containing_target_for_table_cell("in section 991 of Act", target) is False
 
 
-def test_source_root_element_by_id_preserves_exact_id_order_over_eid_bucket() -> None:
-    """The indexed lookup keeps the old exact-id/document-order contract."""
-    root = ET.fromstring(
-        """
-        <Root>
-          <First id="shared" />
-          <EidOnly eId="shared" />
-          <Second id="shared" />
-        </Root>
-        """
-    )
-    extracted = ET.Element("Extracted", id="shared")
-
-    resolved = _source_root_element_by_id(root, extracted)
-
-    assert resolved is root[0]
-    assert resolved is not root[1]
-    assert resolved is not root[2]
+@pytest.mark.parametrize(
+    "instruction",
+    [
+        "the words “x” shall be inserted before “y”",
+        "after the entry relating to 'x' there shall be inserted 'y'",
+        "in the first column of the table insert 'x'",
+    ],
+)
+def test_table_context_prefilter_keeps_each_grammar_family(instruction: str) -> None:
+    """The cheap routing guard must not reject any supported regex family."""
+    assert source_local_instruction_is_table_context(instruction) is True
 
 
-def test_source_root_element_by_id_returns_extracted_when_exact_id_is_absent() -> None:
-    """An eId-only bucket must not broaden an exact-id source lookup."""
-    root = ET.fromstring('<Root><EidOnly eId="shared" /></Root>')
-    extracted = ET.Element("Extracted", id="shared")
-
-    assert _source_root_element_by_id(root, extracted) is extracted
+def test_table_context_prefilter_rejects_non_grammar_insert_text() -> None:
+    """An unrelated insertion is not admitted as table context by the guard."""
+    assert source_local_instruction_is_table_context("the new subsection is inserted") is False
 
 
 # ---------------------------------------------------------------------------

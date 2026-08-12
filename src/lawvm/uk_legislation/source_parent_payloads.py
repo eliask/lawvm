@@ -195,8 +195,9 @@ def source_local_instruction_is_table_context(
     if "table" in lowered:
         return True
     # Every alternative in the structured entry/column/quoted-words grammar
-    # contains these literals.  This necessary-condition route is only a
-    # prefilter; the compiled recognizer below remains the typed decision.
+    # contains these literals.  Keep this necessary-condition gate ahead of
+    # the broad regex: it is a routing prefilter only, never a table-context
+    # proof, and therefore cannot widen source scope or grant replay authority.
     if "insert" not in lowered or not any(
         marker in lowered for marker in ("entry", "column", "words")
     ):
