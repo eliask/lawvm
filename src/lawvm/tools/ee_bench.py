@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import csv
+import json
 import os
 import re
 import sys
@@ -251,6 +252,30 @@ def _get_sections(body) -> dict[str, str]:
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class EEBenchFailure:
+    """Bounded witness for one Estonia bench boundary failure."""
+
+    grupi_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_ee_bench_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "grupi_id", self.grupi_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "grupi_id": self.grupi_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
+
+
 @dataclass
 class _BenchResult:
     grupi_id: str
@@ -273,6 +298,7 @@ class _BenchResult:
     adjudicated_bucket_counts: str = ""
     unknown_current_residual_count: int = 0
     open_current_divergence_count: int = 0
+    failure: EEBenchFailure | None = None
 
 
 def _score_one_pair(gid: str, base_id: str, oracle_id: str, title: str, archive: Any) -> _BenchResult:
@@ -376,6 +402,12 @@ def _score_one_pair(gid: str, base_id: str, oracle_id: str, title: str, archive:
             open_current_divergence_count=open_current,
         )
     except Exception as e:
+        failure = EEBenchFailure(
+            grupi_id=gid,
+            stage="score_pair",
+            detail=f"{type(e).__name__}: {e}",
+            rule_id="lawvm_ee_bench_score_failed",
+        )
         return _BenchResult(
             grupi_id=gid,
             base_id=base_id,
@@ -386,7 +418,7 @@ def _score_one_pair(gid: str, base_id: str, oracle_id: str, title: str, archive:
             sec_match=0.0,
             r_secs=0,
             o_secs=0,
-            bench_status=f"EXC:{str(e)[:60]}",
+            bench_status=f"EXC:{failure.detail[:60]}",
             source_basis="",
             comparison_class="exception",
             core_benchmark=False,
@@ -397,6 +429,7 @@ def _score_one_pair(gid: str, base_id: str, oracle_id: str, title: str, archive:
             adjudicated_bucket_counts="",
             unknown_current_residual_count=0,
             open_current_divergence_count=0,
+            failure=failure,
         )
 
 
@@ -689,6 +722,9 @@ def _save_results(results: list[_BenchResult], label: str) -> None:
                 "adjudicated_bucket_counts",
                 "unknown_current_residual_count",
                 "open_current_divergence_count",
+                "failure_rule",
+                "failure_stage",
+                "failure_detail",
             ]
         )
         for r in results:
@@ -714,6 +750,9 @@ def _save_results(results: list[_BenchResult], label: str) -> None:
                     r.adjudicated_bucket_counts,
                     r.unknown_current_residual_count,
                     r.open_current_divergence_count,
+                    r.failure.rule_id if r.failure else "",
+                    r.failure.stage if r.failure else "",
+                    r.failure.detail if r.failure else "",
                 ]
             )
 
@@ -777,6 +816,16 @@ def _show_run(label: str) -> None:
                     adjudicated_bucket_counts=row.get("adjudicated_bucket_counts", ""),
                     unknown_current_residual_count=int(row.get("unknown_current_residual_count", 0) or 0),
                     open_current_divergence_count=int(row.get("open_current_divergence_count", 0) or 0),
+                    failure=(
+                        EEBenchFailure(
+                            grupi_id=row["grupi_id"],
+                            stage=row["failure_stage"],
+                            detail=row["failure_detail"],
+                            rule_id=row["failure_rule"],
+                        )
+                        if row.get("failure_rule") or row.get("failure_detail")
+                        else None
+                    ),
                 )
             )
 
@@ -843,9 +892,17 @@ def _run_single_statute(statute_id: str, args) -> None:
     gid, base_id, oracle_id = pair
     print(f"Running single-statute bench: {gid} ({base_id} → {oracle_id})")
 
+    archive_failure: EEBenchFailure | None = None
     try:
         archive = open_rt_archive(db_path, readonly=True)
-    except Exception:
+    except Exception as exc:
+        archive_failure = EEBenchFailure(
+            grupi_id=gid,
+            stage="open_archive",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_ee_bench_archive_open_failed",
+        )
+        print(json.dumps(archive_failure.to_dict(), ensure_ascii=False), file=sys.stderr)
         archive = None
     try:
         result = _score_one_pair(gid, base_id, oracle_id, "", archive)
