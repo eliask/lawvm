@@ -4,6 +4,7 @@ Extracted from evidence.py to reduce file size.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Literal, Optional, Tuple
 
 from lawvm.tools._evidence_helpers import (
@@ -17,6 +18,28 @@ from lawvm.tools._evidence_helpers import (
     _section_label_from_key,
     _section_similarity,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class BisectSupportFailure:
+    """A bounded evidence-boundary failure retained by section bisect."""
+
+    stage: str
+    statute_id: str
+    detail: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "stage", self.stage[:100])
+        object.__setattr__(self, "statute_id", self.statute_id[:160])
+        object.__setattr__(self, "detail", self.detail[:400])
+
+    def as_record(self) -> dict[str, str]:
+        return {
+            "rule_id": f"evidence.bisect_{self.stage}_failed",
+            "stage": self.stage,
+            "statute_id": self.statute_id,
+            "detail": self.detail,
+        }
 
 
 def _section_bisect_support(
@@ -56,10 +79,18 @@ def _section_bisect_support(
         for item in section_results
         if str(item.get("diagnosis") or "") in _REPLAY_BUG_DIAGNOSES
     ]
+    boundary_failures: list[BisectSupportFailure] = []
     if corpus is None:
         try:
             corpus = _get_corpus()
-        except Exception:
+        except Exception as exc:
+            boundary_failures.append(
+                BisectSupportFailure(
+                    stage="corpus_acquisition",
+                    statute_id=statute_id,
+                    detail=f"{type(exc).__name__}: {exc}",
+                )
+            )
             corpus = None
     amendment_support_cache: Dict[str, Dict[str, Any]] = {}
     # Unified baseline cache: stop_before -> (section_texts, section_ir_nodes)
@@ -126,7 +157,14 @@ def _section_bisect_support(
                     _snap_state = _pm_res2.output if _pm_res2 is not None else _snap_state
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
-        except Exception:
+        except Exception as exc:
+            boundary_failures.append(
+                BisectSupportFailure(
+                    stage="blame_snapshot_batch",
+                    statute_id=statute_id,
+                    detail=f"{type(exc).__name__}: {exc}",
+                )
+            )
             _blame_snapshots = {}  # fall back to per-blame replay
 
     def _normalize_section_num_label(raw: str) -> str:
@@ -372,7 +410,14 @@ def _section_bisect_support(
         ) or {}
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
-    except Exception:
+    except Exception as exc:
+        boundary_failures.append(
+            BisectSupportFailure(
+                stage="bisect_bundle_batch",
+                statute_id=statute_id,
+                detail=f"{type(exc).__name__}: {exc}",
+            )
+        )
         batch_bundles = {}
 
     # ── Second snapshot pass for first_drop_sources ───────────────────
@@ -430,7 +475,14 @@ def _section_bisect_support(
                     _fd_state = _fd_pm2.output if _fd_pm2 is not None else _fd_state
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
-        except Exception:
+        except Exception as exc:
+            boundary_failures.append(
+                BisectSupportFailure(
+                    stage="first_drop_snapshot_batch",
+                    statute_id=statute_id,
+                    detail=f"{type(exc).__name__}: {exc}",
+                )
+            )
             pass  # fall back to per-blame replay for the remaining missing sources
 
     support: List[Dict] = []
@@ -476,6 +528,9 @@ def _section_bisect_support(
                     "blame_sparse_slot_binding_count": 0,
                     "blame_sparse_slot_binding_labels": [],
                     "blame_apply_helpers_for_section": [],
+                    "bisect_boundary_failures": [
+                        failure.as_record() for failure in boundary_failures
+                    ],
                 }
             )
             continue
@@ -779,6 +834,9 @@ def _section_bisect_support(
                 "baseline_unmatched_oracle_subsections": (
                     baseline_unmatched_oracle_subsections or None
                 ),
+                "bisect_boundary_failures": [
+                    failure.as_record() for failure in boundary_failures
+                ],
             }
         )
     return support
