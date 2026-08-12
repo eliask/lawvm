@@ -95,9 +95,12 @@ class _NZSourceTextTape:
     requested by the source walker. Excluded subtrees and their trailing tails
     are skipped exactly as ``_collect_legal_text`` does.
 
-    The tape is intentionally call-local. Callers must not retain it after the
-    source document/payload extraction returns; keeping a tape alive would also
-    keep its lxml root alive and violate the source-root cache lifecycle rule.
+    The tape is intentionally call-local to a full source-document parse.
+    Callers must not retain it after extraction returns; keeping a tape alive
+    would also keep its lxml root alive and violate the source-root cache
+    lifecycle rule. Small detached amend payloads deliberately retain the
+    incumbent C-level path because constructing a separate tape for each such
+    payload costs more than it saves.
     """
 
     __slots__ = ("_pieces", "_spans")
@@ -1189,7 +1192,6 @@ def _walk_payload_root_nodes(matched_element: etree._Element) -> list[NZSourceNo
     if unsafe_root is None:
         unsafe_root = matched_element
     itertext_unsafe_nodes = _itertext_unsafe_nodes(unsafe_root)
-    text_tape = _NZSourceTextTape(unsafe_root)
     amend_instruction_text_nodes_by_candidate = _amend_instruction_candidate_nodes(matched_element)
     _walk_source_nodes(
         matched_element,
@@ -1199,7 +1201,6 @@ def _walk_payload_root_nodes(matched_element: etree._Element) -> list[NZSourceNo
         legal_text_cache=legal_text_cache,
         amend_instruction_text_nodes_by_candidate=amend_instruction_text_nodes_by_candidate,
         itertext_unsafe_nodes=itertext_unsafe_nodes,
-        text_tape=text_tape,
     )
     if not nodes:
         return nodes
@@ -1211,7 +1212,6 @@ def _walk_payload_root_nodes(matched_element: etree._Element) -> list[NZSourceNo
             matched_element,
             cache=legal_text_cache,
             itertext_unsafe_nodes=itertext_unsafe_nodes,
-            text_tape=text_tape,
         )
         if continuation:
             root = nodes[0]
