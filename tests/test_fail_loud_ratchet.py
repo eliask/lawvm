@@ -125,6 +125,7 @@ class TestFailLoudRatchet:
             "src/lawvm/tools/audit.py": 3,
             "src/lawvm/tools/fi_parse_corpus.py": 5,
             "src/lawvm/tools/no_anchor_manifest.py": 3,
+            "src/lawvm/tools/oracle_check.py": 3,
         }
         for rel_path, waived_count in expected.items():
             source = (_REPO_ROOT / rel_path).read_text(encoding="utf-8")
