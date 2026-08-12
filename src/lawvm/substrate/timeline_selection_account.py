@@ -594,10 +594,12 @@ class TimelineSelectionAccount:
             required_finding_codes = tuple(
                 sorted(item.code for item in self.findings)
             )
-            if required_finding_codes.count("source_currentness_not_computed") != 1:
-                return False
-            if required_finding_codes.count("portable_version_identity_not_computed") != 1:
-                return False
+            expected_base_findings = _base_selection_findings()
+            for expected_finding in expected_base_findings:
+                if required_finding_codes.count(expected_finding.code) != 1:
+                    return False
+                if expected_finding not in self.findings:
+                    return False
             if self.population.work_id != self.profile.work_id:
                 return False
             if self.population.source_policy_id != self.profile.source_policy_id:
@@ -1134,10 +1136,7 @@ def build_timeline_selection_account(population: TimelineSelectionPopulation, pr
         for as_of in sorted(profile.as_of_dates)
         for address in sorted(profile.addresses, key=_address_key)
     )
-    findings = (
-        TimelineSelectionFinding("source_currentness_not_computed", "selection is relative to the supplied population; keeper currentness is outside this waist"),
-        TimelineSelectionFinding("portable_version_identity_not_computed", "candidate IDs are account-local projections, not durable provision entity IDs"),
-    )
+    findings = _base_selection_findings()
     account_status = TimelineSelectionAccountStatus.BLOCKED if residuals or any(cell.cell_status in {TimelineSelectionCellStatus.BLOCKED, TimelineSelectionCellStatus.AMBIGUOUS_SCOPE, TimelineSelectionCellStatus.AMBIGUOUS_PRECEDENCE} for cell in cells) else TimelineSelectionAccountStatus.QUALIFIED
     return TimelineSelectionAccount(
         profile=profile,
@@ -1147,6 +1146,27 @@ def build_timeline_selection_account(population: TimelineSelectionPopulation, pr
         account_status=account_status,
         residuals=tuple(residuals),
         findings=findings,
+    )
+
+
+def _base_selection_findings() -> tuple[TimelineSelectionFinding, ...]:
+    """Return the mandatory nonclaim findings for every selection account.
+
+    These are part of the account's typed evidence contract, not decorative
+    labels. Keeping one canonical projection lets ``valid`` reject a
+    coherently rebuilt account whose nonclaim text was altered or removed.
+    Profile-specific findings may still be appended by an owning frontend.
+    """
+
+    return (
+        TimelineSelectionFinding(
+            "source_currentness_not_computed",
+            "selection is relative to the supplied population; keeper currentness is outside this waist",
+        ),
+        TimelineSelectionFinding(
+            "portable_version_identity_not_computed",
+            "candidate IDs are account-local projections, not durable provision entity IDs",
+        ),
     )
 
 

@@ -1049,6 +1049,26 @@ def test_population_relative_account_requires_base_nonclaim_findings() -> None:
     assert not without_currentness.qualified
 
 
+def test_population_relative_account_rejects_tampered_base_nonclaim_detail() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    account = build_timeline_selection_account(population, profile, witnesses)
+    tampered = replace(
+        account,
+        findings=tuple(
+            replace(
+                finding,
+                detail="attacker replaced the mandatory nonclaim explanation",
+            )
+            if finding.code == "source_currentness_not_computed"
+            else finding
+            for finding in account.findings
+        ),
+    )
+
+    assert not tampered.valid
+    assert not tampered.qualified
+
+
 def test_population_relative_account_blocks_equal_rank_frontier() -> None:
     population, profile, witnesses = _timeline_account_fixture()
     target = population.timelines[0]
