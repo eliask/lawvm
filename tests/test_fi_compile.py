@@ -3374,6 +3374,67 @@ def test_normalize_and_compile_ops_2007_473_repairs_split_muutetaan_verb() -> No
     assert [op.description() for op in phase.output] == ["REPLACE 5 luku 16 §"]
 
 
+def test_same_destination_move_replace_rider_requires_exact_typed_target_parent() -> None:
+    """A redundant chapter move rider is admitted only by the typed proof."""
+
+    from lawvm.core.parse_witness import ParseWitness
+    from lawvm.finland.frontend_compile import (
+        _SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG,
+        _normalize_same_destination_move_replace_riders,
+    )
+    from lawvm.finland.ops import (
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+    )
+
+    source = OperationSource(statute_id="2020/1039")
+    target = LegalAddress(path=(("chapter", "2a"), ("section", "10c")))
+    destination = LegalAddress(path=(("chapter", "2a"),))
+    op = AmendmentOp(
+        op_id="same-destination",
+        op_type=OpType.REPLACE,
+        target_section="10c",
+        target_chapter="2a",
+        move_clause_target_unit_kind="chapter",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="2a",
+        ),
+        lo=LegalOperation(
+            op_id="same-destination",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=target,
+            move_destination=destination,
+            source=source,
+            parse_witness=ParseWitness(rule_id="fi.section_ref"),
+        ),
+    )
+
+    normalized, findings = _normalize_same_destination_move_replace_riders(
+        [op], amendment_id="2020/1039"
+    )
+    assert normalized[0].lo is not None
+    assert _SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG in normalized[0].lo.provenance_tags
+    assert [finding.kind for finding in findings] == [
+        "LOWER.SAME_DESTINATION_MOVE_REPLACE_RIDER"
+    ]
+
+    mismatched = replace(
+        op,
+        lo=replace(op.lo, move_destination=LegalAddress(path=(("chapter", "2b"),))),
+    )
+    untouched, no_findings = _normalize_same_destination_move_replace_riders(
+        [mismatched], amendment_id="2020/1039"
+    )
+    assert untouched[0].lo is not None
+    assert _SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG not in untouched[0].lo.provenance_tags
+    assert no_findings == []
+
+
 def test_replay_xml_1991_248_heading_only_op_does_not_smuggle_commencement_body() -> None:
     replay = replay_xml("1991/248", stop_before="1996/323", mode="legal_pit", quiet=True, build_full_products=False)
     sections = extract_ir_sections(replay.state.ir)

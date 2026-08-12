@@ -5186,6 +5186,40 @@ def test_replay_xml_1988_161_pseudo_chapter_marker_moves_section_55_to_7c() -> N
 
 
 @pytest.mark.slow
+def test_replay_xml_1988_161_keeps_letter_suffixes_with_pseudo_chapter_stems() -> None:
+    """1996/473's exact pseudo-chapter body scope owns suffix sections too."""
+    replay = replay_xml_for_test(
+        "1988/161",
+        mode="legal_pit",
+        stop_before="2008/732",
+        quiet=True,
+        build_full_products=False,
+    )
+    state = replay.replay_fold_state
+
+    for label in ("53a", "53b", "53d"):
+        assert state.find_section(label, "7a") is not None
+        assert state.find_section(label, "7") is None
+    for label in ("54a", "54b", "54d", "54f"):
+        assert state.find_section(label, "7b") is not None
+        assert state.find_section(label, "7") is None
+
+
+@pytest.mark.slow
+def test_replay_xml_1988_161_applies_2020_same_destination_move_replace_to_10c() -> None:
+    """2020/1039's typed 2a move rider must not block its full replacement."""
+    replay = pinned_replay("1988/161", mode="legal_pit", quiet=True)
+    section10c = replay.materialized_state.find_section("10c", "2a")
+    assert section10c is not None
+    text = " ".join(irnode_to_text(section10c).split())
+    assert "0,01 millisievertiä vuodessa" in text
+    assert all(
+        finding.kind != "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        for finding in replay.findings
+    )
+
+
+@pytest.mark.slow
 def test_replay_xml_1988_161_unscoped_replaces_do_not_become_7c_inserts() -> None:
     """1996/473 bare REPLACE payloads after 7c must not be inserted into 7c."""
 
