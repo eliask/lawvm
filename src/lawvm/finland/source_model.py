@@ -35,7 +35,6 @@ from lawvm.contracts import WireValue
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef, extract_body_coverage
 from lawvm.finland.body_pairing import (
     ObservedBodyUnit,
-    ObservedBodyInventoryWithWrapperFacts,
     ObservedBodyWrapperFacts,
     _body_with_orphan_subsections_attached,
     build_observed_body_inventory,
@@ -849,51 +848,16 @@ class SourceBodySectionWrapperIndex:
     section_chapters_by_label_part: dict[tuple[str, str | None], frozenset[str]]
 
 
-@dataclass(frozen=True, slots=True)
-class _SourcePayloadIrEntryCacheKey:
-    """Content identity for one detached payload IR entry.
-
-    The ordinal is the deterministic source-walk position within one exact
-    artifact/language lane.  Keeping it in a named carrier makes the cache
-    identity explicit without treating field order as semantic authority.
-    """
-
-    source_sha256: str
-    expression_payload: bool
-    entry_ordinal: int
-
-
-@dataclass(frozen=True, slots=True)
-class _SourceMetadataSurfaceCacheKey:
-    """Content/source identity for one unseeded metadata surface."""
-
-    source_ref: str
-    source_sha256: str
-
-
-# Resolved payload IR is immutable and detached from lxml roots, so repeated
-# source models for the same exact artifact can share it safely.  The cache is
-# replay-local and bounded because a single replay may touch many artifacts.
-_SOURCE_PAYLOAD_IR_ENTRY_CACHE_MAX = 4096
-_source_payload_ir_entry_cache: OrderedDict[
-    _SourcePayloadIrEntryCacheKey,
-    tuple[IRNode | None, IRNode | None],
-] = OrderedDict()
-_SOURCE_PAYLOAD_IR_DIGEST_SEEN_MAX = 4096
-_source_payload_ir_digest_seen: OrderedDict[tuple[str, bool], int] = OrderedDict()
-_SOURCE_METADATA_SURFACE_CACHE_MAX = 256
-_source_metadata_surface_cache: OrderedDict[
-    _SourceMetadataSurfaceCacheKey,
-    SourceMetadataSurface,
-] = OrderedDict()
-
-
-def clear_source_model_detached_caches() -> None:
-    """Release bounded root-free payload projections at replay end."""
-
-    _source_payload_ir_entry_cache.clear()
-    _source_payload_ir_digest_seen.clear()
-    _source_metadata_surface_cache.clear()
+def _wrapper_index_from_facts(
+    facts: ObservedBodyWrapperFacts,
+) -> SourceBodySectionWrapperIndex:
+    """Adapt the body-pairing walk's wrapper facts to the source-model waist."""
+    return SourceBodySectionWrapperIndex(
+        section_scopes_by_label=facts.section_scopes_by_label,
+        section_parts_by_label=facts.section_parts_by_label,
+        section_chapters_by_label=facts.section_chapters_by_label,
+        section_chapters_by_label_part=facts.section_chapters_by_label_part,
+    )
 
 
 def _xml_localname(el: etree._Element) -> str:
@@ -1732,15 +1696,13 @@ class AmendmentSourceModel:
     def observed_body_inventory(self) -> tuple[ObservedBodyUnit, ...]:
         """Return cached body-pairing inventory units."""
         if self._observed_body_inventory is None:
-            body = self._payload_body_with_orphans()
-            self._observed_body_inventory = tuple(
-                build_observed_body_inventory(
-                    body,
-                    include_non_section_source_text=False,
-                    _body_view=body,
-                )
-                if body is not None
-                else ()
+            combined = build_observed_body_inventory_with_wrapper_facts(
+                self._payload_muutos_tree,
+                include_non_section_source_text=False,
+            )
+            self._observed_body_inventory = combined.inventory
+            self._body_section_wrapper_index_cache = _wrapper_index_from_facts(
+                combined.wrapper_facts
             )
         return self._observed_body_inventory
 
@@ -1770,34 +1732,13 @@ class AmendmentSourceModel:
 
     def _body_section_wrapper_index(self) -> SourceBodySectionWrapperIndex:
         if self._body_section_wrapper_index_cache is None:
-            digest = self._body_inventory_content_digest()
-            # Only source bytes whose expression owns the payload tree may
-            # enter the detached cache.  When a paired payload tree has no
-            # carried bytes, the operation bytes describe a different
-            # expression and therefore cannot key this projection.
-            if digest is not None:
-                cached = _source_body_wrapper_index_cache.get(digest)
-                if cached is not None:
-                    _source_body_wrapper_index_cache.move_to_end(digest)
-                    self._body_section_wrapper_index_cache = cached
-                    cached_inventory = _source_body_inventory_cache.get(digest)
-                    if cached_inventory is not None:
-                        _source_body_inventory_cache.move_to_end(digest)
-                        self._observed_body_inventory = cached_inventory.inventory
-                    return cached
-            if digest is not None:
-                cached_inventory = _source_body_inventory_cache.get(digest)
-                if cached_inventory is not None:
-                    _source_body_inventory_cache.move_to_end(digest)
-                    self._observed_body_inventory = cached_inventory.inventory
-                    self._body_section_wrapper_index_cache = _wrapper_index_from_facts(
-                        cached_inventory.wrapper_facts
-                    )
-                    return self._body_section_wrapper_index_cache
             combined = build_observed_body_inventory_with_wrapper_facts(
                 self._payload_muutos_tree,
                 include_non_section_source_text=False,
-                _body_view=self._payload_body_with_orphans(),
+            )
+            self._observed_body_inventory = combined.inventory
+            self._body_section_wrapper_index_cache = _wrapper_index_from_facts(
+                combined.wrapper_facts
             )
             self._observed_body_inventory = combined.inventory
             index = _wrapper_index_from_facts(combined.wrapper_facts)
