@@ -19,7 +19,11 @@ These exercise the writers directly on synthetic rows — no corpus.
 from __future__ import annotations
 
 import json
+import sys
+import types
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -270,6 +274,69 @@ def test_projection_worker_boundary_emits_failure_finding(monkeypatch) -> None:
     assert result["statute"][0]["amendment_count"] == 4
     assert result["findings"][0]["rule_id"] == export_parquet.PROJECTION_WORKER_FAILED_RULE_ID
     assert result["findings"][0]["error_type"] == "TypeError"
+
+
+def test_projection_oracle_lookup_failures_are_typed(monkeypatch) -> None:
+    """Missing oracle text/version stays visible instead of becoming empty success."""
+    from lawvm.tools import export_parquet
+
+    levenshtein = types.ModuleType("Levenshtein")
+    cast(Any, levenshtein).ratio = lambda _left, _right: 1.0
+
+    replay_entrypoint = types.ModuleType("lawvm.finland.replay_entrypoint")
+    replay_entrypoint_patch = cast(Any, replay_entrypoint)
+
+    class FakeMaster:
+        title = "Synthetic statute"
+        materialized_state = SimpleNamespace(ir=object())
+
+        def serialize_text(self) -> str:
+            return "synthetic replay text"
+
+    replay_entrypoint_patch.replay_xml = lambda *args, **kwargs: FakeMaster()
+
+    replay_request = types.ModuleType("lawvm.finland.replay_request")
+    replay_request_patch = cast(Any, replay_request)
+    replay_request_patch.ReplayXmlRequest = lambda **kwargs: SimpleNamespace(**kwargs)
+    replay_request_patch.ReplayXmlSinks = lambda **kwargs: SimpleNamespace(**kwargs)
+    replay_request_patch.call_replay_xml = lambda *args, **kwargs: FakeMaster()
+
+    section_keys = types.ModuleType("lawvm.tools.section_keys")
+    section_keys_patch = cast(Any, section_keys)
+    section_keys_patch.extract_ir_sections = lambda _ir: {}
+    section_keys_patch.extract_oracle_sections = lambda _root: {}
+    section_keys_patch.reconcile_unique_unscoped_aliases = (
+        lambda replay_sections, oracle_sections: (replay_sections, oracle_sections)
+    )
+
+    corpus = types.ModuleType("lawvm.finland.corpus")
+    corpus_patch = cast(Any, corpus)
+
+    def _raise_text(_statute_id: str) -> str:
+        raise RuntimeError("oracle text unavailable")
+
+    def _raise_version(_statute_id: str) -> str:
+        raise OSError("oracle version unavailable")
+
+    corpus_patch.get_ground_truth = _raise_text
+    corpus_patch._oracle_version_label = _raise_version
+    corpus_patch.get_ground_truth_tree = lambda _statute_id: None
+
+    monkeypatch.setitem(sys.modules, "Levenshtein", levenshtein)
+    monkeypatch.setitem(sys.modules, "lawvm.finland.replay_entrypoint", replay_entrypoint)
+    monkeypatch.setitem(sys.modules, "lawvm.finland.replay_request", replay_request)
+    monkeypatch.setitem(sys.modules, "lawvm.tools.section_keys", section_keys)
+    monkeypatch.setitem(sys.modules, "lawvm.finland.corpus", corpus)
+
+    result = export_parquet._project_one_statute("2099/2", 0)
+
+    assert result["statute"][0]["score"] == -1.0
+    assert {
+        finding["rule_id"] for finding in result["findings"]
+    } == {
+        export_parquet.ORACLE_TEXT_READ_FAILED_RULE_ID,
+        export_parquet.ORACLE_VERSION_READ_FAILED_RULE_ID,
+    }
 
 
 def test_parallel_future_failure_is_conserved(monkeypatch, tmp_path: Path) -> None:
