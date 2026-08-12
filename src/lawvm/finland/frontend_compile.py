@@ -115,6 +115,7 @@ from lawvm.core.temporal import (
     TemporalEventBindingMode,
     TemporalScope,
 )
+from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.op_provenance import RecognizerId, has_recognizer
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.ops import FailedOp
@@ -2713,7 +2714,7 @@ def _cited_scope_artifact_projection(
         # and model are never retained by a cited-scope cache.
         from lawvm.finland.source_model import AmendmentSourceModel
 
-        cited_tree = etree.fromstring(source_bytes)
+        cited_tree = parse_corpus_xml(source_bytes)
         cited_source_model = AmendmentSourceModel.from_tree(
             cited_tree,
             source_ref=cited_id,
@@ -2921,7 +2922,7 @@ def _compiled_cited_section_scopes(
         if topology_cache is not None and topology_key is not None:
             topology_cache.put(topology_key, artifact_scopes)
         return artifact_scopes
-    cited_tree = etree.fromstring(xml_bytes)
+    cited_tree = parse_corpus_xml(xml_bytes)
     cited_title = _tree_title(cited_tree)
     # Build the call-local source-model waist before preflight so any typed
     # normalization product it emits is bound to the exact model consumed by
@@ -3257,7 +3258,7 @@ def _retime_ops_from_cited_version_effective_dates(
         if xml_bytes is None:
             _store_cited_effective_date_cache(cited_id, None)
             continue
-        cited_tree = etree.fromstring(xml_bytes)
+        cited_tree = parse_corpus_xml(xml_bytes)
         cited_effective = _amendment_effective_date(cited_tree)
         if cited_effective is not None:
             cited_effective_dates[cited_id] = cited_effective.isoformat()
