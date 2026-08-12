@@ -105,16 +105,33 @@ def intrinsic_operation_id_v1(
 
 
 def mint_fallback_op_id(scope_id: str, op: AmendmentOp, *, prefix: str = "fi") -> str:
-    """Mint a deterministic fallback-op id from a scope id and op shape."""
+    """Mint a deterministic fallback-op id from a scope id and op shape.
+
+    The target selector is part of operation identity.  In particular, two
+    item insertions under one subsection can have the same action, section and
+    moment while still being distinct legal effects (``7 a`` versus ``9 a``).
+    The former signature omitted the descendant columns and therefore minted
+    one id for both operations, collapsing terminal-account rows and making
+    timeline export report a duplicate amendment operation.  Keep the
+    identity at this FI fallback seam and include every target-column
+    discriminator, rather than asking a later replay/projection phase to
+    recover the distinction from rendered text.
+    """
+    target = op.target_cols
     signature = "|".join(
         [
             scope_id,
             op.op_type,
-            op.target_cols.target_unit_kind or "",
-            op.target_cols.target_section or "",
-            str(op.target_cols.target_paragraph) if op.target_cols.target_paragraph is not None else "",
-            op.target_cols.target_chapter or "",
-            op.target_cols.target_special or "",
+            target.target_unit_kind or "",
+            target.target_section or "",
+            str(target.target_paragraph)
+            if target.target_paragraph is not None
+            else "",
+            target.target_chapter or "",
+            target.target_special or "",
+            target.target_part or "",
+            target.target_item or "",
+            target.target_subitem or "",
         ]
     )
     digest = hashlib.sha1(signature.encode("utf-8")).hexdigest()[:12]
