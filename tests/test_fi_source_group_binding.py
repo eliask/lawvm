@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -45,6 +46,40 @@ from tests.corpus_pin_helpers import replay_xml_for_test
 _AMENDMENT_ID = "2026/87"
 _CLAUSE = "synthetic typed source group"
 _SOURCE_ARTIFACT_HASH = "sha256:" + "a" * 64
+_ALLOWED_LEGACY_SOURCE_GROUP_CONSUMER_PATHS = frozenset(
+    {
+        "core/observation_registry.py",
+        "finland/ordinary_candidate_population.py",
+        "finland/process_call.py",
+        "finland/process_pipeline.py",
+        "finland/process_result_builder.py",
+        "finland/replay_entrypoint.py",
+        "finland/replay_pipeline.py",
+        "finland/replay_request.py",
+        "finland/source_group_binding.py",
+    }
+)
+
+
+def test_legacy_source_group_consumers_are_allowlisted() -> None:
+    """Freeze the reviewed A3 legacy-consumer boundary.
+
+    This is intentionally a source-tree ratchet rather than an import-graph
+    claim: a new production mention of the legacy proposition must force a
+    fresh inventory and disposition before it can become a hidden identity or
+    authority seam.
+    """
+
+    source_root = Path(__file__).resolve().parents[1] / "src" / "lawvm"
+    consumers = {
+        path.relative_to(source_root).as_posix()
+        for path in source_root.rglob("*.py")
+        if (
+            "source_group_binding" in path.read_text(encoding="utf-8")
+            or "FiSourceGroupBinding" in path.read_text(encoding="utf-8")
+        )
+    }
+    assert consumers <= _ALLOWED_LEGACY_SOURCE_GROUP_CONSUMER_PATHS
 
 
 def _address(label: str) -> LegalAddress:
