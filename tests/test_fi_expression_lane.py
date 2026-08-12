@@ -1545,6 +1545,83 @@ def test_real_fi_sv_replay_exports_complete_section_before_heading_noop() -> Non
         store.close()
 
 
+def test_real_fi_sv_replay_materializes_expression_child_rows() -> None:
+    """A paired SV body must survive exact child timeline export.
+
+    2025/572 changes several child units of chapters 3 and 18 in the
+    2011/587 parent.  The payload parser keeps a source-order label on some
+    unnumbered Swedish paragraphs as witness-only metadata.  That witness
+    must not make the exact child rows look semantically unproved: otherwise
+    the replay fold contains the new body while PIT materialization silently
+    falls back to the old base child.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "2011/587")
+            lane.source_pair(store, "2025/572")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2011/587 expression pair")
+
+        pathologies = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2011/587",
+                mode="official_consolidation",
+                as_of="2026-01-01",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=pathologies),
+        )
+
+        section_3_2 = result.materialized_state.find_section("2", "3")
+        section_3_3 = result.materialized_state.find_section("3", "3")
+        assert section_3_2 is not None
+        assert section_3_3 is not None
+        assert "Tillstånds- och tillsynsverket" in irnode_to_text(section_3_2)
+        assert "Tillstånds- och tillsynsverket" in irnode_to_text(section_3_3)
+
+        timelines = result.timelines
+        assert timelines is not None
+        for path in (
+            (("chapter", "3"), ("section", "2"), ("subsection", "1")),
+            (("chapter", "3"), ("section", "3"), ("subsection", "1")),
+            (("chapter", "18"), ("section", "1"), ("subsection", "1")),
+        ):
+            timeline = timelines.get(LegalAddress(path=path))
+            assert timeline is not None
+            assert any(
+                version.effective == "2026-01-01"
+                and version.source is not None
+                and version.source.statute_id == "2025/572"
+                and version.content is not None
+                for version in timeline.versions
+            )
+
+        assert not any(
+            pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and pathology.source_statute == "2025/572"
+            and pathology.target_label.startswith("chapter:3/")
+            for pathology in pathologies
+        )
+    finally:
+        store.close()
+
+
 def test_real_fi_sv_replay_exports_fragmentary_section_shells() -> None:
     """FI 2023/216 shell writes remain export-authorized with an SV body.
 

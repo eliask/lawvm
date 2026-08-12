@@ -142,6 +142,14 @@ def test_timeline_projection_distinguishes_source_witness_from_semantic_attrs() 
     )
 
     assert not _has_unproved_semantic_projection_attrs(source_witness)
+    positional_witness = dc_replace(
+        source_witness,
+        attrs={
+            **source_witness.attrs,
+            "lawvm_source_positional_label": "1",
+        },
+    )
+    assert not _has_unproved_semantic_projection_attrs(positional_witness)
     assert _has_unproved_semantic_projection_attrs(
         dc_replace(
             source_witness,

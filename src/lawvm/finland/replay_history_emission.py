@@ -9183,6 +9183,13 @@ _NON_SEMANTIC_SOURCE_WITNESS_ATTRS = frozenset(
         # normalization.  Carrying this already-landed witness into a timeline
         # row does not grant it semantic or replay authority.
         "lawvm_source_inline_tags",
+        # Paired expression bodies may retain a parser-assigned source-order
+        # label on an otherwise unnumbered paragraph.  The expression-payload
+        # normalizer explicitly treats this coordinate as witness-only (and
+        # clears it when a numbering collision is proved); carrying the
+        # surviving witness through an exact child timeline row must not turn
+        # it into an unproved semantic projection marker.
+        "lawvm_source_positional_label",
     }
 )
 _COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS = frozenset(
