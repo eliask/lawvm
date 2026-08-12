@@ -244,7 +244,7 @@ def apply_intent_lane_summary() -> dict[str, object]:
     }
 
 
-def dispatch_apply_intent(
+def _dispatch_apply_intent_with_prepared_section_attempt(
     state: "ReplayState",
     op: Optional[AmendmentOp],
     ctx: "StatuteContext",
@@ -265,7 +265,7 @@ def dispatch_apply_intent(
     strict_profile: Optional[StrictProfile] = None,
     write_audits_out: Optional[List[ObservedWriteAudit]] = None,
     _section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None,
-    _section_attempt_prepared: FiSectionResolverAttempt | None = None,
+    section_attempt_prepared: FiSectionResolverAttempt | None = None,
     _section_attempts_out: list[FiSectionResolverAttempt] | None = None,
 ) -> "ReplayState":
     """Single apply entry: typed CanonicalIntent router or legacy strict-only branch."""
@@ -303,7 +303,7 @@ def dispatch_apply_intent(
             strict_profile=strict_profile,
             write_audits_out=write_audits_out,
             section_attempt_recorder=_section_attempt_recorder,
-            section_attempt_prepared=_section_attempt_prepared,
+            section_attempt_prepared=section_attempt_prepared,
             section_attempts_out=_section_attempts_out,
         )
 
@@ -340,6 +340,57 @@ def dispatch_apply_intent(
         "this op should have produced a typed intent. If this fires, the "
         "cold-ness claim is wrong for this op and the typed path must learn "
         "to build its intent rather than re-introducing the legacy fallback."
+    )
+
+
+def dispatch_apply_intent(
+    state: "ReplayState",
+    op: Optional[AmendmentOp],
+    ctx: "StatuteContext",
+    muutos_ir: Optional[IRNode],
+    cross_ir: Optional[IRNode] = None,
+    amend_sub_ir: Optional[IRNode] = None,
+    slot_assignment: "SubsectionSlotAssignmentResult | None" = None,
+    replay_mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
+    failed_ops_out: Optional[List[FailedOp]] = None,
+    source_pathologies_out: Optional[List[SourcePathology]] = None,
+    mutation_events_out: Optional[List[ApplyMutationEvent]] = None,
+    findings_out: Optional[List[Finding]] = None,
+    path_hint: Optional[Path] = None,
+    rop: Optional[ResolvedOp] = None,
+    standalone_section_targets: StandaloneSectionTargetsInput = None,
+    migration_ledger: Optional[MigrationLedger] = None,
+    replay_history_ops: Optional[List[_LegalOperation]] = None,
+    strict_profile: Optional[StrictProfile] = None,
+    write_audits_out: Optional[List[ObservedWriteAudit]] = None,
+    _section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None,
+    _section_attempts_out: list[FiSectionResolverAttempt] | None = None,
+) -> "ReplayState":
+    """Public apply router without any caller-supplied resolver authority."""
+
+    return _dispatch_apply_intent_with_prepared_section_attempt(
+        state,
+        op,
+        ctx,
+        muutos_ir,
+        cross_ir=cross_ir,
+        amend_sub_ir=amend_sub_ir,
+        slot_assignment=slot_assignment,
+        replay_mode=replay_mode,
+        failed_ops_out=failed_ops_out,
+        source_pathologies_out=source_pathologies_out,
+        mutation_events_out=mutation_events_out,
+        findings_out=findings_out,
+        path_hint=path_hint,
+        rop=rop,
+        standalone_section_targets=standalone_section_targets,
+        migration_ledger=migration_ledger,
+        replay_history_ops=replay_history_ops,
+        strict_profile=strict_profile,
+        write_audits_out=write_audits_out,
+        _section_attempt_recorder=_section_attempt_recorder,
+        section_attempt_prepared=None,
+        _section_attempts_out=_section_attempts_out,
     )
 
 
