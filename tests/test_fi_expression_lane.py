@@ -81,6 +81,11 @@ _SV_XML = b"""
 """
 
 
+def _section_num_label(element: etree._Element) -> str:
+    number = element.find("{*}num")
+    return "" if number is None else (number.text or "").replace(" ", "")
+
+
 def _iter_ir_nodes(root: IRNode):
     pending = [root]
     while pending:
@@ -147,8 +152,7 @@ def test_operation_structure_projection_scaffolds_sv_missing_section_without_fi_
         element
         for element in projected.iter()
         if etree.QName(element).localname == "section"
-        and (element.find("{*}num") is not None)
-        and (element.find("{*}num").text or "").replace(" ", "") == "160§"
+        and _section_num_label(element) == "160§"
     )
     assert etree.QName(section_160.getparent()).localname == "chapter"
     assert witness.missing_payload_section_shell_labels == ("160",)

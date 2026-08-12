@@ -814,8 +814,8 @@ class FinlandExpressionLane:
                 chapter_label = canonical_structural_label(
                     "chapter", _norm_num_token(chapter_num.text or "").removesuffix("kap").removesuffix("luku")
                 )
-                parts = chapter_to_parts.get(chapter_label, ())
-                if len(set(parts)) != 1:
+                parts = chapter_to_parts.get(chapter_label)
+                if parts is None or len(set(parts)) != 1:
                     continue
                 eligible.setdefault(parts[0], []).append(chapter)
             if not eligible:
@@ -835,8 +835,8 @@ class FinlandExpressionLane:
                     if chapter_num is not None and (chapter_num.text or "").strip()
                     else ""
                 )
-                parts = chapter_to_parts.get(chapter_label, ())
-                if len(set(parts)) != 1 or parts[0] not in eligible:
+                parts = chapter_to_parts.get(chapter_label)
+                if parts is None or len(set(parts)) != 1 or parts[0] not in eligible:
                     replacement.append(child)
                     continue
                 part_label = parts[0]
@@ -844,20 +844,29 @@ class FinlandExpressionLane:
                     continue
                 emitted_parts.add(part_label)
                 part_spec = next(spec for spec in part_specs if spec[0] == part_label)
-                part_copy = etree.Element(part_spec[1].tag, nsmap=part_spec[1].nsmap)
+                part_copy = etree.Element(
+                    part_spec[1].tag,
+                    nsmap={
+                        key: value
+                        for key, value in part_spec[1].nsmap.items()
+                        if key is not None
+                    },
+                )
                 part_num = _first_child(part_spec[1], "num")
                 if part_num is not None:
                     part_copy.append(copy.deepcopy(part_num))
                 for moved_chapter in eligible[part_label]:
                     part_copy.append(moved_chapter)
-                    moved.append(
-                        canonical_structural_label(
-                            "chapter",
-                            _norm_num_token(
-                                (_first_child(moved_chapter, "num").text or "")
-                            ).removesuffix("kap").removesuffix("luku"),
+                    moved_num = _first_child(moved_chapter, "num")
+                    if moved_num is not None:
+                        moved.append(
+                            canonical_structural_label(
+                                "chapter",
+                                _norm_num_token(moved_num.text or "")
+                                .removesuffix("kap")
+                                .removesuffix("luku"),
+                            )
                         )
-                    )
                 replacement.append(part_copy)
             parent[:] = replacement
 
