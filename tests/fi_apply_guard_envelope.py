@@ -14,13 +14,13 @@ from typing import Callable, Literal, cast
 
 import tests.test_fi_guard_liveness as fire_drills
 
-from lawvm.core.observation_registry import FINDING_REGISTRY
+from scripts.inventory_rule_restatements import GeneratedRuleViewRow, build_generated_view
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_MANIFEST_PATH = _REPO_ROOT / "tests/data/fi_apply_guard_envelopes_v1.json"
+_MANIFEST_PATH = _REPO_ROOT / "tests/data/fi_apply_guard_envelopes_v2.json"
 MANIFEST_SCHEMA = "lawvm.fi.apply_guard_envelopes"
-MANIFEST_VERSION = 1
+MANIFEST_VERSION = 2
 PRODUCTION_ENTRYPOINT = (
     "lawvm.finland.apply_resolved_op._enforce_per_op_apply_authority"
 )
@@ -36,7 +36,6 @@ class ApplyGuardEnvelope:
     drill_function: str
     phase: Literal["apply"]
     family: Literal["per_op_apply_gate"]
-    expected_blocking: bool
     witness_class: str
     production_entrypoint: str
 
@@ -60,6 +59,24 @@ _DRILLS: dict[str, Callable[[], None]] = {
 }
 
 
+def _generated_row(finding_code: str) -> GeneratedRuleViewRow:
+    """Return one strict observation-only row from the canonical registry view."""
+
+    try:
+        view = build_generated_view(finding_codes=(finding_code,))
+    except ValueError as exc:
+        raise ValueError(
+            f"envelope names unregistered finding {finding_code!r}; "
+            "rule_id=fi_apply_guard_envelope.registry"
+        ) from exc
+    if len(view.rows) != 1 or view.rows[0].finding_code != finding_code:
+        raise ValueError(
+            f"generated rule view did not expose exactly one row for {finding_code!r}; "
+            "rule_id=fi_apply_guard_envelope.generated_view"
+        )
+    return view.rows[0]
+
+
 def _required_string(value: object, *, field: str, row: int) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(
@@ -67,15 +84,6 @@ def _required_string(value: object, *, field: str, row: int) -> str:
             "rule_id=fi_apply_guard_envelope_manifest"
         )
     return value.strip()
-
-
-def _required_bool(value: object, *, field: str, row: int) -> bool:
-    if type(value) is not bool:
-        raise ValueError(
-            f"manifest entries[{row}].{field} must be a boolean; "
-            "rule_id=fi_apply_guard_envelope_manifest"
-        )
-    return value
 
 
 def _load_manifest(path: Path = _MANIFEST_PATH) -> tuple[ApplyGuardEnvelope, ...]:
@@ -92,6 +100,23 @@ def _load_manifest(path: Path = _MANIFEST_PATH) -> tuple[ApplyGuardEnvelope, ...
             "rule_id=fi_apply_guard_envelope_manifest"
         )
     fields = cast(dict[str, object], raw)
+    expected_fields = {
+        "schema_id",
+        "schema_version",
+        "authority",
+        "phase",
+        "family",
+        "production_entrypoint",
+        "entries",
+    }
+    unknown_fields = sorted(set(fields) - expected_fields)
+    missing_fields = sorted(expected_fields - set(fields))
+    if unknown_fields or missing_fields:
+        raise ValueError(
+            "FI apply guard envelope manifest fields do not match the closed schema; "
+            f"unknown={unknown_fields!r}, missing={missing_fields!r}; "
+            "rule_id=fi_apply_guard_envelope_manifest.fields"
+        )
     if fields.get("schema_id") != MANIFEST_SCHEMA or fields.get("schema_version") != MANIFEST_VERSION:
         raise ValueError(
             "FI apply guard envelope manifest schema mismatch; "
@@ -113,6 +138,22 @@ def _load_manifest(path: Path = _MANIFEST_PATH) -> tuple[ApplyGuardEnvelope, ...
                 "rule_id=fi_apply_guard_envelope_manifest"
             )
         entry = cast(dict[str, object], raw_entry)
+        expected_entry_fields = {
+            "finding_code",
+            "drill_function",
+            "phase",
+            "family",
+            "witness_class",
+            "production_entrypoint",
+        }
+        unknown_entry_fields = sorted(set(entry) - expected_entry_fields)
+        missing_entry_fields = sorted(expected_entry_fields - set(entry))
+        if unknown_entry_fields or missing_entry_fields:
+            raise ValueError(
+                f"manifest entries[{row}] fields do not match the closed schema; "
+                f"unknown={unknown_entry_fields!r}, missing={missing_entry_fields!r}; "
+                "rule_id=fi_apply_guard_envelope_manifest.entry_fields"
+            )
         phase = _required_string(entry.get("phase"), field="phase", row=row)
         family = _required_string(entry.get("family"), field="family", row=row)
         production_entrypoint = _required_string(
@@ -138,9 +179,6 @@ def _load_manifest(path: Path = _MANIFEST_PATH) -> tuple[ApplyGuardEnvelope, ...
                 ),
                 phase=cast(Literal["apply"], phase),
                 family=cast(Literal["per_op_apply_gate"], family),
-                expected_blocking=_required_bool(
-                    entry.get("expected_blocking"), field="expected_blocking", row=row
-                ),
                 witness_class=_required_string(
                     entry.get("witness_class"), field="witness_class", row=row
                 ),
@@ -153,11 +191,11 @@ def _load_manifest(path: Path = _MANIFEST_PATH) -> tuple[ApplyGuardEnvelope, ...
 def run_envelope(envelope: ApplyGuardEnvelope) -> ApplyGuardEnvelopeResult:
     """Run an existing production-path drill after validating its outer envelope."""
 
-    spec = FINDING_REGISTRY.get(envelope.finding_code)
-    if spec is None:
+    row = _generated_row(envelope.finding_code)
+    if row.phase != envelope.phase:
         raise ValueError(
-            f"envelope names unregistered finding {envelope.finding_code!r}; "
-            "rule_id=fi_apply_guard_envelope.registry"
+            f"envelope phase disagrees with generated registry view for "
+            f"{envelope.finding_code}; rule_id=fi_apply_guard_envelope.shape"
         )
     drill = _DRILLS.get(envelope.drill_function)
     if drill is None:
@@ -165,19 +203,14 @@ def run_envelope(envelope: ApplyGuardEnvelope) -> ApplyGuardEnvelopeResult:
             f"envelope names an unmanaged drill {envelope.drill_function!r}; "
             "rule_id=fi_apply_guard_envelope.drill"
         )
-    registry_blocking = spec.default_enforcement in ("hard_fail", "strict_fail")
-    if registry_blocking != envelope.expected_blocking:
-        raise ValueError(
-            f"envelope blocking polarity disagrees with registry for "
-            f"{envelope.finding_code}; rule_id=fi_apply_guard_envelope.polarity"
-        )
+    registry_blocking = row.default_enforcement in ("hard_fail", "strict_fail")
     drill()
     return ApplyGuardEnvelopeResult(
         finding_code=envelope.finding_code,
         drill_function=envelope.drill_function,
         status="pass",
-        expected_blocking=envelope.expected_blocking,
-        registry_enforcement=spec.default_enforcement,
+        expected_blocking=registry_blocking,
+        registry_enforcement=row.default_enforcement,
         production_entrypoint=envelope.production_entrypoint,
     )
 

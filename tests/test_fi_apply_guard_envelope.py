@@ -1,6 +1,9 @@
 """A1 typed envelope closure around existing FI apply guard drills."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from tests.fi_apply_guard_envelope import (
@@ -33,7 +36,6 @@ def test_envelope_rejects_unregistered_diagnostic() -> None:
         drill_function="drill_granularity_escalation_at_op_apply_lane",
         phase="apply",
         family="per_op_apply_gate",
-        expected_blocking=True,
         witness_class="synthetic",
         production_entrypoint=(
             "lawvm.finland.apply_resolved_op._enforce_per_op_apply_authority"
@@ -47,3 +49,16 @@ def test_envelope_rejects_unregistered_diagnostic() -> None:
 def test_envelope_manifest_is_not_a_replay_authorization() -> None:
     for envelope in load_envelopes():
         assert not hasattr(envelope, "replay_authorized")
+
+
+def test_manifest_rejects_retired_hand_maintained_polarity(tmp_path: Path) -> None:
+    """The v2 manifest cannot silently retain the deleted polarity field."""
+
+    manifest = Path(__file__).resolve().parents[1] / "tests/data/fi_apply_guard_envelopes_v2.json"
+    source = json.loads(manifest.read_text(encoding="utf-8"))
+    source["entries"][0]["expected_blocking"] = True
+    stale = tmp_path / "stale.json"
+    stale.write_text(json.dumps(source), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="closed schema"):
+        load_envelopes(stale)

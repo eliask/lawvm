@@ -91,11 +91,19 @@ def test_a2_derived_disposition_matches_the_canonical_registry() -> None:
     """The existing certificate view must derive, never restate, rule meaning."""
 
     matrix = build_disposition_matrix({})
+    generated_rows = {
+        row.finding_code: row for row in build_generated_view().rows
+    }
     for envelope in load_envelopes():
         spec = FINDING_REGISTRY.get(envelope.finding_code)
         assert spec is not None
+        row = generated_rows[envelope.finding_code]
         assert envelope.finding_code in matrix
-        expected = "blocks" if envelope.expected_blocking else "permits"
+        expected = (
+            "blocks"
+            if row.default_enforcement in {"hard_fail", "strict_fail"}
+            else "permits"
+        )
         assert matrix[envelope.finding_code][PROFILE_ID] == expected
         assert spec.default_enforcement in {"hard_fail", "strict_fail", "warn", "info"}
 

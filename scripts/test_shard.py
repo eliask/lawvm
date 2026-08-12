@@ -2591,7 +2591,7 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/test_epistemic_manifest_v1.json": ("core_discipline_gates", "core_ir_contracts"),
     "tests/data/fi_semantic_mutation_matrix_v1.json": ("core_surface_semantic",),
     "tests/data/fi_f1_whole_section_mutation_matrix_v1.json": ("core_surface_semantic",),
-    "tests/data/fi_apply_guard_envelopes_v1.json": ("finland_replay_rules",),
+    "tests/data/fi_apply_guard_envelopes_v2.json": ("finland_replay_rules",),
     "tests/data/fi_apply_guard_mutation_run_v1.json": ("finland_replay_rules",),
     # FI↔SV bench-corpus curation is a source census input and a bench input;
     # keep both bounded owners explicit when the generator changes.
