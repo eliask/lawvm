@@ -6,6 +6,11 @@
 > policy-owner acceptance. A first local SQLite experiment was
 > adversarially rejected and removed; it must not be treated as an AF3--AF6
 > implementation or as qualification evidence.
+> **Execution overlay:**
+> `SIX_ALGEBRA_ADJUDICATED_EXECUTION_PLAN.md` §§2, 4, 13, 17 is the
+> controlling AF gate. AF3--AF6 remain absent; a future generic source/claim
+> event store does not satisfy the authority prerequisites or authorize an AF
+> namespace implementation.
 > **Planning basis:** committed LawVM head `076cc4cd1`; candidate patch
 > SHA-256 `d65cdc439f258e0200067af1d5acbf56ee661f82055dd1eb016c5ed53847b1b6`,
 > designed against `3423de5d7`. Nothing in the candidate or this plan grants
@@ -35,6 +40,20 @@ witnesses are in `tests/test_public_claim_evaluation.py`.  This closes an
 AF0/AF2-to-PC2/PC6 evidence seam only: it does not establish an independent
 account owner, active admission, mutation authority, durable history, finality,
 current reliance, public schema, or AF3--AF6 prerequisite.
+
+**AF2 policy-shape qualification (2026-08-11):** The model now exposes the
+observation-only `AuthorityPolicyQualification` seam.  It checks the exact
+checker-owned protocol set, verifier membership, policy-root freshness, and
+closed tuple shape before `assess_verification` consumes the policy.  A
+structurally valid result remains distinct from policy acceptance: the
+assessment still emits `POLICY_OWNER_UNBOUND`, carries the qualification root,
+and never reaches apply as authority.  A broadened protocol set, untrusted
+verifier, or stale policy root is retained as a typed
+`POLICY_CONTRACT_UNQUALIFIED` blocker on the production assessment path.
+This qualifies only the AF2 policy contract; it does not bind a deployment
+owner or verifier registry, alter account grammar, or relax the AF3--AF6 stop
+boundary.  Guard-liveness and mutation witnesses are in
+`tests/test_authority_verifier_foundation.py`.
 
 # Authority and Finality — Integration and Delegation Plan
 

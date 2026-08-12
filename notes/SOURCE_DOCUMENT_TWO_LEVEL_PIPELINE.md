@@ -139,8 +139,13 @@ The vision ingest is neutral *machinery* that produces the core's neutral
   `qwen_local` (a manual-CLAIMS backend, not vision ingest), and the `tools/fi_*`
   CLIs.
 
-Migration keeps CI green via an `__init__` compat shim, then a single
-move+re-register commit, then baseline regen. Enumerated scanner edits:
+Track A originally kept an `__init__`/submodule compat shim while the neutral
+package moved.  That compatibility lane is now retired (2026-08-12): all
+repository consumers import the canonical `lawvm.ingest` owners directly, the
+eight forwarding modules were deleted, and the role baseline was regenerated.
+The package-level FI document facade remains for FI-specific profile APIs; it is
+not a submodule forwarding contract.  The enumerated scanner edits made during
+the move remain the ownership record:
 `inventory_module_roles.py` (`_REPLAY_SCOPE_PREFIX`, `LLM_CLIENT_PREFIX`,
 `OPTIONAL_BACKEND_MODULES` must cover `lawvm.ingest.llm_backends.` while keeping
 `lawvm.finland.llm_backends.` for qwen); `inventory_architecture_smells.py`

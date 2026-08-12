@@ -596,9 +596,16 @@ def run_statute(
     results: List[InjectionResult] = []
     try:
         base_classify = _classify_statute(statute_id, "official_consolidation")
+    # lawvm-failloud: seeded_fault_baseline_classify_failed is preserved in InjectionResult.note.
     except Exception as exc:  # noqa: BLE001
         return [
-            InjectionResult(statute_id, f, False, "ERROR", note=f"{type(exc).__name__}: {exc}")
+            InjectionResult(
+                statute_id,
+                f,
+                False,
+                "ERROR",
+                note=f"seeded_fault_baseline_classify_failed:{type(exc).__name__}: {exc}",
+            )
             for f in faults
         ]
     if base_classify is None or base_classify.has_error:
@@ -621,9 +628,16 @@ def run_statute(
     neutral_master = _neutralized_replay(master)
     try:
         base = _snapshot(statute_id, neutral_master)
+    # lawvm-failloud: seeded_fault_baseline_snapshot_failed is preserved in InjectionResult.note.
     except Exception as exc:  # noqa: BLE001
         return [
-            InjectionResult(statute_id, f, False, "ERROR", note=f"baseline_snapshot:{type(exc).__name__}: {exc}")
+            InjectionResult(
+                statute_id,
+                f,
+                False,
+                "ERROR",
+                note=f"seeded_fault_baseline_snapshot_failed:{type(exc).__name__}: {exc}",
+            )
             for f in faults
         ]
     base_body = master.materialized_state.ir
@@ -642,9 +656,16 @@ def run_statute(
         fn = FAULT_TAXONOMY[fault]
         try:
             fo = fn(base_body, rng, clean_keys)
+        # lawvm-failloud: seeded_fault_apply_failed is preserved in InjectionResult.note.
         except Exception as exc:  # noqa: BLE001
             results.append(
-                InjectionResult(statute_id, fault, False, "ERROR", note=f"apply:{type(exc).__name__}: {exc}")
+                InjectionResult(
+                    statute_id,
+                    fault,
+                    False,
+                    "ERROR",
+                    note=f"seeded_fault_apply_failed:{type(exc).__name__}: {exc}",
+                )
             )
             continue
         if not fo.applied or fo.body is None:
@@ -653,9 +674,16 @@ def run_statute(
         try:
             pert_master = _perturbed_replay(master, fo.body)
             pert = _snapshot(statute_id, pert_master)
+        # lawvm-failloud: seeded_fault_score_failed is preserved in InjectionResult.note.
         except Exception as exc:  # noqa: BLE001
             results.append(
-                InjectionResult(statute_id, fault, True, "ERROR", note=f"score:{type(exc).__name__}: {exc}")
+                InjectionResult(
+                    statute_id,
+                    fault,
+                    True,
+                    "ERROR",
+                    note=f"seeded_fault_score_failed:{type(exc).__name__}: {exc}",
+                )
             )
             continue
         results.append(
@@ -827,10 +855,17 @@ def _run_sample(
         for fut in cf.as_completed(futs):
             try:
                 out.extend(fut.result())
+            # lawvm-failloud: seeded_fault_worker_failed is preserved in InjectionResult.note.
             except Exception as exc:  # noqa: BLE001
                 sid = futs[fut]
                 out.extend(
-                    InjectionResult(sid, f, False, "ERROR", note=f"worker:{exc}")
+                    InjectionResult(
+                        sid,
+                        f,
+                        False,
+                        "ERROR",
+                        note=f"seeded_fault_worker_failed:{type(exc).__name__}: {exc}",
+                    )
                     for f in faults
                 )
     return out

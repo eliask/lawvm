@@ -318,8 +318,8 @@ def _fetch_html_sections(sid: str, archive_db: Optional[Path] = None) -> Tuple[L
             if raw is None:
                 return [], f"fetch failed ({url})"
             html = raw.decode("utf-8", errors="replace")
-        except Exception as e:
-            return [], f"archive fetch error: {e}"
+        except Exception as exc:
+            return [], _record_html_fetch_error("archive fetch error", exc)
     else:
         import urllib.request
         req = urllib.request.Request(url, headers={"User-Agent": _UA})
@@ -328,8 +328,8 @@ def _fetch_html_sections(sid: str, archive_db: Optional[Path] = None) -> Tuple[L
                 raw = resp.read()
                 enc = resp.headers.get_content_charset("utf-8")
                 html = raw.decode(enc, errors="replace")
-        except Exception as e:
-            return [], f"fetch failed: {e}"
+        except Exception as exc:
+            return [], _record_html_fetch_error("fetch failed", exc)
 
     if _HTML_SECTION_EXTRACTOR is not None:
         raw_labels = _HTML_SECTION_EXTRACTOR.extract_sections_from_html(raw)
@@ -401,6 +401,22 @@ class ChainVerificationResult:
     html_comparison: Optional[HtmlComparison] = None
     pit_coverage: int = 0     # how many amendments have PIT versions
     total_amendments: int = 0
+    source_correction_error: str = ""
+
+
+def _record_chain_source_error(result: ChainVerificationResult, exc: Exception) -> None:
+    """Retain a bounded source-correction failure on the chain result."""
+    result.source_correction_error = f"{exc.__class__.__name__}: {exc}"[:200]
+
+
+def _record_amendment_compare_error(result: AmendmentResult, exc: Exception) -> None:
+    """Retain a bounded PIT comparison failure on the amendment result."""
+    result.error = f"{exc.__class__.__name__}: {exc}"[:200]
+
+
+def _record_html_fetch_error(phase: str, exc: Exception) -> str:
+    """Render a named HTML-fetch failure without dropping its transport lane."""
+    return f"{phase}: {exc.__class__.__name__}: {exc}"[:400]
 
 
 # ---------------------------------------------------------------------------
@@ -434,8 +450,8 @@ def verify_chain(
         _, xml_bytes = _extract_inline_corr(xml_bytes, sid)
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
-    except Exception:
-        pass
+    except Exception as exc:
+        _record_chain_source_error(result, exc)
 
     ctx = StatuteContext.from_xml(xml_bytes, _fi_label_postprocessor)
     state = ReplayState(ir=ctx.base_ir)
@@ -550,8 +566,8 @@ def verify_chain(
 
             except KeyError:
                 am_result.error = f"PIT path not found in ZIP: {am_result.pit_path}"
-            except Exception as e:
-                am_result.error = str(e)
+            except Exception as exc:
+                _record_amendment_compare_error(am_result, exc)
         else:
             # No PIT: still record which sections are new/modified
             for eid, text in current_sections.items():
@@ -658,6 +674,8 @@ def _print_blame_matrix(result: ChainVerificationResult) -> None:
     print(f"Oracle base   : fin@ ({result.base_section_count} sections)")
     print(f"Amendments    : {n}")
     print(f"PIT checkpts  : {pit_n}/{n}")
+    if result.source_correction_error:
+        print(f"Source correction: ERROR: {result.source_correction_error}")
     print()
 
     # --- Per-amendment summary table ---
@@ -889,6 +907,7 @@ def _result_to_json(result: ChainVerificationResult) -> dict[str, object]:
         "statute_id": result.statute_id,
         "verified_at": result.verified_at,
         "base_section_count": result.base_section_count,
+        "source_correction_error": result.source_correction_error,
         "total_amendments": result.total_amendments,
         "pit_coverage": result.pit_coverage,
         "amendments": amendments_list,

@@ -66,6 +66,9 @@ class AccountResidualCode(StrEnum):
 
 OPERATION_FOOTPRINT_RULE_ID = "core.operation_footprint.declared_observed.v1"
 NEUTRAL_TRANSITION_ACCOUNT_RULE_ID = "core.operation_account.neutral_transition.v1"
+RECEIPT_PARENT_CHILD_LIST_RULE_ID = (
+    "core.operation_observation.receipt_parent_child_list.v1"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +118,56 @@ def _normalize_paths(paths: TreePaths, *, field_name: str) -> TreePaths:
             seen.add(path)
             normalized.append(path)
     return tuple(normalized)
+
+
+class ReceiptObservationRule(StrEnum):
+    """Closed producer-receipt to independent-observation relations."""
+
+    PARENT_CHILD_LIST = RECEIPT_PARENT_CHILD_LIST_RULE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class ReceiptObservationRelation:
+    """Named relation binding a receipt claim to observed tree paths.
+
+    The raw receipt footprint remains on ``NeutralTransitionAccount``.  This
+    carrier records the separately owned observation-side projection so a
+    parent child-list diff is not silently mistaken for the inserted/removed
+    child path.  The account builder checks both path populations against the
+    exact receipt and independent diff before accepting the relation.
+    """
+
+    producer_paths: TreePaths
+    effective_paths: TreePaths
+    rule: ReceiptObservationRule
+
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "producer_paths",
+            _normalize_paths(self.producer_paths, field_name="producer_paths"),
+        )
+        object.__setattr__(
+            self,
+            "effective_paths",
+            _normalize_paths(self.effective_paths, field_name="effective_paths"),
+        )
+        if type(self.rule) is not ReceiptObservationRule:
+            raise TypeError("receipt observation rule must be closed")
+
+    @property
+    def rule_id(self) -> str:
+        return self.rule.value
+
+    def to_projection(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": self.rule_id,
+            "producer_paths": _path_projection(self.producer_paths),
+            "effective_paths": _path_projection(self.effective_paths),
+            "replay_authorized": False,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,6 +436,7 @@ class NeutralTransitionAccount:
     footprint_comparison: FootprintComparison
     receipt: WriteReceipt | None = None
     receipt_footprint: ObservedFootprint | None = None
+    receipt_observation: ReceiptObservationRelation | None = None
     observed_audit: ObservedWriteAudit | None = None
     lineage_event_ids: tuple[str, ...] = ()
     residuals: tuple[AccountResidual, ...] = ()
@@ -414,6 +468,26 @@ class NeutralTransitionAccount:
             )
         if self.receipt is None and self.receipt_footprint is not None:
             raise ValueError("receipt footprint cannot exist without its receipt")
+        if self.receipt_observation is not None and type(
+            self.receipt_observation
+        ) is not ReceiptObservationRelation:
+            raise TypeError(
+                "NeutralTransitionAccount.receipt_observation must be "
+                "ReceiptObservationRelation or None"
+            )
+        if self.receipt is None and self.receipt_observation is not None:
+            raise ValueError(
+                "receipt observation relation cannot exist without its receipt"
+            )
+        if self.receipt_observation is not None and self.receipt is not None:
+            if self.receipt_observation.producer_paths != self.receipt.declared_footprint:
+                raise ValueError(
+                    "receipt observation relation must preserve producer receipt paths"
+                )
+            if self.receipt_observation.effective_paths != self.observed_footprint.changed_paths:
+                raise ValueError(
+                    "receipt observation relation must project to observed paths"
+                )
         if (
             self.receipt is not None
             and self.receipt_footprint is not None
@@ -452,6 +526,11 @@ class NeutralTransitionAccount:
                 _path_projection(self.receipt_footprint.changed_paths)
                 if self.receipt_footprint is not None
                 else []
+            ),
+            "receipt_observation": (
+                self.receipt_observation.to_projection()
+                if self.receipt_observation is not None
+                else None
             ),
             "footprint_status": self.footprint_comparison.status.value,
             "receipt_present": self.receipt is not None,
@@ -508,6 +587,7 @@ def build_neutral_transition_account(
     declared_footprint: DeclaredFootprint,
     observed_footprint: ObservedFootprint,
     receipt: WriteReceipt | None = None,
+    receipt_observation: ReceiptObservationRelation | None = None,
     observed_audit: ObservedWriteAudit | None = None,
     lineage_event_ids: tuple[str, ...] = (),
     residuals: tuple[AccountResidual, ...] = (),
@@ -533,6 +613,23 @@ def build_neutral_transition_account(
         raise TypeError("declared_footprint must be exactly DeclaredFootprint")
     if type(observed_footprint) is not ObservedFootprint:
         raise TypeError("observed_footprint must be exactly ObservedFootprint")
+    if receipt_observation is not None and type(
+        receipt_observation
+    ) is not ReceiptObservationRelation:
+        raise TypeError(
+            "receipt_observation must be ReceiptObservationRelation or None"
+        )
+    if receipt is None and receipt_observation is not None:
+        raise ValueError("receipt_observation requires a receipt")
+    if receipt is not None and receipt_observation is not None:
+        if receipt_observation.producer_paths != receipt.declared_footprint:
+            raise ValueError(
+                "receipt_observation producer paths differ from receipt footprint"
+            )
+        if receipt_observation.effective_paths != observed_footprint.changed_paths:
+            raise ValueError(
+                "receipt_observation effective paths differ from observed footprint"
+            )
     if type(residuals) is not tuple or any(
         type(value) is not AccountResidual for value in residuals
     ):
@@ -640,7 +737,7 @@ def build_neutral_transition_account(
                     source="receipt",
                 )
             )
-        if observed_audit.audit_status == "violation":
+        if observed_audit.audit_status == "violation" and receipt_observation is None:
             account_residuals.append(
                 AccountResidual(
                     code=AccountResidualCode.RECEIPT_AUDIT_MISMATCH,
@@ -648,7 +745,11 @@ def build_neutral_transition_account(
                     source="receipt",
                 )
             )
-    if receipt is not None and receipt.declared_footprint != observed_footprint.changed_paths:
+    if (
+        receipt is not None
+        and receipt.declared_footprint != observed_footprint.changed_paths
+        and receipt_observation is None
+    ):
         account_residuals.append(
             AccountResidual(
                 code=AccountResidualCode.RECEIPT_AUDIT_MISMATCH,
@@ -692,6 +793,7 @@ def build_neutral_transition_account(
         footprint_comparison=comparison,
         receipt=receipt,
         receipt_footprint=receipt_footprint,
+        receipt_observation=receipt_observation,
         observed_audit=observed_audit,
         lineage_event_ids=lineage_event_ids,
         residuals=tuple(account_residuals),
@@ -722,6 +824,9 @@ __all__ = [
     "OperationTransitionAccount",
     "ObservedFootprint",
     "ObservedOperationFootprint",
+    "ReceiptObservationRelation",
+    "ReceiptObservationRule",
+    "RECEIPT_PARENT_CHILD_LIST_RULE_ID",
     "TransitionAccount",
     "build_neutral_transition_account",
     "build_transition_account",

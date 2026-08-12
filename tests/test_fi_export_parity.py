@@ -50,6 +50,7 @@ from lawvm.tools.export_fi_refs import (
     ReferenceSuccessorPromotionClaim,
     ReferenceSuccessorPromotionRejectionCode,
     RejectedRepealedByCandidatePromotion,
+    export_fi_refs,
     export_fi_reference_successors,
     export_fi_reference_successors_from_promoted_candidates,
     export_fi_repealed_by_candidates,
@@ -432,6 +433,45 @@ def test_export_reference_successors_writes_separate_artifact(
     ]
     assert not (tmp_path / "fi_refs.jsonl").exists()
     assert not (tmp_path / "fi_refs__deterministic_only.jsonl").exists()
+
+
+@pytest.mark.parametrize(
+    "exporter_name, exporter_kwargs",
+    [
+        ("fi_refs", {}),
+        ("successors", {"successor_edges": (), "successor_as_of": "2026-01-01"}),
+        ("candidates", {}),
+        (
+            "promoted_successors",
+            {"promotion_claims": (), "successor_as_of": "2026-01-01"},
+        ),
+    ],
+)
+def test_projection_export_preserves_store_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    exporter_name: str,
+    exporter_kwargs: dict[str, Any],
+) -> None:
+    """An unavailable corpus is not confused with an empty projection."""
+    monkeypatch.setattr(
+        export_fi_refs_module,
+        "_load_corpus_store",
+        lambda: (_ for _ in ()).throw(RuntimeError("store unavailable")),
+    )
+    exporter = {
+        "fi_refs": export_fi_refs,
+        "successors": export_fi_reference_successors,
+        "candidates": export_fi_repealed_by_candidates,
+        "promoted_successors": export_fi_reference_successors_from_promoted_candidates,
+    }[exporter_name]
+    with pytest.raises(RuntimeError, match="store unavailable"):
+        exporter(
+            [(0, "2099/1")],
+            data_dir=str(tmp_path),
+            use_parquet=False,
+            **exporter_kwargs,
+        )
 
 
 def test_repealed_by_candidates_are_evidence_not_successor_edges() -> None:

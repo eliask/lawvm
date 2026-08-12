@@ -17,8 +17,8 @@ module. See ``notes/DETERMINISM_FIREWALL.md``.
 THE FIREWALL
 ------------
 No module in the **replay/projection import cone** may import an LLM client
-(``lawvm.finland.llm_backends.*``: ``llm_adjudicator``, ``vision_producer``,
-``qwen_local``, and any future nemotron/docling sibling). The cone is rooted at
+(``lawvm.ingest.llm_backends.*`` for neutral ingest plus
+``lawvm.finland.llm_backends.qwen_local`` for manual claims). The cone is rooted at
 the per-jurisdiction replay engines + the neutral projection/graph/gate cores
 (``scripts/inventory_module_roles.py:REPLAY_PROJECTION_CONE_ROOTS``) — NOT the
 monolithic ``lawvm`` CLI, whose whole cone legitimately reaches the
@@ -36,7 +36,7 @@ state so the scanner cannot silently pass by finding nothing.
 import graph). ``ci.sh --affected`` selects shards by touched path and will MISS
 a firewall breach introduced by an edit outside the firewall's own files. Run it
 explicitly after any merge that adds/moves a module in the replay cone or under
-``finland.llm_backends``. Registered in ``notes/DISCIPLINE_GATES.md`` §F.
+either fenced LLM-backend prefix. Registered in ``notes/DISCIPLINE_GATES.md`` §F.
 """
 from __future__ import annotations
 
@@ -52,9 +52,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 # Consciously-permitted firewall edges (importer -> llm_client), each with a LOUD
 # rationale — EXACTLY like ``DEAD_ALLOWLIST`` in test_module_role_consistency.py.
 #
-# EMPTY TODAY: the firewall currently holds — the only src importer of an LLM
-# client (``lawvm.tools.cmd_propose_claims``, a lazy ``qwen_local`` import) is the
-# manual-claims proposal tool, which is NOT in the replay/projection cone. Every
+# EMPTY TODAY: the firewall currently holds — acquisition/comparison tools may
+# import optional clients, but none of those edges is in the replay/projection
+# cone. The manual-claims proposal tool is one such out-of-cone importer. Every
 # entry here is a TRACKED DEBT, not a silent pass: an allowlisted edge means a
 # deterministic replay-cone module reaches a live LLM, which violates the
 # epistemic stance and must be paid down (route the adjudication result through a
@@ -187,7 +187,7 @@ class TestFirewallGuardLiveness:
     def test_is_llm_client_recognizes_exact_and_prefix(self) -> None:
         assert _INV._is_llm_client("lawvm.finland.llm_backends.qwen_local")
         # A future sibling under the fenced prefix is caught by default.
-        assert _INV._is_llm_client("lawvm.finland.llm_backends.nemotron_client"), (
+        assert _INV._is_llm_client("lawvm.ingest.llm_backends.nemotron_client"), (
             "A newly-added llm_backends sibling must be fenced by the prefix arm "
             "(so a future nemotron/docling client cannot silently leak)."
         )

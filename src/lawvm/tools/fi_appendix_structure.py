@@ -107,6 +107,70 @@ _DUAL_MERGE_COL_THRESHOLD = 9
 _MIN_TEXT_LAYER_CHARS = 50.0
 
 
+@dataclass(frozen=True, slots=True)
+class AppendixFailure:
+    """Bounded witness for a recoverable appendix/PDF boundary failure."""
+
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_fi_appendix_failure"
+    page_num: int | None = None
+    index: int | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_jsonable(self) -> Dict[str, object]:
+        return {
+            "rule_id": self.rule_id,
+            "stage": self.stage,
+            "detail": self.detail,
+            "page_num": self.page_num,
+            "index": self.index,
+        }
+
+
+_MAX_APPENDIX_FAILURES = 128
+
+
+def _record_appendix_failure(
+    sink: Optional[List[AppendixFailure]],
+    *,
+    stage: str,
+    detail: str,
+    rule_id: str,
+    page_num: int | None = None,
+    index: int | None = None,
+) -> None:
+    """Append a bounded typed witness, retaining a marker when the cap is reached."""
+    if sink is None:
+        return
+    if len(sink) >= _MAX_APPENDIX_FAILURES:
+        if not sink or sink[-1].rule_id != "lawvm_fi_appendix_failure_budget_exhausted":
+            sink.append(
+                AppendixFailure(
+                    stage="diagnostic_budget",
+                    detail=(
+                        f"additional failures suppressed after {_MAX_APPENDIX_FAILURES} "
+                        "witnesses"
+                    ),
+                    rule_id="lawvm_fi_appendix_failure_budget_exhausted",
+                )
+            )
+        return
+    sink.append(
+        AppendixFailure(
+            stage=stage,
+            detail=detail,
+            rule_id=rule_id,
+            page_num=page_num,
+            index=index,
+        )
+    )
+
+
 # --------------------------------------------------------------------------- #
 # PURE metric helpers (hermetically testable — no docling, no PDF, no network) #
 # --------------------------------------------------------------------------- #
@@ -1611,7 +1675,10 @@ def verify_text_blocks_exact(
 
 
 def _verify_text_blocks_against_pdfium(
-    pdf_bytes: bytes, blocks: Sequence[StructuredTextBlock]
+    pdf_bytes: bytes,
+    blocks: Sequence[StructuredTextBlock],
+    *,
+    failure_sink: Optional[List[AppendixFailure]] = None,
 ) -> TextBlockVerification:
     """Exact-verify every text block via a per-bbox pdfium witness (the production seam).
 
@@ -1634,7 +1701,13 @@ def _verify_text_blocks_against_pdfium(
             textpages = {i: doc[i].get_textpage() for i in range(n)}
             try:
                 readers = {
-                    i: _make_per_bbox_reader(textpages[i], heights[i]) for i in range(n)
+                    i: _make_per_bbox_reader(
+                        textpages[i],
+                        heights[i],
+                        failure_sink=failure_sink,
+                        page_num=i,
+                    )
+                    for i in range(n)
                 }
 
                 def bbox_witness(
@@ -2118,6 +2191,8 @@ class StatuteTableReport:
     numeric: NumericRecall
     crosswitness: CrossWitness
     note: str = ""
+    #: Recoverable PDF/producer boundary failures retained as typed witnesses.
+    diagnostics: Tuple[AppendixFailure, ...] = ()
     #: EXACT per-table cell verdicts (Docling cell ≡ pdfium-in-bbox, modulo op_equivalence).
     #: This is the HEADLINE — a table is verified only when every witnessable cell is exact.
     verifications: Tuple[TableVerification, ...] = ()
@@ -2361,6 +2436,8 @@ class StatuteTableReport:
             },
             "note": self.note,
         }
+        if self.diagnostics:
+            payload["diagnostics"] = [d.to_jsonable() for d in self.diagnostics]
         # CONDITIONAL keys (byte-identical default path): only present when the vision/screen
         # lanes actually produced a receipt / suspect, so a no-vision run's JSON is unchanged.
         if self.corroboration_receipts:
@@ -2439,7 +2516,13 @@ def _normalize_pdfium_bounded_sentinel(text: str) -> str:
     return text.replace(_PDFIUM_BOUNDED_SOFT_HYPHEN, _PDFIUM_CANONICAL_SOFT_HYPHEN)
 
 
-def _page_text_runs(textpage: Any, page_height: float) -> List[TextRun]:
+def _page_text_runs(
+    textpage: Any,
+    page_height: float,
+    *,
+    failure_sink: Optional[List[AppendixFailure]] = None,
+    page_num: int | None = None,
+) -> List[TextRun]:
     """Harvest the page text layer as PER-CHARACTER :class:`TextRun`s in TOP-LEFT points.
 
     Deliberately CHARACTER granularity, not pdfium's ``get_rect`` runs: those rects span a
@@ -2455,13 +2538,30 @@ def _page_text_runs(textpage: Any, page_height: float) -> List[TextRun]:
     runs: List[TextRun] = []
     try:
         n_chars = textpage.count_chars()
-    except Exception:
+    # lawvm-failloud: retain a typed witness while keeping this optional text-layer lane live.
+    except Exception as exc:
+        _record_appendix_failure(
+            failure_sink,
+            stage="pdfium.count_chars",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_fi_appendix_pdfium_count_chars_failed",
+            page_num=page_num,
+        )
         return runs
     for i in range(n_chars):
         try:
             ch = textpage.get_text_range(i, 1)
             left, bottom, right, top = textpage.get_charbox(i)
-        except Exception:
+        # lawvm-failloud: a skipped character remains visible as a bounded residual witness.
+        except Exception as exc:
+            _record_appendix_failure(
+                failure_sink,
+                stage="pdfium.charbox",
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_fi_appendix_pdfium_charbox_failed",
+                page_num=page_num,
+                index=i,
+            )
             continue
         if not ch or (ch.isspace() and ch != " "):  # keep the space glyph; drop \r\n\t etc.
             continue
@@ -2477,7 +2577,11 @@ def _page_text_runs(textpage: Any, page_height: float) -> List[TextRun]:
     return runs
 
 
-def page_text_runs_by_index(pdf_bytes: bytes) -> Dict[int, List[TextRun]]:
+def page_text_runs_by_index(
+    pdf_bytes: bytes,
+    *,
+    failure_sink: Optional[List[AppendixFailure]] = None,
+) -> Dict[int, List[TextRun]]:
     """Per-page (0-indexed) per-character text-layer runs in top-left points (pdfium seam).
 
     Harvests every page's :class:`TextRun`s (same frame as :class:`StructuredCell` ``bbox``)
@@ -2494,7 +2598,13 @@ def page_text_runs_by_index(pdf_bytes: bytes) -> Dict[int, List[TextRun]]:
             textpages = {i: doc[i].get_textpage() for i in range(len(doc))}
             try:
                 return {
-                    i: _page_text_runs(textpages[i], heights[i]) for i in range(len(doc))
+                    i: _page_text_runs(
+                        textpages[i],
+                        heights[i],
+                        failure_sink=failure_sink,
+                        page_num=i,
+                    )
+                    for i in range(len(doc))
                 }
             finally:
                 for tp in textpages.values():
@@ -2506,7 +2616,11 @@ def page_text_runs_by_index(pdf_bytes: bytes) -> Dict[int, List[TextRun]]:
 
 
 def _make_per_bbox_reader(
-    textpage: Any, page_height: Optional[float]
+    textpage: Any,
+    page_height: Optional[float],
+    *,
+    failure_sink: Optional[List[AppendixFailure]] = None,
+    page_num: int | None = None,
 ) -> Callable[[Tuple[float, float, float, float]], str]:
     """Build the conservative per-cell bbox pdfium reader (the reconciliation FALLBACK).
 
@@ -2529,7 +2643,16 @@ def _make_per_bbox_reader(
                 left=lo_x + mx, bottom=page_height - (hi_y - my),
                 right=hi_x - mx, top=page_height - (lo_y + my),
             )
-        except Exception:
+        # lawvm-failloud: preserve the pdfium read failure; the empty witness remains a
+        # typed divergence rather than an unaccounted exception.
+        except Exception as exc:
+            _record_appendix_failure(
+                failure_sink,
+                stage="pdfium.text_bounded",
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_fi_appendix_pdfium_bounded_failed",
+                page_num=page_num,
+            )
             return ""
         # ``get_text_bounded`` renders an unmapped soft-hyphen glyph as U+0002; normalise it to the
         # canonical U+FFFE the pipeline's ``dehyphenate`` resolves (see the sentinel constant above).
@@ -2539,7 +2662,10 @@ def _make_per_bbox_reader(
 
 
 def _verify_tables_against_pdfium(
-    pdf_bytes: bytes, tables: Sequence[StructuredTable]
+    pdf_bytes: bytes,
+    tables: Sequence[StructuredTable],
+    *,
+    failure_sink: Optional[List[AppendixFailure]] = None,
 ) -> Tuple[TableVerification, ...]:
     """Exact-verify every table via GEOMETRY-RECONCILED pdfium witnesses (Fix-1 primary path).
 
@@ -2560,12 +2686,23 @@ def _verify_tables_against_pdfium(
             textpages = {i: doc[i].get_textpage() for i in range(len(doc))}
             try:
                 runs_by_page = {
-                    i: _page_text_runs(textpages[i], heights[i]) for i in range(len(doc))
+                    i: _page_text_runs(
+                        textpages[i],
+                        heights[i],
+                        failure_sink=failure_sink,
+                        page_num=i,
+                    )
+                    for i in range(len(doc))
                 }
                 results: List[TableVerification] = []
                 for table in tables:
                     idx = table.page_num - 1  # Docling 1-indexed → pdfium 0-indexed
-                    per_bbox = _make_per_bbox_reader(textpages.get(idx), heights.get(idx))
+                    per_bbox = _make_per_bbox_reader(
+                        textpages.get(idx),
+                        heights.get(idx),
+                        failure_sink=failure_sink,
+                        page_num=idx,
+                    )
                     reconciled = reconcile_table_witness(
                         table, runs_by_page.get(idx, ()), per_bbox
                     )
@@ -2637,6 +2774,7 @@ def make_vision_region_reader(
     locator: str,
     dpi: int = _VISION_REGION_DPI,
     expected_lines: int = 1,
+    failure_sink: Optional[List[AppendixFailure]] = None,
 ) -> Callable[[int, Tuple[float, float, float, float]], VisionRegionRead]:
     """Build the production render-based region reader (the injectable BLIND vision witness).
 
@@ -2666,7 +2804,7 @@ def make_vision_region_reader(
     )
 
     heights = _pdf_page_heights(pdf_bytes)
-    model_id = _resolve_producer_model_id(producer)
+    model_id = _resolve_producer_model_id(producer, failure_sink=failure_sink)
     manifestation = SourceManifestation(
         artifact_digest=artifact_digest or ("0" * 64),
         source_bytes=pdf_bytes,
@@ -2715,7 +2853,11 @@ def make_vision_region_reader(
     return region_reader
 
 
-def _resolve_producer_model_id(producer: Any) -> str:
+def _resolve_producer_model_id(
+    producer: Any,
+    *,
+    failure_sink: Optional[List[AppendixFailure]] = None,
+) -> str:
     """Best-effort vision model id for the cache key (a model bump must re-key the cache).
 
     Prefers the producer's own ``_resolve_model`` (the id the server will actually serve); on any
@@ -2724,8 +2866,15 @@ def _resolve_producer_model_id(producer: Any) -> str:
     if callable(resolver):
         try:
             return str(resolver())
-        except Exception:
-            pass
+        # lawvm-failloud: model-id resolution is advisory, but its fallback reason
+        # remains attached to the appendix evidence instead of disappearing.
+        except Exception as exc:
+            _record_appendix_failure(
+                failure_sink,
+                stage="vision.resolve_model",
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_fi_appendix_model_resolution_failed",
+            )
     return str(getattr(producer, "_model", None) or "unresolved-vision-model")
 
 
@@ -3438,6 +3587,7 @@ def structure_statute_pdf(
     gestalt_region_reader: Optional[GestaltRegionReader] = None,
     derived_store: Optional[DerivedTableStore] = None,
     vision_model: str = "",
+    diagnostics: Optional[List[AppendixFailure]] = None,
 ) -> StatuteTableReport:
     """Docling-structure ONE appendix PDF into tables + fidelity metrics.
 
@@ -3461,6 +3611,7 @@ def structure_statute_pdf(
         docling_document_to_nodes,
     )
 
+    failure_sink = diagnostics if diagnostics is not None else []
     page_texts = _page_texts(pdf_bytes)
     n_pages = len(page_texts)
     mean_chars = (
@@ -3498,9 +3649,13 @@ def structure_statute_pdf(
             structured_text_block_from_node(node, locator=locator, block_index=i)
             for i, node in enumerate(block_nodes)
         )
-        text_block_verification = _verify_text_blocks_against_pdfium(pdf_bytes, text_blocks)
+        text_block_verification = _verify_text_blocks_against_pdfium(
+            pdf_bytes, text_blocks, failure_sink=failure_sink
+        )
 
-    verifications = _verify_tables_against_pdfium(pdf_bytes, tuple(tables))
+    verifications = _verify_tables_against_pdfium(
+        pdf_bytes, tuple(tables), failure_sink=failure_sink
+    )
 
     return build_statute_report(
         locator=locator,
@@ -3515,6 +3670,7 @@ def structure_statute_pdf(
         gestalt_region_reader=gestalt_region_reader,
         derived_store=derived_store,
         vision_model=vision_model,
+        diagnostics=tuple(failure_sink),
     )
 
 
@@ -3534,6 +3690,7 @@ def build_statute_report(
     gestalt_region_reader: Optional[GestaltRegionReader] = None,
     derived_store: Optional[DerivedTableStore] = None,
     vision_model: str = "",
+    diagnostics: Sequence[AppendixFailure] = (),
 ) -> StatuteTableReport:
     """Assemble a :class:`StatuteTableReport` from ALREADY-produced tables + deterministic
     verifications — the PURE verification / vision / sink / corroborate core of the appendix lane.
@@ -3620,6 +3777,7 @@ def build_statute_report(
         numeric=numeric,
         crosswitness=xwit,
         note=note,
+        diagnostics=tuple(diagnostics),
         verifications=tuple(verifications),
         vision_verifications=vision_verifications,
         text_blocks=tuple(text_blocks),
@@ -3659,6 +3817,7 @@ def _measure_one(
     """
     from farchive import Farchive
 
+    diagnostics: List[AppendixFailure] = []
     fa = Farchive(finlex_path)
     try:
         span = fa.resolve(locator)
@@ -3673,14 +3832,20 @@ def _measure_one(
         ] = None
         if vision_producer is not None:
             reader = make_vision_region_reader(
-                vision_producer, pdf_bytes, artifact_digest=digest, locator=locator
+                vision_producer,
+                pdf_bytes,
+                artifact_digest=digest,
+                locator=locator,
+                failure_sink=diagnostics,
             )
             if vision_read_store is not None:
                 # Freeze the non-deterministic reads so replay/self-consistency is byte-identical.
                 reader = make_cached_region_reader(
                     reader,
                     store=vision_read_store,
-                    model_id=_resolve_producer_model_id(vision_producer),
+                    model_id=_resolve_producer_model_id(
+                        vision_producer, failure_sink=diagnostics
+                    ),
                     prompt_fingerprint=cold_region_prompt_fingerprint(),
                     render_fingerprint=render_params_fingerprint(_VISION_REGION_DPI),
                     crop_digest=make_region_crop_digester(
@@ -3695,10 +3860,13 @@ def _measure_one(
             vision_max_cells=vision_max_cells,
             derived_store=derived_store,
             vision_model=(
-                _resolve_producer_model_id(vision_producer)
+                _resolve_producer_model_id(
+                    vision_producer, failure_sink=diagnostics
+                )
                 if vision_producer is not None
                 else ""
             ),
+            diagnostics=diagnostics,
         )
     except Exception as exc:  # a bad PDF is a typed record, not a pool-sinking crash
         return StatuteTableReport(
@@ -3941,6 +4109,7 @@ def run_mineru_lane(
     per_table: List[Dict[str, object]] = []
     verified_rows: List[Dict[str, object]] = []
     all_cell_states: List[str] = []
+    diagnostics: List[AppendixFailure] = []
     n_pages_probed = 0
     n_bbox_recovered = 0
     n_bbox_deferred = 0
@@ -3956,7 +4125,9 @@ def run_mineru_lane(
                     continue
                 digest = getattr(span, "digest", "") or "0" * 64
                 page_texts = _page_texts(pdf_bytes)
-                runs_by_index = page_text_runs_by_index(pdf_bytes)
+                runs_by_index = page_text_runs_by_index(
+                    pdf_bytes, failure_sink=diagnostics
+                )
             finally:
                 fa.close()
             # PASS 1: propose + bbox-recover + text-layer verify, collecting per-PDF tables.
@@ -4035,7 +4206,9 @@ def run_mineru_lane(
             shared_by_key: Dict[Tuple[int, int], TableVerification] = {}
             if all_structured:
                 for sv in _verify_tables_against_pdfium(
-                    pdf_bytes, tuple(all_structured)
+                    pdf_bytes,
+                    tuple(all_structured),
+                    failure_sink=diagnostics,
                 ):
                     shared_by_key[(sv.page_num, sv.table_index)] = sv
             for row in page_rows:
@@ -4064,6 +4237,8 @@ def run_mineru_lane(
             "n_deferred": n_bbox_deferred,
         },
     }
+    if diagnostics:
+        summary["diagnostics"] = [d.to_jsonable() for d in diagnostics]
     # OPT-IN, STRICTLY ADDITIVE per-cell Disposition census (``--mineru-disposition-census``).
     # WITHOUT the flag the ``summary`` above is byte-identical to before. WITH it, the census is
     # an honest projection over the SAME cell states: it mints ZERO positives (the T1.2 cell

@@ -87,8 +87,21 @@ from lawvm.finland.source_pathology import (
     FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
     build_timeline_export_authority_unresolved_pathology,
 )
+from lawvm.finland.payload_realization_binding import (
+    PayloadRealizationBindingStatus,
+)
+from lawvm.finland.source_normalize import (
+    strip_native_source_positional_witnesses,
+)
 from lawvm.finland.source_normalization_kinds import (
+    FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
+    EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
     INTRO_LIST_TAIL_MOMENT_SPLIT_RULE_ATTR,
+)
+from lawvm.finland.source_model import (
+    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR,
+    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID,
+    strip_expression_payload_projection_markers,
 )
 from lawvm.finland.sparse_omission_recovery_projection import (
     sparse_omission_item_merge_projection_failure_reason,
@@ -98,6 +111,7 @@ from lawvm.finland.timeline_export_plan import resolve_exact_descendant_target
 if TYPE_CHECKING:
     from lawvm.core.compile_result import SourcePathology
     from lawvm.finland.migration_ledger import MigrationLedger
+    from lawvm.finland.source_model import AmendmentSourceModel
     from lawvm.finland.statute import ReplayState
 
 
@@ -119,6 +133,18 @@ FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID = (
     "fi.body.chapter_declared_move_replace.v1"
 )
 FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_TAG = "body_chapter_declared_move_replace"
+FI_SAME_DESTINATION_MOVE_REPLACE_RIDER_RULE_ID = (
+    "fi.same_destination_move_replace_rider.v1"
+)
+FI_SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG = (
+    "same_destination_move_replace_rider"
+)
+FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID = (
+    "fi.timeline.cross_verb_move_retarget_projection.v1"
+)
+_FI_CROSS_VERB_MOVE_RETARGET_RESOLUTION_RULE_ID = (
+    "fi.surface_resolution.cross_verb_move_retarget.v1"
+)
 FI_PERMANENT_SECTION_REINSERT_PROOF_RULE_ID = (
     "fi.section_insert.permanent_reinsert_tombstone.v1"
 )
@@ -153,9 +179,143 @@ FI_ROOT_REPARENT_HEADING_PROJECTION_RULE_ID = (
 FI_COMPLETE_SECTION_FACET_NOOP_ACCOUNT_RULE_ID = (
     "fi.timeline.complete_section_facet_noop_account.v1"
 )
+FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID = (
+    "fi.timeline.fragmentary_section_shell_projection.v1"
+)
+FI_FRAGMENTARY_SECTION_FACET_NOOP_ACCOUNT_RULE_ID = (
+    "fi.timeline.fragmentary_section_facet_noop_account.v1"
+)
 FI_COMPLETE_SECTION_CARRIED_HEADING_RULE_ID = (
     "fi.timeline.complete_section_carried_heading.v1"
 )
+FI_PAIRED_SOURCE_PAYLOAD_EXACT_TIMELINE_RULE_ID = (
+    "fi.timeline.paired_source_payload_exact.v1"
+)
+FI_TIMELINE_SOURCE_POSITIONAL_WITNESS_PROJECTION_RULE_ID = (
+    "fi.timeline.source_positional_witness_projection.v1"
+)
+FI_TIMELINE_EXPRESSION_PAYLOAD_PROJECTION_MARKER_STRIP_RULE_ID = (
+    "fi.timeline.expression_payload_projection_marker_strip.v1"
+)
+_EXPRESSION_PAYLOAD_PROJECTION_ATTR = (
+    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR
+)
+
+
+def sanitize_timeline_projection_operation(
+    operation: _LegalOperation,
+) -> _LegalOperation:
+    """Remove native parser-order labels before replay-history publication.
+
+    ``lawvm_source_positional_label`` is source evidence attached by the XML
+    parser.  It may be carried through an exact paired-expression payload only
+    when that payload has the explicit expression-lane witness; a native FI
+    payload must not let the lossy parser coordinate become legal-state
+    metadata.  The sanitizer is deliberately placed at the operation/state
+    seam so source evidence remains available to extraction and receipts while
+    the replay fold consumes only the projected payload.
+    """
+
+    payload = operation.payload
+    if payload is None:
+        return operation
+    native_sanitized_payload = strip_native_source_positional_witnesses(payload)
+    sanitized_payload = strip_expression_payload_projection_markers(
+        native_sanitized_payload
+    )
+    if sanitized_payload is payload:
+        return operation
+    provenance_tags = list(operation.provenance_tags)
+    if native_sanitized_payload is not payload:
+        provenance_tags.append(
+            FI_TIMELINE_SOURCE_POSITIONAL_WITNESS_PROJECTION_RULE_ID
+        )
+    if sanitized_payload is not native_sanitized_payload:
+        provenance_tags.append(
+            FI_TIMELINE_EXPRESSION_PAYLOAD_PROJECTION_MARKER_STRIP_RULE_ID
+        )
+    return dc_replace(
+        operation,
+        payload=sanitized_payload,
+        provenance_tags=tuple(
+            dict.fromkeys(provenance_tags)
+        ),
+    )
+
+
+def _paired_source_payload_exact_timeline_rule_id(
+    source_model: "AmendmentSourceModel | None",
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    landed_payload: IRNode | None,
+) -> str | None:
+    """Return the proof rule for one exact paired-source payload landing.
+
+    The ordinary exact exporter compares a landed subtree with the canonical
+    operation payload.  In an explicit expression lane those are deliberately
+    different carriers: the Finnish source owns the operation while the
+    selected payload expression owns body text.  This helper admits the
+    difference only when the typed source model resolves the exact target to a
+    unique, binding-proved payload IR and that IR is byte-for-structure equal to
+    the landed subtree.  No rendered text, language name, or similarity score
+    participates in the proof.
+    """
+
+    if (
+        source_model is None
+        or source_model.payload_tree is None
+        or source_model.payload_language is None
+        or landed_payload is None
+    ):
+        return None
+    leaf_index = max(
+        (
+            index
+            for index, (kind, _label) in enumerate(target_path)
+            if kind in {"part", "chapter", "section"}
+        ),
+        default=-1,
+    )
+    if leaf_index < 0:
+        return None
+    target_kind, target_label = target_path[leaf_index]
+    target_chapter = next(
+        (
+            label
+            for kind, label in target_path[: leaf_index + 1]
+            if kind == "chapter"
+        ),
+        None,
+    )
+    target_part = next(
+        (
+            label
+            for kind, label in target_path[: leaf_index + 1]
+            if kind == "part"
+        ),
+        None,
+    )
+    if target_kind == "chapter":
+        target_chapter = None
+    elif target_kind == "part":
+        target_part = None
+        target_chapter = None
+    lookup = source_model.lookup_payload_ir(
+        target_kind,
+        target_label,
+        target_chapter=target_chapter,
+        target_part=target_part,
+    )
+    binding = lookup.payload_binding
+    if (
+        lookup.lookup_status != "unique"
+        or lookup.payload_ir is None
+        or lookup.payload_ir != landed_payload
+        or binding is None
+        or binding.binding_status is not PayloadRealizationBindingStatus.PROVED
+    ):
+        return None
+    return FI_PAIRED_SOURCE_PAYLOAD_EXACT_TIMELINE_RULE_ID
 
 
 def _timeline_bound_target_matches(
@@ -603,7 +763,13 @@ def _exact_target_matches_unique_covering_state(
     exact: AppliedPathState,
     states: tuple[AppliedPathState, ...],
 ) -> bool:
-    """Bind an exact capture to its complete producer snapshot account."""
+    """Bind an exact capture to its complete producer snapshot account.
+
+    Native parser-order labels are source witnesses, not legal-state fields.
+    The reconstruction proof therefore compares the witness-projected nodes;
+    raw nodes remain on ``AppliedPathState`` for the independent hash/account
+    ledger.
+    """
 
     covering = tuple(
         state
@@ -615,18 +781,32 @@ def _exact_target_matches_unique_covering_state(
         parent = covering[0]
         suffix = exact.path[len(parent.path) :]
         before_resolved, before = _resolve_unique_relative_ir(
-            parent.before_node,
+            strip_native_source_positional_witnesses(parent.before_node)
+            if parent.before_node is not None
+            else None,
             suffix,
         )
         after_resolved, after = _resolve_unique_relative_ir(
-            parent.after_node,
+            strip_native_source_positional_witnesses(parent.after_node)
+            if parent.after_node is not None
+            else None,
             suffix,
         )
         return (
             before_resolved
             and after_resolved
-            and before == exact.before_node
-            and after == exact.after_node
+            and before
+            == (
+                strip_native_source_positional_witnesses(exact.before_node)
+                if exact.before_node is not None
+                else None
+            )
+            and after
+            == (
+                strip_native_source_positional_witnesses(exact.after_node)
+                if exact.after_node is not None
+                else None
+            )
         )
     if covering:
         return False
@@ -660,14 +840,24 @@ def _exact_target_matches_unique_covering_state(
     ):
         return False
 
-    reconstructed_after = exact.before_node
+    projected_exact_before = (
+        strip_native_source_positional_witnesses(exact.before_node)
+        if exact.before_node is not None
+        else None
+    )
+    projected_exact_after = (
+        strip_native_source_positional_witnesses(exact.after_node)
+        if exact.after_node is not None
+        else None
+    )
+    reconstructed_after = projected_exact_before
     for suffix, child in relative_states:
         before_resolved, before = _resolve_unique_relative_ir(
-            exact.before_node,
+            projected_exact_before,
             suffix,
         )
         after_resolved, after = _resolve_unique_relative_ir(
-            exact.after_node,
+            projected_exact_after,
             suffix,
         )
         reconstructed, reconstructed_after = _replace_unique_relative_ir(
@@ -679,11 +869,21 @@ def _exact_target_matches_unique_covering_state(
             not before_resolved
             or not after_resolved
             or not reconstructed
-            or before != child.before_node
-            or after != child.after_node
+            or before
+            != (
+                strip_native_source_positional_witnesses(child.before_node)
+                if child.before_node is not None
+                else None
+            )
+            or after
+            != (
+                strip_native_source_positional_witnesses(child.after_node)
+                if child.after_node is not None
+                else None
+            )
         ):
             return False
-    return reconstructed_after == exact.after_node
+    return reconstructed_after == projected_exact_after
 
 
 def _resolve_unique_relative_ir(
@@ -979,6 +1179,7 @@ def _canonical_lo_binding_failure_reason(
     expected_target_special: FacetKind | None = None,
     expected_template_action: StructuralAction | None = None,
     allow_declared_move_replace: bool = False,
+    allow_represented_cross_verb_move_retarget: bool = False,
 ) -> str | None:
     """Bind the reused canonical operation to resolved target and source."""
 
@@ -1043,7 +1244,14 @@ def _canonical_lo_binding_failure_reason(
         or template.move_destination is not None
         or template.text_patch is not None
     ):
-        if not allow_declared_move_replace:
+        represented_cross_verb_move_retarget = (
+            allow_represented_cross_verb_move_retarget
+            and _cross_verb_move_retarget_is_represented(
+                rop,
+                expected_target_path=expected_target_path,
+            )
+        )
+        if not allow_declared_move_replace and not represented_cross_verb_move_retarget:
             return "canonical_operation_unowned_semantic_rider"
     if expected_destination is not None:
         typed_move = (
@@ -1079,6 +1287,49 @@ def _canonical_lo_binding_failure_reason(
         ):
             return "canonical_operation_destination_identity_mismatch"
     return None
+
+
+def _cross_verb_move_retarget_is_represented(
+    rop: ResolvedOp,
+    *,
+    expected_target_path: tuple[tuple[str, str], ...],
+) -> bool:
+    """Prove that a cross-verb move rider is already represented in the target.
+
+    FI's ``muutetaan ... §`` / ``siirretään muutettu ... § ... lukuun``
+    construction is lowered to one section replacement.  The second verb's
+    typed resolution witness patches the canonical target to the destination
+    chapter, while ``move_destination`` remains as an evidence rider.  The
+    timeline projection may strip that rider only when the parent and target
+    paths agree exactly and the named resolution witness binds the same
+    section label.  A bare or mismatched rider remains an unowned semantic
+    change.
+    """
+
+    template = rop.op.lo
+    if (
+        template is None
+        or template.action is not StructuralAction.REPLACE
+        or template.destination is not None
+        or template.move_destination is None
+        or len(expected_target_path) < 2
+        or tuple(template.target.path) != expected_target_path
+        or tuple(template.move_destination.path) != expected_target_path[:-1]
+    ):
+        return False
+    parse_witness = template.parse_witness
+    if parse_witness is None or parse_witness.resolution is None:
+        return False
+    resolution = parse_witness.resolution
+    if resolution.resolver_rule_id != _FI_CROSS_VERB_MOVE_RETARGET_RESOLUTION_RULE_ID:
+        return False
+    context = resolution.context
+    if context is None:
+        return False
+    return (
+        context.get("resolution_kind") == "cross_verb_move_retarget"
+        and context.get("resolution_detail") == expected_target_path[-1][1]
+    )
 
 
 def _root_level_descendant_fallback_target_matches(
@@ -1140,8 +1391,10 @@ def _declared_move_replace_payload(rop: ResolvedOp) -> IRNode | None:
         or template.destination is not None
         or template.move_destination is None
         or template.text_patch is not None
-        or FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_TAG
-        not in template.provenance_tags
+        or not {
+            FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_TAG,
+            FI_SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG,
+        }.intersection(template.provenance_tags)
         or not isinstance(intent, Replace)
         or not isinstance(intent.payload, IRNode)
         or intent.payload.kind is not IRNodeKind.SECTION
@@ -1151,6 +1404,19 @@ def _declared_move_replace_payload(rop: ResolvedOp) -> IRNode | None:
     ):
         return None
     return intent.payload
+
+
+def _declared_move_replace_proof_rule_id(rop: ResolvedOp) -> str | None:
+    """Return the typed projection rule that owns a move+replace rider."""
+
+    template = rop.op.lo
+    if template is None:
+        return None
+    if FI_SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG in template.provenance_tags:
+        return FI_SAME_DESTINATION_MOVE_REPLACE_RIDER_RULE_ID
+    if FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_TAG in template.provenance_tags:
+        return FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID
+    return None
 
 
 def _prove_permanent_section_reinsert_tombstone(
@@ -3429,6 +3695,293 @@ def _complete_section_facet_noop_member_ids(
     return frozenset(owned)
 
 
+def _fragmentary_section_shell_delta_is_proved(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    target_path: tuple[tuple[str, str], ...],
+    landed_payload: IRNode,
+) -> bool:
+    """Prove the one typed fragmentary section-shell projection.
+
+    A Finnish johtolause may carry a whole-section shell with one changed
+    subsection while a same-group descendant operation names the remaining
+    facet.  Apply deliberately preserves the live trailing subsections under
+    the ``preserve_unstated_tail`` witness.  The timeline source waist must
+    account that carried tail from the typed payload/completeness witness and
+    the full before/after tree, not from rendered text or a guessed canonical
+    payload.
+
+    This proof is intentionally narrower than a general section merge:
+    source children must be the exact leading prefix of the landed section,
+    the preserved tail must be the unique unchanged live suffix, and every
+    tail node must be a labelled subsection.  Other fragmentary shapes remain
+    unresolved and therefore continue to emit the existing authority finding.
+    """
+
+    template = rop.op.lo
+    witness = rop.payload_completeness
+    source_payload = rop.muutos_ir
+    receipt = evidence.write_receipt
+    audit = evidence.write_audit
+    if (
+        template is None
+        or template.parse_witness is None
+        or source_payload is None
+        or source_payload.kind is not IRNodeKind.SECTION
+        or landed_payload.kind is not IRNodeKind.SECTION
+        or rop.resolved_action_type not in {"INSERT", "REPLACE"}
+        or not rop.targets_whole_unit("section")
+        or witness is None
+        or witness.kind != "fragmentary"
+        or witness.tail_policy != "preserve_unstated_tail"
+        or "same_group_descendant_scoped_single_subsection_shell"
+        not in witness.reasons
+        or not target_path
+        or target_path[-1][0] != "section"
+        or normalized_label_key(source_payload.label)
+        != normalized_label_key(target_path[-1][1])
+        or receipt is None
+        or audit is None
+        or evidence.boundary_account.disposition
+        is not FiMutationBoundaryDisposition.CLEAR
+        or audit.audit_status not in {"clean", "qualified"}
+    ):
+        return False
+    if (
+        receipt.op_id != (rop.op_id or "")
+        or receipt.action != rop.resolved_action_type.lower()
+        or receipt.bound_target_path != target_path
+        or receipt.landed_primary_path != target_path
+        or _typed_divergence_failure_reason(receipt) is not None
+        or _landed_state_hash_account_failure_reason(receipt, evidence)
+        is not None
+        or _landed_audit_account_failure_reason(
+            receipt,
+            audit,
+            authorized_rule_ids=frozenset(
+                (*receipt.recovery_rule_ids, *receipt.migration_rule_ids)
+            ),
+        )
+        is not None
+        or _full_tree_evidence_account_failure_reason(evidence) is not None
+    ):
+        return False
+
+    before_tree = evidence.full_tree_before
+    after_tree = evidence.full_tree_after
+    if before_tree is None or after_tree is None:
+        return False
+    if not _proves_exact_full_tree_transition(
+        before_tree,
+        after_tree,
+        target_path=target_path,
+        action=rop.resolved_action_type,
+    ):
+        return False
+    before = _resolve_canonical_receipt_path(before_tree, target_path)
+    after = _resolve_canonical_receipt_path(after_tree, target_path)
+    if (
+        before is None
+        or after is None
+        or before.kind is not IRNodeKind.SECTION
+        or after.kind is not IRNodeKind.SECTION
+        or after != landed_payload
+    ):
+        return False
+
+    expected_markers = {
+        "lawvm_tail_policy": witness.tail_policy,
+        "lawvm_payload_completeness_kind": witness.kind,
+    }
+
+    def without_projection_markers(node: IRNode) -> IRNode:
+        return dc_replace(
+            node,
+            attrs={
+                key: value
+                for key, value in node.attrs.items()
+                if key not in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
+            },
+        )
+
+    source_markers = {
+        key: source_payload.attrs[key]
+        for key in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
+        if key in source_payload.attrs
+    }
+    landed_markers = {
+        key: landed_payload.attrs[key]
+        for key in _COMPLETE_PAYLOAD_PROJECTION_ATTRS
+        if key in landed_payload.attrs
+    }
+    if source_markers not in ({}, expected_markers) or landed_markers not in (
+        {},
+        expected_markers,
+    ):
+        return False
+
+    source_without_markers = without_projection_markers(source_payload)
+    before_without_markers = without_projection_markers(before)
+    landed_without_markers = without_projection_markers(landed_payload)
+    if (
+        dc_replace(source_without_markers, children=())
+        != dc_replace(landed_without_markers, children=())
+        or _has_unproved_semantic_projection_attrs(
+            source_without_markers,
+            proved_attrs=_COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS,
+        )
+        or _has_unproved_semantic_projection_attrs(
+            landed_without_markers,
+            proved_attrs=_COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS,
+        )
+    ):
+        return False
+
+    source_children = source_without_markers.children
+    landed_children = landed_without_markers.children
+    if landed_children == source_children:
+        # A fragmentary witness may be conservative when the live section has
+        # no unstated descendants left to carry.  Exact equality is still a
+        # source-owned payload proof; it does not need the suffix branch.
+        return bool(
+            tuple(
+                child
+                for child in source_children
+                if child.kind is IRNodeKind.SUBSECTION
+            )
+        )
+    if len(landed_children) <= len(source_children):
+        return False
+    if landed_children[: len(source_children)] != source_children:
+        return False
+    tail = landed_children[len(source_children) :]
+    if not tail or any(child.kind is not IRNodeKind.SUBSECTION for child in tail):
+        return False
+    source_subsections = tuple(
+        child
+        for child in source_children
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    if not source_subsections:
+        return False
+    source_labels = tuple(
+        normalized_label_key(child.label) for child in source_subsections
+    )
+    tail_labels = tuple(normalized_label_key(child.label) for child in tail)
+    if (
+        any(not label for label in source_labels + tail_labels)
+        or len(set(source_labels)) != len(source_labels)
+        or len(set(tail_labels)) != len(tail_labels)
+        or set(source_labels) & set(tail_labels)
+    ):
+        return False
+
+    before_children = before_without_markers.children
+    tail_length = len(tail)
+    if len(before_children) < tail_length:
+        return False
+    tail_start = len(before_children) - tail_length
+    if before_children[tail_start:] != tail:
+        return False
+    suffix_matches = tuple(
+        index
+        for index in range(len(before_children) - tail_length + 1)
+        if before_children[index : index + tail_length] == tail
+    )
+    return suffix_matches == (tail_start,)
+
+
+def _fragmentary_section_facet_noop_member_ids(
+    section_rop: ResolvedOp,
+    section_evidence: AppliedGroupMemberEvidence,
+    group_rops: list[ResolvedOp],
+    apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
+    *,
+    section_path: tuple[tuple[str, str], ...],
+) -> frozenset[str]:
+    """Account a heading no-op owned by a fragmentary section shell."""
+
+    if (
+        section_evidence.disposition != "APPLIED"
+        or section_evidence.full_tree_before is None
+        or section_evidence.full_tree_after is None
+        or section_evidence.write_receipt is None
+        or section_evidence.write_audit is None
+        or section_evidence.boundary_account.disposition
+        is not FiMutationBoundaryDisposition.CLEAR
+    ):
+        return frozenset()
+    landed_section = _resolve_canonical_receipt_path(
+        section_evidence.full_tree_after,
+        section_path,
+    )
+    if (
+        landed_section is None
+        or landed_section.kind is not IRNodeKind.SECTION
+        or not _fragmentary_section_shell_delta_is_proved(
+            section_rop,
+            section_evidence,
+            target_path=section_path,
+            landed_payload=landed_section,
+        )
+    ):
+        return frozenset()
+    source_payload = section_rop.muutos_ir
+    if source_payload is None:
+        return frozenset()
+    source_headings = tuple(
+        child for child in source_payload.children if child.kind is IRNodeKind.HEADING
+    )
+    after_headings = tuple(
+        child for child in landed_section.children if child.kind is IRNodeKind.HEADING
+    )
+    if len(source_headings) != 1 or source_headings != after_headings:
+        return frozenset()
+
+    owned: set[str] = set()
+    for facet_rop in group_rops:
+        if facet_rop is section_rop:
+            continue
+        matching = tuple(
+            evidence
+            for evidence in apply_evidence
+            if evidence.rop is facet_rop
+        )
+        if len(matching) != 1:
+            continue
+        evidence = matching[0]
+        address = facet_rop.resolved_target_address
+        if (
+            evidence.disposition != "NO_APPLY_PASS"
+            or not facet_rop.replay_requires_apply_pass
+            or evidence.full_tree_before is None
+            or evidence.full_tree_after is None
+            or evidence.full_tree_before != evidence.full_tree_after
+            or evidence.full_tree_before != section_evidence.full_tree_after
+            or evidence.boundary_account.disposition
+            is not FiMutationBoundaryDisposition.CLEAR
+            or evidence.apply_sequence <= section_evidence.apply_sequence
+            or facet_rop.resolved_action_type != "REPLACE"
+            or facet_rop.op.lo is None
+            or facet_rop.op.lo.parse_witness is None
+            or address is None
+            or not isinstance(facet_rop.intent, Replace)
+            or not isinstance(facet_rop.intent.target, FacetTarget)
+            or facet_rop.intent.target.facet is not FacetKind.HEADING
+            or not address.path
+            or address.path[-1][0] != "section"
+            or not _path_has_suffix(section_path, tuple(address.path))
+        ):
+            continue
+        canonical_heading = _canonical_exact_heading_payload(facet_rop)
+        if canonical_heading is None or after_headings != (canonical_heading,):
+            continue
+        if facet_rop.op_id:
+            owned.add(facet_rop.op_id)
+    return frozenset(owned)
+
+
 def emit_landed_recovery_timeline_ops(
     group_rops: list[ResolvedOp],
     apply_evidence: tuple[AppliedGroupMemberEvidence, ...],
@@ -3440,6 +3993,7 @@ def emit_landed_recovery_timeline_ops(
     source_pathologies_out: list["SourcePathology"] | None = None,
     *,
     path_hint: tuple[tuple[str, str], ...] | None = None,
+    defer_failed_exact_descendant: bool = False,
 ) -> frozenset[str]:
     """Emit a covering snapshot or exact repeal from a proved recovery receipt."""
 
@@ -3460,6 +4014,17 @@ def emit_landed_recovery_timeline_ops(
         evidence = matching[0]
         receipt = evidence.write_receipt
         audit = evidence.write_audit
+        defer_exact_descendant = (
+            defer_failed_exact_descendant
+            and resolve_exact_descendant_target(rop) is not None
+            and rop.resolved_action_type in {"REPLACE", "INSERT", "REPEAL"}
+        )
+        if rop.op_id and not defer_exact_descendant:
+            # The recovery lane owns a refused projection by default: its
+            # typed pathology is the terminal account for receipt-directed
+            # groups.  Exact-descendant callers may explicitly defer this
+            # ownership so their narrower exporter can prove the same op.
+            owned.add(rop.op_id)
         source = _timeline_source_for_rop(rop, group_source)
         part_rebound_subsection = _part_rebound_exact_subsection_projection_proof(
             rop,
@@ -3594,7 +4159,6 @@ def emit_landed_recovery_timeline_ops(
             lo_ops_out.append(root_reparent_heading)
             owned.add(rop.op_id or "")
             continue
-        owned.add(rop.op_id or "")
         item_johd_projections, item_johd_reason = (
             _exact_item_johd_recovery_projections(
                 rop,
@@ -3662,6 +4226,7 @@ def emit_landed_recovery_timeline_ops(
                         execution_authorization=None,
                     )
                 )
+            owned.add(rop.op_id or "")
             continue
         sparse_parent_projections, sparse_parent_reason = (
             _exact_sparse_parent_child_recovery_projections(
@@ -3732,6 +4297,7 @@ def emit_landed_recovery_timeline_ops(
                         execution_authorization=None,
                     )
                 )
+            owned.add(rop.op_id or "")
             continue
         exact_subparagraph, exact_subparagraph_reason = (
             _exact_subparagraph_recovery_projection(
@@ -3800,6 +4366,7 @@ def emit_landed_recovery_timeline_ops(
                     execution_authorization=None,
                 )
             )
+            owned.add(rop.op_id or "")
             continue
         if receipt is not None and audit is not None:
             section_merge_projection, section_merge_reason = (
@@ -3863,6 +4430,7 @@ def emit_landed_recovery_timeline_ops(
                     execution_authorization=None,
                 )
             )
+            owned.add(rop.op_id or "")
             continue
         resolved_address = rop.resolved_target_address
         resolved_path = (
@@ -3929,6 +4497,7 @@ def emit_landed_recovery_timeline_ops(
                     execution_authorization=None,
                 )
             )
+            owned.add(rop.op_id or "")
             continue
         boundary_reason = _mutation_boundary_failure_reason(evidence)
         reason = (
@@ -4141,6 +4710,7 @@ def emit_landed_recovery_timeline_ops(
                     rop,
                     recovery_kind=recovery_kind,
                     target_state=exact_source_state,
+                    reject_native_positional_witness=True,
                 )
                 if semantic_reason is not None:
                     reason = f"landed_recovery_{semantic_reason}"
@@ -4243,6 +4813,7 @@ def emit_landed_recovery_timeline_ops(
         )
         complete_payload_marker_delta_proved = False
         source_owned_payload_normalization_proved = False
+        expression_payload_projection_proved = False
         if (
             reason is None
             and len(path_states) == 1
@@ -4251,6 +4822,12 @@ def emit_landed_recovery_timeline_ops(
         ):
             complete_payload_marker_delta_proved = (
                 _complete_payload_marker_delta_is_proved(
+                    rop,
+                    path_states[0].after_node,
+                )
+            )
+            expression_payload_projection_proved = (
+                _expression_payload_projection_is_proved(
                     rop,
                     path_states[0].after_node,
                 )
@@ -4296,8 +4873,12 @@ def emit_landed_recovery_timeline_ops(
                 and state.after_node is not None
                 and not complete_payload_marker_delta_proved
                 and not source_owned_payload_normalization_proved
-                and _has_unproved_semantic_projection_attrs(
-                    state.after_node,
+                and not expression_payload_projection_proved
+                and (
+                    _has_unproved_semantic_projection_attrs(state.after_node)
+                    or _has_unproved_native_positional_witness(
+                        state.after_node
+                    )
                 )
                 for state in path_states
             )
@@ -4453,6 +5034,8 @@ def emit_landed_recovery_timeline_ops(
                     execution_authorization=None,
                 )
             )
+        if rop.op_id:
+            owned.add(rop.op_id)
     return frozenset(owned)
 
 
@@ -4966,9 +5549,17 @@ def _section_replace_bootstrap_projection_failure_reason(
         return "landed_bootstrap_exact_target_state_missing"
     if exact_state.before_node is not None or exact_state.after_node is None:
         return "landed_bootstrap_exact_target_occupancy_invalid"
+    projected_template_payload = (
+        strip_native_source_positional_witnesses(template.payload)
+        if template.payload is not None
+        else None
+    )
+    projected_landed_payload = strip_native_source_positional_witnesses(
+        exact_state.after_node
+    )
     if (
-        template.payload is None
-        or template.payload != exact_state.after_node
+        projected_template_payload is None
+        or projected_template_payload != projected_landed_payload
         or _has_unproved_semantic_projection_attrs(exact_state.after_node)
     ):
         return "landed_bootstrap_payload_not_canonical_source"
@@ -6820,6 +7411,7 @@ def emit_landed_exact_timeline_ops(
     *,
     path_hint: tuple[tuple[str, str], ...] | None = None,
     skip_op_ids: frozenset[str] = frozenset(),
+    source_model: "AmendmentSourceModel | None" = None,
 ) -> frozenset[str]:
     """Project exact landed writes whose receipt path is their whole mutation."""
 
@@ -6845,8 +7437,60 @@ def emit_landed_exact_timeline_ops(
         )
         for rop in group_rops
     }
+    paired_facet_rules_by_parent: dict[str, tuple[str, ...]] = {}
+    paired_facet_ids: set[str] = set()
+    for section_rop in group_rops:
+        section_id = section_rop.op_id or ""
+        if not section_id or section_id in skip_op_ids:
+            continue
+        section_address = section_rop.resolved_target_address
+        if (
+            section_address is None
+            or section_address.special is not None
+            or not section_address.path
+            or section_address.path[-1][0] != "section"
+        ):
+            continue
+        matching = evidence_by_rop[id(section_rop)]
+        if len(matching) != 1:
+            continue
+        section_evidence = matching[0]
+        section_path = _normalize_receipt_path_for_comparison(
+            tuple(section_address.path)
+        )
+        complete_ids = _complete_section_facet_noop_member_ids(
+            section_rop,
+            section_evidence,
+            group_rops,
+            apply_evidence,
+            section_path=section_path,
+        )
+        fragmentary_ids = _fragmentary_section_facet_noop_member_ids(
+            section_rop,
+            section_evidence,
+            group_rops,
+            apply_evidence,
+            section_path=section_path,
+        )
+        owned_facet_ids = frozenset(
+            op_id
+            for op_id in (*complete_ids, *fragmentary_ids)
+            if op_id and op_id not in skip_op_ids
+        )
+        if not owned_facet_ids:
+            continue
+        paired_facet_ids.update(owned_facet_ids)
+        paired_rules: list[str] = []
+        if complete_ids & owned_facet_ids:
+            paired_rules.append(FI_COMPLETE_SECTION_FACET_NOOP_ACCOUNT_RULE_ID)
+        if fragmentary_ids & owned_facet_ids:
+            paired_rules.append(FI_FRAGMENTARY_SECTION_FACET_NOOP_ACCOUNT_RULE_ID)
+        paired_facet_rules_by_parent[section_id] = tuple(paired_rules)
+    effective_skip_op_ids = frozenset(
+        (*skip_op_ids, *paired_facet_ids)
+    )
     lane_applicable = any(
-        (rop.op_id or "") not in skip_op_ids
+        (rop.op_id or "") not in effective_skip_op_ids
         and
         len(matching) == 1
         and (
@@ -6878,10 +7522,10 @@ def emit_landed_exact_timeline_ops(
     )
     if not lane_applicable:
         return frozenset()
-    owned: set[str] = set()
+    owned: set[str] = set(paired_facet_ids)
     for group_sequence, rop in enumerate(group_rops, start=1):
         op_id = rop.op_id or ""
-        if op_id in skip_op_ids:
+        if op_id in effective_skip_op_ids:
             continue
         owned.add(op_id)
         matching = evidence_by_rop[id(rop)]
@@ -7334,6 +7978,7 @@ def emit_landed_exact_timeline_ops(
                 allow_declared_move_replace=(
                     declared_move_replace_payload is not None
                 ),
+                allow_represented_cross_verb_move_retarget=True,
             )
             if binding_reason is not None:
                 reason = f"landed_exact_{binding_reason}"
@@ -7418,8 +8063,15 @@ def emit_landed_exact_timeline_ops(
         expired_slot_proof_valid = False
         permanent_reinsert_proof: _PermanentSectionReinsertProof | None = None
         carried_heading_proof = False
+        fragmentary_tail_proof = False
+        paired_source_payload_rule_id: str | None = None
         declared_move_replace_authorized = (
             _declared_move_replace_payload(rop) is not None
+        )
+        declared_move_replace_proof_rule_id = (
+            _declared_move_replace_proof_rule_id(rop)
+            if declared_move_replace_authorized
+            else None
         )
         heading_facet_insert = (
             action is StructuralAction.INSERT
@@ -7459,6 +8111,18 @@ def emit_landed_exact_timeline_ops(
             ):
                 canonical_payload = _canonical_exact_heading_payload(rop)
             if (
+                action in {StructuralAction.INSERT, StructuralAction.REPLACE}
+                and path_state.after_node is not None
+                and canonical_payload != path_state.after_node
+            ):
+                paired_source_payload_rule_id = (
+                    _paired_source_payload_exact_timeline_rule_id(
+                        source_model,
+                        target_path=target_path,
+                        landed_payload=path_state.after_node,
+                    )
+                )
+            if (
                 action is StructuralAction.REPLACE
                 and path_state.after_node is not None
                 and canonical_payload != path_state.after_node
@@ -7471,6 +8135,15 @@ def emit_landed_exact_timeline_ops(
                         landed_payload=path_state.after_node,
                     )
                 )
+                if not carried_heading_proof:
+                    fragmentary_tail_proof = (
+                        _fragmentary_section_shell_delta_is_proved(
+                            rop,
+                            evidence,
+                            target_path=target_path,
+                            landed_payload=path_state.after_node,
+                        )
+                    )
             if heading_facet_insert:
                 reason = _heading_insert_transition_failure_reason(
                     evidence,
@@ -7553,7 +8226,9 @@ def emit_landed_exact_timeline_ops(
                     )
                 )
                 and not carried_heading_proof
+                and not fragmentary_tail_proof
                 and not heading_facet_insert
+                and paired_source_payload_rule_id is None
             ):
                 reason = "landed_exact_payload_not_canonical_source"
         if reason is not None:
@@ -7592,6 +8267,8 @@ def emit_landed_exact_timeline_ops(
                 ),
                 anchor=None,
                 destination=None,
+                move_destination=None,
+                text_patch=None,
                 source=source,
                 group_id=f"finland-johto:{amendment_id}",
                 provenance_tags=tuple(
@@ -7607,8 +8284,18 @@ def emit_landed_exact_timeline_ops(
                                 else ()
                             ),
                             *(
-                                (FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID,)
-                                if declared_move_replace_authorized
+                                (declared_move_replace_proof_rule_id,)
+                                if declared_move_replace_proof_rule_id is not None
+                                else ()
+                            ),
+                            *(
+                                (
+                                    FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID,
+                                )
+                                if _cross_verb_move_retarget_is_represented(
+                                    rop,
+                                    expected_target_path=target_path,
+                                )
                                 else ()
                             ),
                             *(
@@ -7621,6 +8308,17 @@ def emit_landed_exact_timeline_ops(
                                 if carried_heading_proof
                                 else ()
                             ),
+                            *(
+                                (FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID,)
+                                if fragmentary_tail_proof
+                                else ()
+                            ),
+                            *(
+                                (paired_source_payload_rule_id,)
+                                if paired_source_payload_rule_id is not None
+                                else ()
+                            ),
+                            *paired_facet_rules_by_parent.get(op_id, ()),
                         )
                     )
                 ),
@@ -8443,6 +9141,7 @@ def _exact_recovery_semantic_failure_reason(
     *,
     recovery_kind: RecoveryKind,
     target_state: AppliedPathState,
+    reject_native_positional_witness: bool = False,
 ) -> str | None:
     """Require the typed source claim needed by each exact recovery family."""
 
@@ -8459,6 +9158,10 @@ def _exact_recovery_semantic_failure_reason(
     proved_attrs = frozenset()
     if exact_payload is not None and exact_payload == target_state.after_node:
         proved_attrs = frozenset({"lawvm_payload_normalization_rule"})
+    if _expression_payload_projection_is_proved(rop, target_state.after_node):
+        proved_attrs = proved_attrs | frozenset(
+            {_EXPRESSION_PAYLOAD_PROJECTION_ATTR}
+        )
     # Ordered-list insertion is a typed item-suffix recovery.  The payload
     # normalizer marks an implicitly numbered paragraph so the apply fold can
     # preserve the source's numbering convention while shifting later items.
@@ -8494,11 +9197,16 @@ def _exact_recovery_semantic_failure_reason(
                 proved_attrs = proved_attrs | frozenset(
                     {"lawvm_preserve_implicit_paragraph_numbering"}
                 )
-    if (
-        target_state.after_node is not None
-        and _has_unproved_semantic_projection_attrs(
+    if target_state.after_node is not None and (
+        _has_unproved_semantic_projection_attrs(
             target_state.after_node,
             proved_attrs=proved_attrs,
+        )
+        or (
+            reject_native_positional_witness
+            and _has_unproved_native_positional_witness(
+                target_state.after_node
+            )
         )
     ):
         return "exact_recovery_semantic_attrs_unproved"
@@ -8751,6 +9459,14 @@ _NON_SEMANTIC_SOURCE_WITNESS_ATTRS = frozenset(
         # normalization.  Carrying this already-landed witness into a timeline
         # row does not grant it semantic or replay authority.
         "lawvm_source_inline_tags",
+        # The discriminator itself is source-plane metadata and is retained
+        # only for paired-expression payloads.
+        EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
+        # Native and paired source payloads both carry this parser witness;
+        # exact descendant rows may carry it as evidence, while the recovery
+        # covering lane applies the stricter native-witness check below.
+        "lawvm_source_positional_label",
+        FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
     }
 )
 _COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS = frozenset(
@@ -8766,17 +9482,35 @@ _COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS = frozenset(
 )
 
 
+def _is_unproved_projection_attr(
+    node: IRNode,
+    key: object,
+    *,
+    proved_attrs: frozenset[str],
+) -> bool:
+    """Classify carried ``lawvm_*`` attrs for projection evidence.
+
+    Parser-order labels are source witnesses and are intentionally excluded
+    from this semantic-attribute predicate.  Covering recovery applies the
+    stricter native-witness predicate separately; exact descendant rows may
+    retain the witness as evidence.
+    """
+
+    key_text = str(key)
+    return (
+        key_text.startswith("lawvm_")
+        and key_text not in _NON_SEMANTIC_SOURCE_WITNESS_ATTRS
+        and key_text not in proved_attrs
+    )
+
+
 def _has_unproved_semantic_projection_attrs(
     node: IRNode,
     *,
     proved_attrs: frozenset[str] = frozenset(),
 ) -> bool:
     if any(
-        (
-            str(key).startswith("lawvm_")
-            and str(key) not in _NON_SEMANTIC_SOURCE_WITNESS_ATTRS
-            and str(key) not in proved_attrs
-        )
+        _is_unproved_projection_attr(node, key, proved_attrs=proved_attrs)
         or str(key) == "__tail_subsection__"
         for key in node.attrs
     ):
@@ -8791,6 +9525,63 @@ def _has_unproved_semantic_projection_attrs(
             child,
             proved_attrs=proved_attrs,
         )
+        for child in node.children
+    )
+
+
+def _expression_payload_projection_is_proved(
+    rop: ResolvedOp,
+    landed_payload: IRNode | None,
+) -> bool:
+    """Prove the one typed expression-lane marker on a landed payload.
+
+    The paired-expression structure projection is an elaboration-owned
+    carrier, not a generic ``lawvm_*`` escape hatch.  Timeline recovery may
+    admit its marker only when the exact subsection payload carried by the
+    resolved operation is byte-identical to the landed node and every marker
+    occurrence names this one registered rule.  This keeps the semantic
+    projection proof local to the typed waist while leaving unrelated attrs
+    subject to the normal fail-closed predicate.
+    """
+
+    if landed_payload is None:
+        return False
+    canonical = rop.resolved_amend_sub_ir()
+    if canonical is None or canonical != landed_payload:
+        return False
+    seen = False
+    pending = [landed_payload]
+    while pending:
+        node = pending.pop()
+        marker = node.attrs.get(_EXPRESSION_PAYLOAD_PROJECTION_ATTR)
+        if marker is not None:
+            if marker != EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID:
+                return False
+            seen = True
+        pending.extend(node.children)
+    return seen
+
+
+def _has_unproved_native_positional_witness(node: IRNode) -> bool:
+    """Reject native parser-order labels for covering timeline snapshots.
+
+    The generic semantic-attribute predicate treats positional labels as
+    source witnesses so exact descendant projections and replay apply can
+    preserve their evidence.  A covering recovery row is a different seam:
+    carrying a native parser coordinate through that row would project a
+    lossy source-order guess as if it were the complete legal payload.  The
+    paired-expression lane has an explicit discriminator and is therefore
+    exempt on the exact node that carries it.
+    """
+
+    if (
+        "lawvm_source_positional_label" in node.attrs
+        and node.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+        is not True
+    ):
+        return True
+    return any(
+        _has_unproved_native_positional_witness(child)
         for child in node.children
     )
 

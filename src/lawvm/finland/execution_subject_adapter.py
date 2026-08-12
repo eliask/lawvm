@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import dataclasses as _dc
 import datetime as dt
+import copy as _copy
 import sys
 from typing import TYPE_CHECKING, cast
 
@@ -71,7 +72,11 @@ from lawvm.core.promotion_chain_carriers.execution_subject import (
 from lawvm.core.mutation_boundary_proof import (
     PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
 )
-from lawvm.core.promotion_chain_carriers.hashing import JsonValue, canonical_json_hash
+from lawvm.core.promotion_chain_carriers.hashing import (
+    JsonValue,
+    canonical_json_hash,
+    is_content_hash,
+)
 from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.op_provenance import (
@@ -104,6 +109,7 @@ from lawvm.finland.scope import (
     normalize_section_host_address,
     source_descendant_scope_result_is_well_formed,
 )
+from lawvm.finland.source_normalize import strip_native_source_positional_witnesses
 if TYPE_CHECKING:
     from lawvm.core.canonical_intent import CanonicalIntent
 
@@ -126,7 +132,12 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 # can tie the FI-local subrecords to THIS adapter grammar + read-set (sol req #1).
 # v8 (was v7): core's typed ``parameter_update`` lane is committed even when
 # empty, so a core projection-field addition cannot silently evade this
-# frontend read-set recipe.
+# frontend read-set recipe.  v9 adds the FI-owned versioned composite
+# operation projection and its typed artifact/crosswalk; v8 is the last
+# generation whose operation identity was core-only.
+# v9 (was v8): scope-confidence is validated and committed by the FI adapter
+# without teaching core how to serialize the frontend-private rider.  The
+# unscoped compatibility lane intentionally retains the detached core hash.
 # v7 (was v6): the adapter commits the neutral LegalOperation projection and
 # canonical FI materialization-wrapper recipe used by independent mutation-
 # boundary validation.  The read set grows because every core-owned
@@ -147,9 +158,17 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 # and the FI subrecord carriers are now typed-total before projection (sol HIGH 1/2). The
 # READ SET (which ResolvedOp fields are read) is unchanged, so the read-set manifest id holds.
 FI_EXECUTION_SUBJECT_ADAPTER_ID = "fi.execution_subject_adapter"
-FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v8"
-FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v7"
+FI_EXECUTION_SUBJECT_ADAPTER_VERSION = "v9"
+FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID = "fi.execution_subject_read_set.v8"
 FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX = (("hcontainer", ""),)
+FI_OPERATION_PROJECTION_SCHEMA = "lawvm.fi.operation_projection.v1"
+FI_OPERATION_PROJECTION_DOMAIN = "lawvm.fi.operation_projection"
+FI_OPERATION_COMPARISON_SCHEMA = "lawvm.fi.operation_comparison_projection.v1"
+FI_OPERATION_COMPARISON_DOMAIN = "lawvm.fi.operation_comparison_projection"
+FI_OPERATION_PROJECTION_VERSION = "v1"
+FI_OPERATION_PROJECTION_ARTIFACT_SCHEMA = "lawvm.fi.operation_projection_artifact.v1"
+FI_OPERATION_CORE_SCHEMA = "lawvm.core.legal_operation_projection.v1"
+FI_OPERATION_CORE_DOMAIN = "lawvm.core.closed_legal_operation_projection"
 _FI_INTRINSIC_OPERATION_ID_ROLE = (
     "source_local_evidence_not_replay_or_public_join_key"
 )
@@ -158,6 +177,587 @@ _FI_OPERATION_ID_QUALIFICATION_RESIDUAL = (
 )
 
 _UNPROJECTED = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNPROJECTED_RUNNER_INPUT
+
+
+@_dc.dataclass(frozen=True, slots=True)
+class FiCompositeOperationProjection:
+    """One FI-owned LegalOperation projection and its two hash domains.
+
+    ``core_projection``/``core_hash`` are the detached, unchanged core recipe.
+    ``projection`` carries the exact FI scope rider, while ``composite_hash``
+    commits that projection under a versioned FI domain.  ``selected_hash`` is
+    deliberately the old core hash for an unscoped operation: the current
+    unscoped 2026/87 vertical therefore remains byte/identity-compatible while
+    the scoped migration is prepared and can be enabled atomically.  A scoped
+    operation can never use that compatibility hash.
+    """
+
+    core_projection: dict[str, JsonValue]
+    projection: dict[str, JsonValue]
+    scope_projection: JsonValue
+    core_hash: str
+    composite_hash: str
+    target_chapter: str | None
+
+    @property
+    def selected_hash(self) -> str:
+        return self.core_hash if self.scope_projection is None else self.composite_hash
+
+    @property
+    def scoped(self) -> bool:
+        return self.scope_projection is not None
+
+    @property
+    def selected_projection(self) -> dict[str, JsonValue]:
+        """Return the identity projection selected for this scope lane.
+
+        The unscoped compatibility lane must remain byte-identical to the
+        incumbent core projection.  A populated scope rider selects the FI
+        composite projection instead; callers that commit operation identity
+        must use this property rather than the always-rider-bearing diagnostic
+        ``projection`` field.
+        """
+
+        return self.projection if self.scoped else self.core_projection
+
+
+@_dc.dataclass(frozen=True, slots=True)
+class FiOperationProjectionCrosswalk:
+    """Typed old-core → new-FI projection migration evidence.
+
+    This carrier is evidence only.  It proves that the old hash was computed
+    from exactly the detached core read set and that the new hash commits the
+    same core projection plus the FI rider; it is never accepted as an
+    execution-authorizing capability.
+    """
+
+    old_schema: str
+    old_domain: str
+    old_hash: str
+    new_schema: str
+    new_domain: str
+    new_hash: str
+    core_equivalence_hash: str
+    semantic_equivalence: bool
+
+    def __post_init__(self) -> None:
+        values = (
+            ("old_schema", self.old_schema),
+            ("old_domain", self.old_domain),
+            ("old_hash", self.old_hash),
+            ("new_schema", self.new_schema),
+            ("new_domain", self.new_domain),
+            ("new_hash", self.new_hash),
+            ("core_equivalence_hash", self.core_equivalence_hash),
+        )
+        for name, value in values:
+            if type(value) is not str or not value:
+                raise TypeError(f"{name} must be a non-empty str")
+        if type(self.semantic_equivalence) is not bool:
+            raise TypeError("semantic_equivalence must be exactly bool")
+        if self.old_schema == self.new_schema or self.old_domain == self.new_domain:
+            raise ValueError("projection crosswalk must bind distinct old/new schemas and domains")
+        if not self.semantic_equivalence:
+            raise ValueError("projection crosswalk requires semantic equivalence")
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
+
+    @property
+    def replay_authorized(self) -> bool:
+        return False
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": "lawvm.fi.operation_projection_crosswalk.v1",
+            "old_schema": self.old_schema,
+            "old_domain": self.old_domain,
+            "old_hash": self.old_hash,
+            "new_schema": self.new_schema,
+            "new_domain": self.new_domain,
+            "new_hash": self.new_hash,
+            "core_equivalence_hash": self.core_equivalence_hash,
+            "semantic_equivalence": self.semantic_equivalence,
+        }
+
+
+@_dc.dataclass(frozen=True, slots=True)
+class FiOperationComparisonProjection:
+    """Domain-tagged source-group comparison projection.
+
+    The comparison hash is never interchangeable with the exact operation
+    hash.  Keeping the two in a typed carrier prevents source-group matching
+    from recreating the former ad-hoc dictionary blanking at call sites.
+    """
+
+    projection: dict[str, JsonValue]
+    comparison_hash: str
+    exact_hash: str
+    execution_projection: dict[str, JsonValue] | None = None
+    execution_hash: str | None = None
+
+
+@_dc.dataclass(frozen=True, slots=True)
+class FiOperationProjectionArtifact:
+    """Versioned serialized FI operation projection and rebuild receipt.
+
+    The artifact is deliberately a cache/projection carrier, not an execution
+    permit.  A reader accepts only the current adapter/read-set generation and
+    exact field set.  Older generations are stale by construction and must be
+    rebuilt from the typed ``LegalOperation`` owner.
+    """
+
+    adapter_id: str
+    adapter_version: str
+    read_set_manifest_id: str
+    projection_schema: str
+    projection_domain: str
+    projection_hash: str
+    core_projection_hash: str
+    composite_hash: str
+    scope_bound: bool
+    projection: dict[str, JsonValue]
+
+    def __post_init__(self) -> None:
+        text_fields = (
+            ("adapter_id", self.adapter_id),
+            ("adapter_version", self.adapter_version),
+            ("read_set_manifest_id", self.read_set_manifest_id),
+            ("projection_schema", self.projection_schema),
+            ("projection_domain", self.projection_domain),
+            ("projection_hash", self.projection_hash),
+            ("core_projection_hash", self.core_projection_hash),
+            ("composite_hash", self.composite_hash),
+        )
+        for field_name, value in text_fields:
+            if type(value) is not str or not value.strip():
+                raise TypeError(f"{field_name} must be a non-empty str")
+        if not is_content_hash(self.projection_hash):
+            raise ValueError("projection_hash must be a canonical content hash")
+        if not is_content_hash(self.core_projection_hash):
+            raise ValueError("core_projection_hash must be a canonical content hash")
+        if not is_content_hash(self.composite_hash):
+            raise ValueError("composite_hash must be a canonical content hash")
+        if type(self.scope_bound) is not bool:
+            raise TypeError("scope_bound must be exactly bool")
+        if type(self.projection) is not dict:
+            raise TypeError("projection must be an exact dict")
+        if self.adapter_id != FI_EXECUTION_SUBJECT_ADAPTER_ID:
+            raise ValueError("projection artifact belongs to another adapter")
+        if self.adapter_version != FI_EXECUTION_SUBJECT_ADAPTER_VERSION:
+            raise ValueError(
+                "projection artifact uses a stale FI adapter version; rebuild from LegalOperation"
+            )
+        if self.read_set_manifest_id != FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID:
+            raise ValueError(
+                "projection artifact uses a stale FI read-set manifest; rebuild from LegalOperation"
+            )
+        expected_schema = FI_OPERATION_PROJECTION_SCHEMA if self.scope_bound else FI_OPERATION_CORE_SCHEMA
+        expected_domain = FI_OPERATION_PROJECTION_DOMAIN if self.scope_bound else FI_OPERATION_CORE_DOMAIN
+        if self.projection_schema != expected_schema or self.projection_domain != expected_domain:
+            raise ValueError("projection artifact schema/domain does not match scope-bound lane")
+        expected_composite_hash = canonical_json_hash(
+            {
+                "schema": FI_OPERATION_PROJECTION_SCHEMA,
+                "domain": FI_OPERATION_PROJECTION_DOMAIN,
+                "version": FI_OPERATION_PROJECTION_VERSION,
+                "core_projection_hash": self.core_projection_hash,
+                "projection": self.projection,
+            }
+        )
+        if expected_composite_hash != self.composite_hash:
+            raise ValueError("projection artifact composite hash is stale")
+        expected_projection_hash = (
+            self.composite_hash
+            if self.scope_bound
+            else canonical_json_hash(self.projection)
+        )
+        if expected_projection_hash != self.projection_hash:
+            raise ValueError("projection artifact selected hash is stale")
+        if self.scope_bound and self.projection.get("scope_confidence") is None:
+            raise ValueError("scope-bound projection artifact has no scope rider")
+
+    @classmethod
+    def from_composite(
+        cls,
+        composite: FiCompositeOperationProjection,
+    ) -> "FiOperationProjectionArtifact":
+        if type(composite) is not FiCompositeOperationProjection:
+            raise TypeError("composite must be exactly FiCompositeOperationProjection")
+        return cls(
+            adapter_id=FI_EXECUTION_SUBJECT_ADAPTER_ID,
+            adapter_version=FI_EXECUTION_SUBJECT_ADAPTER_VERSION,
+            read_set_manifest_id=FI_EXECUTION_SUBJECT_READ_SET_MANIFEST_ID,
+            projection_schema=(
+                FI_OPERATION_PROJECTION_SCHEMA
+                if composite.scoped
+                else FI_OPERATION_CORE_SCHEMA
+            ),
+            projection_domain=(
+                FI_OPERATION_PROJECTION_DOMAIN
+                if composite.scoped
+                else FI_OPERATION_CORE_DOMAIN
+            ),
+            projection_hash=composite.selected_hash,
+            core_projection_hash=composite.core_hash,
+            composite_hash=composite.composite_hash,
+            scope_bound=composite.scoped,
+            projection=_copy.deepcopy(
+                composite.projection if composite.scoped else composite.core_projection
+            ),
+        )
+
+    @classmethod
+    def from_canonical_dict(
+        cls,
+        value: Mapping[str, JsonValue],
+    ) -> "FiOperationProjectionArtifact":
+        if type(value) is not dict:
+            raise _block("FI operation projection artifact is not an exact dict")
+        expected_keys = {
+            "schema",
+            "adapter_id",
+            "adapter_version",
+            "read_set_manifest_id",
+            "projection_schema",
+            "projection_domain",
+            "projection_hash",
+            "core_projection_hash",
+            "composite_hash",
+            "scope_bound",
+            "projection",
+        }
+        if set(value) != expected_keys:
+            raise _block("FI operation projection artifact field set is stale or incomplete")
+        if value["schema"] != FI_OPERATION_PROJECTION_ARTIFACT_SCHEMA:
+            raise _block("FI operation projection artifact schema is unsupported")
+        def _text(key: str) -> str:
+            raw = value[key]
+            if type(raw) is not str:
+                raise TypeError(f"{key} must be a str")
+            return raw
+
+        raw_scope_bound = value["scope_bound"]
+        if type(raw_scope_bound) is not bool:
+            raise TypeError("scope_bound must be a bool")
+        raw_projection = value["projection"]
+        if type(raw_projection) is not dict:
+            raise TypeError("projection must be an exact dict")
+        try:
+            return cls(
+                adapter_id=_text("adapter_id"),
+                adapter_version=_text("adapter_version"),
+                read_set_manifest_id=_text("read_set_manifest_id"),
+                projection_schema=_text("projection_schema"),
+                projection_domain=_text("projection_domain"),
+                projection_hash=_text("projection_hash"),
+                core_projection_hash=_text("core_projection_hash"),
+                composite_hash=_text("composite_hash"),
+                scope_bound=raw_scope_bound,
+                projection=cast(dict[str, JsonValue], raw_projection),
+            )
+        except (TypeError, ValueError, KeyError) as error:
+            raise _block(
+                "FI operation projection artifact is stale or malformed: "
+                f"{str(error).strip() or type(error).__name__}"
+            ) from error
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": FI_OPERATION_PROJECTION_ARTIFACT_SCHEMA,
+            "adapter_id": self.adapter_id,
+            "adapter_version": self.adapter_version,
+            "read_set_manifest_id": self.read_set_manifest_id,
+            "projection_schema": self.projection_schema,
+            "projection_domain": self.projection_domain,
+            "projection_hash": self.projection_hash,
+            "core_projection_hash": self.core_projection_hash,
+            "composite_hash": self.composite_hash,
+            "scope_bound": self.scope_bound,
+            "projection": _copy.deepcopy(self.projection),
+        }
+
+    def validate_against(
+        self,
+        composite: FiCompositeOperationProjection,
+    ) -> None:
+        expected = FiOperationProjectionArtifact.from_composite(composite)
+        if self != expected:
+            raise _block("FI operation projection artifact does not match the rebuilt owner")
+
+
+def fi_operation_projection_artifact_for_operation(
+    operation: LegalOperation,
+) -> FiOperationProjectionArtifact:
+    """Rebuild the current artifact deterministically from the typed owner."""
+
+    return FiOperationProjectionArtifact.from_composite(
+        fi_composite_operation_projection(operation)
+    )
+
+
+def _scope_confidence_projection(scope: ScopeConfidence | None, label: str) -> JsonValue:
+    if scope is None:
+        return None
+    _require_scope_confidence(scope, label)
+    return {
+        "tag": scope.tag,
+        "source": scope.source.value,
+        "scope_resolution_confidence": scope.confidence.value,
+        "resolved_chapter": scope.resolved_chapter,
+        "fallback_reason": (
+            None if scope.fallback_reason is None else scope.fallback_reason.value
+        ),
+        "rung_id": scope.rung_id,
+    }
+
+
+def _target_chapter(address: LegalAddress, label: str) -> str | None:
+    if type(address) is not LegalAddress:
+        raise _block(f"{label} is not exactly LegalAddress")
+    chapter: str | None = None
+    for index, (kind, value) in enumerate(address.path):
+        if type(kind) is not str or type(value) is not str:
+            raise _block(f"{label}.path[{index}] is not an exact string pair")
+        if kind == "chapter":
+            chapter = value
+    return chapter
+
+
+def _require_scope_target_chapter(
+    scope: ScopeConfidence | None,
+    target: LegalAddress,
+    *,
+    label: str,
+) -> str | None:
+    chapter = _target_chapter(target, f"{label}.target")
+    if scope is None:
+        return chapter
+    if scope.resolved_chapter is None or chapter is None:
+        raise _block(
+            f"{label} scope/target chapter is incomplete: "
+            f"scope={scope.resolved_chapter!r}, target={chapter!r}"
+        )
+    if scope.resolved_chapter != chapter:
+        raise _block(
+            f"{label} scope chapter {scope.resolved_chapter!r} differs from "
+            f"resolved target chapter {chapter!r}"
+        )
+    return chapter
+
+
+def fi_composite_operation_projection(
+    operation: LegalOperation,
+    *,
+    scope_confidence: ScopeConfidence | None | object = _dc.MISSING,
+    target_address: LegalAddress | None = None,
+) -> FiCompositeOperationProjection:
+    """Project one FI LegalOperation through the versioned composite recipe.
+
+    The core projector always receives a detached copy with its opaque rider
+    removed.  The exact FI projection then adds only the validated rider and
+    the composite envelope is hashed under a distinct domain.  A missing
+    ``scope_confidence`` argument means "use the LegalOperation rider"; passing
+    an explicit value proves the caller's owner parity instead of silently
+    replacing it.
+    """
+
+    if type(operation) is not LegalOperation:
+        raise _block(
+            "FI composite operation projection requires an exact LegalOperation"
+        )
+    semantic_payload = (
+        strip_native_source_positional_witnesses(operation.payload)
+        if operation.payload is not None
+        else None
+    )
+    semantic_operation = (
+        operation
+        if semantic_payload is operation.payload
+        else _dc.replace(operation, payload=semantic_payload)
+    )
+    scope = (
+        semantic_operation.scope_confidence
+        if scope_confidence is _dc.MISSING
+        else scope_confidence
+    )
+    if scope is not None and type(scope) is not ScopeConfidence:
+        raise _block(
+            "FI composite operation projection scope_confidence is not exactly "
+            f"ScopeConfidence: {type(scope).__name__}"
+        )
+    if semantic_operation.scope_confidence is not scope:
+        # Dataclass equality is intentionally not used here: a caller may not
+        # substitute an equal-looking rider for the LegalOperation owner.
+        raise _block("LegalOperation scope_confidence owner differs from requested FI rider")
+    target = semantic_operation.target if target_address is None else target_address
+    target_chapter = _require_scope_target_chapter(scope, target, label="FI composite projection")
+    _scope_confidence_projection(scope, "LegalOperation.scope_confidence")
+    detached = _dc.replace(semantic_operation, scope_confidence=None)
+    try:
+        core_projection = closed_legal_operation_projection(detached)
+    except (AttributeError, RecursionError, TypeError, ValueError) as error:
+        raise _block(
+            "detached LegalOperation cannot be projected: "
+            f"{str(error).strip() or type(error).__name__}"
+        ) from error
+    core_hash = canonical_json_hash(core_projection)
+    projection = dict(core_projection)
+    projection["scope_confidence"] = _scope_confidence_projection(
+        scope, "LegalOperation.scope_confidence"
+    )
+    envelope: dict[str, JsonValue] = {
+        "schema": FI_OPERATION_PROJECTION_SCHEMA,
+        "domain": FI_OPERATION_PROJECTION_DOMAIN,
+        "version": FI_OPERATION_PROJECTION_VERSION,
+        "core_projection_hash": core_hash,
+        "projection": projection,
+    }
+    return FiCompositeOperationProjection(
+        core_projection=core_projection,
+        projection=projection,
+        scope_projection=projection["scope_confidence"],
+        core_hash=core_hash,
+        composite_hash=canonical_json_hash(envelope),
+        target_chapter=target_chapter,
+    )
+
+
+def fi_composite_operation_projection_for_resolved_op(
+    resolved_op: ResolvedOp,
+) -> FiCompositeOperationProjection:
+    """Project a ResolvedOp after proving all three FI scope owners agree."""
+
+    if type(resolved_op) is not ResolvedOp:
+        raise _block("FI composite projection requires an exact ResolvedOp")
+    operation = resolved_op.op.lo
+    if type(operation) is not LegalOperation:
+        raise _block("ResolvedOp has no exact LegalOperation scope owner")
+    lo_scope = operation.scope_confidence
+    stored_scope = resolved_op.scope_confidence
+    live_scope = resolved_op.resolved_scope_confidence
+    for label, scope in (
+        ("LegalOperation.scope_confidence", lo_scope),
+        ("ResolvedOp.scope_confidence", stored_scope),
+        ("ResolvedOp.resolved_scope_confidence", live_scope),
+    ):
+        if scope is not None:
+            _require_scope_confidence(scope, label)
+    if stored_scope != lo_scope or live_scope != lo_scope:
+        raise _block("LegalOperation/ResolvedOp/live scope-confidence owners disagree")
+    parity = resolved_op.scope_authority_parity
+    if type(parity.matches) is not bool or not parity.matches:
+        raise _block(
+            "ResolvedOp.scope_authority_parity does not match: "
+            f"{parity.mismatch_kind or 'unknown mismatch'}"
+        )
+    target = resolved_op.resolved_target_address
+    if type(target) is not LegalAddress:
+        raise _block("ResolvedOp has no exact resolved target address for scope projection")
+    return fi_composite_operation_projection(
+        operation,
+        scope_confidence=lo_scope,
+        target_address=target,
+    )
+
+
+def fi_operation_projection_crosswalk(
+    projection: FiCompositeOperationProjection,
+    *,
+    old_projection: Mapping[str, JsonValue],
+) -> FiOperationProjectionCrosswalk:
+    """Build an exact old-core→new-FI crosswalk after semantic equivalence."""
+
+    if type(projection) is not FiCompositeOperationProjection:
+        raise TypeError("projection must be exactly FiCompositeOperationProjection")
+    if type(old_projection) is not dict:
+        raise TypeError("old_projection must be an exact dict projection")
+    old_scope = old_projection.get("scope_confidence")
+    if old_scope is not None:
+        if old_projection != projection.projection:
+            raise ValueError(
+                "old projection carries a scope rider that differs from the new composite"
+            )
+    elif old_projection != projection.core_projection:
+        raise ValueError("old projection differs from the complete detached core read set")
+    old_hash = canonical_json_hash(old_projection)
+    if old_hash != projection.core_hash:
+        raise ValueError("old projection hash is stale")
+    equivalence_hash = canonical_json_hash(
+        {
+            "schema": "lawvm.fi.operation_projection_equivalence.v1",
+            "old_projection": old_projection,
+            "new_core_projection": projection.core_projection,
+        }
+    )
+    return FiOperationProjectionCrosswalk(
+        old_schema="lawvm.core.legal_operation_projection.v1",
+        old_domain="lawvm.core.closed_legal_operation_projection",
+        old_hash=old_hash,
+        new_schema=FI_OPERATION_PROJECTION_SCHEMA,
+        new_domain=FI_OPERATION_PROJECTION_DOMAIN,
+        new_hash=projection.composite_hash,
+        core_equivalence_hash=equivalence_hash,
+        semantic_equivalence=True,
+    )
+
+
+def fi_comparison_operation_projection_for_resolved_op(
+    resolved_op: ResolvedOp,
+) -> FiOperationComparisonProjection:
+    """Create the source-group comparison hash without mutating exact identity."""
+
+    exact = fi_composite_operation_projection_for_resolved_op(resolved_op)
+    projection = _copy.deepcopy(exact.selected_projection)
+    projection["op_id"] = ""
+    projection["sequence"] = 0
+    envelope: dict[str, JsonValue] = {
+        "schema": FI_OPERATION_COMPARISON_SCHEMA,
+        "domain": FI_OPERATION_COMPARISON_DOMAIN,
+        "version": FI_OPERATION_PROJECTION_VERSION,
+        "projection": projection,
+    }
+    return FiOperationComparisonProjection(
+        projection=projection,
+        comparison_hash=canonical_json_hash(envelope),
+        exact_hash=exact.selected_hash,
+    )
+
+
+def fi_comparison_execution_projection_for_resolved_op(
+    resolved_op: ResolvedOp,
+) -> FiOperationComparisonProjection:
+    """Project the exact closed execution mapping into the comparison domain."""
+
+    comparison = fi_comparison_operation_projection_for_resolved_op(resolved_op)
+    exact_execution = extract_closed_executable_operation(resolved_op)
+    execution = _copy.deepcopy(exact_execution)
+    identity_value = execution.get("operation_identity")
+    if type(identity_value) is not dict:
+        raise _block("closed execution operation_identity is not an exact dict")
+    identity = cast("dict[str, JsonValue]", identity_value)
+    identity["op_id"] = ""
+    identity["amendment_op_id"] = ""
+    identity["legal_operation_id"] = ""
+    binding_value = execution.get("mutation_boundary_binding")
+    if type(binding_value) is not dict:
+        raise _block("closed execution mutation_boundary_binding is not an exact dict")
+    binding = cast("dict[str, JsonValue]", binding_value)
+    binding["legal_operation_projection_hash"] = comparison.comparison_hash
+    envelope: dict[str, JsonValue] = {
+        "schema": "lawvm.fi.operation_comparison_execution.v1",
+        "domain": FI_OPERATION_COMPARISON_DOMAIN,
+        "version": FI_OPERATION_PROJECTION_VERSION,
+        "projection": execution,
+    }
+    return FiOperationComparisonProjection(
+        projection=comparison.projection,
+        comparison_hash=comparison.comparison_hash,
+        exact_hash=comparison.exact_hash,
+        execution_projection=execution,
+        execution_hash=canonical_json_hash(envelope),
+    )
 
 
 def _block(message: str) -> UnrepresentableSubjectError:
@@ -225,17 +825,10 @@ def _project_scope_confidence(rop: ResolvedOp) -> JsonValue:
     diagnostic metadata, and must not ride a bare `confidence` key.
     """
 
-    scope = rop.resolved_scope_confidence
-    if scope is None:
-        return None
-    return {
-        "tag": scope.tag,
-        "source": scope.source.value,
-        "scope_resolution_confidence": scope.confidence.value,
-        "resolved_chapter": scope.resolved_chapter,
-        "fallback_reason": None if scope.fallback_reason is None else scope.fallback_reason.value,
-        "rung_id": scope.rung_id,
-    }
+    return _scope_confidence_projection(
+        rop.resolved_scope_confidence,
+        "ResolvedOp.resolved_scope_confidence",
+    )
 
 
 def _project_execution_provenance(rop: ResolvedOp) -> dict[str, JsonValue]:
@@ -404,11 +997,21 @@ def project_closed_elaboration_bundle(rop: ResolvedOp) -> dict[str, JsonValue]:
                 "carrier; payload-selection/audit state is unprojectable"
             )
 
+    def semantic_ir(node: IRNode | None) -> IRNode | None:
+        return (
+            strip_native_source_positional_witnesses(node)
+            if node is not None
+            else None
+        )
+
+    primary_ir = semantic_ir(rop.muutos_ir)
+    cross_ir = semantic_ir(rop.cross_ir)
+    assigned_subsection_ir = semantic_ir(rop.amend_sub_ir)
     return {
         "payload_materiality_kind": _payload_materiality_kind(rop, None),
-        "primary_ir": closed_ir_projection(rop.muutos_ir),
-        "cross_ir": closed_ir_projection(rop.cross_ir),
-        "assigned_subsection_ir": closed_ir_projection(rop.amend_sub_ir),
+        "primary_ir": closed_ir_projection(primary_ir),
+        "cross_ir": closed_ir_projection(cross_ir),
+        "assigned_subsection_ir": closed_ir_projection(assigned_subsection_ir),
         "selected_slot_ir": None,
         "sparse_slot_bindings": [],
         "payload_completeness": (
@@ -557,29 +1160,34 @@ def _require_scope_confidence(scope: object, label: str) -> None:
             f"{label} is not exactly a ScopeConfidence (a subclass could override the virtual "
             f"is_explicit/rung_id the adapter+apply branch on by identity): {type(scope).__name__}"
         )
-    if not isinstance(scope.source, ScopeResolutionSource):
+    if type(scope.source) is not ScopeResolutionSource:
         raise _block(
             f"ScopeConfidence.source is not a ScopeResolutionSource: {type(scope.source).__name__} "
             "(a foreign same-value enum would select a different FI resolution branch)"
         )
-    if not isinstance(scope.confidence, ScopeResolutionConfidence):
+    if type(scope.confidence) is not ScopeResolutionConfidence:
         raise _block(
             "ScopeConfidence.confidence is not a ScopeResolutionConfidence: "
             f"{type(scope.confidence).__name__} (drives is_explicit by identity)"
         )
-    if scope.fallback_reason is not None and not isinstance(
-        scope.fallback_reason, SectionPathResolutionReason
-    ):
+    if scope.fallback_reason is not None and type(
+        scope.fallback_reason
+    ) is not SectionPathResolutionReason:
         raise _block(
             "ScopeConfidence.fallback_reason is neither None nor a SectionPathResolutionReason: "
             f"{type(scope.fallback_reason).__name__}"
         )
-    if not isinstance(scope.tag, str):
+    if type(scope.tag) is not str or not scope.tag.strip():
         raise _block(f"ScopeConfidence.tag is not a str: {type(scope.tag).__name__}")
-    if scope.resolved_chapter is not None and not isinstance(scope.resolved_chapter, str):
+    if scope.resolved_chapter is not None and type(scope.resolved_chapter) is not str:
         raise _block(
             f"ScopeConfidence.resolved_chapter is neither None nor a str: "
             f"{type(scope.resolved_chapter).__name__}"
+        )
+    rung_id = scope.rung_id
+    if type(rung_id) is not str or not rung_id.strip():
+        raise _block(
+            f"{label}.rung_id must be a non-empty str: {type(rung_id).__name__}"
         )
 
 
@@ -1217,8 +1825,9 @@ def _project_mutation_boundary_binding(
     operation: LegalOperation,
 ) -> dict[str, JsonValue]:
     try:
-        projection = closed_legal_operation_projection(operation)
-        operation_projection_hash = canonical_json_hash(projection)
+        composite = fi_composite_operation_projection(operation)
+        projection = composite.core_projection
+        operation_projection_hash = composite.selected_hash
     except (AttributeError, RecursionError, TypeError, ValueError) as error:
         raise _block(
             "LegalOperation cannot be projected into the closed mutation-boundary "
@@ -1274,9 +1883,18 @@ def extract_closed_executable_operation(rop: ResolvedOp) -> dict[str, JsonValue]
 
     resolved_destination = rop.resolved_destination_address
 
+    # The intrinsic operation id is a source-local semantic discriminator.  It
+    # must use the same source-witness projection as the closed payload and
+    # composite operation hash; otherwise parser-order evidence changes the
+    # member identity even though the executable operation is unchanged.
+    semantic_lo = lo
+    if lo.payload is not None:
+        semantic_payload = strip_native_source_positional_witnesses(lo.payload)
+        if semantic_payload is not lo.payload:
+            semantic_lo = _dc.replace(lo, payload=semantic_payload)
     try:
         intrinsic_operation_id = intrinsic_operation_id_v1(
-            lo,
+            semantic_lo,
             source_statute=rop.resolved_source_statute,
         )
     except (AttributeError, RecursionError, TypeError, ValueError) as error:

@@ -15,6 +15,10 @@ if TYPE_CHECKING:
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossierResult,
+    )
+    from lawvm.finland.fi_s2_member_account import FiS2MemberSlotScopeAccount
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.pilot_authorization_assessment import (
         FiPilotAuthorizationAssessmentResult,
@@ -37,6 +41,10 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
+        FiPromotionApplyTerminalResidual,
+    )
+    from lawvm.finland.ordinary_apply_subject_crosswalk import (
+        FiOrdinaryApplySubjectCrosswalkRejection,
     )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
@@ -180,6 +188,15 @@ class ProcessAmendmentSinks:
     source_group_binding_results_out: Optional[
         List["StageResult[tuple[FiSourceGroupBinding, ...]]"]
     ] = None
+    # Evidence-only A3b sink for the exact 2026/87 ordinary-candidate dossier.
+    # The process/replay fold never reads this carrier and it grants no
+    # resolver, occurrence, or mutation authority.
+    ordinary_candidate_dossiers_out: Optional[
+        List["FiOrdinaryCandidateDossierResult"]
+    ] = None
+    # Evidence-only fixed 2022/526 member/slot/scope account.  Replay never
+    # consumes it and it carries no candidate, subject, or mutation authority.
+    fi_s2_member_accounts_out: Optional[List["FiS2MemberSlotScopeAccount"]] = None
     # Evidence-only source-root projection from the real staged acquisition.
     # This is not consumed by replay or promotion admission.
     source_witness_projections_out: Optional[
@@ -251,6 +268,12 @@ class ProcessAmendmentSinks:
     # original member-bound no-write observation.
     promotion_apply_occurrences_out: Optional[
         List["FiPromotionApplyOccurrence"]
+    ] = None
+    ordinary_apply_subject_crosswalk_rejections_out: Optional[
+        List["FiOrdinaryApplySubjectCrosswalkRejection"]
+    ] = None
+    promotion_apply_terminal_residuals_out: Optional[
+        List["FiPromotionApplyTerminalResidual"]
     ] = None
 
 

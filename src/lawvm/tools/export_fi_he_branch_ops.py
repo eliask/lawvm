@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import json
 import sys
 import time
 from dataclasses import dataclass, field
@@ -61,6 +62,31 @@ _AKN_PATH_PREFIX = "akn/fi/doc/government-proposal/"
 # ---------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class HEBranchProjectionFailure:
+    """Bounded witness for one HE branch projection boundary failure."""
+
+    locator: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_fi_he_branch_projection_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "locator", self.locator[:400])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        """Return the legacy projection shape while retaining typed ownership."""
+        return {
+            "rule_id": self.rule_id,
+            "loc": self.locator,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
+
+
 @dataclass
 class HEBranchProjectionRun:
     """Provenance record for one fi_he_branch_ops.parquet build run."""
@@ -77,6 +103,7 @@ class HEBranchProjectionRun:
     pdf_wrapper_skipped: int = 0
     elapsed_sec: float = 0.0
     failures: list[dict[str, Any]] = field(default_factory=list)
+    failure_witnesses: list[HEBranchProjectionFailure] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -216,11 +243,14 @@ def project_he_branch_ops(
                 raw_metadata = span.last_metadata
                 metadata = dict(raw_metadata) if isinstance(raw_metadata, Mapping) else {}
         except Exception as exc:
-            run.failures.append({
-                "loc": loc,
-                "reason": "farchive_read_error",
-                "detail": str(exc)[:200],
-            })
+            failure = HEBranchProjectionFailure(
+                locator=loc,
+                stage="farchive_read",
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_fi_he_branch_farchive_read_failed",
+            )
+            run.failure_witnesses.append(failure)
+            run.failures.append(failure.to_dict())
             done += 1
             continue
 
@@ -417,8 +447,17 @@ def main(args: object) -> None:
                 tier_1_dependencies=("fi_government_proposal.farchive",),
             )
         except Exception as _exc:
+            failure = HEBranchProjectionFailure(
+                locator="",
+                stage="tier2_state_write",
+                detail=f"{type(_exc).__name__}: {_exc}",
+                rule_id="lawvm_fi_he_branch_tier2_state_failed",
+            )
+            run.failure_witnesses.append(failure)
+            run.failures.append(failure.to_dict())
             print(
-                f"  warning: could not write fi_he_branch_ops.state.json: {_exc}",
+                "  warning: could not write fi_he_branch_ops.state.json: "
+                f"{json.dumps(failure.to_dict(), ensure_ascii=False)}",
                 file=sys.stderr,
             )
 

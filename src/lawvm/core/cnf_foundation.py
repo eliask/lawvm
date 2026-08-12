@@ -26,10 +26,10 @@ primitive canonical-JSON/root functions; it never calls the producer.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 import unicodedata
-from typing import Final, Iterable, Mapping, Sequence, cast
+from typing import ClassVar, Final, Iterable, Mapping, Sequence, cast
 
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.substrate.roots import leaf_hash
@@ -43,6 +43,9 @@ CNF_CONSTRUCTIVE_ENTRYPOINT: Final[bool] = True
 CNF_SCHEMA: Final[str] = "lawvm.cnf.foundation.v0"
 CNF_PREDECESSOR: Final[str] = "ctsf.shadow_only.v0"
 CNF_AUTHORITY: Final[str] = "projection_only"
+CNF_ONE_SIDED_SCHEMA: Final[str] = "lawvm.cnf.one_sided_diagnostic.v1"
+CNF_ONE_SIDED_RULE_ID: Final[str] = "cnf.one_sided.snapshot_diagnostic.v1"
+CNF_ENTITY_CONTINUITY_NOT_COMPUTED: Final[str] = "not_computed"
 
 _DOMAIN_CONTEXT = "cnf.foundation.context.v0"
 _DOMAIN_PROFILE = "cnf.foundation.profile.v0"
@@ -55,6 +58,7 @@ _DOMAIN_RESIDUAL = "cnf.foundation.residual.v0"
 _DOMAIN_COVERAGE = "cnf.foundation.coverage.v0"
 _DOMAIN_ACCOUNT = "cnf.foundation.account.v0"
 _DOMAIN_CNF = "cnf.foundation.projection.v0"
+_DOMAIN_CHECK = "cnf.foundation.check.v0"
 _DOMAIN_SELECTED_STATE = "cnf.foundation.selected_state.v0"
 _DOMAIN_PREDECESSOR = "cnf.foundation.predecessor.v0"
 
@@ -70,6 +74,18 @@ class CNFError(ValueError):
 class CNFStatus(StrEnum):
     COMPLETE = "complete"
     BLOCKED = "blocked"
+
+
+class CNFOneSidedDiagnosticStatus(StrEnum):
+    """Outcome of one independent snapshot diagnostic."""
+
+    COMPLETE = "complete"
+    BLOCKED = "blocked"
+    MISMATCH = "mismatch"
+
+
+class CNFOneSidedDiagnosticError(CNFError):
+    """Malformed one-sided diagnostic input."""
 
 
 class CNFDisposition(StrEnum):
@@ -979,6 +995,7 @@ class CNFCheckReport:
     status: str
     issues: tuple[CNFCheckIssue, ...]
     recomputed_account_root: str
+    result_root: str = field(init=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -986,24 +1003,48 @@ class CNFCheckReport:
             "status",
             _closed_value(self.status, CNFCheckStatus, "check.status"),
         )
-        object.__setattr__(self, "issues", tuple(self.issues))
+        issues = tuple(self.issues)
+        if any(type(issue) is not CNFCheckIssue for issue in issues):
+            raise CNFError("check.issues must contain exact CNFCheckIssue carriers")
+        object.__setattr__(self, "issues", issues)
         object.__setattr__(self, "recomputed_account_root", _hash(self.recomputed_account_root, "check.recomputed_account_root"))
+        object.__setattr__(self, "result_root", leaf_hash(_DOMAIN_CHECK, self._body()))
 
-    @property
-    def valid(self) -> bool:
-        return self.status in {CNFCheckStatus.VALID.value, CNFCheckStatus.VALID_BLOCKED.value}
-
-    @property
-    def blocked(self) -> bool:
-        return self.status == CNFCheckStatus.VALID_BLOCKED.value
-
-    def to_canonical_dict(self) -> dict[str, JsonValue]:
+    def _body(self) -> dict[str, JsonValue]:
         return {
             "schema": f"{CNF_SCHEMA}.check",
             "status": self.status,
             "issues": [issue.to_canonical_dict() for issue in self.issues],
             "recomputed_account_root": self.recomputed_account_root,
         }
+
+    def recompute_result_root(self) -> str:
+        """Rebuild the checker report commitment from its typed body."""
+
+        return leaf_hash(_DOMAIN_CHECK, self._body())
+
+    def result_root_matches_body(self) -> bool:
+        """Reject stale post-construction status/issue/root mutations."""
+
+        try:
+            return type(self.result_root) is str and self.result_root == self.recompute_result_root()
+        except (AttributeError, TypeError, ValueError):
+            return False
+
+    @property
+    def valid(self) -> bool:
+        return (
+            self.status in {CNFCheckStatus.VALID.value, CNFCheckStatus.VALID_BLOCKED.value}
+            and not self.issues
+            and self.result_root_matches_body()
+        )
+
+    @property
+    def blocked(self) -> bool:
+        return self.status == CNFCheckStatus.VALID_BLOCKED.value
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {**self._body(), "result_root": self.result_root}
 
 
 @dataclass(frozen=True, slots=True)
@@ -2050,9 +2091,354 @@ def check_cnf_projection(
     return CNFCheckReport(CNFCheckStatus.VALID.value, (), recomputed_account.account_root)
 
 
+@dataclass(frozen=True, slots=True)
+class CNFOneSidedPopulationAccount:
+    """Total counts for one snapshot's typed CNF population.
+
+    The account is intentionally aggregate evidence.  Each input row remains
+    owned by the underlying ``CNFProjection.dispositions`` population; these
+    counts never select, compare, or reclassify a row.
+    """
+
+    input_units: int
+    output_units: int
+    retained_units: int
+    normalized_units: int
+    structurally_collapsed_units: int
+    explicitly_elided_units: int
+    blocked_units: int
+    witness_count: int
+    residual_count: int
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "input_units",
+            "output_units",
+            "retained_units",
+            "normalized_units",
+            "structurally_collapsed_units",
+            "explicitly_elided_units",
+            "blocked_units",
+            "witness_count",
+            "residual_count",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not int or value < 0:
+                raise CNFOneSidedDiagnosticError(
+                    f"population.{field_name} must be a non-negative integer"
+                )
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {
+            "schema": CNF_ONE_SIDED_SCHEMA + ".population",
+            "input_units": self.input_units,
+            "output_units": self.output_units,
+            "retained_units": self.retained_units,
+            "normalized_units": self.normalized_units,
+            "structurally_collapsed_units": self.structurally_collapsed_units,
+            "explicitly_elided_units": self.explicitly_elided_units,
+            "blocked_units": self.blocked_units,
+            "witness_count": self.witness_count,
+            "residual_count": self.residual_count,
+            "authorizes_mutation": False,
+            "replay_authorized": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class CNFOneSidedDiagnostic:
+    """Evidence-only result for one immutable selected-state snapshot.
+
+    The carrier deliberately has no before/after, comparison, oracle, or
+    continuity input.  ``entity_continuity`` is a fixed non-claim until a
+    separate identity owner supplies that fact.  The full projection and its
+    typed text rows remain owned by ``CNFProjection``; this diagnostic stores
+    only CNF foundation roots, checker issues, residual IDs, and population
+    counts, so no finite-selection owner root or source/synthetic text can
+    leak into this diagnostic surface.
+    """
+
+    status: CNFOneSidedDiagnosticStatus
+    check_status: str
+    selected_state_root: str
+    projection_selected_state_root: str
+    context_root: str
+    projection_context_root: str
+    profile_root: str
+    projection_profile_root: str
+    account_root: str
+    checker_result_root: str
+    entity_continuity: str
+    strict: bool
+    population: CNFOneSidedPopulationAccount
+    issue_codes: tuple[str, ...] = ()
+    residual_codes: tuple[str, ...] = ()
+    residual_ids: tuple[str, ...] = ()
+    rule_id: str = CNF_ONE_SIDED_RULE_ID
+    authority: str = "diagnostic_only"
+    diagnostic_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.status, CNFOneSidedDiagnosticStatus):
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.status must be CNFOneSidedDiagnosticStatus"
+            )
+        object.__setattr__(
+            self,
+            "check_status",
+            _closed_value(self.check_status, CNFCheckStatus, "diagnostic.check_status"),
+        )
+        for field_name in (
+            "selected_state_root",
+            "projection_selected_state_root",
+            "context_root",
+            "projection_context_root",
+            "profile_root",
+            "projection_profile_root",
+            "account_root",
+            "checker_result_root",
+        ):
+            object.__setattr__(
+                self,
+                field_name,
+                _hash(getattr(self, field_name), f"diagnostic.{field_name}"),
+            )
+        if self.entity_continuity != CNF_ENTITY_CONTINUITY_NOT_COMPUTED:
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.entity_continuity must remain not_computed"
+            )
+        if type(self.strict) is not bool:
+            raise CNFOneSidedDiagnosticError("diagnostic.strict must be bool")
+        if type(self.population) is not CNFOneSidedPopulationAccount:
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.population must be exactly CNFOneSidedPopulationAccount"
+            )
+        disposition_total = sum(
+            (
+                self.population.retained_units,
+                self.population.normalized_units,
+                self.population.structurally_collapsed_units,
+                self.population.explicitly_elided_units,
+                self.population.blocked_units,
+            )
+        )
+        if self.population.input_units != disposition_total:
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.population dispositions must total input_units"
+            )
+        if self.population.output_units > self.population.input_units:
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.population.output_units cannot exceed input_units"
+            )
+        for field_name in ("issue_codes", "residual_codes", "residual_ids"):
+            codes = tuple(getattr(self, field_name))
+            if any(type(code) is not str or not code.strip() for code in codes):
+                raise CNFOneSidedDiagnosticError(
+                    f"diagnostic.{field_name} must contain canonical text"
+                )
+            if tuple(sorted(set(codes))) != codes:
+                raise CNFOneSidedDiagnosticError(
+                    f"diagnostic.{field_name} must be sorted and duplicate-free"
+                )
+            object.__setattr__(self, field_name, codes)
+        if self.rule_id != CNF_ONE_SIDED_RULE_ID:
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.rule_id is outside the one-sided diagnostic owner"
+            )
+        if self.authority != "diagnostic_only":
+            raise CNFOneSidedDiagnosticError(
+                "diagnostic.authority must be diagnostic_only"
+            )
+        if self.status is CNFOneSidedDiagnosticStatus.COMPLETE and (
+            self.check_status != CNFCheckStatus.VALID.value
+            or self.issue_codes
+            or self.residual_ids
+            or self.population.blocked_units
+        ):
+            raise CNFOneSidedDiagnosticError(
+                "complete diagnostic must have a valid, residual-free population"
+            )
+        if self.status is CNFOneSidedDiagnosticStatus.BLOCKED and (
+            self.check_status != CNFCheckStatus.VALID_BLOCKED.value
+            or not self.residual_ids
+            or not self.population.blocked_units
+        ):
+            raise CNFOneSidedDiagnosticError(
+                "blocked diagnostic must retain a valid_blocked residual population"
+            )
+        if self.status is CNFOneSidedDiagnosticStatus.MISMATCH and (
+            self.check_status != CNFCheckStatus.INVALID.value or not self.issue_codes
+        ):
+            raise CNFOneSidedDiagnosticError(
+                "mismatch diagnostic must retain invalid checker issues"
+            )
+        object.__setattr__(
+            self,
+            "diagnostic_root",
+            leaf_hash("cnf.one_sided.diagnostic.v1", self._body()),
+        )
+
+    def _body(self) -> dict[str, JsonValue]:
+        return {
+            "schema": CNF_ONE_SIDED_SCHEMA,
+            "status": self.status.value,
+            "check_status": self.check_status,
+            "selected_state_root": self.selected_state_root,
+            "projection_selected_state_root": self.projection_selected_state_root,
+            "context_root": self.context_root,
+            "projection_context_root": self.projection_context_root,
+            "profile_root": self.profile_root,
+            "projection_profile_root": self.projection_profile_root,
+            "account_root": self.account_root,
+            "checker_result_root": self.checker_result_root,
+            "entity_continuity": self.entity_continuity,
+            "strict": self.strict,
+            "population": self.population.to_canonical_dict(),
+            "issue_codes": list(self.issue_codes),
+            "residual_codes": list(self.residual_codes),
+            "residual_ids": list(self.residual_ids),
+            "rule_id": self.rule_id,
+            "authority": self.authority,
+            "authorizes_mutation": False,
+            "replay_authorized": False,
+            "grants_execution_permit": False,
+        }
+
+    def to_canonical_dict(self) -> dict[str, JsonValue]:
+        return {**self._body(), "diagnostic_root": self.diagnostic_root}
+
+
+def _one_sided_population_account(
+    projection: CNFProjection,
+) -> CNFOneSidedPopulationAccount:
+    dispositions = tuple(projection.dispositions)
+    counts = Counter(record.disposition for record in dispositions)
+    return CNFOneSidedPopulationAccount(
+        input_units=len(dispositions),
+        output_units=len(projection.projected_units),
+        retained_units=counts[CNFDisposition.RETAINED.value],
+        normalized_units=counts[CNFDisposition.NORMALIZED.value],
+        structurally_collapsed_units=counts[
+            CNFDisposition.STRUCTURALLY_COLLAPSED.value
+        ],
+        explicitly_elided_units=counts[CNFDisposition.EXPLICITLY_ELIDED.value],
+        blocked_units=counts[CNFDisposition.BLOCKED.value],
+        witness_count=len(projection.witnesses),
+        residual_count=len(projection.residuals),
+    )
+
+
+def diagnose_cnf_one_sided_projection(
+    projection: CNFProjection,
+    selected_state: CNFSelectedState,
+    profile: CNFProfile = CONSERVATIVE_PROFILE,
+    *,
+    expected_context: CNFSelectedStateContext | None = None,
+) -> CNFOneSidedDiagnostic:
+    """Check one typed snapshot without accepting a comparison partner.
+
+    ``check_cnf_projection`` is the independent checker and remains the sole
+    owner of account re-derivation.  This wrapper only classifies that result
+    and emits a compact, non-text diagnostic projection.
+    """
+
+    if type(projection) is not CNFProjection:
+        raise CNFOneSidedDiagnosticError(
+            "projection must be exactly CNFProjection"
+        )
+    if type(selected_state) is not CNFSelectedState:
+        raise CNFOneSidedDiagnosticError(
+            "selected_state must be exactly CNFSelectedState"
+        )
+    if type(profile) is not CNFProfile:
+        raise CNFOneSidedDiagnosticError("profile must be exactly CNFProfile")
+    if expected_context is not None and type(expected_context) is not CNFSelectedStateContext:
+        raise CNFOneSidedDiagnosticError(
+            "expected_context must be exactly CNFSelectedStateContext or None"
+        )
+
+    check = check_cnf_projection(
+        projection,
+        selected_state,
+        profile,
+        expected_context=expected_context,
+    )
+    if check.issues:
+        status = CNFOneSidedDiagnosticStatus.MISMATCH
+    elif projection.status == CNFStatus.BLOCKED.value:
+        status = CNFOneSidedDiagnosticStatus.BLOCKED
+    else:
+        status = CNFOneSidedDiagnosticStatus.COMPLETE
+    return CNFOneSidedDiagnostic(
+        status=status,
+        check_status=check.status,
+        selected_state_root=selected_state.selected_state_root,
+        projection_selected_state_root=projection.selected_state_root,
+        context_root=selected_state.context_root,
+        projection_context_root=projection.context_root,
+        profile_root=profile.profile_root,
+        projection_profile_root=projection.profile_root,
+        account_root=projection.account_root,
+        checker_result_root=check.result_root,
+        entity_continuity=CNF_ENTITY_CONTINUITY_NOT_COMPUTED,
+        strict=projection.strict,
+        population=_one_sided_population_account(projection),
+        issue_codes=tuple(sorted({issue.code for issue in check.issues})),
+        residual_codes=tuple(sorted({residual.code for residual in projection.residuals})),
+        residual_ids=tuple(sorted({residual.residual_id for residual in projection.residuals})),
+    )
+
+
+def diagnose_cnf_one_sided_snapshot(
+    selected_state: CNFSelectedState,
+    profile: CNFProfile = CONSERVATIVE_PROFILE,
+    *,
+    expected_context: CNFSelectedStateContext | None = None,
+    strict: bool = False,
+) -> CNFOneSidedDiagnostic:
+    """Construct and independently check one immutable snapshot.
+
+    This is deliberately a single-snapshot API: it has no ``before``,
+    ``after``, oracle, or pairwise-normalization argument.  The caller owns
+    selection and identity; this function only runs the existing typed CNF
+    producer/checker and retains every residual.
+    """
+
+    if type(selected_state) is not CNFSelectedState:
+        raise CNFOneSidedDiagnosticError(
+            "selected_state must be exactly CNFSelectedState"
+        )
+    if type(profile) is not CNFProfile:
+        raise CNFOneSidedDiagnosticError("profile must be exactly CNFProfile")
+    if type(strict) is not bool:
+        raise CNFOneSidedDiagnosticError("strict must be bool")
+    projection = project_selected_state(
+        selected_state,
+        profile,
+        expected_context=expected_context,
+        strict=strict,
+    )
+    return diagnose_cnf_one_sided_projection(
+        projection,
+        selected_state,
+        profile,
+        expected_context=expected_context,
+    )
+
+
 __all__ = [
     "CNF_AUTHORITY",
     "CNF_CONSTRUCTIVE_ENTRYPOINT",
+    "CNF_ENTITY_CONTINUITY_NOT_COMPUTED",
+    "CNF_ONE_SIDED_RULE_ID",
+    "CNF_ONE_SIDED_SCHEMA",
     "CNF_PREDECESSOR",
     "CNF_SCHEMA",
     "CNFAccount",
@@ -2062,6 +2448,10 @@ __all__ = [
     "CNFCheckStatus",
     "CNFDisposition",
     "CNFError",
+    "CNFOneSidedDiagnostic",
+    "CNFOneSidedDiagnosticError",
+    "CNFOneSidedDiagnosticStatus",
+    "CNFOneSidedPopulationAccount",
     "CNFExtension",
     "CNFFacet",
     "CNFIntrinsicIdentity",
@@ -2079,5 +2469,7 @@ __all__ = [
     "CNF_OCCUPANCY_VALUES",
     "CONSERVATIVE_PROFILE",
     "check_cnf_projection",
+    "diagnose_cnf_one_sided_projection",
+    "diagnose_cnf_one_sided_snapshot",
     "project_selected_state",
 ]

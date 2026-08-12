@@ -70,6 +70,7 @@ from lawvm.finland.restructure_plan_replay import (
 )
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.source_normalize import project_source_semantic_resolved_op
 from lawvm.finland.standalone_targets import (
     build_standalone_section_targets as _build_standalone_section_targets,
 )
@@ -93,6 +94,8 @@ _SAME_SLOT_CONFLICT_RULE_ID = (
 _SAME_SLOT_BENIGN_DUPLICATE_RULE_ID = (
     "fi.timeline.same_effective_target_benign_duplicate"
 )
+
+
 def _order_explicit_heading_owner_by_canonical_sequence(
     resolved: list["ResolvedOp"],
 ) -> list["ResolvedOp"]:
@@ -966,6 +969,7 @@ def _apply_ops_to_tree_typed(
                     amendment_issue_date=amendment_issue_date,
                     amendment_effective_date=amendment_effective_date,
                     migration_ledger=migration_ledger,
+                    source_model=source_model,
                 ),
                 _ApplyGroupSnapshotSinks(
                     lo_ops_out=lo_ops_out,
@@ -1006,11 +1010,12 @@ def _apply_ops_to_tree_typed(
         # though no write receipt exists.
         _state_before_ir = state.ir
         if pilot_prewrite_commit is None:
+            semantic_rop = project_source_semantic_resolved_op(rop)
             _apply_result = apply_resolved_op_with_audit(
                 ApplyResolvedOpRequest(
                     state=state,
                     ctx=ctx,
-                    rop=rop,
+                    rop=semantic_rop,
                     amendment_id=amendment_id,
                     replay_mode=replay_mode,
                     path_hint=grp.group_path_hint,
@@ -1039,6 +1044,7 @@ def _apply_ops_to_tree_typed(
                     ),
                     temporal_events=tuple(request.temporal_events),
                     temporal_target_statute=request.temporal_target_statute,
+                    ordinary_candidate_dossier=request.ordinary_candidate_dossier,
                 ),
                 ApplyResolvedOpSinks(
                     write_receipts_out=write_receipts_out,
@@ -1050,8 +1056,16 @@ def _apply_ops_to_tree_typed(
                     findings_out=findings_out,
                     observed_touch_results_out=observed_touch_results_out,
                     section_attempt_recorder=sinks.section_attempt_recorder,
+                    section_attempts_out=[],
+                    promotion_preapply_occupancy_assessments_out=[],
                     promotion_apply_occurrences_out=(
                         sinks.promotion_apply_occurrences_out
+                    ),
+                    promotion_apply_terminal_residuals_out=(
+                        sinks.promotion_apply_terminal_residuals_out
+                    ),
+                    ordinary_apply_subject_crosswalk_rejections_out=(
+                        sinks.ordinary_apply_subject_crosswalk_rejections_out
                     ),
                 ),
             )
@@ -1392,6 +1406,7 @@ def _apply_ops_to_tree_typed(
             amendment_issue_date=amendment_issue_date,
             amendment_effective_date=amendment_effective_date,
             migration_ledger=migration_ledger,
+            source_model=source_model,
         ),
         _ApplyGroupSnapshotSinks(
             lo_ops_out=lo_ops_out,

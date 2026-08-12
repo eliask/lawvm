@@ -106,7 +106,12 @@ def has_consolidated_text_state(store: BodyStore, sid: str) -> bool:
     """
     try:
         xb = store.read_oracle(sid)
-    except Exception:  # noqa: BLE001 — oracle absence is normal, out of scope
+    except (KeyError, OSError):
+        # Archive absence is represented by the store as None in the normal
+        # path; these exceptions are the only operational read failures that
+        # can be treated as out-of-scope for this predicate.  Programmer
+        # failures (for example a malformed store implementation) must remain
+        # visible instead of becoming a false negative.
         return False
     return bool(xb) and not is_content_absent_body(xb)
 
@@ -124,17 +129,17 @@ def read_reference_body(store: BodyStore, sid: str) -> bytes | None:
     """
     try:
         xb = store.read_oracle(sid)
-    except Exception:  # noqa: BLE001 — oracle absence is normal, fall back
+    except (KeyError, OSError):
         xb = None
     if xb and not is_content_absent_body(xb):
         return xb
     try:
         src = store.read_source(sid)
-    except Exception:  # noqa: BLE001 — unreadable source → try amendment/None
+    except (KeyError, OSError):
         src = None
     if src:
         return src
     try:
         return store.read_amendment(sid)
-    except Exception:  # noqa: BLE001 — unreadable target → no body
+    except (KeyError, OSError):
         return None

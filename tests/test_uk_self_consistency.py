@@ -240,6 +240,16 @@ def test_build_uk_store_missing_archive_does_not_create_path(
     assert not missing.exists()
 
 
+def test_uk_self_consistency_failure_is_bounded_and_serializable() -> None:
+    failure = uksc.UKSelfConsistencyFailure("s" * 500, "t" * 200, "d" * 600, "r" * 200)
+
+    assert len(failure.statute_id) == 200
+    assert len(failure.stage) == 120
+    assert len(failure.detail) == 400
+    assert len(failure.rule_id) == 120
+    assert failure.to_dict()["detail"] == "d" * 400
+
+
 # ---------------------------------------------------------------------------
 # End-to-end projector (archive-backed; skipped without the UK Farchive)
 # ---------------------------------------------------------------------------

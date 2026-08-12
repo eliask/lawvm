@@ -9,7 +9,7 @@ server, no farchive, no PDF lib.
 """
 from __future__ import annotations
 
-from lawvm.finland.source_document.parsed_store import ParsedRecord
+from lawvm.ingest.parsed_store import ParsedRecord
 from lawvm.tools import fi_parse_attachments as fpa
 
 

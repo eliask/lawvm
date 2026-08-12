@@ -45,6 +45,45 @@ _SCAN_RESULT = Path(".tmp/structural_corpus_scan.json")
 
 
 @dataclass(frozen=True, slots=True)
+class StructuralReviewFailure:
+    """A bounded failure retained by a structural-review boundary."""
+
+    rule_id: str
+    stage: str
+    statute_id: str
+    detail: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "rule_id", self.rule_id[:100])
+        object.__setattr__(self, "stage", self.stage[:80])
+        object.__setattr__(self, "statute_id", self.statute_id[:160])
+        object.__setattr__(self, "detail", self.detail[:400])
+
+    def render(self) -> str:
+        """Render a stable diagnostic without exposing an unbounded exception."""
+        return (
+            f"{self.rule_id} stage={self.stage} statute={self.statute_id}: "
+            f"{self.detail}"
+        )
+
+
+def _structural_review_failure(
+    *,
+    rule_id: str,
+    stage: str,
+    statute_id: str,
+    exc: Exception,
+) -> StructuralReviewFailure:
+    """Construct a typed failure for a report or worker boundary."""
+    return StructuralReviewFailure(
+        rule_id=rule_id,
+        stage=stage,
+        statute_id=statute_id,
+        detail=f"{type(exc).__name__}: {exc}",
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class StructuralSectionComparison:
     """Typed live comparison for one canonical section key.
 
@@ -240,7 +279,14 @@ def _get_statute_title(statute_id: str, corpus: Any) -> str:
             # Strip amendment-date suffixes like "(12.01.2024/30)" appended by grafter
             text = _re.sub(r"\s*\(\d{1,2}\.\d{1,2}\.\d{4}/\d+\)\s*$", "", text).strip()
             return text if text else statute_id
-    except Exception:
+    except Exception as exc:
+        failure = _structural_review_failure(
+            rule_id="structural_review.title_lookup_failed",
+            stage="title_lookup",
+            statute_id=statute_id,
+            exc=exc,
+        )
+        warnings.warn(failure.render(), RuntimeWarning, stacklevel=2)
         pass
     return statute_id
 
@@ -676,7 +722,13 @@ def dump_statute(
             oracle_selector_mode=oracle_selector_mode,
         )
     except Exception as exc:
-        return f"=== {statute_id} — VIRHE ===\n{exc}\n"
+        failure = _structural_review_failure(
+            rule_id="structural_review.dump_failed",
+            stage="dump_compute",
+            statute_id=statute_id,
+            exc=exc,
+        )
+        return f"=== {statute_id} — VIRHE ===\n{failure.render()}\n"
 
     if oracle_content_absent:
         return ""
@@ -688,7 +740,13 @@ def dump_statute(
         try:
             resolved_key = resolve_section_key(sections, section_filter)
         except Exception as exc:
-            return f"=== {statute_id} — VIRHE ===\n{exc}\n"
+            failure = _structural_review_failure(
+                rule_id="structural_review.section_filter_failed",
+                stage="section_filter",
+                statute_id=statute_id,
+                exc=exc,
+            )
+            return f"=== {statute_id} — VIRHE ===\n{failure.render()}\n"
         diffs = [item for item in diffs if item[0] == resolved_key]
     if not diffs:
         return ""
@@ -1336,7 +1394,19 @@ def _scan_one_statute(
     try:
         data = _compute_live(sid, oracle_selector_mode=oracle_selector_mode)
     except Exception as e:
-        return {"statute_id": sid, "error": str(e)}
+        failure = _structural_review_failure(
+            rule_id="structural_review.scan_failed",
+            stage="corpus_scan_worker",
+            statute_id=sid,
+            exc=e,
+        )
+        return {
+            "statute_id": sid,
+            "error": failure.render(),
+            "error_rule": failure.rule_id,
+            "error_stage": failure.stage,
+            "error_detail": failure.detail,
+        }
     if not data:
         return {"statute_id": sid, "error": "no_data"}
     if data.get("oracle_content_absent"):

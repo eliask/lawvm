@@ -14,6 +14,7 @@ from lxml import etree
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef, SourceProvisionRef
 from lawvm.core.bench_diff_events import BenchSemanticDiffEventRow
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools import bench
@@ -98,6 +99,72 @@ def test_sv_terminal_join_is_event_scoped_and_conservative() -> None:
         "MIXED_BLOCKED_SV_SOURCE_MISSING"
     )
     assert mixed_source_evidence["sv_payload_binding_status"] == "proved"
+
+
+def test_sv_source_effect_join_requires_exact_typed_terminal_target() -> None:
+    instrument = SourceInstrumentRef(instrument_id="2011/250", effective="2011-04-01")
+    effect = EffectRef(
+        effect_id="effect-1",
+        source_instrument=instrument,
+        target_statute="2009/1182",
+        target_address=LegalAddress(path=(("section", "1"),)),
+        source_provision=SourceProvisionRef(instrument=instrument, span_id="formula-1"),
+    )
+    terminal = SimpleNamespace(
+        source_statute="2011/250",
+        target_address=LegalAddress(path=(("section", "1"),)),
+    )
+    assert bench._source_effect_witnesses_for_event(
+        source_effects=(effect,),
+        terminal_rows=(terminal,),
+        work_id="2009/1182",
+    ) == (effect,)
+    wrong_target = SimpleNamespace(
+        source_statute="2011/250",
+        target_address=LegalAddress(path=(("section", "2"),)),
+    )
+    assert bench._source_effect_witnesses_for_event(
+        source_effects=(effect,),
+        terminal_rows=(wrong_target,),
+        work_id="2009/1182",
+    ) == ()
+
+
+def test_sv_source_effect_join_bridges_typed_paragraph_aliases() -> None:
+    """Core paragraph names and FI comparison item names share one path seam."""
+
+    instrument = SourceInstrumentRef(instrument_id="2007/180", effective="2007-02-22")
+    effect = EffectRef(
+        effect_id="effect-dotted",
+        source_instrument=instrument,
+        target_statute="2002/1000",
+        target_address=LegalAddress(
+            path=(
+                ("section", "1"),
+                ("subsection", "3"),
+                ("paragraph", "3"),
+                ("subparagraph", "2"),
+            )
+        ),
+        source_provision=SourceProvisionRef(instrument=instrument, span_id="formula-1"),
+    )
+    terminal = SimpleNamespace(
+        source_statute="2007/180",
+        target_address=LegalAddress(
+            path=(
+                ("section", "1"),
+                ("subsection", "3"),
+                ("item", "3"),
+                ("subitem", "2"),
+            )
+        ),
+    )
+
+    assert bench._source_effect_witnesses_for_event(
+        source_effects=(effect,),
+        terminal_rows=(terminal,),
+        work_id="2002/1000",
+    ) == (effect,)
 
 
 def test_sv_terminal_section_key_rejects_source_shape() -> None:
@@ -187,6 +254,49 @@ def test_sv_source_pathology_join_projects_canonical_owner_prefix() -> None:
         (row,),
         section_key="chapter:1/section:4",
     ) == ("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",)
+
+
+def test_sv_source_pathology_join_maps_paragraph_to_semantic_item_exactly() -> None:
+    """Source ``paragraph`` witnesses align to semantic ``item`` nodes only."""
+
+    finding = SimpleNamespace(
+        kind="ELAB.SOURCE_PATHOLOGY",
+        source_statute="2013/277",
+        detail={
+            "code": "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+            "target_path": (
+                ("chapter", "1"),
+                ("section", "1a"),
+                ("subsection", "1"),
+                ("paragraph", "1"),
+            ),
+        },
+    )
+    row = SimpleNamespace(source_statute="2013/277", op_id="op-1")
+
+    matching_event = {
+        "semantic_path": [
+            "chapter:1",
+            "section:1a",
+            "subsection:1",
+            "item:1",
+        ]
+    }
+    assert bench._source_pathology_codes_for_event(
+        matching_event, (finding,), (row,)
+    ) == ("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",)
+
+    sibling_event = {
+        "semantic_path": [
+            "chapter:1",
+            "section:1a",
+            "subsection:1",
+            "item:13",
+        ]
+    }
+    assert bench._source_pathology_codes_for_event(
+        sibling_event, (finding,), (row,)
+    ) == ()
 
 
 def test_sv_source_pathology_join_accepts_exact_typed_operation_owner() -> None:
@@ -1425,10 +1535,70 @@ def test_save_bench_semantic_events_sidecar_preserves_typed_event_identity(
 
     assert path is not None
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["schema"] == "lawvm.semantic_bench_event.v1"
+    assert payload["schema"] == "lawvm.semantic_bench_event.v2"
     assert payload["event_id"] == "e" * 64
     assert payload["semantic_path"][-1] == "item"
     assert "__ord_1" not in path.read_text(encoding="utf-8")
+
+
+def test_merge_sv_attribution_diagnostics_counts_candidate_rules() -> None:
+    score = bench._BenchSemanticScore(
+        structural_similarity=0.5,
+        adjusted_levenshtein_similarity=0.9,
+        event_counts=Counter(),
+        sv_attribution_candidate_rule_counts=Counter(
+            {"fi.sv.oracle_suspect_candidate.v1": 3}
+        ),
+    )
+
+    merged = bench._merge_sv_attribution_diagnostics(
+        Counter({"existing": 1}), score
+    )
+
+    assert merged["existing"] == 1
+    assert merged["sv_attribution_candidate_rule:fi.sv.oracle_suspect_candidate.v1"] == 3
+
+
+def test_save_bench_semantic_events_sidecar_exports_candidate_witnesses(tmp_path) -> None:
+    row = BenchSemanticDiffEventRow(
+        work_id="2009/1182",
+        language="sv",
+        state_coordinate="2011-07-01",
+        section_key="section:1",
+        event_id="e" * 64,
+        left_root_digest="a" * 64,
+        right_root_digest="b" * 64,
+        kind="wording_text_changed",
+        semantic_path=("section:1", "subsection:1"),
+        match_basis="exact_label",
+        unit_kind="subsection",
+        unit_label="1",
+        facet_kind="wording",
+        left_text="old",
+        right_text="new",
+        left_badge="1 mom.",
+        right_badge="1 mom.",
+        oracle_diagnosis="",
+        comparison_disposition="penalized",
+        candidate_rule_ids=("fi.sv.oracle_suspect_candidate.v1",),
+        candidate_witness_refs=(
+            "effect:effect-1",
+            "oracle_checkpoint:fi.oracle_checkpoint.proof.v1:test",
+        ),
+    )
+
+    path = bench._save_bench_semantic_events_sidecar(
+        run_path=tmp_path / "candidate.csv",
+        event_rows={"2009/1182": (row,)},
+    )
+
+    assert path is not None
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["candidate_rule_ids"] == ["fi.sv.oracle_suspect_candidate.v1"]
+    assert payload["candidate_witness_refs"] == [
+        "effect:effect-1",
+        "oracle_checkpoint:fi.oracle_checkpoint.proof.v1:test",
+    ]
 
 
 def test_save_bench_semantic_events_sidecar_preserves_duplicate_identity(tmp_path) -> None:
@@ -1736,6 +1906,116 @@ def test_semantic_section_score_can_export_typed_producer_events(monkeypatch) ->
     assert all(len(row.event_id) == 64 for row in score.event_rows)
     assert all("__" not in token for row in score.event_rows for token in row.semantic_path)
     assert all(row.comparison_disposition in {"penalized", "neutralized"} for row in score.event_rows)
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
+@pytest.mark.parametrize(
+    ("statute_id", "section_key"),
+    (("2006/1395", "section:2"), ("2002/15", "section:2")),
+)
+def test_sv_numeric_subitem_owner_projection_is_neutralized(
+    statute_id: str,
+    section_key: str,
+) -> None:
+    """Real shape witnesses are comparison-only and keep replay nesting."""
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        statute_id,
+        mode="official_consolidation",
+        diagnostic_replay=True,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        statute_id,
+        master,
+        text_scores=False,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    section_events = [
+        row for row in score.event_rows if row.section_key == section_key
+    ]
+    assert section_events
+    assert {row.unit_kind for row in section_events} == {"item", "subitem"}
+    assert all(row.comparison_disposition == "neutralized" for row in section_events)
+    assert all(
+        "SCAN.XML_INGEST_POSITIONAL_LABEL" in row.source_pathology_codes
+        for row in section_events
+    )
+
+    penalized_keys, oracle_absent = bench.bench_penalized_section_keys(
+        statute_id, master, lang="sv"
+    )
+    assert oracle_absent is False
+    assert "section:2" not in penalized_keys
+
+    def walk(node: IRNode):
+        yield node
+        yield from (child for child in node.children for child in walk(child))
+
+    assert any(
+        node.kind is IRNodeKind.SUBPARAGRAPH and node.children
+        for node in walk(bench._comparison_ir(master))
+    )
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
+def test_sv_2002_1000_future_fi_effect_is_typed_oracle_newer() -> None:
+    """A future FI dotted repeal explains the SV wording event, not replay.
+
+    The selected Swedish manifestation at 2007-02-15 already renders the
+    2007/180 repeal notice, while the typed FI effect is effective 2007-02-22.
+    The exact terminal-target join must therefore classify only that event as
+    ``SV_ORACLE_NEWER``; it must not erase the source text or authorize a
+    comparison neutralization.
+    """
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "2002/1000",
+        mode="official_consolidation",
+        diagnostic_replay=True,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        "2002/1000",
+        master,
+        text_scores=False,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    dotted = [
+        row
+        for row in score.event_rows
+        if row.semantic_path
+        == (
+            "section:1",
+            "subsection:3",
+            "item:3",
+            "subitem:2",
+        )
+    ]
+    assert len(dotted) == 1
+    assert dotted[0].attribution_causes == ("SV_ORACLE_NEWER",)
+    assert dotted[0].comparison_disposition == "penalized"
+    assert dict(dotted[0].terminal_evidence)["sv_source_manifestation_id"] == "2007/180"
 
 
 @pytest.mark.skipif(

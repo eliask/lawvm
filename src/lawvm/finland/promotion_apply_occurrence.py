@@ -11,16 +11,18 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, cast
+from typing import TYPE_CHECKING, ClassVar, cast
+
+if TYPE_CHECKING:
+    from lawvm.finland.ordinary_apply_subject_crosswalk import (
+        FiOrdinaryApplySubjectCrosswalk,
+    )
 
 from lawvm.core.canonical_intent import ExecutionContract
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.phase_result import Finding
-from lawvm.core.promotion_chain_carriers.execution_subject import (
-    closed_legal_operation_projection,
-)
 from lawvm.core.promotion_chain_carriers.hashing import (
     canonical_json_hash,
     is_content_hash,
@@ -37,8 +39,10 @@ from lawvm.core.timeline_temporal_events import TemporalEventSelectionAccount
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.totalization import FailureClass, NoopIdempotent
 from lawvm.core.tree_ops import resolve
-from lawvm.core.write_receipt import WriteReceipt
+from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.finland.ops import ResolvedOp
+from lawvm.finland.execution_subject_adapter import fi_composite_operation_projection
 from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessed,
     FiPreApplyOccupancyAssessment,
@@ -50,6 +54,11 @@ from lawvm.finland.execution_subject_reconcile import FiClaimActionFamily
 from lawvm.finland.fallback_op_ids import intrinsic_operation_id_v1
 from lawvm.finland.totalization_table import FI_TOTALIZATION_TABLE
 from lawvm.substrate.canonical_json import nfc
+
+
+FI_LANDED_EVIDENCE_STATE_LINK_RULE_ID = (
+    "fi.apply.landed_evidence_state_link.v1"
+)
 
 
 class FiPromotionApplyTerminalStatus(StrEnum):
@@ -202,9 +211,9 @@ def observe_fi_idempotent_no_write(
         or operation_frame.legal_operation.action is not StructuralAction.REPEAL
         or operation_frame.legal_operation.target.leaf_kind() != "subsection"
         or operation_frame.legal_operation_projection_hash
-        != canonical_json_hash(
-            closed_legal_operation_projection(operation_frame.legal_operation)
-        )
+        != fi_composite_operation_projection(
+            operation_frame.legal_operation
+        ).selected_hash
         or operation_frame.before_state_root != before_state.snapshot_root
         or state_identity_changed
         or landed_write_evidence is not None
@@ -354,9 +363,7 @@ class FiAppliedOperationValidationFrame:
             if type(value) is not str or not is_content_hash(value):
                 raise ValueError(f"{field_name} must be a canonical content hash")
         if (
-            canonical_json_hash(
-                closed_legal_operation_projection(self.legal_operation)
-            )
+            fi_composite_operation_projection(self.legal_operation).selected_hash
             != self.legal_operation_projection_hash
         ):
             raise ValueError("legal_operation_projection_hash is stale")
@@ -757,6 +764,13 @@ class FiLandedWriteEvidence:
             raise ValueError(
                 "full-tree before/after evidence must travel together"
             )
+        if self.full_tree_before is not None and (
+            type(self.full_tree_before) is not IRNode
+            or type(self.full_tree_after) is not IRNode
+        ):
+            raise TypeError(
+                "full-tree before/after evidence must use exact IRNode values"
+            )
         if (
             self.expired_temporary_section_insert_proof is not None
             and type(self.expired_temporary_section_insert_proof)
@@ -784,6 +798,10 @@ class FiLandedWriteEvidence:
             )
         if self.receipt.op_id != self.audit.op_id:
             raise ValueError("landed receipt and audit must carry the same op_id")
+        if self.audit.receipt_declared_paths != self.receipt.declared_footprint:
+            raise ValueError(
+                "landed audit must retain the exact receipt declared footprint"
+            )
         paths = tuple(state.path for state in self.path_states)
         if (
             paths != self.receipt.declared_footprint
@@ -792,6 +810,30 @@ class FiLandedWriteEvidence:
             raise ValueError(
                 "landed path states must exactly partition the receipt footprint"
             )
+        for state in self.path_states:
+            address = receipt_address_string(state.path)
+            if address not in self.receipt.pre_hashes or address not in self.receipt.post_hashes:
+                raise ValueError(
+                    "landed path state is missing its receipt hash commitment"
+                )
+            expected_before = (
+                ""
+                if state.before_node is None
+                else structural_subtree_hash(state.before_node)
+            )
+            expected_after = (
+                ""
+                if state.after_node is None
+                else structural_subtree_hash(state.after_node)
+            )
+            if self.receipt.pre_hashes[address] != expected_before:
+                raise ValueError(
+                    "landed path state before-node disagrees with receipt"
+                )
+            if self.receipt.post_hashes[address] != expected_after:
+                raise ValueError(
+                    "landed path state after-node disagrees with receipt"
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -865,6 +907,9 @@ class FiPromotionApplyOccurrence:
     exception_type: str = ""
     exception_diagnostic: str = ""
     projection_residuals: tuple[FiOccurrenceProjectionResidual, ...] = ()
+    ordinary_subject_crosswalk: (
+        "FiOrdinaryApplySubjectCrosswalk | None"
+    ) = None
 
     phase: ClassVar[str] = "post_apply_occurrence"
     authorizes_mutation: ClassVar[bool] = False
@@ -946,6 +991,66 @@ class FiPromotionApplyOccurrence:
             or not is_content_hash(self.resolver_binding_account_leaf_hash)
         ):
             raise ValueError("occurrence member and resolver identities must be content hashes")
+        crosswalk = self.ordinary_subject_crosswalk
+        if crosswalk is not None:
+            from lawvm.finland.ordinary_apply_subject_crosswalk import (
+                FiOrdinaryApplySubjectCrosswalk,
+            )
+
+            if type(crosswalk) is not FiOrdinaryApplySubjectCrosswalk:
+                raise TypeError(
+                    "ordinary_subject_crosswalk must be exactly "
+                    "FiOrdinaryApplySubjectCrosswalk or None"
+                )
+            if (
+                not crosswalk.matches_resolved_op(self.resolved_op)
+                or crosswalk.apply_subject_root != self.execution_subject_root
+                or crosswalk.apply_subject_leaf_hash != self.subject_leaf_hash
+                or crosswalk.before_state != self.before_state
+            ):
+                raise ValueError(
+                    "ordinary subject crosswalk disagrees with occurrence apply facts"
+                )
+
+        def _assert_landed_evidence_state_link(
+            evidence: FiLandedWriteEvidence,
+        ) -> None:
+            """Keep raw landed trees tied to the occurrence-owned snapshots."""
+
+            before_tree = evidence.full_tree_before
+            after_tree = evidence.full_tree_after
+            if before_tree is None or after_tree is None:
+                raise ValueError(
+                    f"{FI_LANDED_EVIDENCE_STATE_LINK_RULE_ID}: landed evidence "
+                    "must retain both full-tree state witnesses"
+                )
+            before_root = ImmutableIRStateSnapshot(
+                exclusively_owned_root=before_tree
+            ).snapshot_root
+            after_root = ImmutableIRStateSnapshot(
+                exclusively_owned_root=after_tree
+            ).snapshot_root
+            if before_root != self.before_state.snapshot_root:
+                raise ValueError(
+                    f"{FI_LANDED_EVIDENCE_STATE_LINK_RULE_ID}: landed evidence "
+                    "before tree disagrees with occurrence before state"
+                )
+            if self.after_state is None or after_root != self.after_state.snapshot_root:
+                raise ValueError(
+                    f"{FI_LANDED_EVIDENCE_STATE_LINK_RULE_ID}: landed evidence "
+                    "after tree disagrees with occurrence after state"
+                )
+
+        evidence = self.landed_write_evidence
+        if evidence is not None:
+            if type(evidence) is not FiLandedWriteEvidence:
+                raise TypeError(
+                    "landed_write_evidence must be exactly FiLandedWriteEvidence"
+                )
+            if self.terminal_status is not FiPromotionApplyTerminalStatus.APPLY_EXCEPTION:
+                _assert_landed_evidence_state_link(evidence)
+            elif self.after_state is not None:
+                _assert_landed_evidence_state_link(evidence)
         if len(self.exception_diagnostic) > 400:
             raise ValueError("exception_diagnostic must be at most 400 characters")
         if proposition is not None and (
@@ -1092,6 +1197,9 @@ class FiPromotionApplyTerminalResidual:
     original_terminal_phase: FiPromotionApplyExceptionPhase | None = None
     original_exception_type: str = ""
     original_exception_diagnostic: str = ""
+    ordinary_subject_crosswalk: (
+        "FiOrdinaryApplySubjectCrosswalk | None"
+    ) = None
 
     authorizes_mutation: ClassVar[bool] = False
     proves_occupancy_transition: ClassVar[bool] = False
@@ -1115,6 +1223,25 @@ class FiPromotionApplyTerminalResidual:
             self.subject_leaf_hash
         ):
             raise ValueError("terminal residual roots must be content hashes")
+        crosswalk = self.ordinary_subject_crosswalk
+        if crosswalk is not None:
+            from lawvm.finland.ordinary_apply_subject_crosswalk import (
+                FiOrdinaryApplySubjectCrosswalk,
+            )
+
+            if type(crosswalk) is not FiOrdinaryApplySubjectCrosswalk:
+                raise TypeError(
+                    "ordinary_subject_crosswalk must be exactly "
+                    "FiOrdinaryApplySubjectCrosswalk or None"
+                )
+            if (
+                crosswalk.apply_subject_root != self.execution_subject_root
+                or crosswalk.apply_subject_leaf_hash != self.subject_leaf_hash
+                or crosswalk.before_state != self.before_state
+            ):
+                raise ValueError(
+                    "ordinary subject crosswalk disagrees with terminal residual"
+                )
         if type(self.before_state) is not ImmutableIRStateSnapshot:
             raise TypeError("before_state must be exactly ImmutableIRStateSnapshot")
         if type(self.failure_phase) is not FiPromotionApplyExceptionPhase:
@@ -1166,6 +1293,7 @@ __all__ = [
     "FiExpiredTemporarySectionInsertProof",
     "FiLandedPathState",
     "FiLandedWriteEvidence",
+    "FI_LANDED_EVIDENCE_STATE_LINK_RULE_ID",
     "FI_EXPIRED_TEMPORARY_SECTION_INSERT_PROOF_RULE_ID",
     "FiPromotionApplyAudit",
     "FiPromotionApplyExceptionPhase",

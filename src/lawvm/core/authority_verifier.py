@@ -61,10 +61,15 @@ __all__ = [
     "ACCOUNT_CATEGORIES_SUPPORTED",
     "ACCOUNT_DISPOSITION_VALUES",
     "AUTHORITY_FOUNDATION_PROTOCOL_ID",
+    "AUTHORITY_POLICY_QUALIFICATION_RULE_ID",
     "AuthorityAdmissionIssueCode",
     "AuthorityAdmissionRequest",
     "AuthorityAdmissionStatus",
     "AuthorityPolicy",
+    "AuthorityPolicyQualification",
+    "AuthorityPolicyQualificationIssueCode",
+    "AuthorityPolicyQualificationResidual",
+    "AuthorityPolicyQualificationStatus",
     "AuthorityPolicyAssessment",
     "AuthorityPolicyAssessmentIssueCode",
     "AuthorityPolicyAssessmentStatus",
@@ -86,12 +91,16 @@ __all__ = [
     "assess_verification",
     "build_execution_authorization_projection",
     "evaluate_authority_admission",
+    "qualify_authority_policy",
     "to_phase_local_admission_decision",
 ]
 
 
 AUTHORITY_FOUNDATION_PROTOCOL_ID = (
     "lawvm.authority.independent_verifier.model.af2"
+)
+AUTHORITY_POLICY_QUALIFICATION_RULE_ID = (
+    "lawvm.authority.policy_qualification.shape.af2"
 )
 _ACCOUNT_LEAF_DOMAIN = "lawvm.authority.transition_account_leaf.model.af1"
 _ACCOUNT_ROOT_DOMAIN = "lawvm.authority.transition_account.model.af1"
@@ -102,6 +111,7 @@ _STATE_HEAD_DOMAIN = "lawvm.authority.state_head.model.af1"
 _INPUT_BINDING_DOMAIN = "lawvm.authority.verifier_input.model.af2"
 _REPORT_DOMAIN = "lawvm.authority.verification_report.model.af2"
 _POLICY_DOMAIN = "lawvm.authority.policy.model.af2"
+_POLICY_QUALIFICATION_DOMAIN = "lawvm.authority.policy_qualification.model.af2"
 _ASSESSMENT_DOMAIN = "lawvm.authority.policy_assessment.model.af2"
 _ADMISSION_REQUEST_DOMAIN = "lawvm.authority.admission_request.model.af2"
 _ADMISSION_DECISION_DOMAIN = "lawvm.authority.phase_local_admission_decision.model.af2"
@@ -207,6 +217,31 @@ class AuthorityPolicyAssessmentStatus(StrEnum):
     UNCHECKABLE = "UNCHECKABLE"
 
 
+class AuthorityPolicyQualificationStatus(StrEnum):
+    """Structural policy-contract outcomes, never acceptance outcomes.
+
+    ``STRUCTURALLY_VALID`` only means that this model can check the closed
+    policy shape and its exact verifier/protocol coordinates.  It does not
+    establish a deployment owner, trusted implementation registry, or an
+    accepted policy for a kernel.
+    """
+
+    STRUCTURALLY_VALID = "STRUCTURALLY_VALID"
+    BLOCKED = "BLOCKED"
+
+
+class AuthorityPolicyQualificationIssueCode(StrEnum):
+    """Typed policy-contract blockers owned by the AF2 model seam."""
+
+    POLICY_SHAPE_INVALID = "POLICY_SHAPE_INVALID"
+    POLICY_ROOT_MUTATED = "POLICY_ROOT_MUTATED"
+    PROTOCOL_SET_NOT_CANONICAL = "PROTOCOL_SET_NOT_CANONICAL"
+    VERIFIER_SET_DUPLICATED = "VERIFIER_SET_DUPLICATED"
+    PROTOCOL_SET_DUPLICATED = "PROTOCOL_SET_DUPLICATED"
+    VERIFIER_NOT_TRUSTED = "VERIFIER_NOT_TRUSTED"
+    PROTOCOL_NOT_TRUSTED = "PROTOCOL_NOT_TRUSTED"
+
+
 class AuthorityPolicyAssessmentIssueCode(StrEnum):
     REPORT_TAMPERED = "REPORT_TAMPERED"
     REPORT_BINDING_MISMATCH = "REPORT_BINDING_MISMATCH"
@@ -214,6 +249,7 @@ class AuthorityPolicyAssessmentIssueCode(StrEnum):
     VERIFIER_NOT_TRUSTED = "VERIFIER_NOT_TRUSTED"
     PROTOCOL_NOT_TRUSTED = "PROTOCOL_NOT_TRUSTED"
     POLICY_ROOT_MUTATED = "POLICY_ROOT_MUTATED"
+    POLICY_CONTRACT_UNQUALIFIED = "POLICY_CONTRACT_UNQUALIFIED"
     POLICY_OWNER_UNBOUND = "POLICY_OWNER_UNBOUND"
 
 
@@ -1077,6 +1113,215 @@ class AuthorityPolicy:
 
 
 @dataclass(frozen=True, slots=True)
+class AuthorityPolicyQualificationResidual:
+    """One structural policy-contract residual.
+
+    The residual is deliberately separate from
+    :class:`PolicyAssessmentResidual`: this seam can qualify the *shape* and
+    exact coordinates of a policy, but it cannot decide whether a deployment
+    owner accepts that policy.
+    """
+
+    code: AuthorityPolicyQualificationIssueCode
+    detail: str
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.code) is not AuthorityPolicyQualificationIssueCode:
+            raise TypeError(
+                "policy qualification residual code must be exact "
+                "AuthorityPolicyQualificationIssueCode"
+            )
+        _text(self.detail, "policy qualification residual detail")
+
+
+@dataclass(frozen=True, slots=True)
+class AuthorityPolicyQualification:
+    """Observation-only qualification of one AF2 acceptance-policy shape.
+
+    A structurally valid result is useful evidence for the later owner, but it
+    is not policy acceptance.  In particular, this carrier has no owner token,
+    registry lookup, callback, capability, or replay authority.  The current
+    model therefore continues to emit ``POLICY_OWNER_UNBOUND`` from the
+    acceptance assessment even when this result has no structural residuals.
+    """
+
+    policy_root: str
+    verifier_id: str
+    protocol_id: str
+    residuals: tuple[AuthorityPolicyQualificationResidual, ...]
+    status: AuthorityPolicyQualificationStatus = field(init=False)
+    qualification_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _hash(self.policy_root, "policy_root")
+        _token(self.verifier_id, "verifier_id")
+        _token(self.protocol_id, "protocol_id")
+        if type(self.residuals) is not tuple:
+            raise TypeError("policy qualification residuals must be exactly tuple")
+        if any(
+            type(item) is not AuthorityPolicyQualificationResidual
+            for item in self.residuals
+        ):
+            raise TypeError(
+                "policy qualification residuals must contain exact typed values"
+            )
+        status = (
+            AuthorityPolicyQualificationStatus.STRUCTURALLY_VALID
+            if not self.residuals
+            else AuthorityPolicyQualificationStatus.BLOCKED
+        )
+        object.__setattr__(self, "status", status)
+        object.__setattr__(self, "qualification_root", self.recompute_root())
+
+    def _body(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": AUTHORITY_POLICY_QUALIFICATION_RULE_ID,
+            "policy_root": self.policy_root,
+            "verifier_id": self.verifier_id,
+            "protocol_id": self.protocol_id,
+            "status": self.status.value,
+            "residuals": [
+                {"code": item.code.value, "detail": item.detail}
+                for item in self.residuals
+            ],
+            "authorizes_mutation": False,
+            "replay_authorized": False,
+        }
+
+    def recompute_root(self) -> str:
+        return leaf_hash(_POLICY_QUALIFICATION_DOMAIN, self._body())
+
+    @property
+    def structurally_valid(self) -> bool:
+        """Whether the closed shape checks passed; never an acceptance bit."""
+
+        return self.status is AuthorityPolicyQualificationStatus.STRUCTURALLY_VALID
+
+
+def qualify_authority_policy(
+    policy: AuthorityPolicy,
+    *,
+    verifier_id: str,
+    protocol_id: str,
+) -> AuthorityPolicyQualification:
+    """Qualify policy shape and exact coordinates without accepting it.
+
+    This is the AF2 acceptance-policy prerequisite.  The checker owns one
+    protocol identity, so a policy that lists another protocol (or silently
+    broadens the set) remains a typed structural blocker.  Trusted verifier
+    membership is checked against the supplied policy, but the result remains
+    structurally valid only: the deployment-owned verifier registry and policy
+    acceptance boundary are intentionally absent.
+    """
+
+    if type(policy) is not AuthorityPolicy:
+        raise TypeError("policy must be exactly AuthorityPolicy")
+    _token(verifier_id, "verifier_id")
+    _token(protocol_id, "protocol_id")
+    residuals: list[AuthorityPolicyQualificationResidual] = []
+
+    if policy.policy_root != policy.recompute_root():
+        residuals.append(
+            AuthorityPolicyQualificationResidual(
+                AuthorityPolicyQualificationIssueCode.POLICY_ROOT_MUTATED,
+                "policy root is stale relative to the policy fields",
+            )
+        )
+
+    trusted_verifiers = policy.trusted_verifier_ids
+    trusted_protocols = policy.trusted_protocol_ids
+    if (
+        type(policy.policy_id) is not str
+        or not policy.policy_id
+        or policy.policy_id != policy.policy_id.strip()
+        or policy.policy_id != nfc(policy.policy_id)
+    ):
+        residuals.append(
+            AuthorityPolicyQualificationResidual(
+                AuthorityPolicyQualificationIssueCode.POLICY_SHAPE_INVALID,
+                "policy_id must be stripped NFC text",
+            )
+        )
+    if type(trusted_verifiers) is not tuple or any(
+        type(item) is not str
+        or not item
+        or item != item.strip()
+        or item != nfc(item)
+        for item in trusted_verifiers
+    ):
+        residuals.append(
+            AuthorityPolicyQualificationResidual(
+                AuthorityPolicyQualificationIssueCode.POLICY_SHAPE_INVALID,
+                "trusted_verifier_ids must be a tuple of stripped non-empty strings",
+            )
+        )
+        trusted_verifiers = ()
+    if type(trusted_protocols) is not tuple or any(
+        type(item) is not str
+        or not item
+        or item != item.strip()
+        or item != nfc(item)
+        for item in trusted_protocols
+    ):
+        residuals.append(
+            AuthorityPolicyQualificationResidual(
+                AuthorityPolicyQualificationIssueCode.POLICY_SHAPE_INVALID,
+                "trusted_protocol_ids must be a tuple of stripped non-empty strings",
+            )
+        )
+        trusted_protocols = ()
+
+    if len(trusted_verifiers) != len(set(trusted_verifiers)):
+        residuals.append(
+            AuthorityPolicyQualificationResidual(
+                AuthorityPolicyQualificationIssueCode.VERIFIER_SET_DUPLICATED,
+                "trusted_verifier_ids repeats an implementation identity",
+            )
+        )
+    if len(trusted_protocols) != len(set(trusted_protocols)):
+        residuals.append(
+            AuthorityPolicyQualificationResidual(
+                AuthorityPolicyQualificationIssueCode.PROTOCOL_SET_DUPLICATED,
+                "trusted_protocol_ids repeats a protocol identity",
+            )
+        )
+    if trusted_protocols != (AUTHORITY_FOUNDATION_PROTOCOL_ID,):
+        residuals.append(
+            AuthorityPolicyQualificationResidual(
+                AuthorityPolicyQualificationIssueCode.PROTOCOL_SET_NOT_CANONICAL,
+                "AF2 model policy must name exactly its checker-owned protocol",
+            )
+        )
+    if verifier_id not in trusted_verifiers:
+        residuals.append(
+            AuthorityPolicyQualificationResidual(
+                AuthorityPolicyQualificationIssueCode.VERIFIER_NOT_TRUSTED,
+                f"verifier {verifier_id!r} is not listed by the policy",
+            )
+        )
+    if protocol_id != AUTHORITY_FOUNDATION_PROTOCOL_ID or protocol_id not in trusted_protocols:
+        residuals.append(
+            AuthorityPolicyQualificationResidual(
+                AuthorityPolicyQualificationIssueCode.PROTOCOL_NOT_TRUSTED,
+                f"protocol {protocol_id!r} is not admitted by the policy",
+            )
+        )
+
+    return AuthorityPolicyQualification(
+        policy_root=policy.recompute_root(),
+        verifier_id=verifier_id,
+        protocol_id=protocol_id,
+        residuals=_dedupe_policy_qualification_residuals(tuple(residuals)),
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class PolicyAssessmentResidual:
     code: AuthorityPolicyAssessmentIssueCode
     detail: str
@@ -1096,6 +1341,7 @@ class AuthorityPolicyAssessment:
     verifier_id: str
     protocol_id: str
     residuals: tuple[PolicyAssessmentResidual, ...]
+    policy_qualification: AuthorityPolicyQualification
     status: AuthorityPolicyAssessmentStatus = field(init=False)
     assessment_root: str = field(init=False)
 
@@ -1107,6 +1353,15 @@ class AuthorityPolicyAssessment:
         _hash(self.policy_root, "policy_root")
         _token(self.verifier_id, "verifier_id")
         _token(self.protocol_id, "protocol_id")
+        if type(self.policy_qualification) is not AuthorityPolicyQualification:
+            raise TypeError(
+                "policy_qualification must be exactly AuthorityPolicyQualification"
+            )
+        if (
+            self.policy_qualification.qualification_root
+            != self.policy_qualification.recompute_root()
+        ):
+            raise ValueError("policy qualification root is stale")
         if type(self.residuals) is not tuple:
             raise TypeError("policy residuals must be exactly tuple")
         if any(type(item) is not PolicyAssessmentResidual for item in self.residuals):
@@ -1121,6 +1376,7 @@ class AuthorityPolicyAssessment:
             "policy_root": self.policy_root,
             "verifier_id": self.verifier_id,
             "protocol_id": self.protocol_id,
+            "policy_qualification_root": self.policy_qualification.qualification_root,
             "status": self.status.value,
             "residuals": [{"code": item.code.value, "detail": item.detail} for item in self.residuals],
         }
@@ -1147,6 +1403,11 @@ def assess_verification(
     if type(policy) is not AuthorityPolicy:
         raise TypeError("policy must be exactly AuthorityPolicy")
     residuals: list[PolicyAssessmentResidual] = []
+    policy_qualification = qualify_authority_policy(
+        policy,
+        verifier_id=value.verifier_id,
+        protocol_id=value.protocol_id,
+    )
     fresh_report = IndependentTransitionVerifier().check(value)
     if fresh_report.report_root != report.report_root:
         residuals.append(
@@ -1167,6 +1428,16 @@ def assess_verification(
         residuals.append(PolicyAssessmentResidual(AuthorityPolicyAssessmentIssueCode.PROTOCOL_NOT_TRUSTED, f"protocol {value.protocol_id!r} is not trusted by policy"))
     if policy.policy_root != policy.recompute_root():
         residuals.append(PolicyAssessmentResidual(AuthorityPolicyAssessmentIssueCode.POLICY_ROOT_MUTATED, "policy root is stale"))
+    if not policy_qualification.structurally_valid:
+        residuals.append(
+            PolicyAssessmentResidual(
+                AuthorityPolicyAssessmentIssueCode.POLICY_CONTRACT_UNQUALIFIED,
+                "policy qualification is blocked by: "
+                + ", ".join(
+                    residual.code.value for residual in policy_qualification.residuals
+                ),
+            )
+        )
     residuals.append(
         PolicyAssessmentResidual(
             AuthorityPolicyAssessmentIssueCode.POLICY_OWNER_UNBOUND,
@@ -1179,6 +1450,7 @@ def assess_verification(
         verifier_id=value.verifier_id,
         protocol_id=value.protocol_id,
         residuals=tuple(residuals),
+        policy_qualification=policy_qualification,
     )
 
 
@@ -1483,6 +1755,19 @@ def to_phase_local_admission_decision(
 def _dedupe_admission_residuals(values: tuple[AdmissionResidual, ...]) -> tuple[AdmissionResidual, ...]:
     seen: set[tuple[AuthorityAdmissionIssueCode, str]] = set()
     result: list[AdmissionResidual] = []
+    for value in values:
+        key = (value.code, value.detail)
+        if key not in seen:
+            seen.add(key)
+            result.append(value)
+    return tuple(result)
+
+
+def _dedupe_policy_qualification_residuals(
+    values: tuple[AuthorityPolicyQualificationResidual, ...],
+) -> tuple[AuthorityPolicyQualificationResidual, ...]:
+    seen: set[tuple[AuthorityPolicyQualificationIssueCode, str]] = set()
+    result: list[AuthorityPolicyQualificationResidual] = []
     for value in values:
         key = (value.code, value.detail)
         if key not in seen:

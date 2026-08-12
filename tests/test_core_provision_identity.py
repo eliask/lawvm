@@ -3,22 +3,28 @@
 from __future__ import annotations
 
 import hashlib
+from pathlib import Path
 
 import pytest
 
-from lawvm.core.identity_ledger import IdentityLedger
+from lawvm.core.identity_ledger import IdentityLedger, IdentityNotComputedReport
 from lawvm.core.ir import LegalAddress
+from lawvm.core.occupancy import OccupancyClass
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.provision_identity import (
     AddressAssignmentId,
     IdentityCrosswalk,
     IdentityCrosswalkError,
+    IdentityComputationStatus,
     IdentityCrosswalkRow,
     IdentityEquivalenceStatus,
+    IdentityNotComputedResidual,
     IntrinsicIdentityResidual,
+    OccupancyBindingStatus,
     ProvisionEntityId,
     ProvisionIncarnationId,
     ProvisionVersionId,
+    SelectionDisposition,
 )
 
 
@@ -126,6 +132,173 @@ def test_move_changes_address_assignment_not_incarnation() -> None:
     assert isinstance(residuals[0], IntrinsicIdentityResidual)
     assert residuals[0].event_id == event.event_id
     assert residuals[0].replay_authorized is False
+
+
+def test_identity_not_computed_report_does_not_use_migration_absence_as_identity() -> None:
+    """A selected target remains unowned even when the migration ledger is empty."""
+
+    target = LegalAddress(
+        path=(
+            ("chapter", "5"),
+            ("section", "40"),
+            ("subsection", "2"),
+            ("paragraph", "3"),
+        )
+    )
+    ledger = IdentityLedger.from_events(())
+    report = ledger.identity_not_computed_report(
+        owner_name="lawvm.finland.ReplayProducts",
+        subject="fi:2021/978->2022/526@2023-01-02",
+        target_locator=target,
+        selection_disposition=SelectionDisposition.SELECTED,
+        occupancy_status=OccupancyBindingStatus.NOT_COMPUTED,
+        evidence_refs=("replay_products.identity_ledger", "replay_products.timelines"),
+    )
+
+    assert report.identity_status is IdentityComputationStatus.IDENTITY_NOT_COMPUTED
+    assert report.selection_disposition is SelectionDisposition.SELECTED
+    assert report.occupancy_status is OccupancyBindingStatus.NOT_COMPUTED
+    assert report.lineage_event_count == 0
+    assert report.lineage_residual_count == 0
+    residual = report.residuals[0]
+    assert isinstance(residual, IdentityNotComputedResidual)
+    assert residual.reason_code == "identity_not_computed"
+    assert residual.target_locator == target
+    assert "entity_id" not in residual.to_projection()
+    assert "incarnation_id" not in residual.to_projection()
+    assert report.replay_authorized is False
+    assert report.sealed
+
+    object.__setattr__(report, "selection_disposition", SelectionDisposition.OUT_OF_SCOPE)
+    assert report.sealed is False
+
+
+def test_identity_not_computed_keeps_occupancy_separate_from_selection() -> None:
+    """Selection disposition cannot smuggle a live/tombstone occupancy claim."""
+
+    ledger = IdentityLedger.from_events(())
+    selected = ledger.identity_not_computed_report(
+        owner_name="owner",
+        subject="state:selected",
+        target_locator=None,
+        selection_disposition=SelectionDisposition.SELECTED,
+        occupancy_status=OccupancyBindingStatus.NOT_COMPUTED,
+        evidence_refs=("selected-state",),
+    )
+    out_of_scope = ledger.identity_not_computed_report(
+        owner_name="owner",
+        subject="state:out-of-scope",
+        target_locator=None,
+        selection_disposition=SelectionDisposition.OUT_OF_SCOPE,
+        occupancy_status=OccupancyBindingStatus.NOT_COMPUTED,
+        evidence_refs=("selected-state",),
+    )
+
+    assert selected.occupancy_status is out_of_scope.occupancy_status
+    assert selected.selection_disposition is SelectionDisposition.SELECTED
+    assert out_of_scope.selection_disposition is SelectionDisposition.OUT_OF_SCOPE
+    assert selected.identity_status is out_of_scope.identity_status
+    assert selected.report_root != out_of_scope.report_root
+
+    with pytest.raises(ValueError, match="bound occupancy status"):
+        IdentityNotComputedResidual(
+            owner_name="owner",
+            subject="state:tampered",
+            target_locator=None,
+            selection_disposition=SelectionDisposition.SELECTED,
+            occupancy_status=OccupancyBindingStatus.BOUND,
+            evidence_refs=("selected-state",),
+        )
+    with pytest.raises(ValueError, match="uncomputed or unresolved occupancy"):
+        IdentityNotComputedResidual(
+            owner_name="owner",
+            subject="state:tampered",
+            target_locator=None,
+            selection_disposition=SelectionDisposition.SELECTED,
+            occupancy_status=OccupancyBindingStatus.NOT_COMPUTED,
+            occupancy=OccupancyClass.SUBSTANTIVE,
+            evidence_refs=("selected-state",),
+        )
+
+    residual = selected.residuals[0]
+    with pytest.raises(ValueError, match="must not repeat a residual row"):
+        IdentityNotComputedReport(
+            owner_name=selected.owner_name,
+            subject=selected.subject,
+            identity_status=selected.identity_status,
+            selection_disposition=selected.selection_disposition,
+            occupancy_status=selected.occupancy_status,
+            residuals=(residual, residual),
+            lineage_event_count=selected.lineage_event_count,
+            lineage_residual_count=selected.lineage_residual_count,
+            evidence_refs=selected.evidence_refs,
+        )
+
+
+@pytest.mark.skipif(
+    not Path("data/finlex.farchive").exists(),
+    reason="data/finlex.farchive not present; skipping FI production-path witness",
+)
+def test_real_fi_2021_978_to_2022_526_has_no_provision_identity_owner() -> None:
+    """The anchored FI operation owner is not a provision identity owner."""
+
+    from lawvm.core.operation_calculus import project_operation_identity
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+
+    operations = []
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="2021/978",
+            mode="legal_pit",
+            as_of="2023-01-02",
+            quiet=True,
+        ),
+        sinks=ReplayXmlSinks(lo_ops_out=operations),
+    )
+    anchored_operations = tuple(
+        operation
+        for operation in operations
+        if operation.source is not None
+        and operation.source.statute_id == "2022/526"
+    )
+
+    assert anchored_operations
+    assert all(
+        operation.source is not None and operation.source.source_anchor is not None
+        for operation in anchored_operations
+    )
+    assert all(
+        not project_operation_identity(operation).residuals
+        for operation in anchored_operations
+    )
+    # The real operation path has source/effect/occurrence identity, but no
+    # provision entity/incarnation owner.  This witness has no migrations, so
+    # migration-residual cardinality alone would incorrectly look complete.
+    assert replay.identity_ledger.events == ()
+    assert replay.identity_ledger.intrinsic_identity_residuals == ()
+
+    target = anchored_operations[0].target
+    assert isinstance(target, LegalAddress)
+    report = replay.identity_ledger.identity_not_computed_report(
+        owner_name="lawvm.finland.ReplayProducts",
+        subject="fi:2021/978->2022/526@2023-01-02",
+        target_locator=target,
+        selection_disposition=SelectionDisposition.SELECTED,
+        occupancy_status=OccupancyBindingStatus.NOT_COMPUTED,
+        evidence_refs=(
+            "ReplayProducts.identity_ledger",
+            "ReplayProducts.timelines",
+            "LegalOperation.source_anchor",
+        ),
+    )
+
+    assert report.identity_status is IdentityComputationStatus.IDENTITY_NOT_COMPUTED
+    assert report.occupancy_status is OccupancyBindingStatus.NOT_COMPUTED
+    assert report.selection_disposition is SelectionDisposition.SELECTED
+    assert report.lineage_event_count == 0
+    assert report.residuals[0].target_locator == target
+    assert report.sealed
 
 
 def test_crosswalk_is_total_and_supports_split_and_merge() -> None:

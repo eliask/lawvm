@@ -17,9 +17,35 @@ Robust to per-statute failures: failures are counted and the run continues.
 
 from __future__ import annotations
 
+import json
 import sys
 import time
+from dataclasses import dataclass
 from typing import Any, List, Optional, Tuple
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayAllFailure:
+    """Bounded witness for one replay-all boundary failure."""
+
+    statute_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_replay_all_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "statute_id": self.statute_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
 
 
 def _enumerate_statute_ids() -> List[str]:
@@ -68,7 +94,13 @@ def _replay_one(statute_id: str, mode: str) -> Tuple[str, bool, str]:
         # Programming errors are not per-statute data faults — surface them.
         raise
     except Exception as exc:  # noqa: BLE001 — count + continue
-        return statute_id, False, str(exc)
+        failure = ReplayAllFailure(
+            statute_id=statute_id,
+            stage="replay_statute",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_replay_all_statute_failed",
+        )
+        return statute_id, False, failure.detail
     return statute_id, True, ""
 
 
@@ -95,8 +127,14 @@ def _coverage_worker_init() -> None:
         import coverage
 
         coverage.process_startup()
-    except Exception:  # noqa: BLE001 — coverage is optional/best-effort
-        pass
+    except Exception as exc:  # noqa: BLE001 — coverage is optional/best-effort
+        failure = ReplayAllFailure(
+            statute_id="",
+            stage="coverage_worker_init",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_replay_all_coverage_init_failed",
+        )
+        print(json.dumps(failure.to_dict(), ensure_ascii=False), file=sys.stderr)
 
 
 def main(args: Any) -> int:
@@ -157,6 +195,7 @@ def main(args: Any) -> int:
     failed = 0
     expected_missing = 0
     failures: List[Tuple[str, str]] = []
+    typed_failures: list[ReplayAllFailure] = []
     t0 = time.time()
 
     def _record(statute_id: str, ok: bool, replay_status: str, idx: int) -> None:
@@ -173,8 +212,15 @@ def main(args: Any) -> int:
             expected_missing += 1
         else:
             failed += 1
+            failure = ReplayAllFailure(
+                statute_id=statute_id,
+                stage="replay_statute",
+                detail=replay_status,
+                rule_id="lawvm_replay_all_statute_failed",
+            )
+            typed_failures.append(failure)
             if len(failures) < 200:
-                failures.append((statute_id, replay_status))
+                failures.append((statute_id, failure.detail))
         if idx % 500 == 0 or idx == attempted:
             elapsed = time.time() - t0
             rate = idx / elapsed if elapsed > 0 else 0.0
@@ -217,6 +263,7 @@ def main(args: Any) -> int:
     print(f"replayed ok  : {replayed}", file=sys.stderr)
     print(f"expected missing-source : {expected_missing}", file=sys.stderr)
     print(f"failed       : {failed}", file=sys.stderr)
+    print(f"typed failures: {len(typed_failures)}", file=sys.stderr)
     print(f"elapsed      : {elapsed:.1f}s", file=sys.stderr)
     if failures:
         print(

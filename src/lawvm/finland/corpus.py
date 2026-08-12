@@ -27,6 +27,7 @@ from lawvm.corpus_store import get_corpus_store, CorpusStore, oracle_url, statut
 from lawvm.finland.consolidated_artifacts import (
     build_consolidated_family_glob,
     ConsolidatedArtifactSelector,
+    ConsolidatedSelectionMode,
 )
 from lawvm.finland.consolidated_store import SelectionProvenance
 from lawvm.finland.consolidated_store import select_cached_consolidated_path_index
@@ -1152,6 +1153,7 @@ def get_consolidated_oracle_suspect(
     selector: ConsolidatedArtifactSelector | None = None,
     *,
     lang: str = "fin",
+    effective_date_language: str | None = None,
 ) -> Optional[str]:
     """Flag likely Finlex-oracle PIT inconsistencies.
 
@@ -1163,16 +1165,25 @@ def get_consolidated_oracle_suspect(
     `2011/171` is the recurring motivating example for keeping this as explicit
     metadata instead of silently baking the mismatch into replay semantics.
 
+    ``lang`` selects the consolidated manifestation.  ``effective_date_language``
+    selects the source expression that owns the amendment's effective/expiry
+    metadata and defaults to ``lang`` for the native FI lane.  Paired Finland
+    expression lanes must pass their operation language explicitly: the FI
+    johtolause source owns commencement timing while the selected SV
+    manifestation contributes only body text.  This is an explicit source
+    pairing, never an implicit Swedish-to-Finnish fallback.
+
     If the selected oracle artifact has no readable amendment-id pin, the
     consolidated metadata is insufficient for a commensurability judgment and
     this helper returns ``None`` instead of fabricating a base-oracle mode.
     """
     if corpus is None:
         corpus = _get_corpus_store()
+    effective_selector = selector or ConsolidatedArtifactSelector.latest_cached_editorial()
     cutoff_date, oracle_version_amendment_id = get_consolidated_meta(
         statute_id,
         corpus,
-        selector or ConsolidatedArtifactSelector.latest_cached_editorial(),
+        effective_selector,
         lang=lang,
     )
     if cutoff_date is None:
@@ -1180,10 +1191,13 @@ def get_consolidated_oracle_suspect(
     if not oracle_version_amendment_id:
         return None
     try:
+        source_language = (
+            lang if effective_date_language is None else effective_date_language
+        )
         xml_bytes = _read_source_bytes_for_language(
             oracle_version_amendment_id,
             corpus,
-            lang=lang,
+            lang=source_language,
         )
         if xml_bytes is None:
             return None
@@ -1192,6 +1206,15 @@ def get_consolidated_oracle_suspect(
         return None
     eff_date = _amendment_effective_date(tree)
     if eff_date is not None and eff_date > cutoff_date:
+        if effective_selector.mode == ConsolidatedSelectionMode.BENCH_COMPARABLE:
+            # ``bench_comparable`` has already made the typed selection
+            # decision, including its Finlex-ahead/commencement policy.  Do
+            # not turn the legacy free-text suspect heuristic into a second
+            # non-score gate after that proof-bearing selector has admitted the
+            # artifact.  The explicit source-language timing remains available
+            # to latest-editorial/exact-version adjudication and is still
+            # carried in the source/account evidence when applicable.
+            return None
         return f"{oracle_version_amendment_id} eff {eff_date.isoformat()} > cutoff {cutoff_date.isoformat()}"
     expiry_date = _amendment_expiry_date(tree)
     if expiry_date is not None and expiry_date < cutoff_date:

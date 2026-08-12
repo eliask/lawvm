@@ -175,6 +175,37 @@ def carriers_from_ops(
 
 
 @dataclass(frozen=True)
+class CoverageSurveyFailure:
+    """Bounded witness for a read-only coverage survey failure."""
+
+    jurisdiction: str
+    statute_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_coverage_totality_survey_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "jurisdiction", self.jurisdiction[:80])
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:80])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def as_error(self) -> str:
+        subject = self.statute_id or self.jurisdiction
+        return f"{subject}:{self.stage}:{self.detail}"
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "jurisdiction": self.jurisdiction,
+            "statute": self.statute_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True)
 class JurisdictionCoverageRate:
     """Coverage-partition accounting for one jurisdiction's sample."""
 
@@ -185,6 +216,7 @@ class JurisdictionCoverageRate:
     classified_gap_units: int  # owned via a classifier disposition, not a claim
     partition_total: bool  # covered ∪ classified ∪ unclassified == input, every statute
     errors: tuple[str, ...]
+    failures: tuple[CoverageSurveyFailure, ...] = ()
 
     @property
     def unclassified_rate(self) -> float:
@@ -205,6 +237,7 @@ class JurisdictionCoverageRate:
             "classified_gap_rate": round(self.classified_gap_rate, 6),
             "partition_total": self.partition_total,
             "errors": list(self.errors),
+            "failures": [failure.to_dict() for failure in self.failures],
         }
 
 
@@ -228,9 +261,18 @@ def compute_jurisdiction_rate(
     partition_total = True
     statutes: list[str] = []
     errors: list[str] = []
+    failures: list[CoverageSurveyFailure] = []
     try:
         compiled = sampler(root, limit)
     except Exception as exc:  # noqa: BLE001 — read-only survey, surface not crash
+        failure = CoverageSurveyFailure(
+            jurisdiction=jurisdiction,
+            statute_id="",
+            stage="sampler",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_coverage_totality_sampler_failed",
+        )
+        failures.append(failure)
         return JurisdictionCoverageRate(
             jurisdiction=jurisdiction,
             statutes=(),
@@ -238,7 +280,8 @@ def compute_jurisdiction_rate(
             unclassified_units=0,
             classified_gap_units=0,
             partition_total=True,
-            errors=(f"sampler:{type(exc).__name__}:{exc}",),
+            errors=(failure.as_error(),),
+            failures=tuple(failures),
         )
     for statute_id, ops in compiled:
         try:
@@ -266,7 +309,14 @@ def compute_jurisdiction_rate(
             if len(touched) + len(untouched) != len(source_units):
                 partition_total = False
         except Exception as exc:  # noqa: BLE001
-            errors.append(f"{statute_id}:{type(exc).__name__}:{exc}")
+            failure = CoverageSurveyFailure(
+                jurisdiction=jurisdiction,
+                statute_id=statute_id,
+                stage="statute",
+                detail=f"{type(exc).__name__}: {exc}",
+            )
+            failures.append(failure)
+            errors.append(failure.as_error())
     return JurisdictionCoverageRate(
         jurisdiction=jurisdiction,
         statutes=tuple(statutes),
@@ -275,6 +325,7 @@ def compute_jurisdiction_rate(
         classified_gap_units=classified_gap_units,
         partition_total=partition_total,
         errors=tuple(errors),
+        failures=tuple(failures),
     )
 
 

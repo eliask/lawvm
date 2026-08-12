@@ -69,3 +69,35 @@ def test_fetch_html_sections_does_not_create_missing_archive(tmp_path) -> None:
     assert labels == []
     assert "archive fetch error" in error
     assert not archive_db.exists()
+
+
+def test_verify_chain_retains_source_correction_failure(monkeypatch) -> None:
+    base_ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Base"),),
+    )
+
+    class FakeCorpus:
+        def read_source(self, _sid: str) -> bytes:
+            return b"<root/>"
+
+    def _raise(_xml: bytes, _sid: str):
+        raise RuntimeError("corrigendum parser unavailable")
+
+    monkeypatch.setattr("lawvm.tools.verify_chain.get_corpus", lambda: FakeCorpus())
+    monkeypatch.setattr("lawvm.finland.corrigendum.extract_inline_corrections", _raise)
+    monkeypatch.setattr(
+        "lawvm.tools.verify_chain.StatuteContext.from_xml",
+        lambda _xml, _postprocessor: SimpleNamespace(base_ir=base_ir),
+    )
+    monkeypatch.setattr(
+        "lawvm.tools.verify_chain._resolve_applicable_amendment_records",
+        lambda _sid, _mode: ([], None, None),
+    )
+    monkeypatch.setattr("lawvm.tools.verify_chain._build_pit_map", lambda _sid: {})
+
+    result = verify_chain.verify_chain("1991/1", skip_html=True)
+
+    assert result.source_correction_error == "RuntimeError: corrigendum parser unavailable"
+    payload = verify_chain._result_to_json(result)
+    assert payload["source_correction_error"] == result.source_correction_error

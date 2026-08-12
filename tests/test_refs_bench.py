@@ -90,6 +90,106 @@ def test_kind_distribution_recognizes_cross_statute() -> None:
     assert CiteKind.CROSS_STATUTE.value in kinds
 
 
+def _raise_reference_scan(message: str):
+    def _raise(*_args, **_kwargs):
+        raise RuntimeError(message)
+
+    return _raise
+
+
+def test_decode_body_replaces_invalid_utf8_without_a_fallback_exception() -> None:
+    assert "�" in refs_bench._decode_body(b"<p>\xff</p>")
+
+
+def test_reference_body_read_failure_is_typed_and_source_keyed() -> None:
+    class _Store:
+        def read_oracle(self, _sid):
+            raise RuntimeError("oracle unavailable")
+
+    with pytest.raises(refs_bench._ReferenceBodyReadError) as excinfo:
+        refs_bench._read_body(_Store(), "1988/46")
+
+    failure = excinfo.value.failure
+    assert failure.rule_id == "fi_refs_bench_oracle_read_failed"
+    assert failure.reason == "1988/46: RuntimeError: oracle unavailable"
+
+
+def test_recall_extraction_failure_remains_in_typed_result(monkeypatch) -> None:
+    import farchive
+    import lawvm.finland.references.ref_mention_extractor as extractor
+    import lawvm.finland.transparent_store as transparent_store
+
+    class _Archive:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+    class _Store:
+        def __init__(self, _archive):
+            pass
+
+        def read_oracle(self, _sid):
+            return _SYNTHETIC_XML
+
+        def read_source(self, _sid):
+            return None
+
+        def read_amendment(self, _sid):
+            return None
+
+    monkeypatch.setattr(farchive, "Farchive", _Archive)
+    monkeypatch.setattr(transparent_store, "TransparentCorpusStore", _Store)
+    monkeypatch.setattr(
+        extractor,
+        "extract_all_reference_mentions",
+        _raise_reference_scan("recall extractor"),
+    )
+
+    result = refs_bench._scan_one_recall("1988/47")
+
+    assert result is not None
+    assert result.failure is not None
+    assert result.failure.rule_id == "fi_refs_bench_recall_extraction_failed"
+    assert result.failure.reason == "RuntimeError: recall extractor"
+
+
+def test_precision_extraction_failure_remains_in_typed_result(monkeypatch) -> None:
+    import farchive
+    import lawvm.finland.references.ref_mention_extractor as extractor
+    import lawvm.finland.transparent_store as transparent_store
+
+    class _Archive:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+    class _Store:
+        def __init__(self, _archive):
+            pass
+
+        def read_oracle(self, _sid):
+            return _SYNTHETIC_XML
+
+        def read_source(self, _sid):
+            return None
+
+        def read_amendment(self, _sid):
+            return None
+
+    monkeypatch.setattr(farchive, "Farchive", _Archive)
+    monkeypatch.setattr(transparent_store, "TransparentCorpusStore", _Store)
+    monkeypatch.setattr(
+        extractor,
+        "extract_all_reference_mentions",
+        _raise_reference_scan("precision extractor"),
+    )
+
+    result = refs_bench._scan_one("1988/48")
+
+    assert result is not None
+    assert result.failure is not None
+    assert result.failure.rule_id == "fi_refs_bench_precision_extraction_failed"
+    assert result.failure.reason == "RuntimeError: precision extractor"
+
+
 # A synthetic body carrying BOTH a covered anchor and an uncovered one:
 #   - "(731/1999)" — a plain-text statute id the recognizer emits a mention for
 #     (its STATUTE_ID anchor + the surrounding STATUTE_NAME_HEAD must be COVERED).

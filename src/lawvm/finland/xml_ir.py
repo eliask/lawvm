@@ -672,7 +672,16 @@ def fi_xml_to_ir_node(
                     kind=child.kind,
                     label=assigned,
                     text=child.text,
-                    attrs=child.attrs,
+                    attrs={
+                        **dict(child.attrs),
+                        # The label is a source-order witness, not an
+                        # intrinsic legal coordinate.  Parallel expression
+                        # payloads may contain a later explicit list whose
+                        # labels collide with these guesses; retain the
+                        # witness so the normalization profile can preserve
+                        # the unit without treating the guess as authority.
+                        "lawvm_source_positional_label": assigned,
+                    },
                     children=child.children,
                 )
         if tag == IRNodeKind.SUBSECTION:

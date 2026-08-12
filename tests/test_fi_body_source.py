@@ -8,6 +8,8 @@ an active statute (oracle has real content) must be returned unchanged.
 
 from __future__ import annotations
 
+import pytest
+
 from lawvm.finland.legal_surface.body_source import (
     has_consolidated_text_state,
     is_content_absent_body,
@@ -53,6 +55,24 @@ class _FakeStore:
 
     def read_amendment(self, sid: str) -> bytes | None:
         return self._amendment.get(sid)
+
+
+class _OperationalFailureStore(_FakeStore):
+    """Store that exercises the narrow, archive-absence failure boundary."""
+
+    def __init__(self, failure: Exception) -> None:
+        super().__init__({}, {})
+        self._failure = failure
+
+    def read_oracle(self, sid: str) -> bytes | None:
+        raise self._failure
+
+
+class _UnexpectedFailureStore(_FakeStore):
+    """Store whose programmer failure must not become a false absence."""
+
+    def read_oracle(self, sid: str) -> bytes | None:
+        raise RuntimeError("broken store contract")
 
 
 def test_is_content_absent_body_detects_stub() -> None:
@@ -142,3 +162,17 @@ def test_consolidated_text_state_false_for_amendment_act_no_oracle() -> None:
     sid = "1953/427"
     store = _FakeStore(oracle={}, source={sid: _real_body("AMEND-PAYLOAD")})
     assert has_consolidated_text_state(store, sid) is False
+
+
+def test_operational_oracle_read_failure_is_out_of_scope() -> None:
+    sid = "731/1999"
+    store = _OperationalFailureStore(KeyError(sid))
+    assert has_consolidated_text_state(store, sid) is False
+    assert read_reference_body(store, sid) is None
+
+
+def test_unexpected_oracle_read_failure_is_not_silently_absent() -> None:
+    sid = "731/1999"
+    store = _UnexpectedFailureStore({}, {})
+    with pytest.raises(RuntimeError, match="broken store contract"):
+        has_consolidated_text_state(store, sid)

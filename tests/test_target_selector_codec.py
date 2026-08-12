@@ -32,6 +32,7 @@ from lawvm.finland.target_selector_codec import (
     AmendmentOpV1Record,
     TargetSelectorCodecV1,
 )
+from lawvm.finland.ops import AmendmentOp, OpType
 
 
 def _rec(
@@ -98,6 +99,35 @@ def test_round_trip_byte_identical(rec: AmendmentOpV1Record) -> None:
     """TARGET-03: legacy → selector → legacy is byte-identical."""
     selector = TargetSelectorCodecV1.from_legacy(rec)
     assert TargetSelectorCodecV1.to_legacy(selector) == rec
+
+
+@pytest.mark.parametrize(
+    "rec", REPRESENTATIVE_RECORDS, ids=lambda r: f"adapter:{r.target_unit_kind}:{r.target_section}"
+)
+def test_amendment_op_stores_selector_and_projects_exact_legacy_record(
+    rec: AmendmentOpV1Record,
+) -> None:
+    """C1 parity: the compatibility shell has one typed target owner.
+
+    This exercises the live ``AmendmentOp`` constructor in addition to the
+    codec-only round trip. It does not authorize replay or prove full-corpus
+    consumer migration; it pins the selected structural adapter population.
+    """
+    op = AmendmentOp(
+        op_id="c1-adapter-parity",
+        op_type=OpType.REPLACE,
+        target_unit_kind=rec.target_unit_kind,
+        target_section=rec.target_section,
+        target_chapter=rec.target_chapter,
+        target_part=rec.target_part,
+        target_paragraph=rec.target_paragraph,
+        target_item=rec.target_item,
+        target_subitem=rec.target_subitem,
+        target_special=rec.target_special,
+    )
+
+    assert op.target_selector == TargetSelectorCodecV1.from_legacy(rec)
+    assert op.target_cols == rec
 
 
 @pytest.mark.parametrize(

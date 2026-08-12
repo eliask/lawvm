@@ -3203,8 +3203,9 @@ def _independent_dual_apply_census(
         )
 
         lowering = lower_xml_reference_independently(xml_bytes)
+    # lawvm-failloud: unavailable-count return preserves a failed independent lowering.
     except Exception:  # a malformed reference never fabricates OR sinks a promotion
-        return (0, 0, 0)
+        return (0, len(matched_source_ops), 0)
     exact = unavailable = disagreement = 0
     for op in matched_source_ops:
         try:
@@ -3226,6 +3227,7 @@ def _independent_dual_apply_census(
                 source_lowering_id=PARSER_ID,
                 lowering_result=lowering,
             )
+        # lawvm-failloud: unavailable-count return preserves a failed independent apply.
         except Exception:
             unavailable += 1
             continue
@@ -3271,7 +3273,12 @@ def _independent_op_disposition_by_key(
         )
 
         lowering = lower_xml_reference_independently(xml_bytes)
+    # lawvm-failloud: unresolved disposition rows preserve a failed independent lowering.
     except Exception:  # a malformed reference never fabricates OR sinks a promotion
+        for op in matched_source_ops:
+            out[_canon_ordinal_homograph_key(op.target_ref)] = (
+                f"unresolved:{UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE.value}"
+            )
         return out
     for op in matched_source_ops:
         key = _canon_ordinal_homograph_key(op.target_ref)
@@ -3292,6 +3299,7 @@ def _independent_op_disposition_by_key(
                 source_lowering_id=PARSER_ID,
                 lowering_result=lowering,
             )
+        # lawvm-failloud: unresolved disposition row preserves a failed independent apply.
         except Exception:
             out[key] = f"unresolved:{UnresolvedReason.INDEPENDENT_PATH_UNAVAILABLE.value}"
             continue
@@ -3901,6 +3909,7 @@ def compare_he_from_farchive(
             witness_prompt=witness_prompt,
             witness_model=witness_model,
         )
+    # lawvm-failloud: HECompareResult.error status preserves the PDF read failure.
     except Exception as exc:  # a bad/unreadable PDF is a typed status, never a crash
         return HECompareResult(
             hid,

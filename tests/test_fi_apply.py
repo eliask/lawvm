@@ -28,9 +28,10 @@ Run:
 from __future__ import annotations
 
 import datetime as dt
+import inspect
 from dataclasses import replace as dc_replace
 from types import SimpleNamespace
-from typing import Any, List, Optional, cast
+from typing import Any, Callable, List, Optional, cast
 
 import pytest
 from lxml import etree
@@ -48,6 +49,7 @@ from lawvm.corpus_store import get_corpus_store
 from lawvm.finland.apply import apply_op
 from lawvm.finland.apply_resolved_op import (
     _qualify_exact_vts_repeal_target_from_event,
+    _source_witness_projected_observed_paths,
 )
 from lawvm.finland.apply_events import (
     ApplyMutationAccountingResult,
@@ -555,6 +557,66 @@ def test_apply_op_requires_typed_intent_for_replace_family() -> None:
             rop.muutos_ir,
             rop=rop,
         )
+
+
+def test_public_apply_surfaces_reject_caller_resolver_attempt_hijack() -> None:
+    """A forged section-4 attempt cannot redirect a public section-3 apply."""
+
+    from lawvm.finland.apply_intent_facade import dispatch_apply_intent
+    from lawvm.finland.apply_resolved_op import ApplyResolvedOpRequest
+    from lawvm.finland.ops import SectionPathResolution
+
+    state = _make_state(
+        _body(
+            _sec("3", _content("old section 3")),
+            _sec("4", _content("old section 4")),
+        )
+    )
+    op = _op(target_section="3")
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_sec("3", _content("new section 3")),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="3",
+        target_chapter=None,
+    )
+    forged_resolution = SectionPathResolution(
+        path=(("section", "4"),),
+        rung_id="scoped_find",
+    )
+    forged_attempt = FiSectionResolverAttempt(
+        resolution=forged_resolution,
+        binding=section_resolver_binding(rop, forged_resolution, "[forged public attempt]"),
+    )
+
+    assert "_section_attempt_prepared" not in inspect.signature(apply_op).parameters
+    assert "section_attempt_prepared" not in inspect.signature(dispatch_apply_intent).parameters
+    assert "_section_attempt_prepared" not in inspect.signature(ApplyResolvedOpRequest).parameters
+    before = state.ir
+    apply_op_dynamic_call = cast(Callable[..., object], apply_op)
+    dispatch_dynamic_call = cast(Callable[..., object], dispatch_apply_intent)
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        apply_op_dynamic_call(
+            state,
+            op,
+            _ctx(state.ir),
+            rop.muutos_ir,
+            rop=rop,
+            _section_attempt_prepared=forged_attempt,
+        )
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        dispatch_dynamic_call(
+            state,
+            op,
+            _ctx(state.ir),
+            rop.muutos_ir,
+            rop=rop,
+            _section_attempt_prepared=forged_attempt,
+        )
+    assert state.ir is before
+    assert state.find_section("3") is not None
+    assert state.find_section("4") is not None
 
 
 def test_apply_op_requires_typed_intent_for_renumber_without_destination() -> None:
@@ -7374,6 +7436,74 @@ def test_apply_whole_section_op_clean_replace_stays_quiet() -> None:
     )
 
 
+def test_complete_section_replace_does_not_merge_old_intro_only_subsection() -> None:
+    """A complete payload owns its whole list shape, including an intro-only first unit."""
+
+    master = _sec(
+        "5",
+        _sub(
+            "1",
+            _intro("Old list intro:"),
+            _para("1", "old item one"),
+            _para("2", "old item two"),
+        ),
+        _sub("2", _content("old second unit")),
+    )
+    amend = _sec(
+        "5",
+        _sub("1", _intro("New list intro:")),
+        _sub("2", _content("new second unit")),
+    )
+    state = _make_state(_body(master))
+    op = ResolvedOp.from_amendment_op(
+        _op(op_type=OpType.REPLACE, target_section="5"),
+        muutos_ir=amend,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="5",
+        target_chapter=None,
+        op_source=OperationSource(
+            statute_id="2099/3",
+            enacted="2099-01-01",
+            effective="2099-01-01",
+            expires="",
+        ),
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("synthetic_complete_expression_payload",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+    )
+    pathologies: list[SourcePathology] = []
+
+    result = _apply_whole_section_op(
+        state,
+        op,
+        (("section", "5"),),
+        amend,
+        None,
+        _LEGAL_PIT,
+        "5 §",
+        base_ir=_body(master),
+        source_pathologies_out=pathologies,
+    )
+
+    applied = _modified(state, result)
+    section = applied.find_section("5")
+    assert section is not None
+    assert "old item one" not in irnode_to_text(section)
+    assert "old item two" not in irnode_to_text(section)
+    assert "New list intro:" in irnode_to_text(section)
+    assert "new second unit" in irnode_to_text(section)
+    assert [child.label for child in section.children if child.kind is IRNodeKind.SUBSECTION] == [
+        "1",
+        "2",
+    ]
+    first = next(child for child in section.children if child.kind is IRNodeKind.SUBSECTION)
+    assert not any(child.kind is IRNodeKind.PARAGRAPH for child in first.children)
+    assert pathologies == []
+
+
 def test_apply_whole_section_op_crossheading_carrier_does_not_carry_old_heading() -> None:
     """A source crossHeading before a section replacement blocks stale heading carry."""
     master = _sec(
@@ -9660,6 +9790,52 @@ def test_fi_boundary_cross_check_reconciles_item_alias_with_ir_paragraph() -> No
             ("paragraph", "5"),
             ("content", ""),
         ),
+    )
+
+
+def test_source_witness_projection_excludes_native_parser_metadata_from_receipt_diff() -> None:
+    """Parser-order labels are evidence, not an observed legal write."""
+    before = _body(_sec("6", _sub("1", _content("unchanged"))))
+    before_section = before.children[0]
+    before_subsection = before_section.children[0]
+    witness_only = dc_replace(
+        before,
+        children=(
+            dc_replace(
+                before_section,
+                children=(
+                    dc_replace(
+                        before_subsection,
+                        attrs={"lawvm_source_positional_label": "1"},
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    assert _source_witness_projected_observed_paths(before, witness_only) == ()
+
+    legal_change = dc_replace(
+        witness_only,
+        children=(
+            dc_replace(
+                before_section,
+                children=(
+                    dc_replace(
+                        before_subsection,
+                        attrs={"lawvm_source_positional_label": "1"},
+                        children=(_content("changed"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    observed = _source_witness_projected_observed_paths(before, legal_change)
+    assert observed
+    assert observed[-1] == (
+        ("section", "6"),
+        ("subsection", "1"),
+        ("content", ""),
     )
 
 

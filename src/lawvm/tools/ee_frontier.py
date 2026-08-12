@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -47,6 +48,30 @@ class EEFrontierRow:
     unknown_current_residual_count: int
     open_current_divergence_count: int
     frontier_bucket: str
+
+
+@dataclass(frozen=True, slots=True)
+class EEFrontierFailure:
+    """Bounded witness for source-basis enrichment failures."""
+
+    row_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_ee_frontier_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "row_id", self.row_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "row_id": self.row_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
 
 
 def _resolve_run_path(label_or_path: str | None) -> Path:
@@ -144,7 +169,11 @@ def _to_float(raw: str | None, default: float = 0.0) -> float:
         return default
 
 
-def _resolve_source_basis(row: EEFrontierRow, archive) -> str:
+def _resolve_source_basis(
+    row: EEFrontierRow,
+    archive,
+    failures: list[EEFrontierFailure] | None = None,
+) -> str:
     """Derive the EE source basis for reporting from the current archive."""
     if row.source_basis:
         return row.source_basis
@@ -161,7 +190,16 @@ def _resolve_source_basis(row: EEFrontierRow, archive) -> str:
             oracle_id=row.oracle_id,
         )
         return planning.plan.source_basis.value
-    except Exception:
+    except Exception as exc:
+        if failures is not None:
+            failures.append(
+                EEFrontierFailure(
+                    row_id=row.grupi_id,
+                    stage="resolve_source_basis",
+                    detail=f"{type(exc).__name__}: {exc}",
+                    rule_id="lawvm_ee_frontier_source_basis_failed",
+                )
+            )
         return ""
 
 
@@ -252,10 +290,19 @@ def build_frontier_payload(
     rows = _load_rows(path)
     needs_source_basis = any(not row.source_basis for row in rows)
     archive = None
+    failures: list[EEFrontierFailure] = []
     if needs_source_basis:
         try:
             archive = open_rt_archive(readonly=True)
-        except Exception:
+        except Exception as exc:
+            failures.append(
+                EEFrontierFailure(
+                    row_id=str(path),
+                    stage="open_archive",
+                    detail=f"{type(exc).__name__}: {exc}",
+                    rule_id="lawvm_ee_frontier_archive_open_failed",
+                )
+            )
             archive = None
     comparison_policy = build_ee_comparison_policy_summary()
     try:
@@ -263,7 +310,7 @@ def build_frontier_payload(
         for row in rows:
             source_basis = row.source_basis
             if not source_basis and archive is not None:
-                source_basis = _resolve_source_basis(row, archive)
+                source_basis = _resolve_source_basis(row, archive, failures)
             reporting_summary = build_ee_benchmark_reporting_summary(
                 source_basis,
                 row.comparison_class,
@@ -342,6 +389,7 @@ def build_frontier_payload(
         return {
             "run_path": str(path),
             "total_rows": len(rows),
+            "failures": [failure.to_dict() for failure in failures],
             "consolidation_error_candidates": {
                 "strong_candidate_total": strong_candidate_total,
                 "strong_candidate_pair_count": len(strong_candidate_rows),
@@ -427,6 +475,11 @@ def main(args: "argparse.Namespace") -> None:
         top=int(getattr(args, "top", 20) or 20),
         include_adjudicated=bool(getattr(args, "include_adjudicated", False)),
     )
+    failures = payload.get("failures", []) or []
+    if failures:
+        print(f"Frontier failures retained: {len(failures)}", file=sys.stderr)
+        for failure in failures:
+            print(json.dumps(failure, ensure_ascii=False), file=sys.stderr)
     if getattr(args, "json", False):
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return

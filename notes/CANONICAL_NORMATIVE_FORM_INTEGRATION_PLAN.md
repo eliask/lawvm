@@ -1,4 +1,10 @@
 > **Status (2026-08-11):** Proposed, non-normative implementation plan.
+> **Execution overlay:**
+> `SIX_ALGEBRA_ADJUDICATED_EXECUTION_PLAN.md` §§2, 4, 10, 17 governs ID-R1,
+> CNF-R1, and cross-frontend graduation. Existing intrinsic identity carriers
+> and the CNF selected-state adapter are reused; the missing product is the
+> replay/timeline-owned production binding. A bounded structure/text profile
+> may proceed with explicit `entity_continuity = not_computed`.
 > **Implementation status:** the constructive CNF foundation, congruence
 > checker, independent expected-universe checker, and a narrow immutable-IR
 > selected-state adapter are present as read-only, non-authorizing projections.
@@ -61,6 +67,17 @@
 > selected-state owner commitment, the report now retains and re-hashes that
 > exact root (rather than only a presence bit); this is evidence binding only
 > and does not qualify CNF or enter the public schema.
+> **Explicit selected-state owner crosswalk (2026-08-11):** The selected-state
+> qualification seam now accepts an optional, re-derivable crosswalk whose rows
+> join an ephemeral materialized-node handle to the existing observation-only
+> `ProvisionEntityId`/`ProvisionIncarnationId` carriers and an owner-supplied
+> occupancy. Optional `AddressAssignmentId`, identity-schema crosswalk, and
+> operation-identity crosswalks remain locator/lineage/effect evidence; they
+> cannot manufacture a missing row. Crosswalk-only lineage or operation evidence
+> therefore remains blocked, and direct bindings that disagree with crosswalk
+> rows emit a typed mismatch rather than relying on order. No FI/UK replay
+> product currently supplies these rows, so this closes the exact hand-off
+> contract without claiming a frontend qualification or changing replay state.
 > **CNF semantic-carrier shape guard (2026-08-11):** The CNF2 foundation now
 > rejects lookalike facet, attribute, extension, projected-unit, disposition,
 > witness, and residual rows at construction rather than allowing an
@@ -93,8 +110,8 @@ replay semantics. The production-path witness is
 `tests/test_cnf_foundation.py::test_checker_rejects_lookalike_root_carriers_before_rederivation`.
 
 **CNF4 bounded operation-owner bridge (2026-08-11):** The first closed CNF4
-family is now qualified through the existing core apply seam for
-identity-preserving whole-node `REPLACE`. `bind_cnf_operation_account` consumes
+families are now qualified through the existing core apply seam for
+identity-preserving whole-node `REPLACE` and `INSERT`. `bind_cnf_operation_account` consumes
 the exact `AppliedOp.transition_account` owner plus complete before/after CNF
 projections; it domain-separates and re-derives declared/observed footprint
 roots, binds the neutral account root, and emits no transition account when the
@@ -103,10 +120,15 @@ re-derives those roots from the supplied `NeutralTransitionAccount` instead of
 comparing unlike hashes, while retaining the legacy observation-only input
 shape for compatibility. `tests/test_cnf_congruence.py` covers the production
 `apply_op` path, a strict unsupported-attribute projection, and an unsafe
-`REPEAL` negative. This qualifies only the named whole-node replacement seam;
-text patches, relocation/renumbering, repeal, frontend corpus qualification,
-and any public/schema/authority promotion remain open. No identity, source
-universe, replay permit, or legal equivalence claim is manufactured.
+`REPEAL` negative. `INSERT` uses the apply-owned named parent-child-list
+receipt relation: the raw child-target receipt remains evidence while the
+independent parent diff is bound into the neutral account before CNF roots are
+joined. `REPEAL` remains blocked because this selected-state seam has no
+owner-supplied tombstone/occupancy relation for the removed intrinsic
+identity. Text patches, relocation/renumbering, repeal, frontend corpus
+qualification, and any public/schema/authority promotion remain open. No
+identity, source universe, replay permit, or legal equivalence claim is
+manufactured.
 
 **CNF4 exact-subject guard (2026-08-11):** The operation-account bridge now
 recomputes the intrinsic operation projection and compares both effect and
@@ -123,8 +145,8 @@ may be present; before/after state heads and CNF roots must be equal; and the
 qualified neutral operation account remains mandatory at the checker boundary.
 Tampered no-op witnesses, receipt claims, state heads, changed projections,
 and account-free checker requests retain typed residuals. The seam remains
-non-authorizing and does not broaden CNF4 to insert, repeal, text-patch, or
-relocation families. Production-path coverage is in
+non-authorizing and does not broaden CNF4 to repeal, text-patch, or relocation
+families. Production-path coverage is in
 `tests/test_cnf_congruence.py`.
 
 **CNF attribute-root determinism guard (2026-08-11):** Mapping convenience
@@ -199,6 +221,16 @@ any checker status.  A stale result is `INVALID` evidence, including when the
 tampered status would otherwise be mapped to a conservative blocker.  The
 production witness is
 `tests/test_cnf_checker.py::test_public_adapter_rejects_stale_independent_check_result_root`.
+
+**Foundation-check report commitment guard (2026-08-11):** The local
+`check_cnf_projection` report now commits its exact status, issue population,
+and recomputed account root in a checker-owned `result_root`.  Its `valid`
+predicate requires an empty issue population and a matching commitment, so a
+post-construction status mutation cannot turn an invalid report into positive
+evidence.  The production-path witness is
+`tests/test_cnf_foundation.py::test_checker_report_commitment_rejects_post_construction_status_tamper`.
+This closes a local report-accounting gap only; it does not add selected-state,
+identity, source, replay, authority, or public-schema ownership.
 
 # Canonical Normative Form — Integration and Delegation Plan
 

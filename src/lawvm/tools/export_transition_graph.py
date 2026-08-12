@@ -1048,6 +1048,27 @@ def _target_address_from_detail(detail: Dict[str, Any]) -> str:
     explicit = str(detail.get("target_address") or detail.get("address") or "")
     if explicit:
         return explicit
+    # Findings at semantic seams often carry the typed path tuple rather than
+    # a pre-rendered address string.  Preserve that exact witness for the
+    # evidence projection; do not broaden it with a guessed chapter or convert
+    # a source-local section into a global LegalAddress.
+    target_path = detail.get("target_path")
+    if isinstance(target_path, (tuple, list)):
+        segments: list[str] = []
+        for segment in target_path:
+            if not isinstance(segment, (tuple, list)) or len(segment) != 2:
+                segments = []
+                break
+            kind, label = segment
+            if not isinstance(kind, str) or not isinstance(label, str):
+                segments = []
+                break
+            if not kind.strip() or not label.strip():
+                segments = []
+                break
+            segments.append(f"{kind.strip()}:{label.strip()}")
+        if segments:
+            return "/".join(segments)
     return _address_from_scope(
         target_unit_kind=detail.get("target_unit_kind", ""),
         target_label=detail.get("target_label", ""),

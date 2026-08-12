@@ -60,6 +60,15 @@ class _HTMLSectionCount(Protocol):
     def __call__(self, year: str, num: str) -> int | None: ...
 
 
+class FreshnessFetchError(RuntimeError):
+    """Typed network/source failure retained by a freshness carrier."""
+
+    def __init__(self, rule_id: str, detail: str) -> None:
+        self.rule_id = rule_id
+        self.detail = detail[:400]
+        super().__init__(f"{rule_id}: {self.detail}")
+
+
 def _load_fetch_latest_pit_xml() -> _FetchLatestPitXML | None:
     if importlib.util.find_spec("lawvm.finland.finlex_api") is None:
         return None
@@ -130,6 +139,7 @@ def _replay_section_count(sid: str) -> tuple[int, str]:
             return n
 
         return _count(master.ir), ""
+    # lawvm-failloud: replay count returns the typed (count, error) carrier.
     except Exception as exc:
         return -1, str(exc)[:80]
 
@@ -164,6 +174,7 @@ def _zip_section_count(sid: str) -> tuple[int, str]:
         if n < 0:
             return -1, "xml_parse_error"
         return n, ""
+    # lawvm-failloud: ZIP count returns the typed (count, error) carrier.
     except Exception as exc:
         return -1, str(exc)
 
@@ -191,8 +202,11 @@ def _discover_pit_versions_fallback(year: str, num: str) -> list[str]:
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             body = resp.read().decode("utf-8", errors="replace")
-    except Exception:
-        return []
+    except Exception as exc:
+        raise FreshnessFetchError(
+            "fi_freshness_pit_version_discovery_failed",
+            f"{type(exc).__name__}: {exc}",
+        ) from exc
 
     # Response is HTML directory listing or JSON.
     # Look for fin@YYYYNNNN patterns.
@@ -211,8 +225,11 @@ def _fetch_pit_xml_fallback(year: str, num: str, pit_version: str) -> Optional[b
     try:
         with urllib.request.urlopen(req, timeout=20) as resp:
             return resp.read()
-    except Exception:
-        return None
+    except Exception as exc:
+        raise FreshnessFetchError(
+            "fi_freshness_pit_xml_fetch_failed",
+            f"{type(exc).__name__}: {exc}",
+        ) from exc
 
 
 def _api_section_count(sid: str) -> tuple[int, str, str]:
@@ -230,14 +247,21 @@ def _api_section_count(sid: str) -> tuple[int, str, str]:
                 return -1, "", "no_pit_versions"
             n = _count_sections_xml(data)
             return n, pit_version, ""
+        # lawvm-failloud: API count returns the typed (count, version, error) carrier.
         except Exception as exc:
             return -1, "", str(exc)
     else:
-        versions = _discover_pit_versions_fallback(year, num)
+        try:
+            versions = _discover_pit_versions_fallback(year, num)
+        except FreshnessFetchError as exc:
+            return -1, "", f"{exc.rule_id}: {exc.detail}"
         if not versions:
             return -1, "", "no_pit_versions"
         best = max(versions, key=lambda v: int(v))
-        data = _fetch_pit_xml_fallback(year, num, best)
+        try:
+            data = _fetch_pit_xml_fallback(year, num, best)
+        except FreshnessFetchError as exc:
+            return -1, best, f"{exc.rule_id}: {exc.detail}"
         if data is None:
             return -1, best, "fetch_failed"
         n = _count_sections_xml(data)
@@ -267,8 +291,11 @@ def _fetch_html_raw(url: str, timeout: int = 20) -> Optional[bytes]:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read()
-    except Exception:
-        return None
+    except Exception as exc:
+        raise FreshnessFetchError(
+            "fi_freshness_html_fetch_failed",
+            f"{type(exc).__name__}: {exc}",
+        ) from exc
 
 
 def _html_section_count_fallback(sid: str) -> tuple[int, str]:
@@ -278,7 +305,10 @@ def _html_section_count_fallback(sid: str) -> tuple[int, str]:
     Falls back gracefully if scripts/ module unavailable.
     """
     url = _finlex_html_url(sid)
-    raw = _fetch_html_raw(url)
+    try:
+        raw = _fetch_html_raw(url)
+    except FreshnessFetchError as exc:
+        return -1, f"{exc.rule_id}: {exc.detail}"
     if raw is None:
         return -1, "fetch_failed"
 
@@ -290,6 +320,7 @@ def _html_section_count_fallback(sid: str) -> tuple[int, str]:
             if n is not None:
                 return n, ""
             return -1, "html_parse_failed"
+        # lawvm-failloud: HTML module count returns the typed (count, error) carrier.
         except Exception as exc:
             return -1, str(exc)
 
@@ -305,6 +336,7 @@ def _html_section_count_fallback(sid: str) -> tuple[int, str]:
         spec.loader.exec_module(mod)
         sections = mod.extract_sections_from_html(raw)
         return len(sections), ""
+    # lawvm-failloud: HTML extractor returns the typed (count, error) carrier.
     except Exception as exc:
         return -1, f"extractor_error:{exc}"
 

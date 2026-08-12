@@ -2387,6 +2387,40 @@ def test_classify_statute_surfaces_html_noncommensurable_reason(monkeypatch) -> 
     }
 
 
+def test_classify_statute_preserves_html_audit_failure(monkeypatch) -> None:
+    class FakeMaster:
+        title = "Test statute"
+        materialized_state = SimpleNamespace(ir=IRNode(kind=IRNodeKind.BODY, children=()))
+        source_adjudication = SimpleNamespace(source_pathologies=[])
+        findings = ()
+
+        def serialize_text(self) -> str:
+            return ""
+
+        def source_pathology_rows(self):
+            return ()
+
+    monkeypatch.setattr(
+        "lawvm.tools.oracle_check.replay_xml",
+        lambda *_args, **_kwargs: FakeMaster(),
+    )
+    monkeypatch.setattr(
+        "lawvm.tools.oracle_check.get_ground_truth_tree",
+        lambda _sid: etree.fromstring("<act><body /></act>"),
+    )
+    monkeypatch.setattr(
+        "lawvm.tools.audit._audit_html_one",
+        lambda _sid: (_ for _ in ()).throw(RuntimeError("html broken")),
+    )
+
+    result = _classify_statute("1994/1205", "legal_pit")
+
+    assert result is not None
+    assert result.html_topology["html_error"].startswith(
+        "fi_oracle_check_html_audit_failure:RuntimeError: html broken"
+    )
+
+
 def test_oracle_section_duplicates_adjacent_section_detects_neighbor_copy() -> None:
     assert oracle_section_duplicates_adjacent_section(
         "section:13",
@@ -3796,6 +3830,88 @@ def test_is_presentation_structural_diff_lettered_subitems_flattened_to_items() 
         },
     ]
     assert is_presentation_structural_diff(sd, changed_events) is False
+
+
+def test_is_presentation_structural_diff_numeric_subitems_flattened_to_items() -> None:
+    # 2006/1395 § 2 style: repeated positional numeric labels are not unique
+    # identities, so the proof uses typed paths and exact text multisets.
+    sd = {"label": "2"}
+    events = [
+        {
+            "kind": "unit_missing_right",
+            "unit_kind": "subitem",
+            "semantic_path": ["section:2", "subsection:1", "item:1", "subitem:1"],
+            "left_text": "alpha,",
+            "right_text": None,
+        },
+        {
+            "kind": "unit_missing_right",
+            "unit_kind": "subitem",
+            "semantic_path": ["section:2", "subsection:1", "item:1", "subitem:2"],
+            "left_text": "beta,",
+            "right_text": None,
+        },
+        {
+            "kind": "unit_missing_right",
+            "unit_kind": "subitem",
+            "semantic_path": ["section:2", "subsection:1", "item:2", "subitem:1"],
+            "left_text": "gamma.",
+            "right_text": None,
+        },
+        {
+            "kind": "unit_missing_left",
+            "unit_kind": "item",
+            "semantic_path": ["section:2", "subsection:1", "item:1"],
+            "left_text": None,
+            "right_text": "alpha ,",
+        },
+        {
+            "kind": "unit_missing_left",
+            "unit_kind": "item",
+            "semantic_path": ["section:2", "subsection:1", "item:2"],
+            "left_text": None,
+            "right_text": "beta ,",
+        },
+        {
+            "kind": "unit_missing_left",
+            "unit_kind": "item",
+            "semantic_path": ["section:2", "subsection:1", "item:3"],
+            "left_text": None,
+            "right_text": "gamma .",
+        },
+    ]
+
+    assert is_presentation_structural_diff(sd, events) is True
+
+    reverse_events = [
+        {
+            **event,
+            "kind": (
+                "unit_missing_left"
+                if event["kind"] == "unit_missing_right"
+                else "unit_missing_right"
+            ),
+            "left_text": event["right_text"],
+            "right_text": event["left_text"],
+        }
+        for event in events
+    ]
+    assert is_presentation_structural_diff(sd, reverse_events) is True
+
+    changed_events = [
+        *events[:-1],
+        {**events[-1], "right_text": "delta ."},
+    ]
+    assert is_presentation_structural_diff(sd, changed_events) is False
+
+    reparented_events = [
+        *events[:-1],
+        {
+            **events[-1],
+            "semantic_path": ["section:2", "subsection:2", "item:3"],
+        },
+    ]
+    assert is_presentation_structural_diff(sd, reparented_events) is False
 
 
 def test_is_presentation_structural_diff_negative_real_content_change() -> None:

@@ -52,6 +52,7 @@ from lawvm.us_federal.amendatory import (
     _UniqueByteRunBody,
     _unique_byte_run_body_records,
     _unit_own_target,
+    _parse_uslm_xml,
     parse_usc_target_phrase,
     lower_plaw_amendatory,
 )
@@ -1387,7 +1388,7 @@ def build_clause_ast_source_tree(
 
     if not statute_id.strip() or not source_artifact_id.strip():
         raise ValueError("source-tree ClauseAST requires non-blank statute and artifact ids")
-    root = parsed_root if parsed_root is not None else ET.fromstring(plaw_bytes)
+    root = parsed_root if parsed_root is not None else _parse_uslm_xml(plaw_bytes)
     main = next((node for node in root.iter() if _localname(node.tag) == "main"), None)
     root_id = f"source-ast:{statute_id}"
     if main is None:
@@ -2452,7 +2453,7 @@ def build_clause_ast_shadow(
 
     if not source_artifact_id:
         source_artifact_id = statute_id
-    parsed_root = ET.fromstring(plaw_bytes)
+    parsed_root = _parse_uslm_xml(plaw_bytes)
     source_tree = build_clause_ast_source_tree(
         plaw_bytes,
         statute_id=statute_id,

@@ -183,7 +183,9 @@ The two previously *unguarded* dual registrations now have completeness gates:
   (`REPLAY_PROJECTION_CONE_ROOTS` — the per-jurisdiction replay engines + neutral
   projection/gate cores, NOT the monolithic `lawvm` CLI), and returns any
   offending edge where a cone module imports an LLM client
-  (`lawvm.finland.llm_backends.*`, prefix-fenced against future siblings).
+  (`lawvm.ingest.llm_backends.*` plus the FI manual-claims
+  `lawvm.finland.llm_backends.qwen_local`, prefix-fenced against future
+  siblings).
 - Rule: LLM output may only create typed candidate proposals below an assurance
   ceiling; adjudication results enter replay ONLY as content-addressed, versioned
   records carrying the model id in provenance — never via a live call from a
@@ -201,7 +203,8 @@ The two previously *unguarded* dual registrations now have completeness gates:
   classifier-wrap / regex / module-role / naming-hygiene ratchets, `ci.sh
   --affected` selects shards by touched path and MISSES a breach introduced
   outside the firewall's own files. Run it explicitly after any merge that
-  adds/moves a module in the replay cone or under `finland.llm_backends`.
+  adds/moves a module in the replay cone or under either
+  `ingest.llm_backends` or `finland.llm_backends`.
 
 ## How to add a new gate
 

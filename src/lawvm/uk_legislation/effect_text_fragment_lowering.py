@@ -649,7 +649,7 @@ def lower_uk_text_fragment_rewrite(
                     "target": str(target),
                     **source_flattened_child_range,
                     "strict_disposition": "record",
-                    "quirks_disposition": "apply",
+                    "quirks_disposition": QuirksDisposition.APPLY,
                 },
             )
     heading_full_replacement_precheck = (

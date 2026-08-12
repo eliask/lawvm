@@ -42,9 +42,13 @@ from typing import Callable, Dict, List, Optional
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.helpers import _norm_num_token, may_attach_post_list_loppukappale
 from lawvm.finland.labels import roman_to_arabic as _roman_to_arabic
+from lawvm.finland.source_normalization_kinds import (
+    FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
+)
 from lawvm.xml_ingest import (
     _SENTENCING_START_RE,
     _paragraph_ends_with_terminal_punctuation,
@@ -129,6 +133,16 @@ _EMBEDDED_PARAGRAPH_NUM_RE = re.compile(r"^\s*([0-9]+[a-zA-Z]?|[a-zA-Z]+)\s*\)\s
 _EMBEDDED_DOTTED_NUM_RE = re.compile(r"^\s*([0-9]+[a-zA-Z]?)\.\s+(.+)$")
 _EMBEDDED_PLAIN_NUM_RE = re.compile(r"^\s*([0-9]+[a-zA-Z]?)\s+(.+)$")
 _EMBEDDED_SECTION_MARK_RE = re.compile(r"^\s*(\d+[a-zA-Z]?)\s*§\.?\s*$")
+# A source paragraph can carry one numbered point inline even though the next
+# point is a separate sibling (the FI 2011/266 17 § snapshot has ``3) ...; 4)
+# ...`` followed by paragraph 5).  This is a structural prefilter only; the
+# sequence/terminator checks in ``_split_embedded_numbered_paragraph`` own the
+# normalization decision.  Keep it module-scoped and bounded for the regex
+# safety gate.
+_EMBEDDED_PARAGRAPH_MARKER_RE = compile_classifier_regex(
+    r"(?<!\w)(\d+[a-zA-Z]?)\)(?=\s)",
+    classifier_id="fi.profile.normalize.embedded_paragraph_marker.v1",
+)
 _FLAT_DIGIT_ITEM_RE = re.compile(r"^(\d+[a-z]?)\)\s")
 _DIGIT_ITEM_NUM_TOKEN_RE = re.compile(r"^(\d+[a-z]?)\)")
 # Split a digit-item label (``"2"`` or ``"2a"``) into its numeric base and
@@ -393,6 +407,163 @@ def _apply_recover_embedded_numbered_paragraphs(children: List[IRNode]) -> List[
             )
         )
     return rewritten
+
+
+def _split_embedded_numbered_paragraph(
+    children: List[IRNode],
+) -> List[IRNode]:
+    """Split a proved inline numbered-point continuation into sibling paragraphs.
+
+    Some Finlex snapshots serialize a numbered paragraph's next point inside
+    its content while the following point remains a sibling.  We only repair
+    the unambiguous shape where:
+
+    * the paragraph has one plain ``CONTENT`` child and an explicit ``NUM``;
+    * an inline marker follows a legal list terminator (``;`` or ``:``);
+    * the marker advances the current numeric label by one; and
+    * the next numbered sibling advances from the embedded marker by one.
+
+    The neighbouring labels are the typed structural witness.  Without them
+    the marker could be an ordinary citation or prose and the source remains
+    untouched.  Inserted nodes carry no copied ``eId``: the source supplied an
+    identity for the original node only, and inventing one would violate the
+    identity/lineage contract.
+    """
+
+    def numeric_label(node: IRNode) -> int | None:
+        label = _norm_num_token(str(node.label or "").strip())
+        if not label.isdigit():
+            return None
+        return int(label)
+
+    def child_content(node: IRNode) -> IRNode | None:
+        content_children = [child for child in node.children if child.kind == IRNodeKind.CONTENT]
+        if len(content_children) != 1 or content_children[0].children:
+            return None
+        if any(
+            child.kind not in {IRNodeKind.NUM, IRNodeKind.CONTENT}
+            for child in node.children
+        ):
+            return None
+        return content_children[0]
+
+    rewritten: List[IRNode] = []
+    for index, child in enumerate(children):
+        if child.kind != IRNodeKind.PARAGRAPH or not any(
+            grandchild.kind == IRNodeKind.NUM for grandchild in child.children
+        ):
+            rewritten.append(child)
+            continue
+        current_label = numeric_label(child)
+        content_node = child_content(child)
+        if current_label is None or content_node is None:
+            rewritten.append(child)
+            continue
+        text = content_node.text or ""
+        matches = tuple(_EMBEDDED_PARAGRAPH_MARKER_RE.finditer(text))
+        if not matches:
+            rewritten.append(child)
+            continue
+
+        # Only consider a marker after the first character.  A leading marker
+        # is owned by the existing recovery rule above, not this continuation
+        # splitter.
+        candidate_matches = tuple(match for match in matches if match.start() > 0)
+        if not candidate_matches:
+            rewritten.append(child)
+            continue
+        marker_bases: list[int] = []
+        for match in candidate_matches:
+            marker_base = _digit_item_num_base(match.group(1).lower())
+            if marker_base is None:
+                marker_bases = []
+                break
+            marker_bases.append(marker_base)
+        if not marker_bases or marker_bases[0] != current_label + 1 or any(
+            later != earlier + 1
+            for earlier, later in zip(marker_bases, marker_bases[1:], strict=False)
+        ):
+            rewritten.append(child)
+            continue
+        # The marker must be separated from the preceding payload by a list
+        # terminator.  This rejects ordinary references such as ``asetuksen
+        # 4) kohdassa`` even when a later sibling happens to be numbered.
+        if any(text[: match.start()].rstrip()[-1:] not in {";", ":"} for match in candidate_matches):
+            rewritten.append(child)
+            continue
+
+        next_numbered_label: int | None = None
+        for sibling in children[index + 1 :]:
+            if sibling.kind != IRNodeKind.PARAGRAPH:
+                continue
+            next_numbered_label = numeric_label(sibling)
+            break
+        if next_numbered_label != marker_bases[-1] + 1:
+            rewritten.append(child)
+            continue
+
+        # The candidate must consume the whole inline continuation.  Empty
+        # fragments would silently delete source text, so reject the repair.
+        segments: list[tuple[str, str]] = []
+        prefix = text[: candidate_matches[0].start()].strip()
+        if not prefix:
+            rewritten.append(child)
+            continue
+        for marker_index, match in enumerate(candidate_matches):
+            start = match.end()
+            while start < len(text) and text[start].isspace():
+                start += 1
+            end = (
+                candidate_matches[marker_index + 1].start()
+                if marker_index + 1 < len(candidate_matches)
+                else len(text)
+            )
+            segment = text[start:end].strip()
+            if not segment:
+                segments = []
+                break
+            segments.append((match.group(1), segment))
+        if not segments:
+            rewritten.append(child)
+            continue
+
+        prefix_children = tuple(
+            IRNode(
+                kind=grandchild.kind,
+                text=prefix if grandchild is content_node else grandchild.text,
+                label=grandchild.label,
+                attrs=grandchild.attrs,
+                children=grandchild.children,
+            )
+            for grandchild in child.children
+        )
+        prefix_attrs = {
+            **dict(child.attrs),
+            FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR: tuple(
+                label.lower() for label, _segment in segments
+            ),
+        }
+        rewritten.append(
+            IRNode(
+                kind=child.kind,
+                label=child.label,
+                text=child.text,
+                attrs=prefix_attrs,
+                children=prefix_children,
+            )
+        )
+        for label, segment in segments:
+            rewritten.append(
+                IRNode(
+                    kind=IRNodeKind.PARAGRAPH,
+                    label=label.lower(),
+                    children=(
+                        IRNode(kind=IRNodeKind.NUM, text=f"{label})"),
+                        IRNode(kind=IRNodeKind.CONTENT, text=segment),
+                    ),
+                )
+            )
+    return rewritten if rewritten != children else children
 
 
 def _apply_recover_intro_labeled_paragraphs(children: List[IRNode]) -> List[IRNode]:
@@ -1956,6 +2127,14 @@ SUBSECTION_POST_RULES_A: List[NormalizationRule] = [
         name="fi.recover_embedded_numbered_paragraphs",
         apply=_apply_recover_embedded_numbered_paragraphs,
         description="Recover malformed paragraph numbering serialized inside content text.",
+        family="ontology_normalization",
+    ),
+    NormalizationRule(
+        name="fi.split_embedded_numbered_paragraph_continuation",
+        apply=_split_embedded_numbered_paragraph,
+        description=(
+            "Split a sequence-proved numbered paragraph continuation embedded in content text."
+        ),
         family="ontology_normalization",
     ),
 ]

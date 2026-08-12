@@ -32,8 +32,21 @@ if TYPE_CHECKING:
     from lawvm.finland.ops import FailedOp, ResolvedOp
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossierResult,
+    )
+    from lawvm.finland.fi_s2_member_account import FiS2MemberSlotScopeAccount
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
+    )
+    from lawvm.finland.ordinary_operation_account import (
+        FiOrdinaryOperationBatchResult,
+    )
+    from lawvm.finland.ordinary_apply_subject_crosswalk import (
+        FiOrdinaryApplySubjectCrosswalkRejection,
+    )
+    from lawvm.finland.promotion_apply_occurrence import (
+        FiPromotionApplyTerminalResidual,
     )
 
 from lawvm.corpus_store import CorpusStore
@@ -108,11 +121,29 @@ class ReplayXmlSinks:
     source_group_binding_results_out: Optional[
         list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
     ] = None
+    # Evidence-only A3b dossier sink. It is never consumed as replay input or
+    # interpreted as a resolver/apply authorization.
+    ordinary_candidate_dossiers_out: Optional[
+        list["FiOrdinaryCandidateDossierResult"]
+    ] = None
+    # Evidence-only fixed S2 member/slot/scope account sink.
+    fi_s2_member_accounts_out: Optional[list["FiS2MemberSlotScopeAccount"]] = None
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
     ] = None
     promotion_apply_occurrences_out: Optional[
         list["FiPromotionApplyOccurrence"]
+    ] = None
+    # Evidence-only A6 sequential account derived from the real A3/A5 dossier
+    # and apply-owned terminal occurrences. It is never replay input.
+    ordinary_operation_account_results_out: Optional[
+        list["FiOrdinaryOperationBatchResult"]
+    ] = None
+    ordinary_apply_subject_crosswalk_rejections_out: Optional[
+        list["FiOrdinaryApplySubjectCrosswalkRejection"]
+    ] = None
+    promotion_apply_terminal_residuals_out: Optional[
+        list["FiPromotionApplyTerminalResidual"]
     ] = None
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
@@ -160,11 +191,24 @@ class ResolvedReplayXmlCall:
     source_group_binding_results_out: Optional[
         list["StageResult[tuple[FiSourceGroupBinding, ...]]"]
     ]
+    ordinary_candidate_dossiers_out: Optional[
+        list["FiOrdinaryCandidateDossierResult"]
+    ]
+    fi_s2_member_accounts_out: Optional[list["FiS2MemberSlotScopeAccount"]]
     source_witness_projections_out: Optional[
         list["FiSourceWitnessProjection"]
     ]
     promotion_apply_occurrences_out: Optional[
         list["FiPromotionApplyOccurrence"]
+    ]
+    ordinary_operation_account_results_out: Optional[
+        list["FiOrdinaryOperationBatchResult"]
+    ]
+    ordinary_apply_subject_crosswalk_rejections_out: Optional[
+        list["FiOrdinaryApplySubjectCrosswalkRejection"]
+    ]
+    promotion_apply_terminal_residuals_out: Optional[
+        list["FiPromotionApplyTerminalResidual"]
     ]
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
@@ -230,8 +274,13 @@ def _call_replay_xml_unsuppressed(
         or sinks.pilot_timeline_pit_inclusions_out is not None
         or sinks.canonical_op_stages_out is not None
         or sinks.source_group_binding_results_out is not None
+        or sinks.ordinary_candidate_dossiers_out is not None
+        or sinks.fi_s2_member_accounts_out is not None
         or sinks.source_witness_projections_out is not None
         or sinks.promotion_apply_occurrences_out is not None
+        or sinks.ordinary_operation_account_results_out is not None
+        or sinks.ordinary_apply_subject_crosswalk_rejections_out is not None
+        or sinks.promotion_apply_terminal_residuals_out is not None
     ):
         raise TypeError(
             "canonical replay evidence requires the typed replay_xml boundary; "
@@ -329,8 +378,19 @@ def resolve_replay_xml_request(
         source_group_binding_results_out=(
             sinks.source_group_binding_results_out
         ),
+        ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
+        fi_s2_member_accounts_out=sinks.fi_s2_member_accounts_out,
         source_witness_projections_out=sinks.source_witness_projections_out,
         promotion_apply_occurrences_out=sinks.promotion_apply_occurrences_out,
+        ordinary_operation_account_results_out=(
+            sinks.ordinary_operation_account_results_out
+        ),
+        ordinary_apply_subject_crosswalk_rejections_out=(
+            sinks.ordinary_apply_subject_crosswalk_rejections_out
+        ),
+        promotion_apply_terminal_residuals_out=(
+            sinks.promotion_apply_terminal_residuals_out
+        ),
         pilot_timeline_pit_inclusions_out=(
             sinks.pilot_timeline_pit_inclusions_out
         ),

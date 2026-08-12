@@ -133,6 +133,112 @@ def test_inserted_body_wrapper_does_not_override_typed_same_amendment_stem_owner
     assert result.findings()[0].detail["stem_op_id"] == "replace_48"
 
 
+@pytest.mark.parametrize(
+    "strict_profile",
+    [None, default_finland_strict_profile()],
+    ids=("permissive", "strict"),
+)
+def test_exact_pseudo_chapter_scope_overrides_inserted_stem_fallback(
+    strict_profile: StrictProfile | None,
+) -> None:
+    """An inserted, explicitly scoped stem owns its pseudo-chapter children."""
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.CHAPTER, label="7", children=()),),
+        )
+    )
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body>
+            <chapter>
+              <num>7 luku</num>
+              <section><num>7 a luku</num><heading>New subchapter</heading></section>
+              <section><num>53 §</num><content><p>Stem.</p></content></section>
+              <section><num>53 a §</num><content><p>Suffix.</p></content></section>
+            </chapter>
+          </body>
+        </act>
+        """
+    )
+    stem = AmendmentOp(
+        op_id="insert_53",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="53",
+        target_chapter="7",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="7",
+        ),
+        source_statute="1996/473",
+        lo=LegalOperation(
+            op_id="insert_53",
+            sequence=1,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("chapter", "7"), ("section", "53"))),
+        ),
+    )
+    suffix = AmendmentOp(
+        op_id="insert_53a",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="53a",
+        target_chapter="7",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_same_amendment_stem",
+            source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter="7",
+        ),
+        source_statute="1996/473",
+        lo=LegalOperation(
+            op_id="insert_53a",
+            sequence=2,
+            action=StructuralAction.INSERT,
+            target=LegalAddress(path=(("chapter", "7"), ("section", "53a"))),
+        ),
+    )
+
+    result = resolve_compile_group_scope_recovery(
+        CompileGroupScopeRecoveryRequest(
+            master=master,
+            target_unit_kind="section",
+            target_norm="53a",
+            target_chapter="7",
+            target_part=None,
+            group_ops=[suffix],
+            inserted_chapter_labels={"7a"},
+            source_model=AmendmentSourceModel.from_tree(source),
+            strict_profile=strict_profile,
+            amendment_group_ops=(stem, suffix),
+        )
+    )
+
+    assert result.output.effective_target_chapter == "7a"
+    assert result.output.group_ops[0].target_cols.target_chapter == "7a"
+    assert result.output.group_ops[0].lo is not None
+    assert result.output.group_ops[0].lo.target.path == (
+        ("chapter", "7a"),
+        ("section", "53a"),
+    )
+    correction = next(
+        finding
+        for finding in result.findings()
+        if finding.kind == "LOWER.BODY_CHAPTER_INSERT_SCOPE_CORRECTION"
+    )
+    assert correction.detail["stem_scope_overrides"] == (
+        "typed_pseudo_chapter_exact_section"
+    )
+    assert not any(
+        finding.kind == "LOWER.BODY_CHAPTER_INSERT_SCOPE_WITHHELD_STEM_OWNER"
+        for finding in result.findings()
+    )
+
+
 def test_inserted_body_chapter_scopes_following_child_section_insert() -> None:
     master = ReplayState(
         ir=IRNode(

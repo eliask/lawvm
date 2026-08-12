@@ -2122,10 +2122,12 @@ def _build_live_review_bundle_one(
         if cache_path is not None:
             _write_cached_bundle(cache_path, bundle)
         return bundle
+    # lawvm-failloud: named bundle error field preserves the production failure.
     except Exception as exc:
         bundle = {
             "statute_id": str(statute_id),
             "mode": mode,
+            "error_rule": "evidence_bundle_build_failed",
             "error": str(exc),
         }
         if cache_path is not None:
@@ -3591,6 +3593,7 @@ def build_evidence_bundle(
                 _trigger_coverage_search_failures = [f.to_dict() for f in _cert_result.search_failures]
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
+        # lawvm-failloud: typed evidence-context degradation owns trigger coverage failure.
         except Exception as exc:
             _evidence_context_diagnostics.append(_evidence_context_degradation("trigger_coverages", exc))
 
@@ -3684,6 +3687,7 @@ def build_evidence_bundle(
                 )
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
+        # lawvm-failloud: typed evidence-context degradation owns strict-verdict failure.
         except Exception as exc:
             _evidence_context_diagnostics.append(_evidence_context_degradation("section_strict_verdicts", exc))
     # C3: Compute section-local invariant violations from timelines
@@ -3714,6 +3718,7 @@ def build_evidence_bundle(
                         )
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
+        # lawvm-failloud: typed evidence-context degradation owns timeline-invariant failure.
         except Exception as exc:
             _evidence_context_diagnostics.append(_evidence_context_degradation("section_timeline_invariants", exc))
     # Chain completeness: compute per-section chain completeness certificate
@@ -3760,6 +3765,7 @@ def build_evidence_bundle(
             }
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
+        # lawvm-failloud: typed evidence-context degradation owns chain-completeness failure.
         except Exception as exc:
             _evidence_context_diagnostics.append(_evidence_context_degradation("chain_completeness", exc))
 
@@ -3777,6 +3783,7 @@ def build_evidence_bundle(
         _apply_phase_shadow_paths = collect_apply_phase_shadow_paths(_shadow_findings)
     except (NameError, TypeError, AttributeError):
         raise
+    # lawvm-failloud: typed evidence-context degradation owns shadow-path failure.
     except Exception as exc:
         _evidence_context_diagnostics.append(
             _evidence_context_degradation("apply_phase_shadow_paths", exc)
@@ -3819,6 +3826,7 @@ def build_evidence_bundle(
             )
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
+        # lawvm-failloud: typed evidence-context degradation owns version-drift failure.
         except Exception as exc:
             _evidence_context_diagnostics.append(_evidence_context_degradation("content_version_drift", exc))
 
@@ -3866,6 +3874,7 @@ def build_evidence_bundle(
             _span_anchor_counts = {str(addr): len(sa.anchors) for addr, sa in _all_anchors.items()}
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs -- fail loud
+        # lawvm-failloud: typed evidence-context degradation owns span-anchor failure.
         except Exception as exc:
             _evidence_context_diagnostics.append(_evidence_context_degradation("span_anchor_counts", exc))
 
@@ -3885,6 +3894,7 @@ def build_evidence_bundle(
                 _pairing_findings = _pf_list
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs -- fail loud
+    # lawvm-failloud: typed evidence-context degradation owns body-pairing failure.
     except Exception as exc:
         _evidence_context_diagnostics.append(_evidence_context_degradation("body_pairing", exc))
 
@@ -4192,6 +4202,7 @@ def build_uk_evidence_bundle(
                 version_label="enacted",
                 source_path=enacted_url,
             )
+        # lawvm-failloud: typed UK source-parse rejection owns enacted parse failure.
         except Exception as exc:
             source_surface["enacted_source_parse_failed"] = True
             source_parse_observations = [
@@ -4223,6 +4234,7 @@ def build_uk_evidence_bundle(
                 source_path=current_url,
             )
             oracle_data = extract_eid_map_bytes(current_bytes)
+        # lawvm-failloud: typed UK source-parse rejection owns oracle parse failure.
         except Exception as exc:
             source_surface["oracle_source_parse_failed"] = True
             source_parse_observations = [

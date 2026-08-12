@@ -23,6 +23,8 @@ import argparse
 import collections
 import json
 import os
+import sys
+from dataclasses import dataclass
 from typing import Callable, Optional
 
 from lawvm.finland.he_payload_adjudicator import DivergenceVerdict
@@ -43,8 +45,44 @@ from lawvm.tools.fi_he_ir_corpus import _DEFAULT_FARCHIVE, enumerate_he_units
 _JSONL_SNIPPET = 400
 
 
+@dataclass(frozen=True, slots=True)
+class HEPayloadAdjudicationFailure:
+    """Bounded witness for one payload-adjudication boundary failure."""
+
+    he_id: str
+    stage: str
+    detail: str
+    label: tuple[str, str] | None = None
+    rule_id: str = "lawvm_fi_he_payload_adjudication_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "he_id", self.he_id[:200])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        if self.label is not None:
+            object.__setattr__(
+                self,
+                "label",
+                (self.label[0][:200], self.label[1][:200]),
+            )
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "rule_id": self.rule_id,
+            "he_id": self.he_id,
+            "stage": self.stage,
+            "detail": self.detail,
+            "label": list(self.label) if self.label is not None else None,
+        }
+
+
 def _residual_body_pairs(
-    farchive: str, units, *, max_pages: int
+    farchive: str,
+    units,
+    *,
+    max_pages: int,
+    failures: Optional[list[HEPayloadAdjudicationFailure]] = None,
 ) -> "list[tuple[str, int, tuple[str, str], str, str]]":
     """(he_id, he_year, label, xml_body, pdf_body) for each matched body still differing post-quotient.
 
@@ -57,14 +95,35 @@ def _residual_body_pairs(
         base = f"{_AKN_PATH_PREFIX}{unit.he_year}/{unit.he_number}/fin@/"
         fa = Farchive(farchive)
         try:
-            xml_bytes = fa.get(base + "main.xml")
+            try:
+                xml_bytes = fa.get(base + "main.xml")
+            except Exception as exc:
+                if failures is not None:
+                    failures.append(
+                        HEPayloadAdjudicationFailure(
+                            he_id=unit.he_id,
+                            stage="read_xml",
+                            detail=f"{type(exc).__name__}: {exc}",
+                            rule_id="lawvm_fi_he_payload_xml_read_failed",
+                        )
+                    )
+                continue
         finally:
             fa.close()
         if not xml_bytes:
             continue
         try:
             reading = he_pdf_reading_text(farchive, base + "main.pdf", max_pages=max_pages)
-        except Exception:
+        except Exception as exc:
+            if failures is not None:
+                failures.append(
+                    HEPayloadAdjudicationFailure(
+                        he_id=unit.he_id,
+                        stage="read_pdf",
+                        detail=f"{type(exc).__name__}: {exc}",
+                        rule_id="lawvm_fi_he_payload_pdf_read_failed",
+                    )
+                )
             continue
         xb = _xml_proposed_bodies(xml_bytes)
         pb = _pdf_proposed_bodies(reading)
@@ -110,12 +169,28 @@ def main(args: argparse.Namespace) -> None:
     units = enumerate_he_units(farchive, sample=args.sample, seed=args.seed)
     if args.limit:
         units = units[: args.limit]
-    pairs = _residual_body_pairs(farchive, units, max_pages=args.max_pages)
+    failures: list[HEPayloadAdjudicationFailure] = []
+    pairs = _residual_body_pairs(
+        farchive,
+        units,
+        max_pages=args.max_pages,
+        failures=failures,
+    )
     print(f"# fi-he-payload-adjudicate — residual body divergences: {len(pairs)}")
+    for failure in failures:
+        print(json.dumps(failure.to_dict(), ensure_ascii=False), file=sys.stderr)
 
     wired = _make_chat_fn(args.base_url)
     if wired is None:
-        print("# local LLM adjudicator unavailable (no backend) — residual queue only, not typed")
+        failure = HEPayloadAdjudicationFailure(
+            he_id="",
+            stage="resolve_adjudicator",
+            detail="local LLM adjudicator unavailable; residual queue is not adjudicated",
+            rule_id="lawvm_fi_he_payload_adjudicator_unavailable",
+        )
+        failures.append(failure)
+        print(json.dumps(failure.to_dict(), ensure_ascii=False), file=sys.stderr)
+        print("# local LLM adjudicator unavailable (no backend) — residual queue only")
         return
     chat_fn, adjudicator_id = wired
     print(f"# adjudicator: {adjudicator_id} (firewall cache: {args.verdict_cache})")
@@ -137,7 +212,22 @@ def main(args: argparse.Namespace) -> None:
                     xtext, ptext, chat_fn=chat_fn, adjudicator_id=adjudicator_id, store=store
                 )
             except Exception as exc:  # transport error is a run outcome, never a crash
+                failure = HEPayloadAdjudicationFailure(
+                    he_id=he_id,
+                    stage="adjudicate_payload_divergence",
+                    detail=f"{type(exc).__name__}: {exc}",
+                    label=label,
+                    rule_id="lawvm_fi_he_payload_adjudication_failed",
+                )
+                failures.append(failure)
                 verdicts[f"error:{type(exc).__name__}"] += 1
+                if jsonl_fh is not None:
+                    jsonl_fh.write(
+                        json.dumps(
+                            {"failure": failure.to_dict()}, ensure_ascii=False
+                        )
+                        + "\n"
+                    )
                 continue
             verdicts[str(out.verdict)] += 1
             cache_hits += int(out.cache_hit)
@@ -178,3 +268,5 @@ def main(args: argparse.Namespace) -> None:
     print(f"## cache hits: {cache_hits} / {len(pairs)}")
     if jsonl_path:
         print(f"## per-divergence verdicts → {jsonl_path}")
+    if failures:
+        print(f"## typed failures: {len(failures)}")

@@ -9,10 +9,13 @@ from typing import Any
 
 from lawvm.tools.structural_grep import (
     GrepMatch,
+    StructuralGrepFailure,
     StructuralGrepFilter,
     _build_match,
     _collect_text,
+    _extract_section_ops,
     _extract_node_text,
+    _grep_one_statute,
     _matches_filter,
     _node_label_basis,
 )
@@ -392,6 +395,46 @@ class TestFilterProperties:
         assert StructuralGrepFilter().needs_ops() is False
         assert StructuralGrepFilter(has_op=["REPEAL"]).needs_ops() is True
         assert StructuralGrepFilter(no_op=["INSERT"]).needs_ops() is True
+
+
+def test_structural_grep_failure_is_bounded() -> None:
+    failure = StructuralGrepFailure("s" * 500, "t" * 200, "d" * 600, "r" * 200)
+
+    assert len(failure.statute_id) == 200
+    assert len(failure.stage) == 120
+    assert len(failure.detail) == 400
+    assert len(failure.rule_id) == 120
+    assert failure.to_dict()["detail"] == "d" * 400
+
+
+def test_extract_section_ops_retains_failure_witness(monkeypatch) -> None:
+    def _raise(*_args, **_kwargs):
+        raise RuntimeError("replay unavailable")
+
+    monkeypatch.setattr("lawvm.finland.replay_request.call_replay_xml", _raise)
+    failures: list[StructuralGrepFailure] = []
+
+    assert _extract_section_ops("2099/1", failure_sink=failures) == {}
+    assert failures[0].rule_id == "lawvm_structural_grep_op_extraction_failed"
+    assert failures[0].stage == "extract_section_ops"
+    assert "replay unavailable" in failures[0].detail
+
+
+def test_grep_worker_returns_typed_failure_record(monkeypatch) -> None:
+    import lawvm.tools.structural_grep as mod
+    import lawvm.tools.structural_review as review
+
+    def _raise(*_args, **_kwargs):
+        raise OSError("section diff unavailable")
+
+    monkeypatch.setattr(review, "compute_statute_section_diffs", _raise)
+    monkeypatch.setattr(mod, "_WORKER_FILTER", StructuralGrepFilter(diff_kind=["text_only"]))
+
+    rows = _grep_one_statute("2099/1")
+
+    assert rows[0]["rule_id"] == "lawvm_structural_grep_statute_failed"
+    assert rows[0]["stage"] == "grep_statute"
+    assert rows[0]["error"] == "OSError: section diff unavailable"
 
 
 # ---------------------------------------------------------------------------

@@ -23,7 +23,10 @@ from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.phase_result import Finding
 from lawvm.core.tree_ops import Path
 from lawvm.finland.apply_events import ApplyMutationEvent
-from lawvm.finland.apply_intent_facade import dispatch_apply_intent
+from lawvm.finland.apply_intent_facade import (
+    _dispatch_apply_intent_with_prepared_section_attempt,
+    dispatch_apply_intent,
+)
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.ops import AmendmentOp, FailedOp, ResolvedOp, StrictProfile
 from lawvm.finland.apply_policy import (
@@ -116,9 +119,35 @@ def _apply_op_with_attempt_recorder(
     replay_history_ops: Optional[List[_LegalOperation]] = None,
     strict_profile: Optional[StrictProfile] = None,
     write_audits_out: Optional[List[ObservedWriteAudit]] = None,
+    _section_attempt_prepared: FiSectionResolverAttempt | None = None,
 ) -> ReplayState:
     """Run the canonical apply path with an output-only evidence recorder."""
 
+    if _section_attempt_prepared is not None:
+        return _dispatch_apply_intent_with_prepared_section_attempt(
+            state,
+            op,
+            ctx,
+            muutos_ir,
+            cross_ir=cross_ir,
+            amend_sub_ir=amend_sub_ir,
+            slot_assignment=slot_assignment,
+            replay_mode=replay_mode,
+            failed_ops_out=failed_ops_out,
+            source_pathologies_out=source_pathologies_out,
+            mutation_events_out=mutation_events_out,
+            findings_out=findings_out,
+            path_hint=path_hint,
+            rop=rop,
+            standalone_section_targets=standalone_section_targets,
+            migration_ledger=migration_ledger,
+            replay_history_ops=replay_history_ops,
+            strict_profile=strict_profile,
+            write_audits_out=write_audits_out,
+            _section_attempt_recorder=recorder,
+            section_attempt_prepared=_section_attempt_prepared,
+            _section_attempts_out=section_attempts_out,
+        )
     return dispatch_apply_intent(
         state,
         op,

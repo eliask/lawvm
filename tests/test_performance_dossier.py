@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import cast
-
 import pytest
 
 from lawvm.core.performance_dossier import (
@@ -15,11 +13,9 @@ from lawvm.core.performance_dossier import (
 
 
 def _dossier(*, findings: bytes = b"findings") -> PerformanceDossier:
+    ordered: OrderSemantics = "ordered"
     payloads = {
-        name: (
-            findings if name is DossierPartName.FINDINGS else name.value.encode(),
-            cast(OrderSemantics, "ordered"),
-        )
+        name: (findings if name is DossierPartName.FINDINGS else name.value.encode(), ordered)
         for name in DossierPartName
     }
     return PerformanceDossier.from_mapping(
@@ -57,9 +53,9 @@ def test_canonical_multiset_is_order_independent_but_ordered_bytes_are_not() -> 
 
 def test_dossier_rejects_wrong_part_order_and_duplicate_json_keys() -> None:
     dossier = _dossier()
-    wire_parts = dossier.to_wire()["parts"]
-    assert isinstance(wire_parts, list)
-    rows = list(wire_parts)
+    raw_rows = dossier.to_wire()["parts"]
+    assert isinstance(raw_rows, list)
+    rows = list(raw_rows)
     assert isinstance(rows, list)
     rows[0], rows[1] = rows[1], rows[0]
     wire = dict(dossier.to_wire())

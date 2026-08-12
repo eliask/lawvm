@@ -531,6 +531,32 @@ def test_core_mutation_accounting_flags_out_of_scope_touches() -> None:
     )
 
 
+def test_core_mutation_accounting_projects_declared_transport_wrapper() -> None:
+    event = MutationEvent(
+        op_id="wrapped-op",
+        source_statute="src",
+        action="replace",
+        helper="helper",
+        outcome="applied",
+        resolved_target_path=(("section", "1"), ("subsection", "3")),
+        replaced_paths=(
+            (("hcontainer", ""), ("section", "1"), ("subsection", "3")),
+        ),
+    )
+
+    report = build_mutation_invariant_reports(
+        [event],
+        strip_root_prefix=(("hcontainer", ""),),
+    )[0]
+
+    assert report.path_set_invariant_holds is True
+    assert report.touched_paths == (
+        (("hcontainer", ""), ("section", "1"), ("subsection", "3")),
+    )
+    assert report.unexplained_changed_paths == ()
+    assert report.results == ()
+
+
 def test_core_mutation_accounting_classifies_frontend_specific_applied_outcomes() -> None:
     assert mutation_event_outcome_family("replaced_node") == "applied"
     assert mutation_event_outcome_family("table_rows_inserted") == "applied"

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Dict, List, Optional
 if TYPE_CHECKING:
     import argparse
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from lawvm.core.ir import IRNode, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind
@@ -30,6 +30,37 @@ from lawvm.core.semantic_types import IRNodeKind
 # ---------------------------------------------------------------------------
 
 AddressPath = tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class EEBlameFailure:
+    """One retained acquisition/parse failure from the Estonia blame run."""
+
+    stage: str
+    amendment_id: str
+    detail: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "stage", self.stage[:80])
+        object.__setattr__(self, "amendment_id", self.amendment_id[:160])
+        object.__setattr__(self, "detail", self.detail[:400])
+
+
+def _record_ee_blame_failure(
+    failures: list[EEBlameFailure],
+    *,
+    stage: str,
+    amendment_id: str,
+    exc: Exception,
+) -> None:
+    """Retain a bounded failure without inventing amendment operations."""
+    failures.append(
+        EEBlameFailure(
+            stage=stage,
+            amendment_id=amendment_id,
+            detail=f"{type(exc).__name__}: {exc}",
+        )
+    )
 
 
 def _walk_provisions(node: IRNode, path: AddressPath = ()) -> List[tuple[AddressPath, IRNode]]:
@@ -74,6 +105,7 @@ def run_ee_blame(
     from lawvm.estonia.grafter import parse_ee_statute
 
     _archive = archive or open_rt_archive()
+    failures: list[EEBlameFailure] = []
 
     # ── Load base ─────────────────────────────────────────────────────────────
     from pathlib import Path
@@ -99,7 +131,13 @@ def run_ee_blame(
         try:
             oracle_xml_diff = fetch_rt_xml(oracle_id, _archive)
             oracle_refs = extract_amendment_refs(oracle_xml_diff)
-        except Exception:
+        except Exception as exc:
+            _record_ee_blame_failure(
+                failures,
+                stage="oracle_reference_discovery",
+                amendment_id=oracle_id,
+                exc=exc,
+            )
             oracle_refs = []
         refs_by_id = {r.aktViide: r for r in oracle_refs}
         new_aids = {r.aktViide for r in oracle_refs} - base_aids
@@ -127,6 +165,12 @@ def run_ee_blame(
         try:
             amend_xml = fetch_rt_xml(ref.aktViide, _archive)
         except Exception as e:
+            _record_ee_blame_failure(
+                failures,
+                stage="amendment_fetch",
+                amendment_id=ref.aktViide,
+                exc=e,
+            )
             if verbose:
                 print(f"  SKIP {ref.aktViide}: fetch failed ({e})", file=sys.stderr)
             continue
@@ -134,6 +178,12 @@ def run_ee_blame(
             ops = parse_ee_amendment_ops(amend_xml, f"ee/{ref.aktViide}",
                                          target_title=base.title)
         except Exception as e:
+            _record_ee_blame_failure(
+                failures,
+                stage="amendment_parse",
+                amendment_id=ref.aktViide,
+                exc=e,
+            )
             if verbose:
                 print(f"  SKIP {ref.aktViide}: parse failed ({e})", file=sys.stderr)
             continue
@@ -203,6 +253,14 @@ def run_ee_blame(
 
     print()
     print(f"  {len(blamed)} sections annotated, {len(unblamed)} from base")
+
+    if failures:
+        print()
+        print("  failures retained (no amendment operation inferred):")
+        for failure in failures:
+            print(
+                f"    {failure.stage}  {failure.amendment_id}  {failure.detail}"
+            )
 
     # ── Optional: per-amendment diff matrix ──────────────────────────────────
     if show_matrix and amend_ops_by_id:

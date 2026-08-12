@@ -26,6 +26,7 @@ import re
 import sys
 from collections import Counter
 from datetime import datetime, timezone
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -93,6 +94,30 @@ from lawvm.sweden.grafter import (
 
 if TYPE_CHECKING:
     import argparse
+
+
+@dataclass(frozen=True, slots=True)
+class SwedenToolFailure:
+    """Bounded witness for a Sweden tool row failure."""
+
+    sfs_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_sweden_tool_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "sfs_id", self.sfs_id[:120])
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "sfs_id": self.sfs_id,
+            "rule_id": self.rule_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
 
 
 def _read_bytes(path: str) -> bytes:
@@ -970,10 +995,19 @@ def _hydrate_se_bulk(
                     f"ops={compiled_text} "
                     f"rk={'yes' if row.get('after', {}).get('rk_current') else 'no'}"
                 )
+        # lawvm-failloud: preserve the row-level hydrate failure as a typed
+        # witness alongside the legacy error_kind/error fields.
         except Exception as exc:
+            failure = SwedenToolFailure(
+                sfs_id=sfs_id,
+                stage="hydrate_bulk",
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_sweden_hydrate_failed",
+            )
             row["row_status"] = "error"
             row["error_kind"] = type(exc).__name__
-            row["error"] = f"{type(exc).__name__}: {exc}"
+            row["error"] = failure.detail
+            row["failure_witness"] = failure.to_dict()
             row["after"] = _se_archive_presence_row(archive, sfs_id)
             row["frontier_classification"] = ""
             row["frontier_detail"] = ""
@@ -1501,9 +1535,18 @@ def _probe_sfs_ids(
                 row["target_count"] = replay["target_count"]
                 row["classifications"] = sorted({str(item["classification"]) for item in replay["rows"]})
                 row["row_status"] = "ok"
+        # lawvm-failloud: probe failures remain attached to their SFS row so a
+        # batch result never reduces a failed act to a bare status string.
         except Exception as exc:
+            failure = SwedenToolFailure(
+                sfs_id=sfs_id,
+                stage="probe_sfs",
+                detail=f"{type(exc).__name__}: {exc}",
+                rule_id="lawvm_sweden_probe_failed",
+            )
             row["row_status"] = "error"
-            row["error"] = f"{type(exc).__name__}: {exc}"
+            row["error"] = failure.detail
+            row["failure_witness"] = failure.to_dict()
         rows.append(row)
     return rows
 

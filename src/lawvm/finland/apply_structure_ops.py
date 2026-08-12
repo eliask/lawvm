@@ -281,6 +281,27 @@ def _apply_section_tail_policy_marker(
     )
 
 
+def _complete_section_replace_is_proved(
+    view: _StructureApplyView,
+) -> bool:
+    """Return whether the typed payload owns the whole section scope.
+
+    A complete payload must replace the occupied section as a whole.  The
+    sparse/intro merge recognizers below are intentionally reserved for a
+    payload whose typed tail policy says that unstated live children survive;
+    applying them to a complete expression payload silently grafts the old
+    language's children into the selected payload expression.
+    """
+
+    completeness = view.payload_completeness
+    return (
+        completeness is not None
+        and completeness.kind == "complete"
+        and str(completeness.tail_policy or "").strip()
+        == "replace_if_target_scope_requires"
+    )
+
+
 def _preserve_unstated_live_subsection_tail(
     candidate: IRNode,
     *,
@@ -2744,6 +2765,7 @@ def _apply_whole_section_op(
     if _op_type == "REPLACE" and sec_path is not None and muutos_ir is not None:
         live_sec = _tops.resolve(state.ir, sec_path)
         assert live_sec is not None, f"resolve failed for {sec_path}"
+        complete_section_replace = _complete_section_replace_is_proved(view)
         muutos_ir = _align_section_payload_subsection_labels_from_slot_assignment(
             muutos_ir,
             rop=rop,
@@ -2825,7 +2847,11 @@ def _apply_whole_section_op(
                 children=tuple(new_children),
             )
 
-        sparse_merge = _sparse_item_section_replace_merge_ir(live_merge_sec, muutos_ir)
+        sparse_merge = (
+            None
+            if complete_section_replace
+            else _sparse_item_section_replace_merge_ir(live_merge_sec, muutos_ir)
+        )
         if sparse_merge is not None:
             live_sub = next((c for c in live_merge_sec.children if c.kind is IRNodeKind.SUBSECTION), None)
             amend_sub = next((c for c in muutos_ir.children if c.kind is IRNodeKind.SUBSECTION), None)
@@ -2870,7 +2896,11 @@ def _apply_whole_section_op(
                     return state.with_ir(cleaned_ir)
                 return _with_preserved_provision_index(state, new_ir)
             return state.with_ir(new_ir)
-        intro_preserve = _heading_intro_replace_preserve_items_ir(live_merge_sec, muutos_ir)
+        intro_preserve = (
+            None
+            if complete_section_replace
+            else _heading_intro_replace_preserve_items_ir(live_merge_sec, muutos_ir)
+        )
         if intro_preserve is not None:
             logger.debug("  %s → section heading+intro replace, items preserved", ctx_label)
             intro_preserve = _preserve_unstated_live_subsection_tail(
@@ -2895,9 +2925,13 @@ def _apply_whole_section_op(
                     return state.with_ir(cleaned_ir)
                 return _with_preserved_provision_index(state, new_ir)
             return state.with_ir(new_ir)
-        multi_sparse_merge = _multi_subsection_sparse_item_section_replace_merge_ir(
-            live_merge_sec,
-            muutos_ir,
+        multi_sparse_merge = (
+            None
+            if complete_section_replace
+            else _multi_subsection_sparse_item_section_replace_merge_ir(
+                live_merge_sec,
+                muutos_ir,
+            )
         )
         if multi_sparse_merge is not None:
             logger.debug("  %s → section replace with sparse subsection-item preservation", ctx_label)
@@ -2924,9 +2958,13 @@ def _apply_whole_section_op(
                     return state.with_ir(cleaned_ir)
                 return _with_preserved_provision_index(state, new_ir)
             return state.with_ir(new_ir)
-        mixed_intro_preserve = _mixed_sparse_intro_replace_preserve_first_subsection_items_ir(
-            live_merge_sec,
-            muutos_ir,
+        mixed_intro_preserve = (
+            None
+            if complete_section_replace
+            else _mixed_sparse_intro_replace_preserve_first_subsection_items_ir(
+                live_merge_sec,
+                muutos_ir,
+            )
         )
         if mixed_intro_preserve is not None:
             logger.debug("  %s → section replace with intro-only first subsection, items preserved", ctx_label)
@@ -2955,7 +2993,12 @@ def _apply_whole_section_op(
             return state.with_ir(new_ir)
         live_subsections = [c for c in live_merge_sec.children if c.kind is IRNodeKind.SUBSECTION]
         amend_subsections = [c for c in muutos_ir.children if c.kind is IRNodeKind.SUBSECTION]
-        if mixed_sparse_insert and len(live_subsections) == 1 and len(amend_subsections) == 1:
+        if (
+            mixed_sparse_insert
+            and not complete_section_replace
+            and len(live_subsections) == 1
+            and len(amend_subsections) == 1
+        ):
             amend_heading = next((c for c in muutos_ir.children if c.kind == IRNodeKind.HEADING), None)
             if amend_heading is not None:
                 new_children: list[IRNode] = []
@@ -2973,7 +3016,12 @@ def _apply_whole_section_op(
                     state,
                     _tops.replace_at(state.ir, sec_path, _tops._with_children(live_merge_sec, new_children)),
                 )
-        if _is_suspicious_partial_section_replace_ir(cast("AmendmentOp | ResolvedOp", view), live_sec, muutos_ir):
+        if (
+            not complete_section_replace
+            and _is_suspicious_partial_section_replace_ir(
+                cast("AmendmentOp | ResolvedOp", view), live_sec, muutos_ir
+            )
+        ):
             if source_pathologies_out is not None:
                 source_pathologies_out.append(
                     build_partial_whole_section_payload_pathology(

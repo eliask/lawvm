@@ -140,6 +140,37 @@ def test_projection_rebuilds_from_exact_declaration_and_report() -> None:
     assert any(item.code is SurfaceResidualCode.MISSING_PROJECTION_ROW for item in batch.residuals)
 
 
+def test_projection_rejects_tampered_context_with_stale_commitment() -> None:
+    manifest, context, _policy, evaluation, report = _fixture()
+    tampered = replace(context)
+    object.__setattr__(
+        tampered,
+        "bindings",
+        tuple(
+            ContextBinding(
+                binding.key,
+                _root("tampered-context")
+                if binding.key == "subject_root"
+                else binding.value,
+            )
+            for binding in context.bindings
+        ),
+    )
+
+    projection, residuals = project_public_claim(
+        manifest,
+        report,
+        evaluation,
+        tampered,
+    )
+
+    assert projection is None
+    assert any(
+        item.code is SurfaceResidualCode.CONTEXT_ID_MISMATCH
+        for item in residuals
+    )
+
+
 def test_projection_report_retains_typed_rejection_lane_as_residual() -> None:
     manifest, context, policy, evaluation, _report = _fixture()
     rejection = PublicClaimEvaluationRejection(

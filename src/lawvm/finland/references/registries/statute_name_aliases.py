@@ -4,7 +4,7 @@ A large share of by-name statute citations end UNRESOLVED (``statute_only``)
 because the act is *cited* by a colloquial abbreviation that its *official title*
 does not contain, so the registry's generation-first inflection (which only ever
 produces surfaces derivable from the canonical title) can never emit the cited
-key.  The dominant pattern (``tools.resolution_miss_analysis`` bucket (a)/(d)):
+key.  The dominant pattern is the historical miss-analysis buckets (a)/(d):
 
     official title  "Laki viranomaisten toiminnan julkisuudesta"  (1999/621)
     cited as        "julkisuuslaissa" -> normalized key ``julkisuuslaki``
@@ -70,8 +70,9 @@ class StatuteNameAlias:
 
 # Curated, corpus-verified colloquial nicknames whose official title does NOT
 # contain the nickname, each mapping to exactly one base act.  Seeded from the
-# highest-frequency unresolved by-name surfaces surfaced by
-# ``tools.resolution_miss_analysis`` (sample 3000, seed 1).
+# highest-frequency unresolved by-name surfaces surfaced by a historical
+# miss-analysis sample (3000 rows, seed 1); this committed alias table is the
+# current owner.
 STATUTE_NAME_ALIASES: tuple[StatuteNameAlias, ...] = (
     StatuteNameAlias(
         "julkisuuslaki", "1999/621",

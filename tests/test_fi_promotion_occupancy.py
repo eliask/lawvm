@@ -21,6 +21,7 @@ from lawvm.core.canonical_intent import (
 )
 from lawvm.core.filter_result import FilterResult
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.occupancy import (
     InvalidOccupancyTransition,
     OccupancyAction,
@@ -28,6 +29,7 @@ from lawvm.core.occupancy import (
     OccupancyTransition,
 )
 from lawvm.core.observed_write_audit import build_observed_write_audit
+from lawvm.core.write_receipt import receipt_address_string
 from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.mutation_events import MutationEvent
@@ -4754,11 +4756,60 @@ def test_apply_batch_rejects_landed_target_occupancy_contradiction(
     wrong_target: IRNode,
 ) -> None:
     subject, population, resolver_evidence, occurrence = _single_batch_inputs()
+    evidence = occurrence.landed_write_evidence
+    assert evidence is not None
+    before_tree = evidence.full_tree_before
+    after_tree = evidence.full_tree_after
+    assert before_tree is not None
+    assert after_tree is not None
+    assert wrong_target.label is not None
     forged_after = ImmutableIRStateSnapshot(
         exclusively_owned_root=IRNode(
             kind=IRNodeKind.BODY,
             children=(wrong_target,),
         )
+    )
+    target_path = (("section", wrong_target.label),)
+    before_node = next(
+        (
+            child
+            for child in before_tree.children
+            if child.kind is IRNodeKind.SECTION
+            and child.label == wrong_target.label
+        ),
+        None,
+    )
+    receipt = dc_replace(
+        evidence.receipt,
+        bound_target_path=target_path,
+        landed_primary_path=target_path,
+        replaced_paths=(target_path,),
+        pre_hashes={
+            receipt_address_string(target_path): (
+                "" if before_node is None else structural_subtree_hash(before_node)
+            )
+        },
+        post_hashes={
+            receipt_address_string(target_path): structural_subtree_hash(wrong_target)
+        },
+    )
+    forged_evidence = dc_replace(
+        evidence,
+        receipt=receipt,
+        audit=build_observed_write_audit(
+            before_tree,
+            forged_after.to_ir_node(),
+            receipt,
+        ),
+        path_states=(
+            FiLandedPathState(
+                path=target_path,
+                before_node=before_node,
+                after_node=wrong_target,
+            ),
+        ),
+        exact_target_state=None,
+        full_tree_after=forged_after.to_ir_node(),
     )
 
     result = finalize_fi_promotion_apply_batch(
@@ -4766,7 +4817,13 @@ def test_apply_batch_rejects_landed_target_occupancy_contradiction(
         occurrence_population=population,
         resolver_evidence=resolver_evidence,
         expected_batch_before=occurrence.before_state,
-        occurrences=(dc_replace(occurrence, after_state=forged_after),),
+        occurrences=(
+            dc_replace(
+                occurrence,
+                after_state=forged_after,
+                landed_write_evidence=forged_evidence,
+            ),
+        ),
         terminal_residuals=(),
     )
 
@@ -5516,6 +5573,8 @@ def test_apply_batch_does_not_qualify_a_violating_receipt_audit() -> None:
     receipt = dc_replace(
         evidence.receipt,
         replaced_paths=(unrelated_path,),
+        pre_hashes={receipt_address_string(unrelated_path): ""},
+        post_hashes={receipt_address_string(unrelated_path): ""},
     )
     before_tree = evidence.full_tree_before
     after_tree = evidence.full_tree_after

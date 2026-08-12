@@ -61,11 +61,7 @@ from lawvm.core.promotion_chain_carriers.commitments import (
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
     SubjectKind,
-    closed_legal_operation_projection,
     execution_subject_root_from_canonical_projection,
-)
-from lawvm.core.promotion_chain_carriers.hashing import (
-    canonical_json_hash,
 )
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     SCHEMA_IR_STATE_SNAPSHOT,
@@ -122,6 +118,7 @@ from lawvm.finland.apply_op_closure_sweeps import (
 from lawvm.finland.apply_policy import observe_fi_section_occupancy
 from lawvm.finland.execution_subject_adapter import (
     FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
+    fi_composite_operation_projection,
 )
 from lawvm.finland.pilot_apply_capture import FiPilotSectionApplyExecutionInput
 from lawvm.finland.pilot_authorization_assessment import (
@@ -781,7 +778,7 @@ def build_fi_2000_1021_transition_primitive_manifest_rc0(
         "resolver_source": _resolver_projection(resolver),
         "legal_operation": cast(
             "JsonValue",
-            closed_legal_operation_projection(legal_operation),
+            fi_composite_operation_projection(legal_operation).selected_projection,
         ),
         "execution_contract": _execution_contract_dict(contract),
     }
@@ -1408,7 +1405,7 @@ def _decode_legal_operation(value: object) -> LegalOperation:
             required=False,
         ),
     )
-    if canonical_json_bytes(closed_legal_operation_projection(operation)) != (
+    if canonical_json_bytes(fi_composite_operation_projection(operation).selected_projection) != (
         canonical_json_bytes(cast("JsonValue", mapping))
     ):
         raise ValueError("legal operation differs from its typed reconstruction")
@@ -1585,17 +1582,16 @@ def _validate_closed_bindings_and_derive_finding(
         "closed operation source_execution_slice.source_statute",
         required=True,
     )
-    legal_projection = cast(
-        "JsonValue",
-        closed_legal_operation_projection(legal_operation),
-    )
+    legal_projection_hash = fi_composite_operation_projection(
+        legal_operation
+    ).selected_hash
     if (
         identity.get("op_id") != subject.operation_id
         or identity.get("amendment_op_id") != subject.operation_id
         or identity.get("legal_operation_id") != subject.operation_id
         or legal_operation.op_id != subject.operation_id
         or boundary.get("legal_operation_projection_hash")
-        != canonical_json_hash(legal_projection)
+        != legal_projection_hash
         or op_type != "REPLACE"
         or target_kind != "section"
         or target.get("effective_special_mode") is not None
@@ -1685,12 +1681,9 @@ def _reconstruct_account(primitives: _DecodedPrimitives) -> _TransitionAccountRC
         subject_leaf_hash=subject.member_leaf_hash,
         audit=audit,
     )
-    operation_projection_hash = canonical_json_hash(
-        cast(
-            "JsonValue",
-            closed_legal_operation_projection(primitives.legal_operation),
-        )
-    )
+    operation_projection_hash = fi_composite_operation_projection(
+        primitives.legal_operation
+    ).selected_hash
     boundary_proof = build_per_op_transition_boundary_proof(
         before=before_tree,
         after=after_tree,

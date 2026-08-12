@@ -21,7 +21,7 @@ import pytest
 
 from lawvm.core.source_document import SourceManifestation
 from lawvm.core.source_document.ir import AssuranceTier, SourceDocumentNodeKind
-from lawvm.finland.source_document.docling_producer import (
+from lawvm.ingest.llm_backends.docling_producer import (
     DoclingBBoxView,
     DoclingBlockView,
     DoclingCellView,
@@ -33,9 +33,8 @@ from lawvm.finland.source_document.docling_producer import (
     docling_page_nodes,
 )
 
-# The compat shim above re-exports its public surface via `import *`, which never
-# carries underscore-prefixed names — import the private helper from its canonical
-# home directly (same object at runtime; the shim aliases sys.modules to it).
+# Import the private helper from the same canonical producer module; the public
+# compatibility forwarding module has been retired after all consumers moved.
 from lawvm.ingest.llm_backends.docling_producer import _normalized_bbox
 
 _DIGEST = "d" * 64
@@ -206,7 +205,7 @@ def test_module_imports_without_docling() -> None:
     # Importing the producer module must never require the docling extra
     # (determinism firewall). The import at test top already proves it; this
     # asserts the heavy dep is genuinely absent from the import graph here.
-    import lawvm.finland.source_document.docling_producer as mod
+    import lawvm.ingest.llm_backends.docling_producer as mod
 
     assert hasattr(mod, "docling_document_to_nodes")
 

@@ -9,7 +9,7 @@ covered, or outside declared mutation regions.
 from __future__ import annotations
 
 from collections.abc import Iterable as IterableABC
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Iterable
 
 from lawvm.core.mutation_boundary import (
@@ -21,10 +21,13 @@ from lawvm.core.mutation_boundary import (
     validate_tree_path,
 )
 from lawvm.core.mutation_events import (
+    DeclaredMutationAllowance,
     MutationEvent,
     build_mutation_event_path_set_report,
     mutation_event_declared_allowance_paths,
     mutation_event_touched_paths,
+    validate_mutation_event_allowances,
+    validate_mutation_event_paths,
 )
 from lawvm.core.parse_witness import ParseWitness
 
@@ -306,6 +309,7 @@ def build_mutation_invariant_reports(
     *,
     parent_boundary_helpers: frozenset[str] = frozenset({"apply_op", "_apply_legacy_dispatch"}),
     parent_boundary_actions: frozenset[str] = frozenset({"insert", "move"}),
+    strip_root_prefix: TreePath = (),
 ) -> tuple[MutationInvariantReport, ...]:
     """Return typed mutation-boundary reports for replay/apply events.
 
@@ -314,9 +318,26 @@ def build_mutation_invariant_reports(
     actions. Direct helper events normally use both resolved target and parent.
     """
 
+    _validate_strip_root_prefix(strip_root_prefix)
     reports: list[MutationInvariantReport] = []
-    for event in events:
-        touched_paths = mutation_event_touched_paths(event)
+    for raw_event in events:
+        issues = (
+            *validate_mutation_event_paths(raw_event),
+            *validate_mutation_event_allowances(raw_event),
+        )
+        if issues:
+            raise ValueError("; ".join(issues))
+        # Event paths are physical write coordinates, while the declared
+        # target/parent paths are often legal-address coordinates.  A frontend
+        # may provide one exact transport-wrapper prefix to project both into
+        # the same frame.  The raw event remains the evidence source; this
+        # projected copy is used only for typed boundary accounting.
+        raw_touched_paths = mutation_event_touched_paths(raw_event)
+        event = _project_event_paths(raw_event, strip_root_prefix)
+        projected_touched_paths = mutation_event_touched_paths(event)
+        # Keep the physical write footprint on the report for evidence/proof
+        # consumers.  Only the containment partition uses the projected frame.
+        touched_paths = raw_touched_paths
         results: list[MutationAccountingResult] = []
         allowed_roots: TreePaths = ()
         declared_allowance_paths: TreePaths = ()
@@ -385,7 +406,7 @@ def build_mutation_invariant_reports(
                 path_report = build_mutation_event_path_set_report(
                     event,
                     allowed_effect_region_paths,
-                    touched_paths=touched_paths,
+                    touched_paths=projected_touched_paths,
                 )
                 declared_allowance_paths = path_report.declared_allowance_paths
                 declared_recovery_paths = path_report.declared_recovery_paths
@@ -432,7 +453,11 @@ def build_mutation_invariant_reports(
                             )
                         )
         if path_report is None:
-            path_report = build_mutation_event_path_set_report(event, (), touched_paths=touched_paths)
+            path_report = build_mutation_event_path_set_report(
+                event,
+                (),
+                touched_paths=projected_touched_paths,
+            )
             declared_allowance_paths = path_report.declared_allowance_paths
             declared_recovery_paths = path_report.declared_recovery_paths
             declared_recovery_rule_ids = path_report.declared_recovery_rule_ids
@@ -522,6 +547,88 @@ def _event_allowed_roots(
             if path is not None
         )
     return tuple(path for path in (event.resolved_target_path, event.parent_path) if path is not None)
+
+
+def _validate_strip_root_prefix(prefix: TreePath) -> None:
+    if type(prefix) is not tuple:
+        raise TypeError("strip_root_prefix must be exactly tuple")
+    for index, step in enumerate(prefix):
+        if type(step) is not tuple or len(step) != 2 or any(
+            type(value) is not str for value in step
+        ):
+            raise TypeError(
+                "strip_root_prefix[{}] must be an exact pair of strings".format(index)
+            )
+    issues = validate_tree_path(prefix, field_name="strip_root_prefix")
+    if issues:
+        raise ValueError("; ".join(issues))
+
+
+def _project_path_through_root_prefix(path: TreePath, prefix: TreePath) -> TreePath:
+    if prefix and path[: len(prefix)] == prefix:
+        return path[len(prefix) :]
+    return path
+
+
+def _project_paths_through_root_prefix(
+    paths: TreePaths,
+    prefix: TreePath,
+) -> TreePaths:
+    return tuple(_project_path_through_root_prefix(path, prefix) for path in paths)
+
+
+def _project_event_paths(
+    event: MutationEvent,
+    strip_root_prefix: TreePath,
+) -> MutationEvent:
+    if not strip_root_prefix:
+        return event
+
+    def optional_path(path: TreePath | None) -> TreePath | None:
+        return (
+            _project_path_through_root_prefix(path, strip_root_prefix)
+            if path is not None
+            else None
+        )
+
+    def allowance(owned: DeclaredMutationAllowance) -> DeclaredMutationAllowance:
+        return replace(
+            owned,
+            paths=_project_paths_through_root_prefix(owned.paths, strip_root_prefix),
+        )
+
+    return replace(
+        event,
+        resolved_target_path=optional_path(event.resolved_target_path),
+        parent_path=optional_path(event.parent_path),
+        declared_allowances=tuple(allowance(item) for item in event.declared_allowances),
+        consumed_paths=_project_paths_through_root_prefix(event.consumed_paths, strip_root_prefix),
+        created_paths=_project_paths_through_root_prefix(event.created_paths, strip_root_prefix),
+        removed_paths=_project_paths_through_root_prefix(event.removed_paths, strip_root_prefix),
+        replaced_paths=_project_paths_through_root_prefix(event.replaced_paths, strip_root_prefix),
+        replaced_coordinates=tuple(
+            replace(
+                coordinate,
+                path=_project_path_through_root_prefix(coordinate.path, strip_root_prefix),
+            )
+            for coordinate in event.replaced_coordinates
+        ),
+        renumbered_paths=tuple(
+            (
+                _project_path_through_root_prefix(old_path, strip_root_prefix),
+                _project_path_through_root_prefix(new_path, strip_root_prefix),
+            )
+            for old_path, new_path in event.renumbered_paths
+        ),
+        placeholder_created_paths=_project_paths_through_root_prefix(
+            event.placeholder_created_paths,
+            strip_root_prefix,
+        ),
+        placeholder_consumed_paths=_project_paths_through_root_prefix(
+            event.placeholder_consumed_paths,
+            strip_root_prefix,
+        ),
+    )
 
 
 def _strip_wrapper_root(path: TreePath) -> TreePath:

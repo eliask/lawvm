@@ -25,6 +25,7 @@ from lawvm.finland.johtolause.fallback_residue import (
     FI_JOHTOLAUSE_FALLBACK_RESIDUE_BASELINE,
     FI_JOHTOLAUSE_FALLBACK_RESIDUE_CLASSES_V0,
     FI_JOHTOLAUSE_FALLBACK_RESIDUE_TOTAL_BASELINE,
+    ResidueAuditResidual,
     audit_corpus,
     classify_decline_reason,
     registered_class_ids,
@@ -46,6 +47,41 @@ def test_reason_space_is_partitioned() -> None:
             )
             seen[reason] = rc.class_id
     assert set(seen) == set(registered_reasons())
+
+
+def test_extraction_failure_is_a_typed_residue_audit_row(monkeypatch) -> None:
+    """The residue audit carries failed source units instead of dropping them."""
+    import farchive
+    import lawvm.finland.johtolause.fallback_residue as residue
+    import lawvm.finland.metadata as metadata
+    import lawvm.finland.transparent_store as transparent_store
+    import lawvm.tools.parse_bench as parse_bench
+
+    class _Store:
+        def list_statute_ids(self):
+            return ["1/2020"]
+
+        def read_source(self, _sid):
+            return b"<akomaNtoso><body><p>witness</p></body></akomaNtoso>"
+
+        def read_amendment(self, _sid):
+            return None
+
+    def _boom(_xb):
+        raise RuntimeError("synthetic extraction failure")
+
+    monkeypatch.setattr(farchive, "Farchive", lambda *_a, **_k: object())
+    monkeypatch.setattr(transparent_store, "TransparentCorpusStore", lambda *_a, **_k: _Store())
+    monkeypatch.setattr(parse_bench, "_archive_path", lambda: "synthetic.farchive")
+    monkeypatch.setattr(metadata, "get_johtolause", _boom)
+
+    result = residue.audit_corpus(limit=1)
+    assert result.total_amendment_clauses == 0
+    assert len(result.residuals) == 1
+    row = result.residuals[0]
+    assert isinstance(row, ResidueAuditResidual)
+    assert row.reason_code == "johtolause_extraction_failure"
+    assert "witness" in row.source_snippet
 
 
 def test_class_ids_are_unique() -> None:

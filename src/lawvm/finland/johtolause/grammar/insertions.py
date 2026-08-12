@@ -1887,7 +1887,13 @@ def _dispatch(
                 return sub
             return None  # §:ILL committed to a sub-target arm; clean form only
         if t is not None and t.cat == "PYKALA" and t.case == "GEN":
-            gen = _try_section_gen_sub_target(scan, nums, effective_chapter, effective_part)
+            gen = _try_section_gen_sub_target(
+                scan,
+                nums,
+                effective_chapter,
+                effective_part,
+                verb=verb,
+            )
             if gen is not None:
                 return gen
             return None
@@ -2273,9 +2279,22 @@ def _collect_repeated_section_ill_targets(scan: _Scan) -> tuple[NumSuffix, ...]:
 
 
 def _try_section_gen_sub_target(
-    scan: _Scan, nums: list[NumSuffix], chapter: str, part: str
+    scan: _Scan,
+    nums: list[NumSuffix],
+    chapter: str,
+    part: str,
+    *,
+    verb: Optional[SourceVerb] = None,
 ) -> Optional[list[InsNode]]:
-    """``numlist §:GEN [M MOMENTTI:ILL/GEN] uusi sub_target`` (Patterns B2/B3)."""
+    """``numlist §:GEN [M MOMENTTI:ILL/GEN] [uusi] sub_target``.
+
+    ``lisätään`` clauses historically omit ``uusi`` when enumerating new
+    items (``N §:n M momenttiin 7 a ja 9 a kohta``).  The source verb is the
+    typed authority for that omission; other verbs still require the explicit
+    insertion marker.  Keeping the exception here, beside the canonical
+    ``§:GEN`` recognizer, prevents the frontend from re-scanning raw prose to
+    mint the same item operations as a fallback.
+    """
     saved = scan.pos
     scan.advance()  # consume §:GEN
     saved_subtarget = scan.pos
@@ -2333,7 +2352,8 @@ def _try_section_gen_sub_target(
                     return alakohta
             scan.goto(saved_alakohta)
         _skip_gen_reinst_preamble(scan)
-        if not _consume_uusi(scan):
+        had_uusi = _consume_uusi(scan)
+        if not had_uusi and verb != SourceVerb.LISATA:
             scan.goto(saved)
             return None
         all_nodes: list[InsNode] = []

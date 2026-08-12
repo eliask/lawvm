@@ -4,8 +4,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from lawvm.tools.step_attribution import (
+    StepAttributionFailure,
     StepAttributionResult,
     _print_single,
+    _run_corpus,
     _run_single,
     _save_corpus_csv,
     _section_keys_from_recovery_findings,
@@ -108,6 +110,102 @@ def test_save_corpus_csv_omits_n_recovered_ops(tmp_path: Path) -> None:
 
     header = path.read_text().splitlines()[0]
     assert "n_recovered_ops" not in header
+
+
+def test_step_attribution_failure_is_bounded_and_serializable() -> None:
+    failure = StepAttributionFailure("s" * 500, "t" * 200, "d" * 600, "r" * 200)
+
+    assert len(failure.statute_id) == 200
+    assert len(failure.stage) == 120
+    assert len(failure.detail) == 400
+    assert len(failure.rule_id) == 120
+    assert failure.to_dict()["detail"] == "d" * 400
+
+
+def test_run_single_retains_typed_failure_witness(monkeypatch) -> None:
+    def _raise(*_args, **_kwargs):
+        raise RuntimeError("replay unavailable")
+
+    monkeypatch.setattr("lawvm.finland.replay_request.call_replay_xml", _raise)
+
+    result = _run_single("2099/1")
+
+    assert result.error.startswith("RuntimeError: replay unavailable")
+    assert result.failure is not None
+    assert result.failure.rule_id == "lawvm_step_attribution_single_failed"
+    assert result.failure.stage == "single_statute"
+    assert result.failure.detail == "RuntimeError: replay unavailable"
+
+
+def test_run_corpus_retains_process_worker_failure(monkeypatch, capsys) -> None:
+    class _Future:
+        def result(self):
+            raise RuntimeError("worker unavailable")
+
+    class _Pool:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def submit(self, *_args):
+            return _Future()
+
+    monkeypatch.setattr("lawvm.tools.step_attribution._load_bench_corpus", lambda: ["2099/1"])
+    monkeypatch.setattr(
+        "lawvm.tools.step_attribution.ProcessPoolExecutor",
+        lambda **_kwargs: _Pool(),
+    )
+    monkeypatch.setattr(
+        "lawvm.tools.step_attribution.as_completed",
+        lambda futures: tuple(futures),
+    )
+
+    _run_corpus(top=0, workers=2, label=None)
+    out = capsys.readouterr().out
+
+    assert "lawvm_step_attribution_worker_failed" in out
+    assert "stage=corpus_worker" in out
+    assert "worker unavailable" in out
+
+
+def test_save_corpus_csv_persists_failure_witness(tmp_path: Path) -> None:
+    failure = StepAttributionFailure(
+        statute_id="2099/1",
+        stage="single_statute",
+        detail="RuntimeError: unavailable",
+        rule_id="lawvm_step_attribution_single_failed",
+    )
+    result = StepAttributionResult(
+        statute_id="2099/1",
+        n_amendments=0,
+        n_compiled_ops=0,
+        n_canonical_ops=0,
+        n_failed_ops=0,
+        n_sections_match=0,
+        n_content_drift=0,
+        n_replay_extra=0,
+        n_replay_missing=0,
+        n_sections_total=0,
+        overall_score=0.0,
+        attr_extraction_pct=0.0,
+        attr_application_pct=0.0,
+        attr_oracle_pct=0.0,
+        attr_unknown_pct=0.0,
+        error=failure.detail[:120],
+        failure=failure,
+    )
+    path = tmp_path / "step_attr.csv"
+
+    _save_corpus_csv([result], path)
+
+    row = path.read_text().splitlines()[1].split(",")
+    assert row[-3:] == [
+        "lawvm_step_attribution_single_failed",
+        "single_statute",
+        "RuntimeError: unavailable",
+    ]
 
 
 def test_run_single_prefers_typed_source_adjudication_over_conflicting_replay_meta(monkeypatch) -> None:

@@ -2090,6 +2090,35 @@ def test_whole_chapter_repeal_diff_is_editorial_not_missing() -> None:
     assert stats.editorial == 1
 
 
+def test_whitespace_only_oracle_shell_is_editorial_not_missing() -> None:
+    """Serializer padding must not become a substantive missing provision."""
+    oracle_shell = SemanticStructureNode(
+        kind="section",
+        label="22",
+        text="\n                        ",
+        facets=(SemanticStructureFacet(kind="wording", text="   "),),
+    )
+
+    events = semantic_diff_events(None, oracle_shell)
+
+    assert len(events) == 1
+    assert events[0].kind == "empty_oracle_shell"
+    stats = semantic_diff_stats(None, oracle_shell)
+    assert stats.structural == 0
+    assert stats.text == 0
+    assert stats.editorial == 1
+
+
+def test_visible_oracle_shell_text_remains_a_missing_unit() -> None:
+    """The whitespace rule must not hide a real oracle provision body."""
+    oracle_unit = SemanticStructureNode(kind="section", label="22", text="A body")
+
+    events = semantic_diff_events(None, oracle_unit)
+
+    assert len(events) == 1
+    assert events[0].kind == "unit_missing_left"
+
+
 # ---------------------------------------------------------------------------
 # _extract_kumottu_ordinal_range helper — unit tests
 # Provenance: 1988/389 section:9 — subsections 1–2 repealed, subsection 3 survives

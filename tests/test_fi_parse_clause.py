@@ -2474,6 +2474,29 @@ def test_genitive_moment_insert_item_arm_is_not_truncated() -> None:
     assert [op.code() for op in ops] == ["L P L:7 27 2 12a"]
 
 
+def test_lisata_genitive_moment_item_list_without_uusi_is_typed_insertion() -> None:
+    """``lisätään … momenttiin 7 a ja 9 a kohta`` is one insert family.
+
+    Finnish drafting omits the repeated ``uusi`` marker in this enumerated
+    item form.  The verb is the typed authority for the omission; the same
+    surface shape under ``muutetaan`` must not acquire insertion meaning.
+    """
+    result = parse_clause(
+        "lisätään 31 §:n 2 momenttiin 7 a ja 9 a kohta"
+    )
+
+    assert result.parser_lane == "grammar_owned"
+    assert [op.code() for op in result.parsed_ops] == [
+        "L P 31 2 7a",
+        "L P 31 2 9a",
+    ]
+
+    non_insert = parse_clause(
+        "muutetaan 31 §:n 2 momenttiin 7 a ja 9 a kohta"
+    )
+    assert [op.code() for op in non_insert.parsed_ops] == ["M P 31 2"]
+
+
 def test_long_insert_chain_survives_genitive_moment_item_arm() -> None:
     """A genitive moment-item arm must not truncate later insert targets."""
     text = (

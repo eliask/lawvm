@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.tools.ee_blame import _walk_provisions
+from lawvm.tools.ee_blame import EEBlameFailure, _record_ee_blame_failure, _walk_provisions
 
 
 def test_walk_provisions_collects_labelled_provisions() -> None:
@@ -46,3 +46,20 @@ def test_walk_provisions_collects_labelled_provisions() -> None:
     ]
     # Heading (no label, non-provision kind) is excluded.
     assert all(node.kind != IRNodeKind.HEADING for _, node in provisions)
+
+
+def test_blame_failure_carrier_retains_bounded_worker_detail() -> None:
+    failures: list[EEBlameFailure] = []
+
+    _record_ee_blame_failure(
+        failures,
+        stage="amendment_fetch",
+        amendment_id="ee/2099-1",
+        exc=RuntimeError("x" * 800),
+    )
+
+    assert len(failures) == 1
+    assert failures[0].stage == "amendment_fetch"
+    assert failures[0].amendment_id == "ee/2099-1"
+    assert failures[0].detail.startswith("RuntimeError:")
+    assert len(failures[0].detail) <= 400

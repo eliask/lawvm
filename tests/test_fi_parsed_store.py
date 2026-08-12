@@ -24,8 +24,8 @@ from lawvm.ingest.parsed_store import (
     PARSED_RECORD_JSON_SHAPE_RULE_ID,
     _deserialize_parsed_record,
 )
-from lawvm.finland.source_document import parsed_store as ps
-from lawvm.finland.source_document.parsed_store import (
+from lawvm.ingest import parsed_store as ps
+from lawvm.ingest.parsed_store import (
     ParseBackendUnavailable,
     ParsedRecord,
     PipelineSpec,
@@ -182,8 +182,8 @@ def test_resolve_pipeline_fails_loud_when_backend_down(monkeypatch) -> None:
     # No deterministic fallback: an unreachable LLM backend is a fail-loud error.
     import pytest
 
-    from lawvm.finland.llm_backends import llm_adjudicator as la
-    from lawvm.finland.llm_backends import vision_producer as vp
+    from lawvm.ingest.llm_backends import llm_adjudicator as la
+    from lawvm.ingest.llm_backends import vision_producer as vp
 
     monkeypatch.setattr(vp.VisionPageProducer, "is_available", lambda self: False)
     monkeypatch.setattr(la.LlmWorkflowAdjudicator, "is_available", lambda self: False)

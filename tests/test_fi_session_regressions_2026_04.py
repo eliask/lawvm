@@ -1867,6 +1867,24 @@ def test_1991_1208_1992_1009_partial_province_table_merge_keeps_unclaimed_provin
         assert province in text
 
 
+def test_1991_1208_2005_873_omission_wrapper_does_not_clear_section_14() -> None:
+    """An attached-PDF amendment's empty XML wrapper must preserve live text."""
+
+    from lawvm.core.ir_helpers import irnode_to_text
+
+    replay = pinned_replay(
+        "1991/1208",
+        mode="official_consolidation",
+        quiet=True,
+        build_full_products=False,
+    )
+    section14 = replay.state.find_section("14")
+    assert section14 is not None
+    text = irnode_to_text(section14)
+    assert "Verokuutiometriin katsotaan sisältyvän" in text
+    assert "Etelä-Suomen lääni" in text
+
+
 def test_2015_1141_2023_1250_keeps_explicit_chunk_insert_sections_in_their_own_chapters() -> None:
     """Real corpus anchor for the explicit-chunk insert retarget hijack family."""
     from lawvm.tools.section_keys import extract_ir_sections

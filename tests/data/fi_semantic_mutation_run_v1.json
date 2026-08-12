@@ -1,0 +1,475 @@
+{
+  "authority": "observation_only",
+  "baseline": {
+    "selectors": [
+      "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes",
+      "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants",
+      "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted",
+      "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness",
+      "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion",
+      "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary",
+      "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label"
+    ],
+    "status": "passed"
+  },
+  "designated_status_counts": {
+    "infrastructure_error": 0,
+    "killed": 7,
+    "survived": 0
+  },
+  "kernel": "src/lawvm/finland/he_independent_lowering.py",
+  "kernel_source_sha256": "ae2d4d19649a9ab7ebd43266d9e604178a44ed30d34bb8f3d4d934d4dd56c76c",
+  "manual_frontier_rows": [
+    "fi_he_sibling_drop",
+    "fi_he_precedence_reversal",
+    "fi_he_missing_receipt_or_coverage"
+  ],
+  "mutant_count": 7,
+  "mutants": [
+    {
+      "designated_kill": true,
+      "designated_selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes",
+      "killed_by": [
+        "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes"
+      ],
+      "matrix_row_id": "fi_he_action_family_conversion",
+      "meaning": "convert a mixed-action wrapper section to REPLACE",
+      "mutant_id": "fi_he_action_family_conversion",
+      "source_sha256": "ba18ab0c5068356d21a4b5a35a6f3f54fe2a8d0b265b863251776a178b6744f1",
+      "uniquely_killed": true,
+      "witnesses": [
+        {
+          "exit_code": 1,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes",
+          "status": "killed",
+          "stderr_tail": "",
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: assert False\n     +  where False = isinstance(ReferenceExact(reference_id='123/2020/6', equivalence_id='independent_operation_equality:171db9a1c75ed658+prose_inert:e3b0c44298fc1c14'), Unresolved)\n<repo>/tests/test_fi_he_independent_lowering.py:1146: AssertionError: assert False\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes - AssertionError: assert False\n1 failed in 0.47s\n"
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        }
+      ]
+    },
+    {
+      "designated_kill": true,
+      "designated_selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants",
+      "killed_by": [
+        "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants"
+      ],
+      "matrix_row_id": "fi_he_scope_widening",
+      "meaning": "treat an unclaimed chapter descendant as action-owned",
+      "mutant_id": "fi_he_scope_widening",
+      "source_sha256": "588955f51fc71d1b91a5ff6f4306e6f008eeb8aefb33c8cb253eb5a4005d7744",
+      "uniquely_killed": true,
+      "witnesses": [
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 1,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants",
+          "status": "killed",
+          "stderr_tail": "",
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   assert False\n     +  where False = any(<generator object TestBoundedTargetListGrammar.test_chapter_title_does_not_claim_descendants.<locals>.<genexpr> at 0x7bc47c3bac20>)\n<repo>/tests/test_fi_he_independent_lowering.py:973: assert False\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants - assert False\n1 failed in 0.51s\n"
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        }
+      ]
+    },
+    {
+      "designated_kill": true,
+      "designated_selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted",
+      "killed_by": [
+        "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted"
+      ],
+      "matrix_row_id": "fi_he_ambiguity_acceptance",
+      "meaning": "accept a section claimed by incompatible action spans",
+      "mutant_id": "fi_he_ambiguity_acceptance",
+      "source_sha256": "9ed82c4fd261fe7c20919d066cc6da361b114ab79e0b08ff4dc3cde99e69fe3f",
+      "uniquely_killed": true,
+      "witnesses": [
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 1,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted",
+          "status": "killed",
+          "stderr_tail": "",
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: assert False\n     +  where False = isinstance(ReferenceExact(reference_id='123/2020/5', equivalence_id='independent_operation_equality:171db9a1c75ed658+prose_inert:e3b0c44298fc1c14'), Unresolved)\n<repo>/tests/test_fi_he_independent_lowering.py:1168: AssertionError: assert False\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted - AssertionError: assert False\n1 failed in 0.57s\n"
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        }
+      ]
+    },
+    {
+      "designated_kill": true,
+      "designated_selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness",
+      "killed_by": [
+        "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness"
+      ],
+      "matrix_row_id": "fi_he_residual_discard",
+      "meaning": "discard the appendix structural-target residual",
+      "mutant_id": "fi_he_residual_discard",
+      "source_sha256": "570f97734137bfe2a8bba358fe7a035f7b93c8c2911be1349976072f24b44d93",
+      "uniquely_killed": true,
+      "witnesses": [
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 1,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness",
+          "status": "killed",
+          "stderr_tail": "",
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   assert False\n     +  where False = any(<generator object TestBoundedTargetListGrammar.test_appendix_target_residual_has_named_witness.<locals>.<genexpr> at 0x7c8107d59700>)\n<repo>/tests/test_fi_he_independent_lowering.py:693: assert False\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness - assert False\n1 failed in 0.46s\n"
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        }
+      ]
+    },
+    {
+      "designated_kill": true,
+      "designated_selector": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion",
+      "killed_by": [
+        "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion"
+      ],
+      "matrix_row_id": "fi_he_unwitnessed_recovery_authorization",
+      "meaning": "allow a candidate lowering result into proof promotion",
+      "mutant_id": "fi_he_unwitnessed_recovery_authorization",
+      "source_sha256": "828d4b3aa7694dbe8afd27fafd9e39489abad8ba8040f4f73b699ebcb4e0b11c",
+      "uniquely_killed": true,
+      "witnesses": [
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 1,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion",
+          "status": "killed",
+          "stderr_tail": "",
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: assert False\n     +  where False = isinstance(ReferenceExact(reference_id='123/2020/5', equivalence_id='independent_operation_equality:2f6ad1c69c81c550+prose_inert:e3b0c44298fc1c14'), Unresolved)\n<repo>/tests/test_fi_he_independent_lowering.py:1230: AssertionError: assert False\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion - AssertionError: assert False\n1 failed in 0.52s\n"
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        }
+      ]
+    },
+    {
+      "designated_kill": true,
+      "designated_selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary",
+      "killed_by": [
+        "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary"
+      ],
+      "matrix_row_id": "fi_he_temporal_shift",
+      "meaning": "treat an unresolved commencement placeholder as a body",
+      "mutant_id": "fi_he_temporal_shift",
+      "source_sha256": "585765c38e9b59c2d00893ef485278a9c4a266f7b076f40f7c414d22d817c95d",
+      "uniquely_killed": true,
+      "witnesses": [
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 1,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary",
+          "status": "killed",
+          "stderr_tail": "",
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: assert (ExecutableHE...uctural@b5'),) == ()\n      \n      Left contains one more item: ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('section', '8')), special=None, ordin...päivänä kuuta 20.', source_span='bill_1__sec_8', lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5')\n      Use -v to get more diff\n<repo>/tests/test_fi_he_independent_lowering.py:716: AssertionError: assert (ExecutableHE...uctural@b5'),) == ()\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary - AssertionError: assert (ExecutableHE....\n1 failed in 0.68s\n"
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        }
+      ]
+    },
+    {
+      "designated_kill": true,
+      "designated_selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label",
+      "killed_by": [
+        "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label"
+      ],
+      "matrix_row_id": "fi_he_fallback_target_selection",
+      "meaning": "ignore an explicit chapter mismatch and use the live row",
+      "mutant_id": "fi_he_fallback_target_selection",
+      "source_sha256": "e0bc3a9d85f75cda5b66cde63d8969c4c2c43e87654f1934b65c602ebebc01bf",
+      "uniquely_killed": true,
+      "witnesses": [
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_insert_target_never_promotes",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_title_does_not_claim_descendants",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_ambiguous_section_is_never_promoted",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_target_residual_has_named_witness",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_candidate_lowering_result_cannot_enter_proof_promotion",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 0,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unresolved_commencement_placeholder_refuses_wrapper_boundary",
+          "status": "survived",
+          "stderr_tail": "",
+          "stdout_tail": ""
+        },
+        {
+          "exit_code": 1,
+          "selector": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label",
+          "status": "killed",
+          "stderr_tail": "",
+          "stdout_tail": "F                                                                                                                                                                                   [100%]\n======================================================================================== FAILURES =========================================================================================\nE   AssertionError: assert ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), s...väärä luku', source_span='bill_1__chp_2__sec_5', lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5') is None\n     +  where ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), s...väärä luku', source_span='bill_1__chp_2__sec_5', lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5') = op_for(LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), special=None, ordinals=(), root=None))\n     +    where op_for = LoweringResult(ops=(ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ...span='bill_1', detail='replace 1/5: no body'),), lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5').op_for\n     +    and   LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), special=None, ordinals=(), root=None) = legal_address_for('123/2020', '5', chapter_label='2')\n<repo>/tests/test_fi_he_independent_lowering.py:944: AssertionError: assert ExecutableHEOp(action='replace', target=LegalAddress(path=(('act', '123/2020'), ('chapter', '2'), ('section', '5')), s...väärä luku', source_span='bill_1__chp_2__sec_5', lowering_id='lawvm.finland.he_independent_lowering.akn_structural@b5') is None\n================================================================================= short test summary info =================================================================================\nFAILED tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_explicit_chapter_mismatch_never_falls_back_to_unique_label - AssertionError: assert ExecutableHEOp(a...\n1 failed in 0.46s\n"
+        }
+      ]
+    }
+  ],
+  "schema_id": "lawvm.fi.semantic_mutation_run",
+  "schema_version": 1,
+  "unique_kill_count": 7,
+  "unique_kill_status": "measured"
+}

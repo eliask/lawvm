@@ -166,6 +166,18 @@ def test_finlex_title_metadata_keeps_source_absence_explicit(monkeypatch) -> Non
     assert result.status == "finlex_source_expression_unavailable"
 
 
+def test_finlex_title_metadata_keeps_malformed_source_explicit(monkeypatch) -> None:
+    class FakeCorpus:
+        def read_source_expression(self, _ref):
+            return b"<act><preface>"
+
+    monkeypatch.setattr(title_metadata, "get_corpus", lambda: FakeCorpus())
+    result = title_metadata.finlex_title_metadata("1086/2003", "sv")
+    assert result.title is None
+    assert result.source == "replay_bundle"
+    assert result.status == "finlex_source_expression_title_unavailable"
+
+
 def test_export_writes_manifest_and_accounts_failed_language_job(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         exporter,
@@ -810,6 +822,52 @@ def test_parallel_scheduler_recycles_workers_and_bounds_pending_jobs(monkeypatch
     assert max(pool_holder[0].pending_sizes) <= 4
     assert pool_holder[0].init_args["max_workers"] == 2
     assert pool_holder[0].init_args["max_tasks_per_child"] == 3
+
+
+@pytest.mark.parametrize("failure_mode", ("submit", "worker", "scheduler"))
+def test_parallel_scheduler_retains_boundary_failures(monkeypatch, failure_mode: str) -> None:
+    jobs = tuple(
+        exporter.ViewerExportJob(
+            work_id=f"2000/{index}",
+            language="fi",
+            jurisdiction="fi",
+            db_path=Path(f"/tmp/{index}.db"),
+            manifest_path=Path("/tmp/manifest.json"),
+            granularity="subsection",
+        )
+        for index in range(2)
+    )
+
+    class FakePool:
+        def __enter__(self):
+            if failure_mode == "scheduler":
+                raise RuntimeError("scheduler start failed")
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def submit(self, _function, _job):
+            if failure_mode == "submit":
+                raise RuntimeError("submit failed")
+            future: Future[exporter.ViewerExportOutcome] = Future()
+            future.set_exception(RuntimeError("worker failed"))
+            return future
+
+    monkeypatch.setattr(exporter, "ProcessPoolExecutor", lambda **_kwargs: FakePool())
+    monkeypatch.setattr(
+        exporter,
+        "wait",
+        lambda futures, *, return_when: (set(futures), set()),
+    )
+    outcomes = exporter._parallel_export_outcomes(
+        jobs, workers=2, max_tasks_per_worker=1
+    )
+
+    assert {outcome.job.work_id for outcome in outcomes} == {
+        job.work_id for job in jobs
+    }
+    assert all(outcome.failure is not None for outcome in outcomes)
 
 
 def test_transition_graph_task_scope_tears_down_on_failure() -> None:

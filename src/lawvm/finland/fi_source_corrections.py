@@ -35,6 +35,12 @@ class FiSourceCorrectionKind(StrEnum):
     UNRESOLVED = "unresolved"
 
 
+_FI_VALIDATED_CORRECTION_RULE_ID = (
+    "fi.source_correction.validated_official_instrument.v1"
+)
+_FI_OFFICIAL_CORRECTION_RELATION = "officially_identifies_source_correction"
+
+
 class FiSourceUnitDisposition(StrEnum):
     UNCHANGED = "unchanged"
     TOUCHED_BY_AMENDMENT = "touched_by_amendment"
@@ -44,6 +50,83 @@ class FiSourceUnitDisposition(StrEnum):
 CorrectionEvent: TypeAlias = (
     KeeperCorrectionEvent | ExtractionCorrectionAssertion | OfficialCorrigendumEvent
 )
+
+
+@dataclass(frozen=True, slots=True)
+class FiValidatedOfficialCorrectionInstrument:
+    """Validated evidence for one official correction instrument.
+
+    This carrier is deliberately narrower than ``FiUntouchedSourceComparison``.
+    A caller's correction enum or reference is not validation.  The carrier
+    binds the observed instrument bytes (by digest), affected source record
+    and unit pair, and the named official relationship.  Even a validated
+    carrier emits an evidence-only event here; legal relation-back remains a
+    separate, unimplemented policy decision.
+    """
+
+    source_record_id: str
+    old_source_unit_id: str
+    new_source_unit_id: str
+    affected_work_id: str
+    instrument_ref: str
+    instrument_witness_hash: str
+    official_relation: str
+    validation_rule_id: str = _FI_VALIDATED_CORRECTION_RULE_ID
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "source_record_id",
+            "old_source_unit_id",
+            "new_source_unit_id",
+            "affected_work_id",
+            "instrument_ref",
+            "instrument_witness_hash",
+            "official_relation",
+            "validation_rule_id",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"{field_name} must be non-empty text")
+        if not self.instrument_witness_hash.startswith("sha256:"):
+            raise ValueError("instrument_witness_hash must be a sha256 witness")
+        if len(self.instrument_witness_hash) != len("sha256:") + 64:
+            raise ValueError("instrument_witness_hash must be a full sha256 witness")
+        if self.official_relation != _FI_OFFICIAL_CORRECTION_RELATION:
+            raise ValueError("official correction relation is not registered")
+        if self.validation_rule_id != _FI_VALIDATED_CORRECTION_RULE_ID:
+            raise ValueError("official correction validation rule is not registered")
+
+    @classmethod
+    def from_observed_instrument(
+        cls,
+        *,
+        source_record_id: str,
+        old_source_unit_id: str,
+        new_source_unit_id: str,
+        affected_work_id: str,
+        instrument_ref: str,
+        instrument_bytes: bytes,
+    ) -> "FiValidatedOfficialCorrectionInstrument":
+        """Build the carrier only from observed instrument bytes.
+
+        The caller cannot select the legal effect or correction relation.  A
+        future acquisition owner may replace this constructor with a stricter
+        official-response verifier without changing the census boundary.
+        """
+
+        if type(instrument_bytes) is not bytes or not instrument_bytes:
+            raise ValueError("official correction instrument bytes are required")
+        return cls(
+            source_record_id=source_record_id,
+            old_source_unit_id=old_source_unit_id,
+            new_source_unit_id=new_source_unit_id,
+            affected_work_id=affected_work_id,
+            instrument_ref=instrument_ref,
+            instrument_witness_hash=(
+                "sha256:" + hashlib.sha256(instrument_bytes).hexdigest()
+            ),
+            official_relation=_FI_OFFICIAL_CORRECTION_RELATION,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +146,7 @@ class FiUntouchedSourceComparison:
     correction_kind: FiSourceCorrectionKind = FiSourceCorrectionKind.UNRESOLVED
     correction_reason: str = ""
     corrigendum_ref: str = ""
+    validated_official_instrument: FiValidatedOfficialCorrectionInstrument | None = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -83,6 +167,12 @@ class FiUntouchedSourceComparison:
             raise TypeError("amendment_touched must be bool")
         if type(self.correction_kind) is not FiSourceCorrectionKind:
             raise TypeError("correction_kind must be FiSourceCorrectionKind")
+        if self.validated_official_instrument is not None and type(
+            self.validated_official_instrument
+        ) is not FiValidatedOfficialCorrectionInstrument:
+            raise TypeError(
+                "validated_official_instrument must be an exact validated carrier"
+            )
 
     @property
     def raw_witness_hash(self) -> str:
@@ -155,16 +245,28 @@ def _correction_event(comparison: FiUntouchedSourceComparison) -> CorrectionEven
             legal_effect="evidence_only",
         )
     if comparison.correction_kind is FiSourceCorrectionKind.OFFICIAL_CORRIGENDUM:
-        if not comparison.corrigendum_ref.strip():
+        instrument = comparison.validated_official_instrument
+        if instrument is None:
+            return None
+        if (
+            instrument.source_record_id != comparison.source_record_id
+            or instrument.old_source_unit_id != comparison.raw_source_unit_id
+            or instrument.new_source_unit_id != comparison.consolidated_source_unit_id
+            or instrument.affected_work_id != comparison.work_id
+            or instrument.instrument_ref != comparison.corrigendum_ref.strip()
+        ):
             return None
         return OfficialCorrigendumEvent(
             source_record_id=comparison.source_record_id,
             old_source_unit_id=comparison.raw_source_unit_id,
             new_source_unit_id=comparison.consolidated_source_unit_id,
-            instrument_ref=comparison.corrigendum_ref,
+            instrument_ref=instrument.instrument_ref,
             correction_kind="text_fix",
-            legal_effect="relates_back",
-            reason=reason,
+            legal_effect="evidence_only",
+            reason=(
+                "validated official correction instrument observed; legal effect "
+                "not computed"
+            ),
         )
     return None
 
@@ -228,6 +330,15 @@ def census_untouched_fi_units(
             if disposition is FiSourceUnitDisposition.UNTOUCHED_DIFFERENCE
             else disposition.value
         )
+        if (
+            disposition is FiSourceUnitDisposition.UNTOUCHED_DIFFERENCE
+            and comparison.correction_kind is FiSourceCorrectionKind.OFFICIAL_CORRIGENDUM
+            and event is None
+        ):
+            reason = (
+                "official correction proposal retained without a validated "
+                "instrument; legal effect not computed"
+            )
         rows.append(
             FiSourceCorrectionRow(
                 work_id=comparison.work_id,
@@ -250,5 +361,6 @@ __all__ = [
     "FiSourceUnitDisposition",
     "FiUntouchedSourceComparison",
     "FiSourceCorrectionRow",
+    "FiValidatedOfficialCorrectionInstrument",
     "census_untouched_fi_units",
 ]

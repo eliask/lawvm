@@ -111,10 +111,39 @@ from lawvm.finland.payload_realization_audit import payload_realization_findings
 from lawvm.finland.replay_notices import replay_print as _replay_print
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.replay_cache_scope import fi_amendment_cache_scope
-from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.replay_history_emission import (
+    sanitize_timeline_projection_operation,
+)
+from lawvm.finland.source_model import (
+    AmendmentSourceModel,
+    strip_expression_payload_projection_markers,
+)
+from lawvm.finland.source_normalize import strip_native_source_positional_witnesses
+from lawvm.finland.statute_id import engine_statute_id
 from lawvm.finland.source_group_binding import (
     FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID,
     bind_fi_source_groups_to_canonical_stage,
+)
+from lawvm.finland.fi_s2_member_account import (
+    FI_S2_AFFECTING_WORK_ID,
+    build_fi_s2_member_slot_scope_account,
+)
+from lawvm.finland.ordinary_candidate_population import (
+    FiOrdinaryCandidateDossier,
+    FiOrdinaryCandidateDossierRejection,
+    _build_fi_2026_87_ordinary_candidate_dossier_production,
+)
+from lawvm.finland.source_history_qualification import (
+    FI_2026_87_AFFECTED_WORK_ID,
+    FI_2026_87_AFFECTING_WORK_ID,
+    FI_2026_87_AFFECTED_SOURCE_LOCATOR,
+    FI_2026_87_AFFECTING_SOURCE_LOCATOR,
+    FI_2026_87_AFFECTED_RAW_WITNESS_HASH,
+    FI_2026_87_AFFECTING_RAW_WITNESS_HASH,
+    FI_HISTORICAL_FETCHED_AT_NOT_RECORDED,
+    FiHistoricalSourceResidual,
+    FiHistoricalSourceResidualCode,
+    build_fi_2026_87_source_history_population,
 )
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.transparent_store import (
@@ -400,6 +429,11 @@ def process_muutoslaki_resolved(
     source_group_binding_results_out = (
         process_call.source_group_binding_results_out
     )
+    ordinary_candidate_dossiers_out = (
+        process_call.ordinary_candidate_dossiers_out
+    )
+    fi_s2_member_accounts_out = process_call.fi_s2_member_accounts_out
+    ordinary_candidate_dossier_for_apply: FiOrdinaryCandidateDossier | None = None
     source_witness_projections_out = (
         process_call.source_witness_projections_out
     )
@@ -427,6 +461,12 @@ def process_muutoslaki_resolved(
     )
     promotion_apply_occurrences_out = (
         process_call.promotion_apply_occurrences_out
+    )
+    ordinary_apply_subject_crosswalk_rejections_out = (
+        process_call.ordinary_apply_subject_crosswalk_rejections_out
+    )
+    promotion_apply_terminal_residuals_out = (
+        process_call.promotion_apply_terminal_residuals_out
     )
     pilot_repeated_shadows_out: (
         list[FiPilotDryRunTransitionVerificationResult] | None
@@ -643,6 +683,42 @@ def process_muutoslaki_resolved(
         else 0
     )
     pilot_qualification_emitted = False
+
+    # A requested A3b sink is an observation contract, not a best-effort
+    # callback.  Establish intent before acquisition so every pre-builder
+    # terminal can retain a typed blocked result instead of looking identical
+    # to an intentionally disabled sink.
+    ordinary_candidate_dossier_requested = (
+        ordinary_candidate_dossiers_out is not None
+        and amendment_id == FI_2026_87_AFFECTING_WORK_ID
+    )
+    fi_s2_member_account_requested = (
+        fi_s2_member_accounts_out is not None
+        and amendment_id == FI_S2_AFFECTING_WORK_ID
+        and parent_id == "2021/978"
+        and engine_statute_id(ctx.id) == "2021/978"
+    )
+    ordinary_candidate_dossier_terminal_emitted = False
+
+    def append_ordinary_candidate_rejection(
+        code: str,
+        detail: str,
+        evidence_refs: tuple[str, ...] = (),
+    ) -> None:
+        nonlocal ordinary_candidate_dossier_terminal_emitted
+        if not ordinary_candidate_dossier_requested:
+            return
+        if ordinary_candidate_dossiers_out is None:
+            return
+        ordinary_candidate_dossiers_out.append(
+            FiOrdinaryCandidateDossierRejection(
+                amendment_id=amendment_id,
+                code=code,
+                detail=detail[:400],
+                evidence_refs=tuple(ref[:400] for ref in evidence_refs),
+            )
+        )
+        ordinary_candidate_dossier_terminal_emitted = True
 
     def append_pilot_qualification_rejection(
         rejection_code: str,
@@ -933,6 +1009,11 @@ def process_muutoslaki_resolved(
         # that un-severs the previously-dead read_source_witness asset.
         source_staged = corpus.read_source_staged(amendment_id)
         if source_staged is None:
+            append_ordinary_candidate_rejection(
+                "FI_ORDINARY_A3B_STAGED_SOURCE_MISSING",
+                "requested A3b source was absent at the staged acquisition boundary",
+                (amendment_id,),
+            )
             if pilot_sink is not None and pilot_sink_requested:
                 from lawvm.finland.pilot_text_occurrence import (
                     FiPilotOccurrenceRejection,
@@ -1007,7 +1088,17 @@ def process_muutoslaki_resolved(
                 read_witness=source_read_witness,
                 admission=source_admission,
             )
-        except FiStagedSourceBindingInvalid:
+        except FiStagedSourceBindingInvalid as exc:
+            diagnostic_source_ref = (
+                f"sha256:{hashlib.sha256(diagnostic_source_value).hexdigest()}"
+                if type(diagnostic_source_value) is bytes
+                else f"type:{type(diagnostic_source_value).__name__}"
+            )
+            append_ordinary_candidate_rejection(
+                "FI_ORDINARY_A3B_STAGED_SOURCE_VERIFICATION_FAILED",
+                f"staged source failed the typed identity boundary: {exc}",
+                (amendment_id, diagnostic_source_ref),
+            )
             if pilot_sink is not None and pilot_sink_requested:
                 from lawvm.finland.pilot_text_occurrence import (
                     FiPilotOccurrenceRejection,
@@ -1224,11 +1315,19 @@ def process_muutoslaki_resolved(
 
         # Acquisition may apply an owned correction. Its pre-correction digest
         # (or source digest when unchanged) must still bind to the staged bytes.
-        _verify_acquired_source_model_identity(
-            amendment_id=amendment_id,
-            source_bytes=xml_bytes,
-            source_model=source_model,
-        )
+        try:
+            _verify_acquired_source_model_identity(
+                amendment_id=amendment_id,
+                source_bytes=xml_bytes,
+                source_model=source_model,
+            )
+        except ValueError as exc:
+            append_ordinary_candidate_rejection(
+                "FI_ORDINARY_A3B_ACQUIRED_SOURCE_IDENTITY_FAILED",
+                f"acquired source model diverged from staged bytes: {exc}",
+                (amendment_id,),
+            )
+            raise
 
         should_apply = acquisition.decision.should_apply
         route_reason = acquisition.decision.route_reason
@@ -1261,6 +1360,11 @@ def process_muutoslaki_resolved(
                 amendment_id=amendment_id,
             )
             if route_rejection.should_return_state:
+                append_ordinary_candidate_rejection(
+                    "FI_ORDINARY_A3B_ROUTE_REJECTED_BEFORE_CANONICAL_STAGE",
+                    "the amendment route ended before a canonical operation stage existed",
+                    (amendment_id, parent_id),
+                )
                 append_pilot_candidate_rejection(
                     "fi_pilot_candidate_route_rejected",
                     "pilot route ended before canonical candidate compilation",
@@ -1316,6 +1420,11 @@ def process_muutoslaki_resolved(
                 amendment_id=amendment_id,
             )
             if route_rejection.should_return_state:
+                append_ordinary_candidate_rejection(
+                    "FI_ORDINARY_A3B_ROUTE_REJECTED_BEFORE_CANONICAL_STAGE",
+                    "the citation route ended before a canonical operation stage existed",
+                    (amendment_id, parent_id),
+                )
                 append_pilot_candidate_rejection(
                     "fi_pilot_candidate_route_rejected",
                     "pilot route ended before canonical candidate compilation",
@@ -1376,6 +1485,11 @@ def process_muutoslaki_resolved(
             amendment_id=amendment_id,
         )
         if precompile_selection.should_return_state:
+            append_ordinary_candidate_rejection(
+                "FI_ORDINARY_A3B_PRECOMPILE_REJECTED_BEFORE_CANONICAL_STAGE",
+                "precompile selection ended before a canonical operation stage existed",
+                (amendment_id, parent_id),
+            )
             append_pilot_candidate_rejection(
                 "fi_pilot_candidate_precompile_rejected",
                 "pilot precompile selection ended before the canonical candidate stage",
@@ -1511,6 +1625,11 @@ def process_muutoslaki_resolved(
             source_group_binding_results_out is not None
             and amendment_id == FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID
         )
+        ordinary_candidate_profile_bound = (
+            ordinary_candidate_dossier_requested
+            and parent_id == FI_2026_87_AFFECTED_WORK_ID
+            and engine_statute_id(ctx.id) == FI_2026_87_AFFECTED_WORK_ID
+        )
         canonical_stage_capture: list[StageResult[list[ResolvedOp]]] | None = (
             []
             if (
@@ -1522,6 +1641,8 @@ def process_muutoslaki_resolved(
                 and pilot_sink_requested
             )
             or source_group_binding_requested
+            or ordinary_candidate_dossier_requested
+            or fi_s2_member_account_requested
             else None
         )
         canonical_stage_sink = (
@@ -1546,6 +1667,16 @@ def process_muutoslaki_resolved(
                 parse_result=canonical_parse_result,
             )
         resolved = compile_result.output
+        if fi_s2_member_account_requested and fi_s2_member_accounts_out is not None:
+            fi_s2_member_accounts_out.append(
+                build_fi_s2_member_slot_scope_account(
+                    canonical_parse_result,
+                    tuple(canonical_stage_capture or ()),
+                    source_artifact_hash=(
+                        "sha256:" + hashlib.sha256(xml_bytes).hexdigest()
+                    ),
+                )
+            )
         if source_group_binding_requested:
             source_group_binding_result = (
                 bind_fi_source_groups_to_canonical_stage(
@@ -1561,6 +1692,137 @@ def process_muutoslaki_resolved(
             source_group_binding_results_out.append(
                 source_group_binding_result
             )
+        if ordinary_candidate_dossier_requested:
+            # A3b is deliberately an observation-only sink.  It reconstructs
+            # the exact registered 2026/87→2023/127 source population from the
+            # bytes already owned by acquisition/context and the canonical
+            # ResolvedOp stage; no replay/apply path consumes the dossier.
+            canonical_resolved_ops = tuple(
+                resolved_op
+                for stage in tuple(canonical_stage_capture or ())
+                for resolved_op in stage.value
+            )
+            source_operations = tuple(
+                resolved_op.op.lo
+                for resolved_op in canonical_resolved_ops
+                if resolved_op.op.lo is not None
+            )
+            affecting_source_witness_bound = (
+                type(source_read_witness) is SourceWitness
+                and source_read_witness.locator
+                == FI_2026_87_AFFECTING_SOURCE_LOCATOR
+                and source_read_witness.digest is not None
+                and source_read_witness.digest.digest
+                == FI_2026_87_AFFECTING_RAW_WITNESS_HASH.removeprefix(
+                    "sha256:"
+                )
+                and (
+                    "sha256:" + hashlib.sha256(xml_bytes).hexdigest()
+                    == FI_2026_87_AFFECTING_RAW_WITNESS_HASH
+                )
+            )
+            source_population = build_fi_2026_87_source_history_population(
+                affecting_bytes=xml_bytes,
+                affected_bytes=ctx.base_xml_bytes,
+                operations=source_operations,
+                affecting_locator=FI_2026_87_AFFECTING_SOURCE_LOCATOR,
+                affected_locator=FI_2026_87_AFFECTED_SOURCE_LOCATOR,
+                affecting_fetched_at=FI_HISTORICAL_FETCHED_AT_NOT_RECORDED,
+                affected_fetched_at=FI_HISTORICAL_FETCHED_AT_NOT_RECORDED,
+            )
+            profile_residuals: list[FiHistoricalSourceResidual] = []
+            actual_affecting_hash = (
+                "sha256:" + hashlib.sha256(xml_bytes).hexdigest()
+            )
+            actual_affected_hash = (
+                "sha256:" + hashlib.sha256(ctx.base_xml_bytes).hexdigest()
+            )
+            if actual_affecting_hash != FI_2026_87_AFFECTING_RAW_WITNESS_HASH:
+                profile_residuals.append(
+                    FiHistoricalSourceResidual(
+                        code=FiHistoricalSourceResidualCode.BYTE_DIGEST_MISMATCH,
+                        subject=FI_2026_87_AFFECTING_WORK_ID,
+                        detail=(
+                            "A3b fixed production profile affecting bytes differ "
+                            f"from the registered witness: expected "
+                            f"{FI_2026_87_AFFECTING_RAW_WITNESS_HASH}, "
+                            f"observed {actual_affecting_hash}"
+                        ),
+                        evidence_refs=(
+                            FI_2026_87_AFFECTING_RAW_WITNESS_HASH,
+                            actual_affecting_hash,
+                        ),
+                    )
+                )
+            if actual_affected_hash != FI_2026_87_AFFECTED_RAW_WITNESS_HASH:
+                profile_residuals.append(
+                    FiHistoricalSourceResidual(
+                        code=FiHistoricalSourceResidualCode.BYTE_DIGEST_MISMATCH,
+                        subject=FI_2026_87_AFFECTED_WORK_ID,
+                        detail=(
+                            "A3b fixed production profile affected bytes differ "
+                            f"from the registered witness: expected "
+                            f"{FI_2026_87_AFFECTED_RAW_WITNESS_HASH}, "
+                            f"observed {actual_affected_hash}"
+                        ),
+                        evidence_refs=(
+                            FI_2026_87_AFFECTED_RAW_WITNESS_HASH,
+                            actual_affected_hash,
+                        ),
+                    )
+                )
+            if not ordinary_candidate_profile_bound:
+                profile_residuals.append(
+                    FiHistoricalSourceResidual(
+                        code=FiHistoricalSourceResidualCode.WORK_ID_MISMATCH,
+                        subject=FI_2026_87_AFFECTED_WORK_ID,
+                        detail=(
+                            "A3b fixed production dossier requires the exact "
+                            f"parent/context {FI_2026_87_AFFECTED_WORK_ID}; "
+                            f"observed parent={parent_id!r}, ctx.id={ctx.id!r}"
+                        ),
+                        evidence_refs=(parent_id, ctx.id),
+                    )
+                )
+            if not affecting_source_witness_bound:
+                profile_residuals.append(
+                    FiHistoricalSourceResidual(
+                        code=FiHistoricalSourceResidualCode.SOURCE_METADATA_MISSING,
+                        subject=FI_2026_87_AFFECTING_WORK_ID,
+                        detail=(
+                            "A3b affecting source witness does not match the "
+                            "registered farchive locator/digest metadata"
+                        ),
+                        evidence_refs=(
+                            FI_2026_87_AFFECTING_SOURCE_LOCATOR,
+                            FI_2026_87_AFFECTING_RAW_WITNESS_HASH,
+                        ),
+                    )
+                )
+            if profile_residuals:
+                source_population = replace(
+                    source_population,
+                    residuals=tuple(
+                        (*source_population.residuals, *profile_residuals)
+                    ),
+                )
+            ordinary_candidate_dossier = (
+                _build_fi_2026_87_ordinary_candidate_dossier_production(
+                    canonical_parse_result,
+                    tuple(canonical_stage_capture or ()),
+                    source_population=source_population,
+                    source_artifact_hash=(
+                        "sha256:" + hashlib.sha256(xml_bytes).hexdigest()
+                    ),
+                )
+            )
+            ordinary_candidate_dossiers_out.append(ordinary_candidate_dossier)
+            if (
+                type(ordinary_candidate_dossier) is FiOrdinaryCandidateDossier
+                and ordinary_candidate_dossier.valid
+            ):
+                ordinary_candidate_dossier_for_apply = ordinary_candidate_dossier
+            ordinary_candidate_dossier_terminal_emitted = True
         if (
             canonical_stage_capture is not None
             and canonical_op_stages_out is not None
@@ -1794,6 +2056,7 @@ def process_muutoslaki_resolved(
                 pilot_local_namespace_owner=(
                     process_call.pilot_local_namespace_owner
                 ),
+                ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
             ),
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,
@@ -1826,6 +2089,14 @@ def process_muutoslaki_resolved(
                 ),
                 promotion_apply_occurrences_out=(
                     promotion_apply_occurrences_out
+                ),
+                ordinary_apply_subject_crosswalk_rejections_out=(
+                    ordinary_apply_subject_crosswalk_rejections_out
+                ),
+                promotion_apply_terminal_residuals_out=(
+                    promotion_apply_terminal_residuals_out
+                    if promotion_apply_terminal_residuals_out is not None
+                    else []
                 ),
             ),
         )
@@ -2287,8 +2558,9 @@ def process_muutoslaki_resolved(
             )
         else:
             process_findings.extend(final_candidate_admission.findings)
-        amendment_timeline_candidates[:] = (
-            final_candidate_admission.accepted_items
+        amendment_timeline_candidates[:] = tuple(
+            sanitize_timeline_projection_operation(operation)
+            for operation in final_candidate_admission.accepted_items
         )
         if lo_ops_out is not None:
             # Final same-slot admission is deliberately banked until core
@@ -2408,6 +2680,23 @@ def process_muutoslaki_resolved(
                     "FI_PILOT_PUBLICATION_RESULT_UNKNOWN: production "
                     "publication returned an unregistered terminal type"
                 )
+        projected_ir = strip_expression_payload_projection_markers(
+            strip_native_source_positional_witnesses(final_state.ir)
+        )
+        if projected_ir is not final_state.ir:
+            # Source-order labels are source evidence, not legal-state
+            # identity.  Publish the pilot fold first, then clear the native
+            # witness before this state becomes the next amendment's base.
+            final_state = replace(
+                final_state,
+                ir=projected_ir,
+                _index=None,
+                _provision_index=None,
+                _duplicate_section_labels=None,
+                _section_path_cache=None,
+                _resolve_cache=None,
+                _indexed_snapshot=None,
+            )
         process_findings.extend(
             payload_realization_findings(
                 resolved_ops=tuple(resolved),
@@ -2430,7 +2719,13 @@ def process_muutoslaki_resolved(
             amendment_id=amendment_id,
         )
 
-    except KeyError:
+    except KeyError as exc:
+        if not ordinary_candidate_dossier_terminal_emitted:
+            append_ordinary_candidate_rejection(
+                "FI_ORDINARY_A3B_KEY_ERROR_BEFORE_DOSSIER_TERMINAL",
+                f"process ended on a missing typed source key before the dossier terminal: {exc}",
+                (amendment_id,),
+            )
         from lawvm.finland.pilot_text_occurrence import FI_PILOT_AMENDING_WORK_ID
 
         if (

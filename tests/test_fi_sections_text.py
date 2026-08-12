@@ -395,7 +395,7 @@ class TestGracefulDegradation:
 
         rows, diags = _project_sections_for_statute("test/1", _NullStore())
         assert rows == []
-        assert diags == []
+        assert diags[0]["rule_id"] == "lawvm_fi_sections_text_oracle_unavailable"
 
     def test_empty_corpus_returns_zero(self, tmp_path) -> None:
         """Empty corpus list → 0 rows written."""

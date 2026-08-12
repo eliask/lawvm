@@ -28,6 +28,7 @@ from lawvm.core.semantic_types import (
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
 from lawvm.finland.helpers import _fi_label_postprocessor, _norm_num_token
 from lawvm.finland.source_normalize import (
+    SourceNormalizationProfile,
     normalize_source_ir,
     source_normalization_fact_finding_kind,
 )
@@ -337,6 +338,61 @@ class TestTagReclassify:
         assert len(split_facts) == 1
         assert split_facts[0].basis_value == SourceNormalizationBasis.PROFILE_INVALID.value
         assert "peer momentti subsections" in split_facts[0].explanation
+
+    def test_splits_swedish_previous_moment_tail_cue(self) -> None:
+        """Paired Swedish bodies use the shared ``1 mom.`` coordinate cue."""
+        section = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="15",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.INTRO,
+                            text="Anmälan ska innehålla följande uppgifter:",
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="1",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="1)"),
+                                IRNode(kind=IRNodeKind.CONTENT, text="projektet."),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="2",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="2)"),
+                                IRNode(kind=IRNodeKind.CONTENT, text="genomförandet."),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.CONTENT,
+                            text="En anmälan enligt 1 mom. ska göras skriftligt.",
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.CONTENT,
+                            text="Närmare bestämmelser får utfärdas genom förordning.",
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        normalized, facts = normalize_source_ir(section, "2017/611")
+
+        subsections = [
+            child for child in normalized.children if child.kind == IRNodeKind.SUBSECTION
+        ]
+        assert [subsection.label for subsection in subsections] == ["1", "2", "3"]
+        assert "En anmälan enligt 1 mom." in irnode_to_text(subsections[1])
+        assert "Närmare bestämmelser" in irnode_to_text(subsections[2])
+        assert any(
+            fact.kind_value == BASE_INTRO_LIST_TAIL_MOMENT_SPLIT for fact in facts
+        )
 
     def test_keeps_single_generic_first_moment_tail_inside_intro_list(self) -> None:
         """A lone generic first-moment tail remains ordinary wrap-up prose."""
@@ -2231,6 +2287,111 @@ class TestNumberingAnomalies:
         )
         assert not any(fact.kind_value == BASE_DUPLICATE_SIBLING_DROP for fact in facts)
 
+    def test_expression_profile_recovers_dotted_subparagraph_peer_from_exact_witness(self) -> None:
+        """A dotted peer keeps its list while recovering only its proven coordinate."""
+        def numbered(ordinal: int) -> IRNode:
+            return IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="6.",
+                attrs={"eId": f"sec_1__subsec_6__para_{ordinal}"},
+                children=(
+                    IRNode(kind=IRNodeKind.NUM, text="6."),
+                    IRNode(kind=IRNodeKind.CONTENT, text=f"{ordinal}. item {ordinal}."),
+                ),
+            )
+
+        dotted_peer = IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            # This is the parser's positional witness, not an owned coordinate.
+            label="1",
+            attrs={
+                "eId": "sec_1__subsec_6__para_3",
+                "lawvm_source_positional_label": "1",
+            },
+            children=(
+                IRNode(kind=IRNodeKind.INTRO, text="6.3. A dotted list paragraph:"),
+                IRNode(
+                    kind=IRNodeKind.SUBPARAGRAPH,
+                    children=(IRNode(kind=IRNodeKind.CONTENT, text="– first reason."),),
+                ),
+            ),
+        )
+        parent = IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label="6",
+            children=(numbered(1), numbered(2), dotted_peer, numbered(4)),
+        )
+
+        normalized, facts = normalize_source_ir(
+            parent,
+            "synthetic-expression-dotted-peer",
+            profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+        )
+
+        paragraphs = [
+            child for child in normalized.children if child.kind == IRNodeKind.PARAGRAPH
+        ]
+        assert [child.label for child in paragraphs] == ["1", "2", "3", "4"]
+        recovered = paragraphs[2]
+        assert recovered.attrs["lawvm_source_normalization_rule"] == (
+            "fi_dotted_num_in_subparagraph_peer_v1"
+        )
+        assert any(child.kind == IRNodeKind.SUBPARAGRAPH for child in recovered.children)
+        assert any(fact.kind_value == "base_num_in_intro_recovered" for fact in facts)
+
+    def test_expression_profile_dotted_peer_requires_parent_and_eid_witness(self) -> None:
+        """A dotted body token with a contradictory parent stays unresolved."""
+        children = (
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="6.",
+                attrs={"eId": "sec_1__subsec_6__para_1"},
+                children=(
+                    IRNode(kind=IRNodeKind.NUM, text="6."),
+                    IRNode(kind=IRNodeKind.CONTENT, text="1. first."),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="1",
+                attrs={
+                    "eId": "sec_1__subsec_6__para_3",
+                    "lawvm_source_positional_label": "1",
+                },
+                children=(
+                    IRNode(kind=IRNodeKind.INTRO, text="7.3. wrong parent:"),
+                    IRNode(
+                        kind=IRNodeKind.SUBPARAGRAPH,
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="– reason."),),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.PARAGRAPH,
+                label="6.",
+                attrs={"eId": "sec_1__subsec_6__para_4"},
+                children=(
+                    IRNode(kind=IRNodeKind.NUM, text="6."),
+                    IRNode(kind=IRNodeKind.CONTENT, text="4. last."),
+                ),
+            ),
+        )
+        normalized, facts = normalize_source_ir(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="6", children=children),
+            "synthetic-expression-dotted-peer-mismatch",
+            profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+        )
+
+        peer = next(
+            child
+            for child in normalized.children
+            if child.attrs.get("eId") == "sec_1__subsec_6__para_3"
+        )
+        assert peer.label == "1"
+        assert not any(
+            fact.kind_value == "base_num_in_intro_recovered" for fact in facts
+        )
+
     def test_detects_gap_in_sibling_numbering(self) -> None:
         """A gap (1, 2, 4, 5) emits a NUMBERING_REPAIR fact."""
         children = tuple(
@@ -2506,6 +2667,67 @@ class TestIntroListRestartSplit:
 
         subsections = [c for c in normalized.children if c.kind == IRNodeKind.SUBSECTION]
         assert [subsection.label for subsection in subsections] == ["2", "3", "4"]
+        assert any(f.kind_value == BASE_INTRO_LIST_RESTART_SPLIT for f in facts)
+
+    def test_splits_unpunctuated_parallel_list_lead_and_retains_item_one(self) -> None:
+        """A parallel payload may omit ':' without losing the explicit first item."""
+        section = IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SUBSECTION,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.INTRO, text="The first moment ends here."),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="1",
+                            attrs={"lawvm_source_positional_label": "1"},
+                            children=(
+                                IRNode(
+                                    kind=IRNodeKind.CONTENT,
+                                    text="The following information may also be entered",
+                                ),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="1",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="1)"),
+                                IRNode(kind=IRNodeKind.CONTENT, text="the first item;"),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="2",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="2)"),
+                                IRNode(kind=IRNodeKind.CONTENT, text="the second item."),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        normalized, facts = normalize_source_ir(
+            section,
+            "2025/572-fixture",
+            profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+        )
+
+        subsections = [child for child in normalized.children if child.kind == IRNodeKind.SUBSECTION]
+        assert [subsection.label for subsection in subsections] == ["1", "2"]
+        assert "The first moment ends here." in irnode_to_text(subsections[0])
+        second = subsections[1]
+        assert second.children[0] == IRNode(
+            kind=IRNodeKind.INTRO,
+            text="The following information may also be entered",
+        )
+        assert [child.label for child in second.children[1:]] == ["1", "2"]
+        assert "the first item" in irnode_to_text(second)
         assert any(f.kind_value == BASE_INTRO_LIST_RESTART_SPLIT for f in facts)
 
     def test_no_anomaly_for_single_child(self) -> None:

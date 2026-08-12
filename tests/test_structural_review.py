@@ -211,3 +211,81 @@ def test_review_sections_shows_section_context(monkeypatch: pytest.MonkeyPatch, 
     assert "summary: changed wording" in out
     assert "context[section].compiler_observations: kind=ELAB.PAYLOAD_COMPLETENESS, count=1" in out
     assert "context[section].selected_claim_blocker: kind=claim_blocker, source=2020/100, section=1" in out
+
+
+def test_title_lookup_failure_is_bounded_and_visible(monkeypatch: pytest.MonkeyPatch) -> None:
+    class BrokenCorpus:
+        def read_oracle(self, statute_id: str) -> bytes:
+            raise RuntimeError("x" * 800)
+
+    with pytest.warns(RuntimeWarning, match="structural_review.title_lookup_failed") as caught:
+        title = structural_review._get_statute_title("1995/1552", BrokenCorpus())
+
+    assert title == "1995/1552"
+    assert len(str(caught[0].message)) <= 520
+
+
+def test_dump_failure_keeps_typed_boundary_diagnostic(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_compute(*args, **kwargs):
+        raise RuntimeError("compute failed")
+
+    monkeypatch.setattr(structural_review, "compute_statute_section_diffs", fail_compute)
+
+    dump = structural_review.dump_statute("1995/1552")
+
+    assert "structural_review.dump_failed" in dump
+    assert "stage=dump_compute" in dump
+    assert "compute failed" in dump
+
+
+def test_section_filter_failure_keeps_typed_boundary_diagnostic(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        structural_review,
+        "_get_statute_title",
+        lambda statute_id, corpus: "Demo title",
+    )
+    monkeypatch.setattr(
+        structural_review,
+        "compute_statute_section_diffs",
+        lambda *args, **kwargs: (
+            {
+                "section:4": {
+                    "semantic_diff": {
+                        "kind": "text",
+                        "structural": 0,
+                        "label": 0,
+                        "text": 1,
+                        "events": [{"kind": "text_change"}],
+                    }
+                }
+            },
+            False,
+        ),
+    )
+    from lawvm.tools import _section_debug
+
+    def fail_resolve(*args, **kwargs):
+        raise ValueError("ambiguous section")
+
+    monkeypatch.setattr(_section_debug, "resolve_section_key", fail_resolve)
+
+    dump = structural_review.dump_statute("1995/1552", section_filter="4 §")
+
+    assert "structural_review.section_filter_failed" in dump
+    assert "ambiguous section" in dump
+
+
+def test_scan_worker_failure_is_retained_as_structured_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        structural_review,
+        "_compute_live",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("worker failed")),
+    )
+
+    row = structural_review._scan_one_statute("1995/1552")
+
+    assert row is not None
+    assert row["error_rule"] == "structural_review.scan_failed"
+    assert row["error_stage"] == "corpus_scan_worker"
+    assert row["error_detail"].startswith("RuntimeError:")
+    assert "worker failed" in row["error"]

@@ -18,6 +18,7 @@ from lawvm.finland.fi_source_corrections import (
     FiSourceCorrectionKind,
     FiSourceUnitDisposition,
     FiUntouchedSourceComparison,
+    FiValidatedOfficialCorrectionInstrument,
     census_untouched_fi_units,
 )
 from lawvm.semantic.diff import semantic_diff, semantic_diff_events
@@ -99,6 +100,97 @@ def test_keeper_correction_reuses_typed_event_carrier() -> None:
     assert rows[0].correction_event_id
     assert events[0].correction_event_id == rows[0].correction_event_id
     assert deltas[0].source_unit_delta == "text_changed"
+
+
+def test_official_correction_enum_and_reference_cannot_mint_event() -> None:
+    rows, events, deltas = census_untouched_fi_units(
+        [
+            FiUntouchedSourceComparison(
+                work_id="2006/395",
+                address="section:1",
+                source_record_id="record:1",
+                raw_manifestation_id="manifestation:old",
+                raw_source_unit_id="unit:old",
+                consolidated_manifestation_id="manifestation:new",
+                consolidated_source_unit_id="unit:new",
+                raw_text="kuin20",
+                consolidated_text="kuin 20",
+                amendment_touched=False,
+                correction_kind=FiSourceCorrectionKind.OFFICIAL_CORRIGENDUM,
+                corrigendum_ref="FI-CORRIGENDUM-2026-01",
+            )
+        ]
+    )
+    assert rows[0].disposition is FiSourceUnitDisposition.UNTOUCHED_DIFFERENCE
+    assert rows[0].correction_event_id == ""
+    assert "validated instrument" in rows[0].reason
+    assert events == ()
+    assert len(deltas) == 1
+
+
+def test_validated_official_instrument_is_evidence_only_and_bound() -> None:
+    instrument = FiValidatedOfficialCorrectionInstrument.from_observed_instrument(
+        source_record_id="record:1",
+        old_source_unit_id="unit:old",
+        new_source_unit_id="unit:new",
+        affected_work_id="2006/395",
+        instrument_ref="FI-CORRIGENDUM-2026-01",
+        instrument_bytes=b"official correction bytes",
+    )
+    rows, events, deltas = census_untouched_fi_units(
+        [
+            FiUntouchedSourceComparison(
+                work_id="2006/395",
+                address="section:1",
+                source_record_id="record:1",
+                raw_manifestation_id="manifestation:old",
+                raw_source_unit_id="unit:old",
+                consolidated_manifestation_id="manifestation:new",
+                consolidated_source_unit_id="unit:new",
+                raw_text="kuin20",
+                consolidated_text="kuin 20",
+                amendment_touched=False,
+                correction_kind=FiSourceCorrectionKind.OFFICIAL_CORRIGENDUM,
+                corrigendum_ref="FI-CORRIGENDUM-2026-01",
+                validated_official_instrument=instrument,
+            )
+        ]
+    )
+    assert rows[0].correction_event_id == events[0].correction_event_id
+    assert events[0].legal_effect == "evidence_only"
+    assert deltas[0].source_unit_delta == "text_changed"
+
+
+def test_validated_official_instrument_cannot_bind_foreign_work_or_relation() -> None:
+    instrument = FiValidatedOfficialCorrectionInstrument.from_observed_instrument(
+        source_record_id="record:1",
+        old_source_unit_id="unit:old",
+        new_source_unit_id="unit:new",
+        affected_work_id="foreign-work",
+        instrument_ref="FI-CORRIGENDUM-2026-01",
+        instrument_bytes=b"official correction bytes",
+    )
+    rows, events, _deltas = census_untouched_fi_units(
+        [
+            FiUntouchedSourceComparison(
+                work_id="2006/395",
+                address="section:1",
+                source_record_id="record:1",
+                raw_manifestation_id="manifestation:old",
+                raw_source_unit_id="unit:old",
+                consolidated_manifestation_id="manifestation:new",
+                consolidated_source_unit_id="unit:new",
+                raw_text="kuin20",
+                consolidated_text="kuin 20",
+                amendment_touched=False,
+                correction_kind=FiSourceCorrectionKind.OFFICIAL_CORRIGENDUM,
+                corrigendum_ref="FI-CORRIGENDUM-2026-01",
+                validated_official_instrument=instrument,
+            )
+        ]
+    )
+    assert events == ()
+    assert "validated instrument" in rows[0].reason
 
 
 def test_confirmed_adjudication_changes_only_descriptive_cause() -> None:

@@ -26,7 +26,12 @@ from lawvm.core.timeline import compile_timelines, materialize_pit, select_activ
 from lawvm.core.phase_result import PhaseResult
 from lawvm.core.observation_registry import FINDING_REGISTRY, finding_codes_by_role
 from lawvm.core.temporal import TemporalEvent, TemporalScope
-from lawvm.tools.consistency import ConsistencyResult, ConsistencyIssue, _section_versions_from_timelines
+from lawvm.tools.consistency import (
+    ConsistencyIssue,
+    ConsistencyResult,
+    _section_versions_from_timelines,
+    check_one,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -93,6 +98,58 @@ def test_to_phase_result_error_produces_blocking_obligation() -> None:
     assert vio.blocking is True
     assert "boom" in vio.detail["error"]
     assert _findings_of_role(pr, "observation") == ()
+
+
+def test_oracle_error_is_an_observation_and_not_clean() -> None:
+    """A missing comparison oracle remains visible and cannot produce CLEAN."""
+    result = ConsistencyResult(sid="test/1", oracle_error="OSError: oracle unavailable")
+
+    assert result.verdict == "ERROR"
+    pr = result.to_phase_result()
+    observations = _findings_of_role(pr, "observation")
+    assert len(observations) == 1
+    assert observations[0].kind == "ELAB.SOURCE_PATHOLOGY"
+    assert observations[0].detail["sub_kind"] == "ORACLE_LOAD_FAILED"
+    assert observations[0].detail["error"] == result.oracle_error
+    assert not pr.has_blocking
+
+
+def test_check_one_replay_failure_is_retained(monkeypatch) -> None:
+    """The production checker keeps a replay failure on its typed result lane."""
+    from lawvm.finland import replay_request
+
+    def _raise(*_args, **_kwargs):
+        raise RuntimeError("replay transport failed")
+
+    monkeypatch.setattr(replay_request, "call_replay_xml", _raise)
+    result = check_one("test/1")
+
+    assert result.error == "RuntimeError: replay transport failed"
+    assert result.oracle_error == ""
+    assert result.verdict == "ERROR"
+
+
+def test_check_one_oracle_failure_is_retained(monkeypatch) -> None:
+    """The production checker does not turn an oracle lookup failure into absence."""
+    from lawvm.finland import corpus, replay_request
+    from types import SimpleNamespace
+
+    master = SimpleNamespace(
+        materialized_state=SimpleNamespace(ir=_make_statute([])),
+        timelines={},
+    )
+    monkeypatch.setattr(replay_request, "call_replay_xml", lambda *_args, **_kwargs: master)
+
+    def _raise(_sid):
+        raise OSError("oracle store unavailable")
+
+    monkeypatch.setattr(corpus, "get_ground_truth_tree", _raise)
+    result = check_one("test/1")
+
+    assert result.error == ""
+    assert result.oracle_error == "OSError: oracle store unavailable"
+    assert result.oracle_sections == 0
+    assert result.verdict == "ERROR"
 
 
 # ---------------------------------------------------------------------------

@@ -115,6 +115,30 @@ class DanglingReferenceError(ValueError):
     """A dangling-reference object violates a v1 invariant (out-of-set status)."""
 
 
+@dataclass(frozen=True, slots=True)
+class ExistenceLoadFailure:
+    """Bounded witness for an existence-oracle read or XML-parse failure."""
+
+    statute_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_dangling_existence_load_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:80])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "statute": self.statute_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
+
+
 # ---------------------------------------------------------------------------
 # Reason vocabulary for an EXISTENCE_UNKNOWN / DANGLING verdict (closed set).
 # ---------------------------------------------------------------------------
@@ -329,6 +353,7 @@ class CurrentStateExistenceOracle:
         self._store = store
         # statute_id -> (parsed_root_or_None, content_absent_bool, parse_ok_bool)
         self._cache: dict[str, tuple[Any, bool, bool]] = {}
+        self.load_failures: list[ExistenceLoadFailure] = []
         from lawvm.finland.section_resolver import FinnishAKNResolver
 
         self._resolver = FinnishAKNResolver()
@@ -341,7 +366,15 @@ class CurrentStateExistenceOracle:
 
         try:
             xml = self._store.read_oracle(statute_id)
-        except Exception:
+        except Exception as exc:
+            self.load_failures.append(
+                ExistenceLoadFailure(
+                    statute_id=statute_id,
+                    stage="read_oracle",
+                    detail=f"{type(exc).__name__}: {exc}",
+                    rule_id="lawvm_dangling_existence_read_failed",
+                )
+            )
             xml = None
         if xml is None:
             result = (None, False, False)  # act absent from corpus
@@ -349,7 +382,15 @@ class CurrentStateExistenceOracle:
             return result
         try:
             root = etree.fromstring(xml)
-        except Exception:
+        except Exception as exc:
+            self.load_failures.append(
+                ExistenceLoadFailure(
+                    statute_id=statute_id,
+                    stage="parse_xml",
+                    detail=f"{type(exc).__name__}: {exc}",
+                    rule_id="lawvm_dangling_existence_parse_failed",
+                )
+            )
             result = (None, False, True)  # present but unparseable XML
             # parse_ok False is encoded by root None + xml-was-present; use a
             # dedicated 4th-state? No — keep it (None, content_absent=False,

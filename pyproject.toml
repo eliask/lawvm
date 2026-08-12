@@ -245,12 +245,13 @@ pytest_add_cli_args = ["-o", "addopts=", "-p", "no:xdist", "--tb=line"]
 
 [tool.pytest.ini_options]
 # -n 4: use 4 parallel workers via pytest-xdist.
-# Benchmark on 16-core local Linux environment (1550 real tests + 100k corpus-gated skips):
+# Benchmark on 16-core local Linux environment (1550 real tests plus the citation-routing corpus
+# gate):
 #   single-core: ~83s for real tests alone, ~129s full suite
 #   -n 4:        ~62s for real tests alone, ~175s full suite
 #   -n 8:        ~50s for real tests alone
-# The full-suite regression vs single-core is caused by test_fi_pipeline_gold.py
-# and test_fi_citation_routing.py distributing 100k skip evaluations across workers.
+# The remaining full-suite regression vs single-core is caused by
+# test_fi_citation_routing.py distributing its skip evaluations across workers.
 # For targeted runs (uv run pytest tests/ -k "...") the speedup is ~1.5-2x.
 # Override with -n 0 (or -p no:xdist) to disable: uv run pytest -n 0 tests/
 addopts = "-n 4 --tb=short"
