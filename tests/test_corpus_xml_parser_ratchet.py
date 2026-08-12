@@ -81,7 +81,6 @@ _CURRENT_DEBT_BASELINE_OVERLAY: dict[str, int] = {
     "src/lawvm/estonia/grafter_parse.py": 1,
     # Legacy raw parses surfaced by the expanded scanner scope.
     "src/lawvm/eu/fmx4_amendment_grammar.py": 1,
-    "src/lawvm/uk_legislation/uk_amendment_replay.py": 1,
     "src/lawvm/us_federal/amendatory.py": 2,
 }
 
@@ -333,10 +332,11 @@ def _load_baseline() -> dict[str, Any]:
 class TestCorpusXmlParserRatchet:
     @pytest.mark.xfail(
         reason=(
-            "UK corpus-XML raw etree.fromstring sites (uk_legislation/bootstrap.py:169, "
-            "effects.py:221) added by the lawvm.uk merge. QA2 ruling: do NOT regenerate the "
-            "baseline — the UK lane must route the sites through parse_corpus_xml. xfail until "
-            "that UK fix lands."
+            "Known FI/US corpus-XML frontier: current unwaived sites exceed the reviewed "
+            "baseline in finland/expression_lane.py, frontend_compile.py, source_model.py, "
+            "statute.py, title_metadata.py, and us_federal/amendatory.py. The UK owner is "
+            "closed; do NOT rebaseline these unrelated increases until their parser owners "
+            "route through parse_corpus_xml."
         ),
         strict=False,
     )
@@ -416,9 +416,8 @@ class TestCorpusXmlParserRatchet:
 
     @pytest.mark.xfail(
         reason=(
-            "Same UK raw-parse sites as test_no_new_unwaived_fromstring_sites (total exceeds "
-            "baseline). QA2 ruling: do NOT regenerate the baseline; the UK lane must route "
-            "bootstrap.py/effects.py through parse_corpus_xml. xfail until that UK fix lands."
+            "Same reviewed FI/US corpus-XML frontier as test_no_new_unwaived_fromstring_sites; "
+            "the UK owner is closed and its decreases are locked in the baseline."
         ),
         strict=False,
     )
