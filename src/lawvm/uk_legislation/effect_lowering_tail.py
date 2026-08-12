@@ -1144,7 +1144,7 @@ def build_crossheading_insert_ops(
             extracted_text=extracted_text,
             detail={
                 "target_ref": structural_target_ref,
-                "target": str(crossheading_target),
+                "target": legal_address_identity_token(crossheading_target),
                 "identity_key": crossheading_payload.attrs.get("identity_key", ""),
                 "placement_mode": str(
                     crossheading_payload.attrs.get("placement_mode") or "before"

@@ -1959,3 +1959,27 @@ Evidence and gates:
 This closes one remaining W0B lowering/evidence projection family.  Raw source
 references and semantic predicates remain separately owned; no serialized
 identity token grants replay authority.
+
+### v338 UK secondary target-witness identity projections (2026-08-12)
+
+The remaining audited UK lowerer/recovery witnesses still rendered typed
+addresses through the legacy display form in nested-renumber programs,
+source-chain inserts, cross-heading inserts, schedule-note target models,
+repeal-table ancestor recovery, metadata target filtering, duplicate-repeal
+diagnostics, and the lineage-cycle probe.  Those fields are descriptive
+evidence, but sparse duplicate occurrences could collapse before persistence.
+They now use ``legal_address_identity_token``; ordinary rootless strings remain
+byte-compatible and no token is fed to target selection or replay.
+
+Evidence and gates:
+
+- typed source/program, table-recovery, cross-heading, and lineage projections
+  preserve roots and sparse ordinals;
+- address/repeal witness family: 33 passed; schedule/source family: 86
+  passed; replay renumber regressions: 17 passed;
+- targeted Ruff/Ty, inventory, and diff checks are clean; the catalog now
+  records 588 reviewed sites;
+- committed with the implementation and catalog as ``pending``.
+
+This closes another W0B evidence projection family.  Source text, path
+predicates, and compatibility display wrappers remain explicitly non-authoritative.

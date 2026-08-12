@@ -10,6 +10,7 @@ from typing import Any, Optional, cast
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.semantic_types import StructuralAction, legacy_text_action_value
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import (
     _addr_leaf_label,
     _uk_canonicalize_eid_letter_case,
@@ -608,7 +609,7 @@ def _withhold_repeal_table_replacement_ops(
                 {
                     "op_id": str(op.op_id or ""),
                     "action": legacy_text_action_value(op),
-                    "target": str(op.target or ""),
+                    "target": legal_address_identity_token(op.target),
                 }
                 for op in structural_replaces
             ),

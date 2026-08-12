@@ -291,9 +291,9 @@ def lower_uk_nested_renumber_split_effect(
         extracted_el=extracted_el,
         extracted_text=extracted_text,
         detail={
-            "source_target": str(program.source_target),
-            "destination_parent": str(program.destination_parent),
-            "effect_destination": str(program.effect_destination),
+            "source_target": legal_address_identity_token(program.source_target),
+            "destination_parent": legal_address_identity_token(program.destination_parent),
+            "effect_destination": legal_address_identity_token(program.effect_destination),
             "labels": program.labels,
             "anchors": program.anchors,
         },

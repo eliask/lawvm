@@ -527,8 +527,12 @@ class _UKRepealTableSourceTargetRecovery:
     def as_detail(self) -> dict[str, Any]:
         return {
             "source_target_recovery_rule_id": self.rule_id,
-            "source_target_recovery_original": str(self.original_target),
-            "source_target_recovery_replay": str(self.replay_target),
+            "source_target_recovery_original": legal_address_identity_token(
+                self.original_target
+            ),
+            "source_target_recovery_replay": legal_address_identity_token(
+                self.replay_target
+            ),
         }
 
 

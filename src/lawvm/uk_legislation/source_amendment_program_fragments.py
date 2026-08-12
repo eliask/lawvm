@@ -530,7 +530,7 @@ def lower_amendment_program_inserted_anchor_structural_insert(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(lowered_target),
+            "target": legal_address_identity_token(lowered_target),
             **detail,
             "compiled_payload_label": target_leaf_label,
             "source_inserted_by_scope_inferred_from_affecting_provision": inferred_scope,

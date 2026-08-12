@@ -452,7 +452,7 @@ def reject_unsupported_target_facet(
             ),
         }
         if modeled_target is not None:
-            detail["modeled_target"] = str(modeled_target)
+            detail["modeled_target"] = legal_address_identity_token(modeled_target)
         if (
             _uk_strict_profile is not None
             and _uk_strict_profile.allows_uk_schedule_note_target
