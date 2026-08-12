@@ -155,6 +155,42 @@ def test_legal_text_reuses_child_mode_cache_for_whitespace_structural_root(
     assert (label, False) not in cache
 
 
+def test_legal_text_itertext_fast_path_is_exact_and_exclusion_safe() -> None:
+    """The C-level flow shortcut must match the reference walk byte-for-byte.
+
+    The fast path is only admissible for a blank-leading subtree with no
+    source-only exclusion descendants.  Exercise both sides of that admission
+    boundary: inline/tail text on an eligible structural root and a history
+    subtree that must stay on the exclusion-aware Python walk.
+    """
+
+    eligible = etree.fromstring(
+        b"<prov>\n  <subprov><para><text>A <emphasis>B</emphasis> C</text></para></subprov>\n</prov>"
+    )
+    unsafe = source_tree._itertext_unsafe_nodes(eligible)
+    fast = source_tree._legal_text(
+        eligible,
+        cache={},
+        itertext_unsafe_nodes=unsafe,
+    )
+    reference = source_tree._legal_text(eligible, cache={})
+    assert fast == reference == "A B C"
+
+    excluded = etree.fromstring(
+        b"<prov>\n  <subprov><para><text>Kept</text></para></subprov>\n"
+        b"  <notes><history-note>Omitted history</history-note></notes>\n</prov>"
+    )
+    excluded_unsafe = source_tree._itertext_unsafe_nodes(excluded)
+    assert excluded in excluded_unsafe
+    fast_excluded = source_tree._legal_text(
+        excluded,
+        cache={},
+        itertext_unsafe_nodes=excluded_unsafe,
+    )
+    reference_excluded = source_tree._legal_text(excluded, cache={})
+    assert fast_excluded == reference_excluded == "Kept"
+
+
 def test_node_text_leaf_fast_path_matches_mixed_content_normalization() -> None:
     leaf = etree.fromstring(b"<label>  10\nA </label>")
     mixed = etree.fromstring(b"<text>A <emphasis>B</emphasis> C</text>")
