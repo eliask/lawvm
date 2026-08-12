@@ -38,6 +38,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from collections.abc import Mapping
+from enum import StrEnum
 from typing import Any, Iterable, Optional
 
 from lawvm.core.statute_tree_paths import rooted_tree_path_from_legal_address
@@ -76,6 +77,52 @@ ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID = (
 )
 ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID = "uk_oracle_suspect_proof_validated"
 ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID = "uk_oracle_suspect_proof_rejected"
+
+
+class UKKeeperAnnotationStatus(StrEnum):
+    """Keeper annotation state required by the oracle-suspect proof lane."""
+
+    LIVE_UNANNOTATED = "live_unannotated"
+    LIVE_ANNOTATED = "live_annotated"
+    UNKNOWN = "unknown"
+
+
+class UKKeeperEffectStatus(StrEnum):
+    """Keeper effect status required by the oracle-suspect proof lane."""
+
+    REPEAL_NOT_MARKED = "repeal_not_marked"
+    REPEAL_MARKED = "repeal_marked"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class OracleKeeperStatusWitness:
+    """Parser-owned keeper status for one exact comparison subject.
+
+    A manifestation digest proves which keeper bytes were inspected, but not
+    what the keeper asserted about the subject.  This evidence-only carrier
+    retains the status values and their stable source reference.  It never
+    authorizes replay or removes a comparison row by itself.
+    """
+
+    source_ref: str
+    annotation_status: UKKeeperAnnotationStatus
+    effect_status: UKKeeperEffectStatus
+
+    def __post_init__(self) -> None:
+        if not self.source_ref.strip():
+            raise ValueError("keeper status witness requires source_ref")
+        if type(self.annotation_status) is not UKKeeperAnnotationStatus:
+            raise TypeError("keeper annotation status must be UKKeeperAnnotationStatus")
+        if type(self.effect_status) is not UKKeeperEffectStatus:
+            raise TypeError("keeper effect status must be UKKeeperEffectStatus")
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "source_ref": self.source_ref,
+            "annotation_status": self.annotation_status.value,
+            "effect_status": self.effect_status.value,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,6 +213,9 @@ class OracleSuspectProofClaim:
     source_manifestation_digest: str
     coordinate_digest: str
     keeper_manifestation_digest: str
+    keeper_status_source_ref: str
+    keeper_annotation_status: UKKeeperAnnotationStatus
+    keeper_effect_status: UKKeeperEffectStatus
     receipt_op_ids: tuple[str, ...]
     mutation_event_ids: tuple[str, ...]
     claimant: str = ""
@@ -182,6 +232,7 @@ class OracleSuspectProofClaim:
             "source_manifestation_digest",
             "coordinate_digest",
             "keeper_manifestation_digest",
+            "keeper_status_source_ref",
         ):
             value = getattr(self, field_name)
             if not value.strip():
@@ -195,6 +246,16 @@ class OracleSuspectProofClaim:
             value = getattr(self, field_name)
             if len(value) != 64 or any(char not in "0123456789abcdef" for char in value):
                 raise ValueError(f"oracle-suspect proof {field_name} must be lowercase SHA-256")
+        if type(self.keeper_annotation_status) is not UKKeeperAnnotationStatus:
+            raise TypeError(
+                "oracle-suspect proof keeper_annotation_status must be "
+                "UKKeeperAnnotationStatus"
+            )
+        if type(self.keeper_effect_status) is not UKKeeperEffectStatus:
+            raise TypeError(
+                "oracle-suspect proof keeper_effect_status must be "
+                "UKKeeperEffectStatus"
+            )
         if not self.receipt_op_ids or any(not value.strip() for value in self.receipt_op_ids):
             raise ValueError("oracle-suspect proof requires receipt op ids")
         if len(set(self.receipt_op_ids)) != len(self.receipt_op_ids):
@@ -203,6 +264,25 @@ class OracleSuspectProofClaim:
             raise ValueError("oracle-suspect proof requires mutation event ids")
         if len(set(self.mutation_event_ids)) != len(self.mutation_event_ids):
             raise ValueError("oracle-suspect proof mutation event ids must be unique")
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "claim_id": self.claim_id,
+            "statute_id": self.statute_id,
+            "subject": str(self.subject.address),
+            "effect_id": self.effect_id,
+            "source_occurrence_id": self.source_occurrence_id,
+            "source_account_root": self.source_account_root,
+            "source_manifestation_digest": self.source_manifestation_digest,
+            "coordinate_digest": self.coordinate_digest,
+            "keeper_manifestation_digest": self.keeper_manifestation_digest,
+            "keeper_status_source_ref": self.keeper_status_source_ref,
+            "keeper_annotation_status": self.keeper_annotation_status.value,
+            "keeper_effect_status": self.keeper_effect_status.value,
+            "receipt_op_ids": list(self.receipt_op_ids),
+            "mutation_event_ids": list(self.mutation_event_ids),
+            "claimant": self.claimant,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,6 +294,9 @@ class OracleSuspectProofValidation:
     validated: bool
     rule_id: str
     reason: str
+    keeper_status_source_ref: str = ""
+    keeper_annotation_status: str = ""
+    keeper_effect_status: str = ""
 
     def to_dict(self) -> dict[str, str | bool]:
         return {
@@ -222,6 +305,9 @@ class OracleSuspectProofValidation:
             "validated": self.validated,
             "rule_id": self.rule_id,
             "reason": self.reason,
+            "keeper_status_source_ref": self.keeper_status_source_ref,
+            "keeper_annotation_status": self.keeper_annotation_status,
+            "keeper_effect_status": self.keeper_effect_status,
         }
 
 
@@ -233,6 +319,7 @@ def validate_oracle_suspect_proof(
     effect_account: UKEffectFeedAccountHead,
     source_manifestation_digest: str,
     keeper_manifestation_digest: str,
+    keeper_status: OracleKeeperStatusWitness,
     receipts: Iterable[WriteReceipt],
     write_audits: Iterable[ObservedWriteAudit],
     mutation_events: Iterable[MutationEvent],
@@ -269,6 +356,20 @@ def validate_oracle_suspect_proof(
         return reject("source manifestation digest does not match the claim")
     if keeper_manifestation_digest != claim.keeper_manifestation_digest:
         return reject("keeper manifestation digest does not match the claim")
+    if claim.keeper_status_source_ref != keeper_status.source_ref:
+        return reject("keeper status source reference does not match the claim")
+    if keeper_status.annotation_status is not UKKeeperAnnotationStatus.LIVE_UNANNOTATED:
+        return reject(
+            "keeper annotation status does not establish a live unannotated subject"
+        )
+    if keeper_status.effect_status is not UKKeeperEffectStatus.REPEAL_NOT_MARKED:
+        return reject(
+            "keeper effect status does not establish an unmarked repeal"
+        )
+    if claim.keeper_annotation_status is not keeper_status.annotation_status:
+        return reject("keeper annotation status does not match the claim")
+    if claim.keeper_effect_status is not keeper_status.effect_status:
+        return reject("keeper effect status does not match the claim")
     occurrences = tuple(
         occurrence
         for occurrence in effect_account.occurrences
@@ -348,6 +449,9 @@ def validate_oracle_suspect_proof(
             "source/effect account, keeper/source digests, and landed-write proof "
             "support an oracle-suspect comparison claim"
         ),
+        keeper_status_source_ref=keeper_status.source_ref,
+        keeper_annotation_status=keeper_status.annotation_status.value,
+        keeper_effect_status=keeper_status.effect_status.value,
     )
 
 

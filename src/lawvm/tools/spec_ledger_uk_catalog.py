@@ -80,9 +80,9 @@ _UK_RULE_SPECS: Dict[str, str] = {
     "uk.second_frontend.typed_effect_owner_audit.v1":
         "The UK second-frontend qualification report remains a read-only blocked-owner audit over typed effect rows; it cannot grant selector, legal-state, identity, occupancy, or public-claim authority.",
     "uk_oracle_suspect_proof_validated":
-        "An oracle-suspect claim is reportable only after exact rooted subject, source/account, coordinate, landed receipt, independent write audit, and mutation-event proof validate together.",
+        "An oracle-suspect claim is reportable only after exact rooted subject, source/account, coordinate, landed receipt, independent write audit, mutation-event proof, and parser-owned keeper annotation/effect-status evidence validate together.",
     "uk_oracle_suspect_proof_rejected":
-        "An oracle-suspect claim with any missing or mismatched rooted source, coordinate, receipt, audit, or mutation proof remains explicitly rejected and cannot change replay state.",
+        "An oracle-suspect claim with any missing or mismatched rooted source, coordinate, receipt, audit, mutation, or keeper annotation/effect-status proof remains explicitly rejected and cannot change replay state.",
     "uk_replay_ordering_cycle_blocked":
         "A cyclic UK amendment dependency graph is conserved as a blocking ordering finding; replay never falls back to input iteration order.",
     "uk_state_coordinate.typed_commensurability_v1":

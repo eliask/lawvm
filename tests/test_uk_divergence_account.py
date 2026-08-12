@@ -26,7 +26,12 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     snapshot_from_ir,
 )
 from lawvm.uk_legislation.effect_feed_account import build_effect_feed_account
-from lawvm.uk_legislation.oracle_suspect_claim import OracleSuspectProofClaim
+from lawvm.uk_legislation.oracle_suspect_claim import (
+    OracleKeeperStatusWitness,
+    OracleSuspectProofClaim,
+    UKKeeperAnnotationStatus,
+    UKKeeperEffectStatus,
+)
 from lawvm.uk_legislation.source_state import assess_uk_source_manifestation
 from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
@@ -472,6 +477,9 @@ def test_only_oracle_proof_claim_requires_full_exact_chain() -> None:
         source_manifestation_digest="a" * 64,
         coordinate_digest="d" * 64,
         keeper_manifestation_digest="e" * 64,
+        keeper_status_source_ref="keeper:section-1",
+        keeper_annotation_status=UKKeeperAnnotationStatus.LIVE_UNANNOTATED,
+        keeper_effect_status=UKKeeperEffectStatus.REPEAL_NOT_MARKED,
         receipt_op_ids=("op-1",),
         mutation_event_ids=("op-1",),
     )
@@ -482,6 +490,11 @@ def test_only_oracle_proof_claim_requires_full_exact_chain() -> None:
         receipts=(receipt,),
         write_audits=(audit,),
         mutation_events=(event,),
+        keeper_status=OracleKeeperStatusWitness(
+            source_ref="keeper:section-1",
+            annotation_status=UKKeeperAnnotationStatus.LIVE_UNANNOTATED,
+            effect_status=UKKeeperEffectStatus.REPEAL_NOT_MARKED,
+        ),
     )
 
     account_result = build_uk_divergence_account(
@@ -501,6 +514,83 @@ def test_only_oracle_proof_claim_requires_full_exact_chain() -> None:
     assert section_row.oracle_suspect_proof_validation is not None
     assert section_row.oracle_suspect_proof_validation.validated is True
     assert section_row.write_audit_op_ids == ("op-1",)
+
+
+def test_only_oracle_proof_requires_keeper_status_witness() -> None:
+    """A keeper digest without its parser-owned status is not oracle proof."""
+
+    replay = snapshot_from_ir(_statute())
+    oracle = snapshot_from_ir(_statute(_section("1", "keeper")))
+    rows = compare_snapshots(replay, oracle)
+    key = next(row.key for row in rows if row.key.address.leaf_kind() == "section")
+    account = _account()
+    occurrence = account.occurrences[0]
+    coordinate = _exact_coordinate()
+    path = (("lawvm_root", "body"), ("section", "1"))
+    receipt = WriteReceipt(
+        op_id="op-1",
+        helper="test",
+        action="replace",
+        bound_target_path=path,
+        landed_primary_path=path,
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    audit = ObservedWriteAudit(
+        op_id="op-1",
+        observed_changed_paths=(path,),
+        receipt_declared_paths=(path,),
+        undeclared_paths=(),
+        unobserved_declared_paths=(),
+        audit_status="clean",
+    )
+    event = MutationEvent(
+        op_id="op-1",
+        source_statute="ukpga/test/causal",
+        action="replace",
+        helper="test",
+        outcome="replaced_node",
+        resolved_target_path=path,
+        replaced_paths=(path,),
+    )
+    claim = OracleSuspectProofClaim(
+        claim_id="proof-without-keeper-status",
+        statute_id="ukpga/test/causal",
+        subject=key,
+        effect_id=occurrence.effect_id,
+        source_occurrence_id=occurrence.occurrence_id,
+        source_account_root=account.account_root,
+        source_manifestation_digest="a" * 64,
+        coordinate_digest="d" * 64,
+        keeper_manifestation_digest="e" * 64,
+        keeper_status_source_ref="keeper:section-1",
+        keeper_annotation_status=UKKeeperAnnotationStatus.LIVE_UNANNOTATED,
+        keeper_effect_status=UKKeeperEffectStatus.REPEAL_NOT_MARKED,
+        receipt_op_ids=("op-1",),
+        mutation_event_ids=("op-1",),
+    )
+    evidence = UKDivergenceNodeEvidence(
+        key=key,
+        source_effect_ids=(occurrence.effect_id,),
+        operation_ids=("op-1",),
+        receipts=(receipt,),
+        write_audits=(audit,),
+        mutation_events=(event,),
+    )
+    account_result = build_uk_divergence_account(
+        rows,
+        source=_source(),
+        effect_account=account,
+        commensurability=coordinate,
+        node_evidence=(evidence,),
+        oracle_suspect_claims=(claim,),
+        keeper_manifestation_digest="e" * 64,
+    )
+    section_row = next(
+        row for row in account_result.rows if row.key.address.leaf_kind() == "section"
+    )
+    assert section_row.terminal is UKDivergenceTerminal.ORACLE_SUSPECT_UNPROVED
+    assert section_row.oracle_suspect_proof_validation is not None
+    assert "status witness" in section_row.oracle_suspect_proof_validation.reason
 
 
 def test_source_frontier_precedes_effect_gap() -> None:

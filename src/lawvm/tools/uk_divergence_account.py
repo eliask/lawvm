@@ -32,6 +32,7 @@ from lawvm.core.write_receipt import WriteReceipt
 from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
 from lawvm.uk_legislation.oracle_suspect_claim import (
     ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID,
+    OracleKeeperStatusWitness,
     OracleSuspectProofClaim,
     OracleSuspectProofValidation,
     validate_oracle_suspect_proof,
@@ -197,6 +198,7 @@ class UKDivergenceNodeEvidence:
     mutation_events: tuple[MutationEvent, ...] = ()
     apply_terminals: tuple[UKApplyTerminal, ...] = ()
     finding_ids: tuple[str, ...] = ()
+    keeper_status: OracleKeeperStatusWitness | None = None
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -215,11 +217,16 @@ class UKDivergenceNodeEvidence:
             raise TypeError("mutation_events must contain MutationEvent values")
         if any(type(terminal) is not UKApplyTerminal for terminal in self.apply_terminals):
             raise TypeError("apply_terminals must contain UKApplyTerminal values")
+        if self.keeper_status is not None and not isinstance(
+            self.keeper_status, OracleKeeperStatusWitness
+        ):
+            raise TypeError("keeper_status must be an OracleKeeperStatusWitness")
         receipt_ids = tuple(receipt.op_id for receipt in self.receipts)
         if any(not value.strip() for value in receipt_ids):
             raise ValueError("receipt op_id is required for divergence evidence")
         event_ids = tuple(
-            event.intrinsic_operation_id or event.op_id for event in self.mutation_events
+            event.intrinsic_operation_id or event.op_id
+            for event in self.mutation_events
         )
         if any(not value.strip() for value in event_ids):
             raise ValueError("mutation event op_id is required for divergence evidence")
@@ -552,6 +559,11 @@ def _validate_oracle_suspect_proof_for_row(
         return None
     if evidence is None:
         return _rejected_proof(claim, "oracle-suspect proof has no keyed node evidence")
+    if evidence.keeper_status is None:
+        return _rejected_proof(
+            claim,
+            "oracle-suspect proof has no keeper annotation/effect status witness",
+        )
     if effect_account is None:
         return _rejected_proof(claim, "oracle-suspect proof has no source effect account")
     if claim.effect_id not in evidence.source_effect_ids:
@@ -572,6 +584,7 @@ def _validate_oracle_suspect_proof_for_row(
         effect_account=effect_account,
         source_manifestation_digest=source.body_sha256,
         keeper_manifestation_digest=keeper_manifestation_digest,
+        keeper_status=evidence.keeper_status,
         receipts=evidence.receipts,
         write_audits=evidence.write_audits,
         mutation_events=evidence.mutation_events,

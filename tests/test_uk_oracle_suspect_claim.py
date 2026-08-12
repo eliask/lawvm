@@ -45,12 +45,15 @@ from lawvm.uk_legislation.oracle_suspect_claim import (
     ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID,
     ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID,
     ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID,
+    OracleKeeperStatusWitness,
     OracleSuspectClaim,
     OracleSuspectProofClaim,
     claim_from_dict,
     validate_oracle_suspect_claim,
     validate_oracle_suspect_proof,
     validated_oracle_suspect_eids,
+    UKKeeperAnnotationStatus,
+    UKKeeperEffectStatus,
 )
 from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
@@ -342,6 +345,9 @@ def _proof_fixture(*, applied: bool = True) -> tuple[
         source_manifestation_digest="a" * 64,
         coordinate_digest="c" * 64,
         keeper_manifestation_digest="b" * 64,
+        keeper_status_source_ref="keeper:section-1",
+        keeper_annotation_status=UKKeeperAnnotationStatus.LIVE_UNANNOTATED,
+        keeper_effect_status=UKKeeperEffectStatus.REPEAL_NOT_MARKED,
         receipt_op_ids=("op-1",),
         mutation_event_ids=("event-1",),
     )
@@ -381,6 +387,14 @@ def _proof_fixture(*, applied: bool = True) -> tuple[
     return claim, row, account, receipts, audits, events
 
 
+def _keeper_status() -> OracleKeeperStatusWitness:
+    return OracleKeeperStatusWitness(
+        source_ref="keeper:section-1",
+        annotation_status=UKKeeperAnnotationStatus.LIVE_UNANNOTATED,
+        effect_status=UKKeeperEffectStatus.REPEAL_NOT_MARKED,
+    )
+
+
 def test_oracle_suspect_proof_requires_exact_landed_chain() -> None:
     claim, row, account, receipts, audits, events = _proof_fixture()
     validation = validate_oracle_suspect_proof(
@@ -394,12 +408,63 @@ def test_oracle_suspect_proof_requires_exact_landed_chain() -> None:
         effect_account=account,
         source_manifestation_digest="a" * 64,
         keeper_manifestation_digest="b" * 64,
+        keeper_status=_keeper_status(),
         receipts=receipts,
         write_audits=audits,
         mutation_events=events,
     )
     assert validation.validated is True
     assert validation.rule_id == ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID
+    assert validation.keeper_annotation_status == "live_unannotated"
+    assert validation.keeper_effect_status == "repeal_not_marked"
+
+
+def test_oracle_suspect_proof_rejects_keeper_status_mismatch() -> None:
+    claim, row, account, receipts, audits, events = _proof_fixture()
+    validation = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        keeper_status=OracleKeeperStatusWitness(
+            source_ref="keeper:section-1",
+            annotation_status=UKKeeperAnnotationStatus.LIVE_UNANNOTATED,
+            effect_status=UKKeeperEffectStatus.REPEAL_NOT_MARKED,
+        ),
+        receipts=receipts,
+        write_audits=audits,
+        mutation_events=events,
+    )
+    assert validation.validated is True
+
+    mismatched = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        keeper_status=OracleKeeperStatusWitness(
+            source_ref="keeper:section-1",
+            annotation_status=UKKeeperAnnotationStatus.LIVE_ANNOTATED,
+            effect_status=UKKeeperEffectStatus.REPEAL_NOT_MARKED,
+        ),
+        receipts=receipts,
+        write_audits=audits,
+        mutation_events=events,
+    )
+    assert mismatched.validated is False
+    assert "keeper annotation status" in mismatched.reason
 
 
 def test_oracle_suspect_proof_rejects_replay_only_subject() -> None:
@@ -421,6 +486,7 @@ def test_oracle_suspect_proof_rejects_replay_only_subject() -> None:
         effect_account=account,
         source_manifestation_digest="a" * 64,
         keeper_manifestation_digest="b" * 64,
+        keeper_status=_keeper_status(),
         receipts=receipts,
         write_audits=audits,
         mutation_events=events,
@@ -446,6 +512,7 @@ def test_oracle_suspect_proof_rejects_unrooted_target_side_channels() -> None:
         effect_account=account,
         source_manifestation_digest="a" * 64,
         keeper_manifestation_digest="b" * 64,
+        keeper_status=_keeper_status(),
         receipts=(invalid_receipt,),
         write_audits=audits,
         mutation_events=(invalid_event,),
@@ -469,6 +536,7 @@ def test_oracle_suspect_proof_rejects_duplicate_receipt_identity() -> None:
         effect_account=account,
         source_manifestation_digest="a" * 64,
         keeper_manifestation_digest="b" * 64,
+        keeper_status=_keeper_status(),
         receipts=receipts + receipts,
         write_audits=audits,
         mutation_events=events,
@@ -493,6 +561,7 @@ def test_oracle_suspect_proof_rejects_keeper_or_receipt_mismatch() -> None:
         effect_account=account,
         source_manifestation_digest="a" * 64,
         keeper_manifestation_digest="wrong".ljust(64, "0"),
+        keeper_status=_keeper_status(),
         receipts=(),
         write_audits=audits,
         mutation_events=events,
@@ -508,6 +577,7 @@ def test_oracle_suspect_proof_rejects_keeper_or_receipt_mismatch() -> None:
         effect_account=account,
         source_manifestation_digest="a" * 64,
         keeper_manifestation_digest="b" * 64,
+        keeper_status=_keeper_status(),
         receipts=(),
         write_audits=audits,
         mutation_events=events,
@@ -529,6 +599,7 @@ def test_oracle_suspect_proof_rejects_unapplied_effect() -> None:
         effect_account=account,
         source_manifestation_digest="a" * 64,
         keeper_manifestation_digest="b" * 64,
+        keeper_status=_keeper_status(),
         receipts=receipts,
         write_audits=audits,
         mutation_events=events,

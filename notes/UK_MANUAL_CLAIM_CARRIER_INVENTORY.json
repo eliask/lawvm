@@ -350,6 +350,9 @@
         "source_manifestation_digest",
         "coordinate_digest",
         "keeper_manifestation_digest",
+        "keeper_status_source_ref",
+        "keeper_annotation_status",
+        "keeper_effect_status",
         "receipt_op_ids",
         "mutation_event_ids",
         "claimant"

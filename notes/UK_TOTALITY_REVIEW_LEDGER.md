@@ -2843,3 +2843,25 @@ The gate caught and closed one concrete catalog-accounting omission: the typed
 its ownership mapping is now covered by the shard mapping test and commit
 ``09bfb05ae``.  No generated timing artifact is tracked, and the worktree
 remains clean and descended from local and origin ``master``.
+
+### v367 UK keeper-status proof closure (2026-08-12)
+
+Wave 7 oracle-suspect proof claims now carry a parser-owned keeper status
+witness in addition to the manifestation digest: an exact source reference,
+``live_unannotated`` annotation status, and ``repeal_not_marked`` effect status.
+The proof validator requires those values to match the claim and rejects a
+missing, mismatched, or positive keeper annotation/effect status before any
+oracle-suspect terminal can be emitted.  The divergence account carries the
+witness on the keyed evidence row; it remains comparison/evidence-only and
+cannot alter replay or drop a comparison row.
+
+Evidence and gates:
+
+- keeper-status positive, mismatch, and missing-witness production-path tests;
+- oracle-suspect and causal-divergence suite: 54 passed;
+- targeted Ruff/Ty clean; manual-claim inventory ratchet refreshed for the
+  new typed carrier fields.
+
+This closes the Wave 7 keeper annotation/effect-status proof obligation.  The
+legacy bare-EID claim store remains an explicitly separate comparison-only
+diagnostic and is not silently migrated into the proof lane.
