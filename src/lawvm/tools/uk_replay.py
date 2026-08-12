@@ -899,7 +899,7 @@ def main(args: "argparse.Namespace") -> None:
                 source_path=enacted_url,
             )
             source_parse_rejections.extend(uk_source_parse_observations_from_ir(base_ir))
-        except Exception as exc:
+        except Exception as exc:  # lawvm-failloud: emits typed source parse rejection
             source_parse_rejections.append(
                 uk_source_xml_parse_rejection(
                     statute_id=statute_id,
@@ -996,7 +996,7 @@ def main(args: "argparse.Namespace") -> None:
                     source_path=oracle_url,
                 )
                 source_parse_rejections.extend(uk_source_parse_observations_from_ir(current_ir))
-            except Exception as exc:
+            except Exception as exc:  # lawvm-failloud: emits typed source parse rejection
                 source_parse_rejections.append(
                     uk_source_xml_parse_rejection(
                         statute_id=statute_id,
