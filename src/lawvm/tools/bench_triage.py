@@ -206,6 +206,30 @@ class SectionTriage:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class BenchTriageFailure:
+    """Bounded witness for a bench-triage boundary failure."""
+
+    statute_id: str
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_bench_triage_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:80])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> Dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "statute": self.statute_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
+
+
 @dataclass
 class StatuteTriage:
     statute_id: str
@@ -214,6 +238,7 @@ class StatuteTriage:
     error: Optional[str] = None
     overall_score: float = 0.0
     sections: List[SectionTriage] = field(default_factory=list)
+    failures: Tuple[BenchTriageFailure, ...] = ()
 
     @property
     def class_counts(self) -> Counter:
@@ -270,6 +295,7 @@ class StatuteTriage:
             "class_counts": dict(self.class_counts),
             "fixable_sections": self.fixable_sections,
             "ev_score": self.ev_score,
+            "failures": [failure.to_dict() for failure in self.failures],
             "sections": [s.to_dict() for s in self.sections],
         }
 
@@ -277,6 +303,8 @@ class StatuteTriage:
 def _bench_penalized_keys(
     statute_id: str,
     mode: Literal["official_consolidation", "legal_pit"],
+    *,
+    failures_out: Optional[List[BenchTriageFailure]] = None,
 ) -> Optional[set]:
     """Compute the bench-penalized section-key set for a statute.
 
@@ -308,7 +336,15 @@ def _bench_penalized_keys(
         penalized, oracle_absent = bench_penalized_section_keys(statute_id, master)
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
-    except Exception:
+    except Exception as exc:
+        failure = BenchTriageFailure(
+            statute_id=statute_id,
+            stage="bench_reconciliation",
+            detail=f"{type(exc).__name__}: {exc}",
+            rule_id="lawvm_bench_triage_reconciliation_failed",
+        )
+        if failures_out is not None:
+            failures_out.append(failure)
         return None
     if oracle_absent:
         return None
@@ -324,16 +360,24 @@ def triage_statute(
     """Run oracle-check classification for one statute and triage each section."""
     from lawvm.tools.oracle_check import _classify_statute
 
+    failures: list[BenchTriageFailure] = []
     try:
         result = _classify_statute(statute_id, mode)
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
     except Exception as e:  # noqa: BLE001 - record per-statute failure, keep going
+        failure = BenchTriageFailure(
+            statute_id=statute_id,
+            stage="classify_statute",
+            detail=f"{type(e).__name__}: {e}",
+            rule_id="lawvm_bench_triage_classification_failed",
+        )
         return StatuteTriage(
             statute_id=statute_id,
             similarity=similarity,
             amendments=amendments,
-            error=str(e)[:160],
+            error=failure.detail,
+            failures=(failure,),
         )
 
     if result is None:
@@ -361,7 +405,11 @@ def triage_statute(
         and not str(sec.get("blame_source", "") or "")
         for sec in result.section_results
     )
-    bench_keys = _bench_penalized_keys(statute_id, mode) if needs_bench_view else None
+    bench_keys = (
+        _bench_penalized_keys(statute_id, mode, failures_out=failures)
+        if needs_bench_view
+        else None
+    )
 
     sections: List[SectionTriage] = []
     for sec in result.section_results:
@@ -397,6 +445,7 @@ def triage_statute(
         amendments=amendments,
         overall_score=result.overall_score,
         sections=sections,
+        failures=tuple(failures),
     )
 
 

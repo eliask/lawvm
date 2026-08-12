@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from lawvm.tools.bench_triage import (
+    BenchTriageFailure,
     CLASS_LABELS,
     SectionTriage,
     StatuteTriage,
@@ -151,6 +152,43 @@ def test_verdict_needs_human_on_tie_between_B_and_C():
 def test_verdict_error_passthrough():
     st = StatuteTriage(statute_id="x/4", similarity=-1.0, amendments=0, error="boom")
     assert st.verdict == "error"
+
+
+def test_statute_triage_failure_projection_is_typed(monkeypatch):
+    import lawvm.tools.oracle_check as oracle_check
+    import lawvm.tools.bench_triage as bench_triage
+
+    def _raise(*args, **kwargs):
+        raise RuntimeError("classification failed")
+
+    monkeypatch.setattr(oracle_check, "_classify_statute", _raise)
+    st = bench_triage.triage_statute("x/4", 0.5, 1)
+
+    assert st.verdict == "error"
+    assert len(st.failures) == 1
+    assert isinstance(st.failures[0], BenchTriageFailure)
+    assert st.failures[0].stage == "classify_statute"
+    assert st.to_dict()["failures"] == [st.failures[0].to_dict()]
+
+
+def test_bench_reconciliation_failure_is_retained(monkeypatch):
+    import lawvm.finland.replay_request as replay_request
+    import lawvm.tools.bench_triage as bench_triage
+
+    def _raise(*args, **kwargs):
+        raise RuntimeError("bench replay failed")
+
+    monkeypatch.setattr(replay_request, "call_replay_xml", _raise)
+    failures: list[BenchTriageFailure] = []
+    assert (
+        bench_triage._bench_penalized_keys(
+            "x/5", "official_consolidation", failures_out=failures
+        )
+        is None
+    )
+    assert len(failures) == 1
+    assert failures[0].stage == "bench_reconciliation"
+    assert "bench replay failed" in failures[0].detail
 
 
 def test_ev_score_weights_fixable_by_error():
