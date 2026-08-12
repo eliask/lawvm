@@ -539,7 +539,33 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
         if member.canonical_member.operation_id == (request.rop.op_id or "")
     )
     if len(matching_members) != 1:
-        return request, None
+        rejection_sink = sinks.ordinary_apply_subject_crosswalk_rejections_out
+        if type(rejection_sink) is not list:
+            raise RuntimeError(
+                "ordinary A5 crosswalk rejection sink is required for member binding"
+            )
+        matching_count = len(matching_members)
+        rejection_sink.append(
+            FiOrdinaryApplySubjectCrosswalkRejection(
+                dossier_id=dossier.dossier_id,
+                member_id="",
+                code=FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
+                detail=(
+                    "ordinary A5 dossier does not have exactly one member for "
+                    f"live operation {request.rop.op_id!r} (matches={matching_count})"
+                )[:400],
+            )
+        )
+        return (
+            dc_replace(
+                request,
+                ordinary_candidate_dossier=None,
+                ordinary_apply_subject_crosswalk=None,
+                promotion_preapply_occupancy_input=None,
+                promotion_expected_preapply_occupancy_assessment=None,
+            ),
+            None,
+        )
     ordinary_member = matching_members[0]
     if type(ordinary_member) is not FiOrdinaryCandidateMember:
         raise TypeError("ordinary A3 member has the wrong exact type")

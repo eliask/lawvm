@@ -6277,7 +6277,16 @@ def test_replay_xml_2023_127_a3b_dossier_sink_is_observation_only_and_guarded(
 
 
 @pytest.mark.parametrize(
-    "mutation", ("omit", "duplicate", "swap", "stale_root")
+    "mutation",
+    (
+        "omit",
+        "duplicate",
+        "swap",
+        "stale_root",
+        "claim_swap",
+        "subject_swap",
+        "occurrence_swap",
+    ),
 )
 def test_replay_xml_2023_127_invalid_member_closure_is_typed_and_noninterfering(
     monkeypatch: pytest.MonkeyPatch,
@@ -6311,7 +6320,16 @@ def test_replay_xml_2023_127_invalid_member_closure_is_typed_and_noninterfering(
                 dossier,
                 outer_population_root="sha256:" + "0" * 64,
             )
-        raise AssertionError(f"unknown test mutation {mutation!r}")
+        first, second = dossier.members
+        if mutation == "claim_swap":
+            object.__setattr__(first, "selected_claim", second.selected_claim)
+        elif mutation == "subject_swap":
+            object.__setattr__(first, "execution_subject", second.execution_subject)
+        elif mutation == "occurrence_swap":
+            object.__setattr__(first, "occurrence_id", second.occurrence_id)
+        else:
+            raise AssertionError(f"unknown test mutation {mutation!r}")
+        return dc_replace(dossier, members=(first, second))
 
     monkeypatch.setattr(
         process_pipeline,
@@ -6345,6 +6363,53 @@ def test_replay_xml_2023_127_invalid_member_closure_is_typed_and_noninterfering(
     assert irnode_content_hash(attacked.materialized_state.ir) == irnode_content_hash(
         baseline.materialized_state.ir
     )
+
+
+def test_replay_xml_2023_127_unmatched_apply_operation_gets_typed_crosswalk_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dossier/live-operation join mismatch cannot disappear at apply."""
+
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    original_apply = process_pipeline._apply_ops_to_tree_typed
+
+    def foreign_operation_apply(*args: Any, **kwargs: Any) -> Any:
+        request = args[0]
+        if request.amendment_id != "2026/87":
+            return original_apply(*args, **kwargs)
+        assert request.resolved
+        foreign = dc_replace(request.resolved[0], op_id="foreign-apply-op")
+        return original_apply(
+            dc_replace(request, resolved=[foreign, *request.resolved[1:]]),
+            *args[1:],
+            **kwargs,
+        )
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_apply_ops_to_tree_typed",
+        foreign_operation_apply,
+    )
+    occurrences: list[Any] = []
+    rejections: list[Any] = []
+    replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        promotion_apply_occurrences_out=occurrences,
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+
+    assert len(occurrences) == 1
+    assert occurrences[0].resolved_op.op_id == "op_1"
+    assert len(rejections) == 1
+    rejection = rejections[0]
+    assert rejection.code.value == (
+        "FI_ORDINARY_A5_CROSSWALK_RESOLVED_OPERATION_MISMATCH"
+    )
+    assert rejection.member_id == ""
+    assert rejection.authorizes_mutation is False
 
 
 def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
@@ -6567,6 +6632,48 @@ def test_replay_xml_2023_127_crosswalk_builder_failure_is_typed_and_noninterferi
     assert attacked.serialize_text() == baseline.serialize_text()
     assert attacked.write_receipts == baseline.write_receipts
     assert attacked.migration_events == baseline.migration_events
+
+
+def test_replay_xml_2023_127_occurrence_projection_failure_exports_terminal_residual(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real replay seam retains a typed residual before fail-loud exit."""
+
+    import lawvm.finland.apply_resolved_op as apply_resolved_op
+
+    def reject_occurrence(*_args: Any, **_kwargs: Any) -> None:
+        raise ValueError("synthetic real-path occurrence projection defect")
+
+    monkeypatch.setattr(
+        apply_resolved_op,
+        "FiPromotionApplyOccurrence",
+        reject_occurrence,
+    )
+    occurrences: list[Any] = []
+    terminal_residuals: list[Any] = []
+    with pytest.raises(
+        ValueError,
+        match="synthetic real-path occurrence projection defect",
+    ):
+        replay_xml_for_test(
+            "2023/127",
+            mode="legal_pit",
+            quiet=True,
+            promotion_apply_occurrences_out=occurrences,
+            promotion_apply_terminal_residuals_out=terminal_residuals,
+        )
+
+    assert occurrences == []
+    assert len(terminal_residuals) == 1
+    residual = terminal_residuals[0]
+    assert type(residual).__name__ == "FiPromotionApplyTerminalResidual"
+    assert residual.failure_phase.value == "occurrence_capture"
+    assert residual.exception_diagnostic == (
+        "synthetic real-path occurrence projection defect"
+    )
+    assert residual.ordinary_subject_crosswalk is not None
+    assert residual.ordinary_subject_crosswalk.dossier.valid
+    assert residual.authorizes_mutation is False
 
 
 def test_replay_xml_2023_127_prepares_one_apply_owned_resolver_per_member(
