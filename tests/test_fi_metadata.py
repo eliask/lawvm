@@ -82,6 +82,24 @@ def test_get_johtolause_returns_empty_when_no_match() -> None:
     assert result == ""
 
 
+def test_get_johtolause_memo_is_bounded_and_exact() -> None:
+    get_johtolause.cache_clear()
+    try:
+        xml = _xml(
+            "<preamble><formula name='enactingClause'>"
+            "muutetaan 3 § seuraavasti:"
+            "</formula></preamble>"
+        )
+        assert get_johtolause(xml) == "muutetaan 3 § seuraavasti:"
+        assert get_johtolause(xml) == "muutetaan 3 § seuraavasti:"
+        info = get_johtolause.cache_info()
+        assert info.hits == 1
+        assert info.misses == 1
+        assert info.maxsize == 512
+    finally:
+        get_johtolause.cache_clear()
+
+
 def test_get_johtolause_from_tree_restores_authorial_notes() -> None:
     xml = _xml(
         "<preamble>"

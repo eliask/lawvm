@@ -523,6 +523,7 @@ def get_operative_body_repeal_candidate_from_tree(tree: "etree._Element") -> str
     return _operative_body_repeal_candidate(tree)
 
 
+@lru_cache(maxsize=512)
 def get_johtolause(xml_bytes: bytes) -> str:
     """Extract the enacting clause (johtolause) from amendment XML bytes."""
     tree = parse_corpus_xml(xml_bytes)
