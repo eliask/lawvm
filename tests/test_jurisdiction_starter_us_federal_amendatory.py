@@ -5766,6 +5766,140 @@ def test_end_punct_strike_insert_accepts_hyphenated_semicolon_word():
     assert patch.replacement == ";"
 
 
+@pytest.mark.parametrize(
+    ("surface", "expected_old", "expected_new"),
+    (
+        ("the semicolon at the end of the paragraph", ";", "."),
+        ("the period at end", ".", ";"),
+    ),
+)
+def test_end_punct_strike_insert_accepts_bare_unit_end_variants(
+    surface: str, expected_old: str, expected_new: str
+):
+    """Bare ``the paragraph`` and ``at end`` still name a terminal boundary."""
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s364/b">Section 364(b) of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        f"{surface} and "
+        '<amendingAction type="insert">inserting</amendingAction> '
+        f"a {'period' if expected_new == '.' else 'semicolon'};"
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body)))
+    assert instr.action == "strike_insert_end_punct"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    patch = _patch(instr)
+    assert patch.selector.match_text == expected_old
+    assert patch.selector.occurrence == -1
+    assert patch.replacement == expected_new
+
+
+def test_end_punct_strike_insert_accepts_terminal_position_after_quoted_insert():
+    """A quoted replacement may state its terminal position after insertion."""
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s1705/e/3/D">Section 1705(e)(3)(D) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the period and by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>; and</quotedText>” at the end of subparagraph (D);'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    )
+    assert instr.action == "strike_insert_end_punct"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    patch = _patch(instr)
+    assert patch.selector.match_text == "."
+    assert patch.selector.occurrence == -1
+    assert patch.replacement == "; and"
+    assert str(instr.operation.target) == (
+        "title:10/section:1705/subsection:e/paragraph:3/subparagraph:D"
+    )
+
+
+def test_end_punct_strike_insert_accepts_each_of_named_paragraphs():
+    """Explicit sibling lists lower to one terminal patch per paragraph."""
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>"
+        '<ref href="/us/usc/t11/s364/b">Section 364(b) of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> the comma at the end of '
+        'each of paragraphs (1) and (2) and '
+        '<amendingAction type="insert">inserting</amendingAction> a semicolon;'
+        "</content></section>"
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body)))
+    assert instr.action == "strike_insert_end_punct"
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+    operations = (instr.operation, *instr.extra_operations)
+    assert [str(operation.target) for operation in operations if operation is not None] == [
+        "title:11/section:364/subsection:b/paragraph:1",
+        "title:11/section:364/subsection:b/paragraph:2",
+    ]
+    assert all(
+        operation is not None
+        and operation.text_patch is not None
+        and operation.text_patch.selector.match_text == ","
+        for operation in operations
+    )
+    assert all(
+        operation is not None
+        and operation.text_patch is not None
+        and operation.text_patch.replacement == ";"
+        for operation in operations
+    )
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_terminal_punctuation_source_order_variants_lower():
+    """Archive witnesses for the bounded terminal-punctuation variants."""
+
+    from lawvm.us_federal.sources import read_plaw
+
+    cases = (
+        (115, 91, "/s843/a/1/B/ii", "10"),
+        (117, 167, "/s10312/f/2/D/ii", "42"),
+        (118, 14, "/s3/3/A", "42"),
+        (118, 31, "/s3514/k/2/B/iii", "33"),
+        (118, 272, "/s2211/a/4/B", "42"),
+    )
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        for congress, number, suffix, proof_title in cases:
+            blob = read_plaw(archive, congress, number)
+            assert blob is not None
+            report = lower_plaw_amendatory(
+                blob,
+                statute_id=f"PL {congress}-{number}",
+                proof_title=proof_title,
+            )
+            instr = next(
+                item
+                for item in report.instructions
+                if item.instruction_id.endswith(suffix)
+            )
+            assert instr.instruction_status == "accepted"
+            assert instr.finding is None
+            assert instr.witness_rule_id == RULE_STRIKE_INSERT_END_PUNCT
+            assert instr.operation is not None
+            assert instr.operation.text_patch is not None
+    finally:
+        archive.close()
+
+
 def test_end_punct_strike_insert_rejects_unmapped_dash_word():
     """An unsupported punctuation word remains the generic typed residual."""
 

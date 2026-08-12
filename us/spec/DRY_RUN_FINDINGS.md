@@ -1815,6 +1815,25 @@ archive inspection of the PL 115-91 instruction proves the same typed patch;
 the archive-backed pytest is skipped when the canonical-root flag is absent.
 No corpus accuracy headline is claimed without a canonical archive rerun.
 
+## F104 — terminal strike-insert bare-unit and source-order variants lower — RESOLVED (lowering)
+
+The recent residual scan found terminal punctuation edits whose source wording
+was explicit but fell outside the existing bounded recognizer: `at end` without
+the article, `of the paragraph` without a parenthesized label, a quoted
+replacement whose `at the end of ...` qualifier follows the insertion, and
+`each of paragraphs (1) and (2)`.  The recognizer now admits those lexical
+variants, plus the witnessed `and by inserting` connector and an article before
+a quoted punctuation operand.  It preserves the terminal `Last` selector and
+drills only to an explicitly labelled child; the `each of` list emits one
+atomic patch per named sibling.
+
+Synthetic production-path tests cover bare-unit/source-order forms and the
+explicit paragraph list.  Direct archive witnesses cover PL 115-91
+§843(a)(1)(B)(ii), PL 117-167 §10312(f)(2)(D)(ii), PL 118-14 §3(3)(A), PL
+118-31 §3514(k)(2)(B)(iii), and PL 118-272 §2211(a)(4)(B); the archive-backed
+pytest is skipped without the canonical-root flag.  Ordinary phrase swaps and
+unmapped punctuation words remain outside this lane.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

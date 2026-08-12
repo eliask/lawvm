@@ -5512,38 +5512,49 @@ _FUTURE_EFFECTIVE_RE = compile_classifier_regex(
 # paragraph (2) and inserting a period; and".
 _END_PUNCT_STRIKE_INSERT_RE = re.compile(
     r"(?:"
-    r"striking\s+(?:at\s+the\s+end(?:ing)?\s+)?"
+    r"striking\s+(?:at\s+(?:the\s+)?end(?:ing)?\s+)?"
     r"(?:the\s+)?(?P<struck_punct>period|semicolon|comma|colon)"
-    r"(?:\s+at\s+the\s+end(?:ing)?)?"
-    r"(?:\s+of\s+(?:such\s+)?(?P<punct_subunit_kind>section|subsection|paragraph|subparagraph|clause|subclause)"
-    r"\s+\((?P<punct_subunit_label>[0-9A-Za-z]+)\)(?P<punct_subunit_extra>(?:\([0-9A-Za-z]+\))*))?"
+    r"(?:\s+at\s+(?:the\s+)?end(?:ing)?)?"
+    r"(?:\s+of\s+(?:(?:the|such)\s+)?(?P<punct_subunit_kind>section|subsection|paragraph|subparagraph|clause|subclause)"
+    r"(?:\s+\((?P<punct_subunit_label>[0-9A-Za-z]+)\)(?P<punct_subunit_extra>(?:\([0-9A-Za-z]+\))*))?)?"
     # A bare colon may sit directly after ``inserting`` (``inserting: “…”``),
     # as in PL 116-94 §406(1). It is a connector, not an operand; keep the
     # same typed terminal-punctuation proof for the quoted replacement.
-    r"(?:,\s+as\s+so\s+redesignated)?\s*,?\s+and\s+inserting"
+    r"(?:,\s+as\s+so\s+redesignated)?\s*,?\s+and\s+(?:by\s+)?inserting"
     r"(?:[ \t]{0,3}:[ \t]*|[ \t]+)"
-    r"(?:the\s+following:\s*)?(?:[\"“”'](?P<quoted_ins>[^\"“”']{0,1500})[\"“”']|(?P<word_ins>a\s+(?:semi[- ]?colon|comma|period)))"
+    r"(?:the\s+following:\s*)?(?:a\s+)?(?:[\"“”'](?P<quoted_ins>[^\"“”']{0,1500})[\"“”']|(?P<word_ins>a\s+(?:semi[- ]?colon|comma|period)))"
     # Pattern B: the struck anchor is a QUOTED literal (e.g. ``"; and"``), not a
     # named punctuation word. We capture parallel groups ``punct_subunit_kind_b``
     # / ``_label_b`` / ``_extra_b`` (Python's re forbids redefining a group name
     # in alternations) so the dispatch drills the target one level deeper when
     # prose names the sub-unit (e.g. ``striking "; and" at the end of paragraph
     # (2)`` -> op target paragraph:2, NOT the enclosing subsection b).
-    r"|striking\s+[\"“”'](?P<quoted_old_end>[^\"“”']{0,300})[\"“”']\s+at\s+the\s+end"
-    r"(?:\s+of\s+(?:such\s+)?(?P<punct_subunit_kind_b>section|subsection|paragraph|subparagraph|clause|subclause)"
-    r"\s+\((?P<punct_subunit_label_b>[0-9A-Za-z]+)\)(?P<punct_subunit_extra_b>(?:\([0-9A-Za-z]+\))*))?"
-    r"[^\"“”']{0,400}?and\s+inserting\s+(?:[\"“”'](?P<quoted_new_end>[^\"“”']{0,1500})[\"“”']|(?P<word_ins_end>a\s+(?:semi[- ]?colon|comma|period)))"
+    r"|striking\s+[\"“”'](?P<quoted_old_end>[^\"“”']{0,300})[\"“”']\s+at\s+(?:the\s+)?end"
+    r"(?:\s+of\s+(?:(?:the|such)\s+)?(?P<punct_subunit_kind_b>section|subsection|paragraph|subparagraph|clause|subclause)"
+    r"(?:\s+\((?P<punct_subunit_label_b>[0-9A-Za-z]+)\)(?P<punct_subunit_extra_b>(?:\([0-9A-Za-z]+\))*))?)?"
+    r"[^\"“”']{0,400}?and\s+(?:by\s+)?inserting\s+(?:a\s+)?(?:[\"“”'](?P<quoted_new_end>[^\"“”']{0,1500})[\"“”']|(?P<word_ins_end>a\s+(?:semi[- ]?colon|comma|period)))"
     # Variant B2: the old quoted punctuation is implicitly terminal because
     # the inserted punctuation is explicitly described as "at the end".
-    r"|striking\s+[\"“”'](?P<quoted_old_post_end>[^\"“”']{0,300})[\"“”']\s+and\s+"
-    r"inserting\s+(?P<word_ins_post_end>a\s+(?:semi[- ]?colon|comma|period))\s+at\s+the\s+end"
+    r"|striking\s+[\"“”'](?P<quoted_old_post_end>[^\"“”']{0,300})[\"“”']\s+and\s+(?:by\s+)?"
+    r"inserting\s+(?P<word_ins_post_end>a\s+(?:semi[- ]?colon|comma|period))\s+at\s+(?:the\s+)?end"
+    # Pattern D: a named punctuation anchor followed by a quoted replacement
+    # whose terminal position is stated after the insertion (for example,
+    # ``striking the period and inserting “; and” at the end of subparagraph
+    # (D)``).  The bounded endpoint keeps this distinct from an ordinary phrase
+    # swap and preserves the source-owned terminal boundary.
+    r"|striking\s+(?:the\s+)?(?P<struck_punct_terminal_post>period|semicolon|comma)"
+    r"\s+and\s+(?:by\s+)?inserting\s+(?:a\s+)?"
+    r"(?:[\"“”'](?P<quoted_new_terminal_post>[^\"“”']{0,1500})[\"“”']|(?P<word_ins_terminal_post>a\s+(?:semi[- ]?colon|comma|period)))"
+    r"\s+at\s+(?:the\s+)?end"
+    r"(?:\s+of\s+(?:(?:the|such)\s+)?(?P<punct_subunit_kind_terminal_post>section|subsection|paragraph|subparagraph|clause|subclause)"
+    r"(?:\s+\((?P<punct_subunit_label_terminal_post>[0-9A-Za-z]+)\)(?P<punct_subunit_extra_terminal_post>(?:\([0-9A-Za-z]+\))*))?)?"
     # Variant C: a named punctuation anchor is applied to a list of structural
     # siblings: ``striking the semicolon at the end of paragraphs (1), (2), and
     # (3) ... and inserting a period``. The lowerer emits one patch per named
     # child so the list cannot collapse into a section-wide last-occurrence edit.
-    rf"|striking\s+(?:the\s+)?(?P<struck_punct_list>period|semicolon|comma)\s+at\s+the\s+end\s+of\s+"
-    rf"(?P<punct_list_kind>section|subsection|paragraph|subparagraph|clause|subclause|item)s\s+(?P<punct_list_labels>{_LABEL_LIST})"
-    r"(?:,\s+as\s+so\s+redesignated)?\s*,?\s+and\s+inserting\s+"
+    rf"|striking\s+(?:the\s+)?(?P<struck_punct_list>period|semicolon|comma)\s+at\s+(?:the\s+)?end\s+of\s+"
+    rf"(?P<punct_list_each>each\s+of\s+)?(?P<punct_list_kind>section|subsection|paragraph|subparagraph|clause|subclause|item)s\s+(?P<punct_list_labels>{_LABEL_LIST})"
+    r"(?:,\s+as\s+so\s+redesignated)?\s*,?\s+and\s+(?:by\s+)?inserting\s+"
     r"(?P<word_ins_list>a\s+(?:semi[- ]?colon|comma|period))"
     r")"
     + _STRUCTURAL_ACTION_TRAIL,
@@ -13310,7 +13321,11 @@ def _lower_instruction(
                     witness_rule_id = RULE_STRIKE_INSERT_END_PUNCT
             else:
                 old = m.group("quoted_old_end") or m.group("quoted_old_post_end")
-                replacement = m.group("quoted_new_end") or m.group("quoted_ins")
+                replacement = (
+                    m.group("quoted_new_end")
+                    or m.group("quoted_ins")
+                    or m.group("quoted_new_terminal_post")
+                )
                 if replacement is None:
                     # ``word_ins`` covers Pattern A (named-punct strike + word insert);
                     # ``word_ins_end`` covers Pattern B (quoted-literal strike at the
@@ -13321,11 +13336,16 @@ def _lower_instruction(
                         m.group("word_ins")
                         or m.group("word_ins_end")
                         or m.group("word_ins_post_end")
+                        or m.group("word_ins_terminal_post")
                         or ""
                     ).lstrip("a").strip()
                     replacement = _punctuation_word_to_char(word_ins) or ""
                 if old is None:
-                    old = _end_punctuation_char(m.group("struck_punct")) or "."
+                    old = (
+                        _end_punctuation_char(m.group("struck_punct"))
+                        or _end_punctuation_char(m.group("struck_punct_terminal_post"))
+                        or "."
+                    )
             # The optional "of (paragraph|subparagraph|...)(label)" clause names
             # the sub-unit whose terminal punctuation is edited. When the resolved
             # `address` is shallower than the named sub-unit (typical: prose names
@@ -13343,9 +13363,21 @@ def _lower_instruction(
                 list_kind is not None and list_labels_text is not None
             ):
                 strike_target = _text_strike_target
-                sub_kind = m.group("punct_subunit_kind") or m.group("punct_subunit_kind_b")
-                sub_label = m.group("punct_subunit_label") or m.group("punct_subunit_label_b")
-                sub_extra = m.group("punct_subunit_extra") or m.group("punct_subunit_extra_b")
+                sub_kind = (
+                    m.group("punct_subunit_kind")
+                    or m.group("punct_subunit_kind_b")
+                    or m.group("punct_subunit_kind_terminal_post")
+                )
+                sub_label = (
+                    m.group("punct_subunit_label")
+                    or m.group("punct_subunit_label_b")
+                    or m.group("punct_subunit_label_terminal_post")
+                )
+                sub_extra = (
+                    m.group("punct_subunit_extra")
+                    or m.group("punct_subunit_extra_b")
+                    or m.group("punct_subunit_extra_terminal_post")
+                )
                 if (
                     sub_kind is not None
                     and sub_label is not None
