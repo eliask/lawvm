@@ -2797,3 +2797,33 @@ Evidence and gates:
 This closes the carrier-inventory accounting question in UK-TOT-027.  It does
 not promote generic appropriate-place claims, self-declared paths, or any
 manual claim without its typed validation/effect gate into replay authority.
+
+### v365 UK physical-recovery sync from the main checkout (2026-08-12)
+
+The recent UK-only physical-recovery work from the sibling ``LOCAL_PATH``
+checkout was reviewed and integrated from source commit
+``22879e54067f58371d0c42496e7aa32c81dcb531`` as checkpoint
+``83761e604``. The isolated UK patch was conflict-reviewed against this
+branch's newer write-audit and typed recovery-witness spine.
+
+The integrated patch adds exact, source-named physical recovery witnesses for
+the direct body ``crossheading → anonymous p1group → section`` carrier and
+single-root schedule insertion parents.  Specialized schedule/table lanes
+declare the selected physical path before their early return; receipts carry
+the declared recovery paths/rule ids and parser-owned source anchors; the
+terminal account independently checks receipt identity, source-anchor
+identity, changed-footprint overlap, and sequential before/after roots.  Wrong
+wrapper shapes and wrong targets remain rejected; no path is widened by a
+receipt or terminal account.
+
+Evidence and gates:
+
+- isolated sync/recovery tests plus existing root/account/receipt tests: 38
+  passed;
+- integrated UK foundation suite after the sync: 133 passed, 4 skipped;
+- targeted Ruff/Ty and diff checks clean under bounded systemd scopes;
+- branch remains a clean descendant of local and origin ``master``.
+
+The archive census carried by the imported evidence note remains a historical,
+observation-only witness; no positive R9b adapter or source/effect promotion is
+claimed by this sync.
