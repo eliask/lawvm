@@ -795,25 +795,59 @@ def _lo_target_record(lo: _LegalOperation) -> AmendmentOpV1Record:
     selector is the sole stored representation and the legacy columns are a
     projection (``AmendmentOp.target_cols``) rather than stored state.
     """
-    pd = {k: v for k, v in lo.target.path}
-    if "section" in pd:
-        section = pd["section"]
+    # This projection is called for every FI ``LegalOperation`` conversion.
+    # Scan the already-canonical path once instead of allocating a temporary
+    # dictionary; keep last-wins behavior for the malformed duplicate-kind
+    # shape so the semantic result and fail-loud boundary remain unchanged.
+    target_path = lo.target.path
+    section: str | None = None
+    chapter_value: str | None = None
+    part_value: str | None = None
+    subsection_value = ""
+    item_label: str | None = None
+    subitem_label: str | None = None
+    section_seen = False
+    chapter_seen = False
+    part_seen = False
+    for kind, label in target_path:
+        if kind == "section":
+            section = label
+            section_seen = True
+        elif kind == "chapter":
+            chapter_value = label
+            chapter_seen = True
+        elif kind == "part":
+            part_value = label
+            part_seen = True
+        elif kind == "subsection":
+            subsection_value = label
+        elif kind == "item":
+            item_label = label
+        elif kind == "subitem":
+            subitem_label = label
+
+    if section_seen:
         target_unit_kind: TargetUnitKind = "section"
-        chapter = pd.get("chapter")  # qualifier when section is primary
-    elif "chapter" in pd:
-        section = pd["chapter"]
+        chapter = chapter_value  # qualifier when section is primary
+    elif chapter_seen:
+        if chapter_value is None:  # pragma: no cover - defensive path invariant
+            raise ValueError("chapter path label unexpectedly missing")
+        section = chapter_value
         target_unit_kind = "chapter"
         chapter = None
-    elif "part" in pd:
-        section = pd["part"]
+    elif part_seen:
+        if part_value is None:  # pragma: no cover - defensive path invariant
+            raise ValueError("part path label unexpectedly missing")
+        section = part_value
         target_unit_kind = "part"
         chapter = None
     else:
         raise ValueError(
             "LegalOperation target path has no Finland-supported primary unit "
-            f"(part/chapter/section): {tuple(lo.target.path)!r}"
+            f"(part/chapter/section): {target_path!r}"
         )
-    sub_val = pd.get("subsection", "")
+    if section is None:  # pragma: no cover - defensive path invariant
+        raise ValueError("Finland target path primary label unexpectedly missing")
     special = lo.target.special
     if special == FacetKind.HEADING or str(special) == "heading":
         ts: str | None = "otsikko"
@@ -827,14 +861,16 @@ def _lo_target_record(lo: _LegalOperation) -> AmendmentOpV1Record:
     # canonical address. The legacy late-waist still carries a single combined
     # ``target_item`` slot that the apply layer splits on demand, so combine the
     # two segments here while exposing the alakohta separately.
-    item_label = pd.get("item")
-    subitem_label = pd.get("subitem")
     return AmendmentOpV1Record(
         target_section=section,
         target_unit_kind=target_unit_kind,
         target_chapter=chapter,
-        target_part=pd.get("part"),
-        target_paragraph=int(sub_val) if sub_val and sub_val.isdigit() else None,
+        target_part=part_value,
+        target_paragraph=(
+            int(subsection_value)
+            if subsection_value and subsection_value.isdigit()
+            else None
+        ),
         target_item=(f"{item_label}{subitem_label}" if item_label and subitem_label else item_label),
         target_subitem=subitem_label,
         target_special=ts,

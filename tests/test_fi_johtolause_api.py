@@ -792,6 +792,39 @@ def test_extract_legal_ops_move_rider_flows_into_amendment_op() -> None:
     assert am_op.move_clause_target_unit_kind == "chapter"
 
 
+def test_amendment_op_from_lo_preserves_nested_target_path_projection() -> None:
+    """The path projection keeps every typed coordinate in the legacy view."""
+    from lawvm.core.ir import LegalAddress, LegalOperation
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.finland.ops import AmendmentOp
+
+    lo = LegalOperation(
+        op_id="nested-target",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("part", "II"),
+                ("chapter", "5"),
+                ("section", "9a"),
+                ("subsection", "2"),
+                ("item", "a"),
+                ("subitem", "1"),
+            )
+        ),
+    )
+
+    (op,) = AmendmentOp.from_lo(lo, 0)
+    columns = op.target_cols
+    assert columns.target_unit_kind == "section"
+    assert columns.target_part == "II"
+    assert columns.target_chapter == "5"
+    assert columns.target_section == "9a"
+    assert columns.target_paragraph == 2
+    assert columns.target_item == "a1"
+    assert columns.target_subitem == "1"
+
+
 # ---------------------------------------------------------------------------
 # Parser-lane provenance: legacy-reference-fallback governed finding
 # ---------------------------------------------------------------------------
