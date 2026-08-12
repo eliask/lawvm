@@ -33,6 +33,7 @@ UK_KEEPER_OUTSTANDING_EFFECTS_RULE_ID = (
 UK_COORDINATE_DIMENSION_MISMATCH_RULE_ID = (
     "uk_state_coordinate.dimension_mismatch"
 )
+UK_COORDINATE_MANIFEST_RULE_ID = "uk_state_coordinate.manifest_v1"
 
 
 class UKCoordinateDimensionName(StrEnum):
@@ -761,6 +762,7 @@ __all__ = [
     "UK_EFFECT_COORDINATE_DIMENSION_SOURCE_MISSING_RULE_ID",
     "UK_KEEPER_OUTSTANDING_EFFECTS_RULE_ID",
     "UK_COORDINATE_DIMENSION_MISMATCH_RULE_ID",
+    "UK_COORDINATE_MANIFEST_RULE_ID",
     "UKCheckpointCommensurability",
     "UKCheckpointCommensurabilityStatus",
     "UKCoordinateDimension",

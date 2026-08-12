@@ -87,6 +87,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A cyclic UK amendment dependency graph is conserved as a blocking ordering finding; replay never falls back to input iteration order.",
     "uk_state_coordinate.typed_commensurability_v1":
         "UK replay and keeper states are comparable only when every explicit legal-state dimension and source checkpoint is terminal and equal; unknown or mismatched dimensions remain blocking evidence.",
+    "uk_state_coordinate.manifest_v1":
+        "A UK coordinate manifest admits only a complete, schema-bound replay/keeper pair for each requested statute; malformed, missing, mismatched, or digest-inconsistent JSON remains a typed boundary error and never receives a default legal state.",
     "uk_state_coordinate.effect_dimension_source_missing":
         "An effect whose application, purpose, or expiry dimension has no typed owner remains source-missing and blocking; the coordinate join never silently turns an absent dimension into not-applicable.",
     "uk_state_coordinate.dimension_mismatch":

@@ -2668,3 +2668,32 @@ Evidence and gates:
 This closes only the named-sibling local-list subfamily of UK-TOT-027.  Generic
 container claims and alpha/index placement remain conserved, typed residuals;
 no oracle text or self-declared path is granted replay authority.
+
+### v360 UK exact coordinate-manifest boundary (2026-08-12)
+
+The source-first causal baseline can now consume a strict JSON manifest of
+typed replay and keeper ``UKLegalStateCoordinate`` pairs.  The manifest parser
+requires the versioned schema, one complete pair per requested statute, all
+eight named dimensions, an explicit effect checkpoint, and a separately
+typed keeper manifestation.  It verifies any supplied coordinate digest and
+rejects unknown fields, malformed enums, missing entries, duplicate statute
+ids, and replay/oracle statute mismatches.  No date, extent, purpose,
+checkpoint, or manifestation is defaulted.
+
+The CLI threads the admitted coordinates into the production structural-review
+seam; omission still produces the existing diagnostic-only, coordinate-blocked
+account.  This closes the JSON-to-typed-query seam for Wave 2 without making a
+coordinate an execution permit or claiming that an externally supplied
+coordinate is source-proven.  Fresh coordinates remain subject to the
+existing effect-account-root and keeper-byte digest checks.
+
+Evidence and gates:
+
+- strict manifest round-trip, digest-tamper, missing-statute, schema, and
+  collector-forwarding witnesses: 5 new tests;
+- causal-baseline and manifest tests: 9 passed, 1 archive canary skipped;
+- UK believed-spec catalog discovery and targeted Ruff/Ty: green.
+
+This adds no replay operation and does not remove any temporal, extent,
+savings, or manual frontier; an absent or stale manifest remains an explicit
+blocking residual.
