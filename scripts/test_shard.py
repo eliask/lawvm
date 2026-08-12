@@ -2013,6 +2013,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # A1 envelope helper is a test-plane adapter over the existing FI guard
     # drills; it must stay on the same bounded replay-rules shard.
     "tests/fi_apply_guard_envelope.py": ("finland_replay_rules",),
+    # Corpus-pin replay helper is a test-plane adapter over the FI replay
+    # evidence sinks; edits must exercise the bounded replay-rules shard.
+    "tests/corpus_pin_helpers.py": ("finland_replay_rules",),
     # The parser-smell inventory is imported by the regex, frozen-residue,
     # classifier-wrap, and inventory tests.  Keep all of those direct owners
     # in the bounded closure; otherwise editing the sensor itself would pass

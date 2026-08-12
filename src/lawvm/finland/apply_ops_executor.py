@@ -60,6 +60,8 @@ from lawvm.finland.promotion_apply_occurrence import (
 )
 from lawvm.finland.ordinary_apply_subject_crosswalk import (
     FiOrdinaryApplySubjectCrosswalk,
+    FiOrdinaryApplySubjectCrosswalkCode,
+    FiOrdinaryApplySubjectCrosswalkRejection,
     build_fi_ordinary_apply_subject_crosswalk,
 )
 from lawvm.finland.promotion_occupancy import (
@@ -125,7 +127,7 @@ def _build_ordinary_apply_subject_crosswalk_for_op(
     path_hint: tuple[tuple[str, str], ...] | None,
     ctx_label: str,
     migration_ledger: MigrationLedger | None,
-) -> FiOrdinaryApplySubjectCrosswalk | None:
+) -> FiOrdinaryApplySubjectCrosswalk | FiOrdinaryApplySubjectCrosswalkRejection | None:
     """Reconstruct one A5 crosswalk from the live apply prefix.
 
     The A3 dossier is an internal observation input only.  Resolver bindings,
@@ -139,8 +141,18 @@ def _build_ordinary_apply_subject_crosswalk_for_op(
         FiOrdinaryCandidateDossier,
     )
 
-    if type(dossier) is not FiOrdinaryCandidateDossier or not dossier.valid:
-        return None
+    if type(dossier) is not FiOrdinaryCandidateDossier:
+        return FiOrdinaryApplySubjectCrosswalkRejection(
+            dossier_id="",
+            code=FiOrdinaryApplySubjectCrosswalkCode.INPUT_SHAPE_INVALID,
+            detail="ordinary A3 dossier has the wrong exact type",
+        )
+    if not dossier.valid:
+        return FiOrdinaryApplySubjectCrosswalkRejection(
+            dossier_id=dossier.dossier_id,
+            code=FiOrdinaryApplySubjectCrosswalkCode.DOSSIER_INVALID,
+            detail="ordinary A3 dossier is not valid",
+        )
     matching_members = tuple(
         member
         for member in dossier.members
@@ -150,7 +162,12 @@ def _build_ordinary_apply_subject_crosswalk_for_op(
         return None
     ordinary_member = matching_members[0]
     if rop.intent is None:
-        return None
+        return FiOrdinaryApplySubjectCrosswalkRejection(
+            dossier_id=dossier.dossier_id,
+            member_id=ordinary_member.member_id,
+            code=FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
+            detail="ordinary A5 operation has no canonical typed intent",
+        )
     preparation = prepare_section_resolution(
         state,
         rop,
@@ -160,11 +177,28 @@ def _build_ordinary_apply_subject_crosswalk_for_op(
         migration_ledger=migration_ledger,
     )
     attempt = preparation.attempt
-    if type(attempt) is not FiSectionResolverAttempt or attempt.binding is None:
-        return None
+    if type(attempt) is not FiSectionResolverAttempt:
+        return FiOrdinaryApplySubjectCrosswalkRejection(
+            dossier_id=dossier.dossier_id,
+            member_id=ordinary_member.member_id,
+            code=FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
+            detail="ordinary A5 resolver did not emit an exact typed attempt",
+        )
+    if attempt.binding is None:
+        return FiOrdinaryApplySubjectCrosswalkRejection(
+            dossier_id=dossier.dossier_id,
+            member_id=ordinary_member.member_id,
+            code=FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
+            detail=attempt.rejection_diagnostic,
+        )
     binding = attempt.binding
     if binding.target_path is None or rop.resolved_target_address is None:
-        return None
+        return FiOrdinaryApplySubjectCrosswalkRejection(
+            dossier_id=dossier.dossier_id,
+            member_id=ordinary_member.member_id,
+            code=FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
+            detail="ordinary A5 resolver binding has no exact target path",
+        )
     apply_member = ExecutionSubjectMember(
         member_ordinal=ordinary_member.execution_subject.members[0].member_ordinal,
         candidate_claim=ordinary_member.selected_claim,
@@ -192,7 +226,12 @@ def _build_ordinary_apply_subject_crosswalk_for_op(
         tuple(rop.resolved_target_address.path),
     )
     if target_equivalence is None:
-        return None
+        return FiOrdinaryApplySubjectCrosswalkRejection(
+            dossier_id=dossier.dossier_id,
+            member_id=ordinary_member.member_id,
+            code=FiOrdinaryApplySubjectCrosswalkCode.TARGET_EQUIVALENCE_MISMATCH,
+            detail="ordinary A5 resolver target is not equivalent to the live legal target",
+        )
     result = build_fi_ordinary_apply_subject_crosswalk(
         dossier=dossier,
         ordinary_member=ordinary_member,
@@ -203,7 +242,11 @@ def _build_ordinary_apply_subject_crosswalk_for_op(
         target_equivalence=target_equivalence,
         before_state=_ImmutableIRStateSnapshot(exclusively_owned_root=state.ir),
     )
-    return result if type(result) is FiOrdinaryApplySubjectCrosswalk else None
+    if type(result) is FiOrdinaryApplySubjectCrosswalk:
+        return result
+    if type(result) is FiOrdinaryApplySubjectCrosswalkRejection:
+        return result
+    raise TypeError("ordinary A5 crosswalk builder returned an unknown terminal")
 
 
 def _order_explicit_heading_owner_by_canonical_sequence(
@@ -1123,7 +1166,7 @@ def _apply_ops_to_tree_typed(
         ordinary_promotion_assessments = []
         ordinary_section_attempts: list[FiSectionResolverAttempt] = []
         if request.ordinary_candidate_dossier is not None:
-            ordinary_subject_crosswalk = (
+            ordinary_crosswalk_result = (
                 _build_ordinary_apply_subject_crosswalk_for_op(
                     dossier=request.ordinary_candidate_dossier,
                     state=state,
@@ -1133,6 +1176,13 @@ def _apply_ops_to_tree_typed(
                     migration_ledger=migration_ledger,
                 )
             )
+            if type(ordinary_crosswalk_result) is FiOrdinaryApplySubjectCrosswalk:
+                ordinary_subject_crosswalk = ordinary_crosswalk_result
+            elif type(ordinary_crosswalk_result) is FiOrdinaryApplySubjectCrosswalkRejection:
+                if sinks.ordinary_apply_subject_crosswalk_rejections_out is not None:
+                    sinks.ordinary_apply_subject_crosswalk_rejections_out.append(
+                        ordinary_crosswalk_result
+                    )
             if ordinary_subject_crosswalk is not None:
                 ordinary_promotion_input = FiPromotionPreApplyOccupancyInput(
                     member=ordinary_subject_crosswalk.apply_member,
@@ -1177,6 +1227,11 @@ def _apply_ops_to_tree_typed(
                     temporal_target_statute=request.temporal_target_statute,
                     promotion_preapply_occupancy_input=ordinary_promotion_input,
                     ordinary_apply_subject_crosswalk=ordinary_subject_crosswalk,
+                    section_attempt_override=(
+                        ordinary_subject_crosswalk.resolver_attempt
+                        if ordinary_subject_crosswalk is not None
+                        else None
+                    ),
                 ),
                 ApplyResolvedOpSinks(
                     write_receipts_out=write_receipts_out,
@@ -1194,6 +1249,9 @@ def _apply_ops_to_tree_typed(
                     ),
                     promotion_apply_occurrences_out=(
                         sinks.promotion_apply_occurrences_out
+                    ),
+                    promotion_apply_terminal_residuals_out=(
+                        sinks.promotion_apply_terminal_residuals_out
                     ),
                 ),
             )

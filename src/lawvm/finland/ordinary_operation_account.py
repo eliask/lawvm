@@ -35,12 +35,14 @@ from lawvm.finland.operation_outcome_qualification import (
 )
 from lawvm.finland.ordinary_apply_subject_crosswalk import (
     FiOrdinaryApplySubjectCrosswalk,
+    FiOrdinaryApplySubjectCrosswalkRejection,
 )
 from lawvm.finland.ordinary_candidate_population import (
     FiOrdinaryCandidateDossier,
 )
 from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyOccurrence,
+    FiPromotionApplyTerminalResidual,
 )
 from lawvm.substrate.canonical_json import nfc
 
@@ -60,6 +62,7 @@ class FiOrdinaryOperationBatchIncompleteReason(StrEnum):
     OUTCOME_RESIDUAL_PRESENT = "outcome_residual_present"
     OPERATION_ACCOUNT_BLOCKED = "operation_account_blocked"
     AFTER_STATE_MISSING = "after_state_missing"
+    CROSSWALK_RESIDUAL_PRESENT = "crosswalk_residual_present"
 
 
 class FiOrdinaryOperationBatchRejectionCode(StrEnum):
@@ -539,6 +542,8 @@ def build_fi_ordinary_operation_batch_account(
     *,
     dossier: FiOrdinaryCandidateDossier,
     occurrences: tuple[FiPromotionApplyOccurrence, ...],
+    crosswalk_rejections: tuple[FiOrdinaryApplySubjectCrosswalkRejection, ...] = (),
+    terminal_residuals: tuple[FiPromotionApplyTerminalResidual, ...] = (),
 ) -> FiOrdinaryOperationBatchResult:
     """Build the closed/incomplete/rejected A6 account for one A3 dossier."""
 
@@ -569,8 +574,102 @@ def build_fi_ordinary_operation_batch_account(
             FiOrdinaryOperationBatchRejectionCode.INPUT_SHAPE_INVALID,
             "occurrences must be an exact tuple of FI apply occurrences",
         )
+    if type(crosswalk_rejections) is not tuple or any(
+        type(rejection) is not FiOrdinaryApplySubjectCrosswalkRejection
+        for rejection in crosswalk_rejections
+    ):
+        return _rejected(
+            dossier.dossier_id,
+            FiOrdinaryOperationBatchRejectionCode.INPUT_SHAPE_INVALID,
+            "crosswalk_rejections must be an exact tuple of typed A5 rejections",
+        )
+    if type(terminal_residuals) is not tuple or any(
+        type(residual) is not FiPromotionApplyTerminalResidual
+        for residual in terminal_residuals
+    ):
+        return _rejected(
+            dossier.dossier_id,
+            FiOrdinaryOperationBatchRejectionCode.INPUT_SHAPE_INVALID,
+            "terminal_residuals must be an exact tuple of typed apply residuals",
+        )
 
     expected_members = {member.member_id: member for member in dossier.members}
+    relevant_rejections: list[FiOrdinaryApplySubjectCrosswalkRejection] = []
+    for rejection in crosswalk_rejections:
+        if rejection.dossier_id != dossier.dossier_id:
+            return _rejected(
+                dossier.dossier_id,
+                FiOrdinaryOperationBatchRejectionCode.MEMBER_BINDING_MISMATCH,
+                "A5 crosswalk rejection belongs to a different dossier",
+                member_ids=(rejection.member_id,),
+            )
+        if rejection.member_id not in expected_members:
+            return _rejected(
+                dossier.dossier_id,
+                FiOrdinaryOperationBatchRejectionCode.MEMBER_BINDING_MISMATCH,
+                "A5 crosswalk rejection names a member outside the dossier",
+                member_ids=(rejection.member_id,),
+            )
+        relevant_rejections.append(rejection)
+    if relevant_rejections:
+        rejection_members = tuple(
+            sorted({rejection.member_id for rejection in relevant_rejections})
+        )
+        return FiOrdinaryOperationBatchIncomplete(
+            dossier_id=dossier.dossier_id,
+            outer_population_root=dossier.outer_population_root,
+            accounts=(),
+            reasons=(
+                FiOrdinaryOperationBatchIncompleteReason.CROSSWALK_RESIDUAL_PRESENT,
+                FiOrdinaryOperationBatchIncompleteReason.MEMBER_TERMINAL_MISSING,
+            ),
+            detail=(
+                "A5 crosswalk construction retained typed residuals for member(s) "
+                + ", ".join(rejection_members)
+                + ": "
+                + "; ".join(
+                    f"{rejection.member_id}:{rejection.code.value}"
+                    for rejection in relevant_rejections
+                )
+            ),
+        )
+    relevant_residuals: list[FiPromotionApplyTerminalResidual] = []
+    for residual in terminal_residuals:
+        crosswalk = residual.ordinary_subject_crosswalk
+        if crosswalk is None or crosswalk.dossier.dossier_id != dossier.dossier_id:
+            continue
+        member_id = crosswalk.ordinary_member.member_id
+        if member_id not in expected_members:
+            return _rejected(
+                dossier.dossier_id,
+                FiOrdinaryOperationBatchRejectionCode.MEMBER_BINDING_MISMATCH,
+                "apply terminal residual names a member outside the dossier",
+                member_ids=(member_id,),
+            )
+        relevant_residuals.append(residual)
+    if relevant_residuals:
+        residual_members = tuple(
+            sorted(
+                {
+                    residual.ordinary_subject_crosswalk.ordinary_member.member_id
+                    for residual in relevant_residuals
+                    if residual.ordinary_subject_crosswalk is not None
+                }
+            )
+        )
+        return FiOrdinaryOperationBatchIncomplete(
+            dossier_id=dossier.dossier_id,
+            outer_population_root=dossier.outer_population_root,
+            accounts=(),
+            reasons=(
+                FiOrdinaryOperationBatchIncompleteReason.OUTCOME_RESIDUAL_PRESENT,
+                FiOrdinaryOperationBatchIncompleteReason.MEMBER_TERMINAL_MISSING,
+            ),
+            detail=(
+                "A5 apply terminal residuals remain for member(s) "
+                + ", ".join(residual_members)
+            ),
+        )
     matched: dict[str, FiPromotionApplyOccurrence] = {}
     for occurrence in occurrences:
         crosswalk = occurrence.ordinary_subject_crosswalk

@@ -323,6 +323,14 @@ def replay_xml_for_test(parent_id: str, **kwargs):
             "ordinary_operation_account_results_out",
             None,
         ),
+        ordinary_apply_subject_crosswalk_rejections_out=kwargs.pop(
+            "ordinary_apply_subject_crosswalk_rejections_out",
+            None,
+        ),
+        promotion_apply_terminal_residuals_out=kwargs.pop(
+            "promotion_apply_terminal_residuals_out",
+            None,
+        ),
     )
     if kwargs:
         raise TypeError(f"unexpected replay_xml_for_test kwargs: {sorted(kwargs)}")

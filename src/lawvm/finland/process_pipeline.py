@@ -450,6 +450,12 @@ def process_muutoslaki_resolved(
     promotion_apply_occurrences_out = (
         process_call.promotion_apply_occurrences_out
     )
+    ordinary_apply_subject_crosswalk_rejections_out = (
+        process_call.ordinary_apply_subject_crosswalk_rejections_out
+    )
+    promotion_apply_terminal_residuals_out = (
+        process_call.promotion_apply_terminal_residuals_out
+    )
     pilot_repeated_shadows_out: (
         list[FiPilotDryRunTransitionVerificationResult] | None
     ) = (
@@ -2054,6 +2060,14 @@ def process_muutoslaki_resolved(
                 ),
                 promotion_apply_occurrences_out=(
                     promotion_apply_occurrences_out
+                ),
+                ordinary_apply_subject_crosswalk_rejections_out=(
+                    ordinary_apply_subject_crosswalk_rejections_out
+                ),
+                promotion_apply_terminal_residuals_out=(
+                    promotion_apply_terminal_residuals_out
+                    if promotion_apply_terminal_residuals_out is not None
+                    else []
                 ),
             ),
         )

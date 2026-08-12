@@ -48,9 +48,9 @@
         "added_on": "2026-07-28"
       },
       "lawvm.finland.ordinary_operation_account": {
-        "reason": "Added after the pinned full replay artifact; measured through the A6 sink-only real 2023/127 account, omission/duplicate terminals, and existing FI account qualification witnesses.",
-        "coverage_command": "UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-a6-coverage --source=src/lawvm/finland -m pytest -n 0 tests/test_fi_ordinary_operation_account.py tests/test_fi_operation_account_qualification.py -q",
-        "coverage_artifact_sha256": "74a24ff730e63e13e2b50798a127779173f59761942fd63ee8cdeeda6159d729",
+        "reason": "Added after the pinned full replay artifact; measured through the A5 exact-resolver identity, typed residual, occurrence-only request, and A6 sink-only real 2023/127 account witnesses.",
+        "coverage_command": "UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-a5-coverage --source=src/lawvm/finland -m pytest -n 0 tests/test_fi_ordinary_operation_account.py tests/test_fi_operation_account_qualification.py -q",
+        "coverage_artifact_sha256": "eaff23081c27079d6c2006219923166945044887d361ccb0561bd3d61835681a",
         "added_on": "2026-08-12"
       }
     },
@@ -1353,9 +1353,9 @@
       "pct": 0.0
     },
     "lawvm.finland.ordinary_operation_account": {
-      "stmts": 324,
-      "exec": 257,
-      "pct": 79.3
+      "stmts": 351,
+      "exec": 271,
+      "pct": 77.2
     },
     "lawvm.finland.parser_facade": {
       "stmts": 77,

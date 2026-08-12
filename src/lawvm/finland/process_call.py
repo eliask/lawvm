@@ -50,6 +50,10 @@ if TYPE_CHECKING:
     from lawvm.finland.pilot_text_occurrence import FiPilotOccurrenceResult
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
+        FiPromotionApplyTerminalResidual,
+    )
+    from lawvm.finland.ordinary_apply_subject_crosswalk import (
+        FiOrdinaryApplySubjectCrosswalkRejection,
     )
 
 from lawvm.corpus_store import CorpusStore
@@ -165,6 +169,12 @@ class ResolvedProcessAmendmentCall:
     promotion_apply_occurrences_out: Optional[
         list["FiPromotionApplyOccurrence"]
     ]
+    ordinary_apply_subject_crosswalk_rejections_out: Optional[
+        list["FiOrdinaryApplySubjectCrosswalkRejection"]
+    ]
+    promotion_apply_terminal_residuals_out: Optional[
+        list["FiPromotionApplyTerminalResidual"]
+    ]
 
 
 def resolve_process_amendment_call(
@@ -246,4 +256,10 @@ def resolve_process_amendment_call(
             sinks.pilot_authorization_assessments_out
         ),
         promotion_apply_occurrences_out=sinks.promotion_apply_occurrences_out,
+        ordinary_apply_subject_crosswalk_rejections_out=(
+            sinks.ordinary_apply_subject_crosswalk_rejections_out
+        ),
+        promotion_apply_terminal_residuals_out=(
+            sinks.promotion_apply_terminal_residuals_out
+        ),
     )

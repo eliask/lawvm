@@ -265,6 +265,7 @@ def dispatch_apply_intent(
     strict_profile: Optional[StrictProfile] = None,
     write_audits_out: Optional[List[ObservedWriteAudit]] = None,
     _section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None,
+    _section_attempt_override: FiSectionResolverAttempt | None = None,
     _section_attempts_out: list[FiSectionResolverAttempt] | None = None,
 ) -> "ReplayState":
     """Single apply entry: typed CanonicalIntent router or legacy strict-only branch."""
@@ -302,6 +303,7 @@ def dispatch_apply_intent(
             strict_profile=strict_profile,
             write_audits_out=write_audits_out,
             section_attempt_recorder=_section_attempt_recorder,
+            section_attempt_override=_section_attempt_override,
             section_attempts_out=_section_attempts_out,
         )
 

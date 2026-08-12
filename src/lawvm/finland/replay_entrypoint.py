@@ -147,6 +147,12 @@ def replay_xml(
     ordinary_operation_account_results_out = (
         replay_call.ordinary_operation_account_results_out
     )
+    ordinary_apply_subject_crosswalk_rejections_out = (
+        replay_call.ordinary_apply_subject_crosswalk_rejections_out
+    )
+    promotion_apply_terminal_residuals_out = (
+        replay_call.promotion_apply_terminal_residuals_out
+    )
     pilot_inclusions_out = replay_call.pilot_timeline_pit_inclusions_out
     pilot_inputs = replay_call.pilot_evidence_inputs
     if pilot_inputs is not None and pilot_inclusions_out is None:
@@ -220,6 +226,12 @@ def replay_xml(
             promotion_apply_occurrences_out=(
                 promotion_apply_occurrences_out
             ),
+            ordinary_apply_subject_crosswalk_rejections_out=(
+                ordinary_apply_subject_crosswalk_rejections_out
+            ),
+            promotion_apply_terminal_residuals_out=(
+                promotion_apply_terminal_residuals_out
+            ),
         )
         seed_replay_base_evidence_signals(
             ReplayBaseEvidenceSeedRequest(parent_id=parent_id, ctx=plan.ctx),
@@ -279,6 +291,15 @@ def replay_xml(
             capture_ordinary_candidate_dossiers=(
                 ordinary_candidate_dossiers_out is not None
                 or ordinary_operation_account_results_out is not None
+                or promotion_apply_occurrences_out is not None
+                or ordinary_apply_subject_crosswalk_rejections_out is not None
+                or promotion_apply_terminal_residuals_out is not None
+            ),
+            ordinary_apply_subject_crosswalk_rejections_out=(
+                ordinary_apply_subject_crosswalk_rejections_out
+            ),
+            promotion_apply_terminal_residuals_out=(
+                promotion_apply_terminal_residuals_out
             ),
         )
         if temporal_events_out is not None:
@@ -505,6 +526,12 @@ def replay_xml(
                         build_fi_ordinary_operation_batch_account(
                             dossier=dossier,
                             occurrences=tuple(signals.promotion_apply_occurrences),
+                            crosswalk_rejections=tuple(
+                                signals.ordinary_apply_subject_crosswalk_rejections
+                            ),
+                            terminal_residuals=tuple(
+                                signals.promotion_apply_terminal_residuals
+                            ),
                         )
                     )
             elif signals.ordinary_candidate_dossiers:
@@ -568,6 +595,12 @@ def replay_xml(
                         build_fi_ordinary_operation_batch_account(
                             dossier=dossier,
                             occurrences=tuple(signals.promotion_apply_occurrences),
+                            crosswalk_rejections=tuple(
+                                signals.ordinary_apply_subject_crosswalk_rejections
+                            ),
+                            terminal_residuals=tuple(
+                                signals.promotion_apply_terminal_residuals
+                            ),
                         )
                     )
         # Scope indexes and metadata helpers are replay-local optimizations.

@@ -9,6 +9,10 @@ import pytest
 from tests.corpus_pin_helpers import replay_xml_for_test
 
 from lawvm.finland.ordinary_candidate_population import FiOrdinaryCandidateDossier
+from lawvm.finland.ordinary_apply_subject_crosswalk import (
+    FiOrdinaryApplySubjectCrosswalkCode,
+    FiOrdinaryApplySubjectCrosswalkRejection,
+)
 from lawvm.finland.operation_account_qualification import (
     FI_OPERATION_ACCOUNT_OBSERVATION_FRAME_RULE_ID,
 )
@@ -112,6 +116,20 @@ def test_account_sink_is_noninterfering_with_ordinary_replay(
     assert plain.write_receipts == observed.write_receipts
 
 
+def test_occurrence_sink_requests_a5_observation_without_dossier_sink() -> None:
+    occurrences: list[FiPromotionApplyOccurrence] = []
+    replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        promotion_apply_occurrences_out=occurrences,
+    )
+
+    assert len(occurrences) == 2
+    assert all(type(row) is FiPromotionApplyOccurrence for row in occurrences)
+    assert all(row.ordinary_subject_crosswalk is not None for row in occurrences)
+
+
 def test_missing_member_is_retained_as_incomplete_terminal(
     real_a6_packet: _RealA6Packet,
 ) -> None:
@@ -177,3 +195,29 @@ def test_nearby_statute_without_the_declared_dossier_is_rejected() -> None:
     assert results[0].code is FiOrdinaryOperationBatchRejectionCode.DOSSIER_INVALID
     assert results[0].authorizes_mutation is False
     assert results[0].replay_authorized is False
+
+
+def test_crosswalk_rejection_is_retained_as_a_batch_residual(
+    real_a6_packet: _RealA6Packet,
+) -> None:
+    member_id = real_a6_packet.dossier.members[0].member_id
+    rejection = FiOrdinaryApplySubjectCrosswalkRejection(
+        dossier_id=real_a6_packet.dossier.dossier_id,
+        member_id=member_id,
+        code=FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
+        detail="synthetic resolver binding residual",
+    )
+
+    result = build_fi_ordinary_operation_batch_account(
+        dossier=real_a6_packet.dossier,
+        occurrences=(),
+        crosswalk_rejections=(rejection,),
+    )
+
+    assert type(result) is FiOrdinaryOperationBatchIncomplete
+    assert result.reasons == (
+        FiOrdinaryOperationBatchIncompleteReason.CROSSWALK_RESIDUAL_PRESENT,
+        FiOrdinaryOperationBatchIncompleteReason.MEMBER_TERMINAL_MISSING,
+    )
+    assert result.authorizes_mutation is False
+    assert result.replay_authorized is False

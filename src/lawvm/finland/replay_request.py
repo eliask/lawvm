@@ -41,6 +41,12 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_operation_account import (
         FiOrdinaryOperationBatchResult,
     )
+    from lawvm.finland.ordinary_apply_subject_crosswalk import (
+        FiOrdinaryApplySubjectCrosswalkRejection,
+    )
+    from lawvm.finland.promotion_apply_occurrence import (
+        FiPromotionApplyTerminalResidual,
+    )
 
 from lawvm.corpus_store import CorpusStore
 from lawvm.core.compile_result import SourcePathology, StrictProfile
@@ -130,6 +136,12 @@ class ReplayXmlSinks:
     ordinary_operation_account_results_out: Optional[
         list["FiOrdinaryOperationBatchResult"]
     ] = None
+    ordinary_apply_subject_crosswalk_rejections_out: Optional[
+        list["FiOrdinaryApplySubjectCrosswalkRejection"]
+    ] = None
+    promotion_apply_terminal_residuals_out: Optional[
+        list["FiPromotionApplyTerminalResidual"]
+    ] = None
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
     ] = None
@@ -187,6 +199,12 @@ class ResolvedReplayXmlCall:
     ]
     ordinary_operation_account_results_out: Optional[
         list["FiOrdinaryOperationBatchResult"]
+    ]
+    ordinary_apply_subject_crosswalk_rejections_out: Optional[
+        list["FiOrdinaryApplySubjectCrosswalkRejection"]
+    ]
+    promotion_apply_terminal_residuals_out: Optional[
+        list["FiPromotionApplyTerminalResidual"]
     ]
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
@@ -256,6 +274,8 @@ def _call_replay_xml_unsuppressed(
         or sinks.source_witness_projections_out is not None
         or sinks.promotion_apply_occurrences_out is not None
         or sinks.ordinary_operation_account_results_out is not None
+        or sinks.ordinary_apply_subject_crosswalk_rejections_out is not None
+        or sinks.promotion_apply_terminal_residuals_out is not None
     ):
         raise TypeError(
             "canonical replay evidence requires the typed replay_xml boundary; "
@@ -358,6 +378,12 @@ def resolve_replay_xml_request(
         promotion_apply_occurrences_out=sinks.promotion_apply_occurrences_out,
         ordinary_operation_account_results_out=(
             sinks.ordinary_operation_account_results_out
+        ),
+        ordinary_apply_subject_crosswalk_rejections_out=(
+            sinks.ordinary_apply_subject_crosswalk_rejections_out
+        ),
+        promotion_apply_terminal_residuals_out=(
+            sinks.promotion_apply_terminal_residuals_out
         ),
         pilot_timeline_pit_inclusions_out=(
             sinks.pilot_timeline_pit_inclusions_out

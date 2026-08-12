@@ -379,6 +379,11 @@ class ApplyResolvedOpRequest:
     temporal_events: tuple[TemporalEvent, ...] = ()
     temporal_target_statute: str = ""
     ordinary_apply_subject_crosswalk: FiOrdinaryApplySubjectCrosswalk | None = None
+    # A5's ordinary crosswalk is built from the exact pre-write resolver
+    # attempt.  The executor threads that object through the canonical apply
+    # seam so the occurrence binds the attempt that actually drove the write,
+    # rather than an equal-looking second resolution.
+    section_attempt_override: FiSectionResolverAttempt | None = None
 
 
 FI_APPLY_OP_WRITE_HELPER = "fi.apply.resolved_op_write"
@@ -934,7 +939,7 @@ def _build_and_append_promotion_apply_occurrence(
                 "ordinary apply subject crosswalk has the wrong exact type"
             )
         if (
-            section_attempt != ordinary_crosswalk.resolver_attempt
+            section_attempt is not ordinary_crosswalk.resolver_attempt
             or before_snapshot != ordinary_crosswalk.before_state
             or assessment.execution_subject_root
             != ordinary_crosswalk.apply_subject_root
@@ -1383,6 +1388,7 @@ def _apply_required_resolved_op(
                 standalone_section_targets=request.standalone_section_targets,
                 migration_ledger=request.migration_ledger,
                 strict_profile=request.strict_profile,
+                section_attempt_override=request.section_attempt_override,
                 section_attempts_out=sinks.section_attempts_out,
                 # ``apply_resolved_op_with_audit`` is the canonical landed-write
                 # waist: it derives one receipt and one independent audit from the

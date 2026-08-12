@@ -40,6 +40,10 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
+        FiPromotionApplyTerminalResidual,
+    )
+    from lawvm.finland.ordinary_apply_subject_crosswalk import (
+        FiOrdinaryApplySubjectCrosswalkRejection,
     )
     from lawvm.finland.pilot_closed_label_account import (
         FiPilotClosedLabelAccountResult,
@@ -260,6 +264,12 @@ class ProcessAmendmentSinks:
     # original member-bound no-write observation.
     promotion_apply_occurrences_out: Optional[
         List["FiPromotionApplyOccurrence"]
+    ] = None
+    ordinary_apply_subject_crosswalk_rejections_out: Optional[
+        List["FiOrdinaryApplySubjectCrosswalkRejection"]
+    ] = None
+    promotion_apply_terminal_residuals_out: Optional[
+        List["FiPromotionApplyTerminalResidual"]
     ] = None
 
 

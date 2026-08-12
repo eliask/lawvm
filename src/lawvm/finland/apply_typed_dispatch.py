@@ -3523,6 +3523,7 @@ def _apply_canonical_intent(
     strict_profile: Optional[StrictProfile] = None,
     write_audits_out: Optional[List[ObservedWriteAudit]] = None,
     section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None,
+    section_attempt_override: FiSectionResolverAttempt | None = None,
     section_attempts_out: list[FiSectionResolverAttempt] | None = None,
 ) -> "ReplayState":
     from lawvm.core.canonical_intent import Replace, Insert, Repeal, Relabel, Move, TextPatch
@@ -3563,14 +3564,30 @@ def _apply_canonical_intent(
     # / live-unique-global slots the op actually resolves and writes — producing
     # large numbers of false occupancy_violation findings. Use the same ladder so
     # the observation tracks the binding instead of a separate, narrower lookup.
-    section_preparation = prepare_section_resolution(
-        state,
-        rop,
-        intent,
-        path_hint=path_hint,
-        ctx_label=ctx_label,
-        migration_ledger=migration_ledger,
-    )
+    if section_attempt_override is not None:
+        if type(section_attempt_override) is not FiSectionResolverAttempt:
+            raise TypeError(
+                "section_attempt_override must be exactly "
+                "FiSectionResolverAttempt"
+            )
+        if not _intent_targets_section(intent):
+            raise ValueError(
+                "section_attempt_override is only valid for a section-targeting "
+                "canonical intent"
+            )
+        section_preparation = FiSectionResolutionPreparation(
+            resolution=section_attempt_override.resolution,
+            attempt=section_attempt_override,
+        )
+    else:
+        section_preparation = prepare_section_resolution(
+            state,
+            rop,
+            intent,
+            path_hint=path_hint,
+            ctx_label=ctx_label,
+            migration_ledger=migration_ledger,
+        )
     occupancy_resolution = section_preparation.resolution
     section_attempt = section_preparation.attempt
     if (

@@ -52,6 +52,10 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
+        FiPromotionApplyTerminalResidual,
+    )
+    from lawvm.finland.ordinary_apply_subject_crosswalk import (
+        FiOrdinaryApplySubjectCrosswalkRejection,
     )
 
 
@@ -157,3 +161,14 @@ class ApplyOpsSinks:
     promotion_apply_occurrences_out: Optional[
         List["FiPromotionApplyOccurrence"]
     ] = None
+    # A5 crosswalk construction is an observation seam.  A rejected member is
+    # retained here even though the ordinary legal write continues unchanged.
+    ordinary_apply_subject_crosswalk_rejections_out: Optional[
+        List["FiOrdinaryApplySubjectCrosswalkRejection"]
+    ] = None
+    # Rich occurrence projection failures are already typed at the resolved-op
+    # seam. Keep the terminal residuals on the batch boundary instead of
+    # letting the per-op default list discard them.
+    promotion_apply_terminal_residuals_out: List[
+        "FiPromotionApplyTerminalResidual"
+    ] = field(default_factory=list)
