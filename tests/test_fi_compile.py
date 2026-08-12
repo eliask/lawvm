@@ -3423,9 +3423,14 @@ def test_same_destination_move_replace_rider_requires_exact_typed_target_parent(
         "LOWER.SAME_DESTINATION_MOVE_REPLACE_RIDER"
     ]
 
+    original_lo = op.lo
+    assert original_lo is not None
     mismatched = replace(
         op,
-        lo=replace(op.lo, move_destination=LegalAddress(path=(("chapter", "2b"),))),
+        lo=replace(
+            original_lo,
+            move_destination=LegalAddress(path=(("chapter", "2b"),)),
+        ),
     )
     untouched, no_findings = _normalize_same_destination_move_replace_riders(
         [mismatched], amendment_id="2020/1039"
