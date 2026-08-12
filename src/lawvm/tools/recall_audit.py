@@ -253,6 +253,28 @@ class ClassStat:
         return self.captured / self.candidates
 
 
+@dataclass(frozen=True, slots=True)
+class ProxyFailure:
+    """Typed failure witness for one corpus-proxy stage."""
+
+    statute_id: str
+    rule_id: str
+    phase: str
+    detail: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "statute_id": self.statute_id,
+            "rule_id": self.rule_id,
+            "phase": self.phase,
+            "detail": self.detail,
+        }
+
+    def legacy_row(self) -> tuple[str, str]:
+        """Render the pre-typed ``errored`` tuple view for old consumers."""
+        return self.statute_id, f"{self.phase}: {self.detail}"
+
+
 @dataclass
 class ProxyReport:
     statutes_scanned: int
@@ -260,12 +282,45 @@ class ProxyReport:
     per_class: dict[str, ClassStat]
     # uncaptured candidates: (statute_id, SweepHit)
     uncaptured: list[tuple[str, SweepHit]] = field(default_factory=list)
-    errored: list[tuple[str, str]] = field(default_factory=list)
+    failures: list[ProxyFailure] = field(default_factory=list)
+
+    @property
+    def errored(self) -> list[tuple[str, str]]:
+        """Compatibility view of typed failures used by existing report clients."""
+        return [failure.legacy_row() for failure in self.failures]
 
     def overall_rate(self) -> float:
         cand = sum(c.candidates for c in self.per_class.values())
         capt = sum(c.captured for c in self.per_class.values())
         return (capt / cand) if cand else 1.0
+
+
+def _record_proxy_failure(
+    report: ProxyReport,
+    *,
+    statute_id: str,
+    rule_id: str,
+    phase: str,
+    exc: Exception,
+) -> None:
+    """Retain one bounded, named proxy failure instead of dropping the statute."""
+    report.failures.append(
+        ProxyFailure(
+            statute_id=statute_id,
+            rule_id=rule_id,
+            phase=phase,
+            detail=f"{exc.__class__.__name__}: {exc}"[:400],
+        )
+    )
+
+
+class RecallAuditStoreError(RuntimeError):
+    """Typed setup failure for corpus-store opening or statute enumeration."""
+
+    def __init__(self, rule_id: str, detail: str) -> None:
+        self.rule_id = rule_id
+        self.detail = detail[:400]
+        super().__init__(f"{rule_id}: {self.detail}")
 
 
 def run_proxy(statute_ids: Iterable[str], read_body, max_uncaptured: int = 200) -> ProxyReport:
@@ -286,7 +341,13 @@ def run_proxy(statute_ids: Iterable[str], read_body, max_uncaptured: int = 200) 
         try:
             xb = read_body(sid)
         except Exception as exc:  # noqa: BLE001 — fail-loud bucket
-            report.errored.append((sid, f"read_body: {exc!r}"))
+            _record_proxy_failure(
+                report,
+                statute_id=sid,
+                rule_id="fi_recall_audit_body_read_failed",
+                phase="acquisition",
+                exc=exc,
+            )
             continue
         if not xb:
             continue
@@ -296,7 +357,13 @@ def run_proxy(statute_ids: Iterable[str], read_body, max_uncaptured: int = 200) 
             hits = sweep_candidates(body)
             captured = _captured_surface_set(xb, sid)
         except Exception as exc:  # noqa: BLE001 — fail-loud bucket
-            report.errored.append((sid, f"scan: {exc!r}"))
+            _record_proxy_failure(
+                report,
+                statute_id=sid,
+                rule_id="fi_recall_audit_scan_failed",
+                phase="extraction",
+                exc=exc,
+            )
             continue
         for hit in hits:
             st = per_class[hit.surface_class]
@@ -480,6 +547,7 @@ def _proxy_to_dict(report: ProxyReport, top_n: int) -> dict:
             collections.Counter(hit.surface_class for _, hit in report.uncaptured)
         ),
         "errored": [{"statute_id": sid, "error": err} for sid, err in report.errored],
+        "failures": [failure.to_dict() for failure in report.failures],
         "caveat": (
             "Capture rate LOWER-BOUNDS precision-adjusted detection-recall: the "
             "sweep OVERCOUNTS (false positives inflate the denominator), so true "
@@ -564,14 +632,18 @@ def _read_body_via_store():
     """Return a ``read_body(sid)`` closure backed by the corpus store.
 
     Imports the archive-guarded helpers from ``surface_lints`` lazily so the
-    gold-only path needs no corpus. Returns None if the archive is absent.
+    gold-only path needs no corpus. Store-open failures raise a typed
+    :class:`RecallAuditStoreError` so the CLI can retain the skip reason.
     """
     from lawvm.tools.surface_lints import _get_store, _read_body
 
     try:
         store = _get_store()
-    except Exception:
-        return None, None
+    except Exception as exc:
+        raise RecallAuditStoreError(
+            "fi_recall_audit_store_open_failed",
+            f"{exc.__class__.__name__}: {exc}",
+        ) from exc
 
     def read_body(sid: str):
         return _read_body(store, sid)
@@ -580,7 +652,13 @@ def _read_body_via_store():
 
 
 def _statute_sample(store, limit: int) -> list[str]:
-    ids = store.list_statute_ids()
+    try:
+        ids = store.list_statute_ids()
+    except Exception as exc:
+        raise RecallAuditStoreError(
+            "fi_recall_audit_statute_enumeration_failed",
+            f"{exc.__class__.__name__}: {exc}",
+        ) from exc
     return ids[:limit] if limit else ids
 
 
@@ -623,14 +701,18 @@ def main(argv: list[str] | None = None) -> int:
     proxy: ProxyReport | None = None
     proxy_skipped_reason: str | None = None
     if not args.gold_only:
-        store, read_body = _read_body_via_store()
-        if store is None or read_body is None:
+        try:
+            store, read_body = _read_body_via_store()
+        except RecallAuditStoreError as exc:
+            store, read_body = None, None
+            proxy_skipped_reason = str(exc)
+        if proxy_skipped_reason is None and (store is None or read_body is None):
             proxy_skipped_reason = "corpus archive absent (LAWVM_CANONICAL_DATA_ROOT)"
-        else:
+        elif proxy_skipped_reason is None:
             try:
                 ids = _statute_sample(store, args.sample)
-            except Exception as exc:  # noqa: BLE001
-                proxy_skipped_reason = f"could not list statute ids: {exc!r}"
+            except RecallAuditStoreError as exc:
+                proxy_skipped_reason = str(exc)
                 ids = []
             if proxy_skipped_reason is None:
                 proxy = run_proxy(
