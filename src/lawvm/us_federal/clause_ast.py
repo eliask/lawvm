@@ -70,6 +70,7 @@ CLAUSE_AST_SOURCE_TREE_TARGET_LIST_RULE_ID = "us_clause_ast_source_tree_target_l
 CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID = (
     "us_clause_ast_source_tree_structural_targets"
 )
+CLAUSE_AST_SOURCE_TREE_ORDER_RULE_ID = "us_clause_ast_source_tree_source_order"
 CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID = "us_clause_ast_source_tree_invariant"
 CLAUSE_AST_EXCEPTION_RESIDUAL_RULE_ID = "us_clause_ast_exception_set_unresolved"
 CLAUSE_AST_FANOUT_SCOPE_RESIDUAL_RULE_ID = "us_clause_ast_fanout_scope_projection"
@@ -534,6 +535,12 @@ class ClauseASTSourceTree:
                 f"{CLAUSE_AST_IDENTITY_COLLISION_RULE_ID}: duplicate source-tree source id"
             )
         node_by_id = dict(zip(ids, self.nodes, strict=True))
+        sequences = [node.sequence for node in self.nodes]
+        if len(sequences) != len(set(sequences)):
+            raise ValueError(
+                f"{CLAUSE_AST_SOURCE_TREE_INVARIANT_RULE_ID}: source node sequence "
+                "must be unique"
+            )
         for node in self.nodes:
             if not node.node_id.strip() or not node.source_id.strip() or not node.source_kind.strip():
                 raise ValueError(
@@ -1729,6 +1736,25 @@ def build_clause_ast_source_tree(
                 source_span=node.source_span.token_span,
             )
         )
+    siblings_by_parent: dict[str, list[ClauseASTSourceNode]] = {}
+    for node in nodes:
+        siblings_by_parent.setdefault(node.parent_id, []).append(node)
+    for sibling_nodes in siblings_by_parent.values():
+        ordered = tuple(sorted(sibling_nodes, key=lambda node: node.sequence))
+        for predecessor, successor in zip(ordered, ordered[1:], strict=False):
+            dependencies.append(
+                ClauseASTDependency(
+                    predecessor_id=predecessor.node_id,
+                    successor_id=successor.node_id,
+                    rule_id=CLAUSE_AST_SOURCE_TREE_ORDER_RULE_ID,
+                    source_span=successor.source_span.token_span,
+                )
+            )
+    if any(
+        dependency.rule_id == CLAUSE_AST_SOURCE_TREE_ORDER_RULE_ID
+        for dependency in dependencies
+    ):
+        residuals.append(CLAUSE_AST_SOURCE_TREE_ORDER_RULE_ID)
     return ClauseASTSourceTree(
         root_id=root_id,
         statute_id=statute_id,

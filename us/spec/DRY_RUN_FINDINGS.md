@@ -1742,6 +1742,17 @@ negative production-path witnesses plus the archive §8101(4) and §845(a)(3)(B)
 fixtures cover the family.  The carrier is residual/shadow evidence only and
 cannot authorize replay.
 
+## F99 — ClauseAST preserves exact sibling source order — RESOLVED (shadow evidence)
+
+The source-tree lane now emits a typed predecessor edge for each adjacent pair
+of exact siblings under the same source parent, ordered by the source-owned
+sequence.  The edge is an evidence dependency under
+`us_clause_ast_source_tree_source_order`; it does not impose replay precedence,
+choose a target, or replace the operation-level group/atomicity contract.
+Duplicate sequence values fail the source-tree invariant instead of allowing
+Python sort stability to choose an order.  A synthetic production-path source
+tree with two sibling paragraphs covers the edge and remains replay-blocked.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

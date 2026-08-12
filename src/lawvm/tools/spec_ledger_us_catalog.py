@@ -2188,6 +2188,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "target beside the enclosing ClauseAST scope; no member is selected, widened, "
         "or lowered to replay authority in the shadow lane."
     ),
+    "us_clause_ast_source_tree_source_order": (
+        "Exact U.S. source siblings retain witnessed predecessor edges in source order "
+        "for ClauseAST evidence; the edge never becomes replay precedence or a target "
+        "selection fallback."
+    ),
     "us_clause_ast_source_tree_invariant": (
         "The observation-only U.S. source-tree carrier conserves target/span counts "
         "and validates parent, child, dependency, identity, and source-artifact edges; "
