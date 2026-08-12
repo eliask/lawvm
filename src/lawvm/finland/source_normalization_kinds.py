@@ -38,6 +38,12 @@ BASE_TABLE_CONTINUATION_SUBSECTION_MERGE: Final[str] = "base_table_continuation_
 TABLE_CONTINUATION_SUBSECTION_MERGE_RULE_ATTR: Final[str] = "fi_table_continuation_subsection_merge_v1"
 BASE_TABLE_CONTINUATION_HEADER_REPAIR: Final[str] = "base_table_continuation_header_repair"
 TRAILING_CHAPTER_REPARENT: Final[str] = "trailing_chapter_reparent"
+# A separately acquired expression may preserve a dotted numbered paragraph
+# as a peer carrying its own subparagraph list.  The label is admitted only
+# when the parent marker, body ordinal, and para_N source order agree.
+DOTTED_NUM_IN_SUBPARAGRAPH_PEER_RULE_ATTR: Final[str] = (
+    "fi_dotted_num_in_subparagraph_peer_v1"
+)
 
 FINLAND_SOURCE_NORMALIZATION_KINDS: Final[tuple[str, ...]] = (
     UNNUMBERED_PEER_REPARENT,

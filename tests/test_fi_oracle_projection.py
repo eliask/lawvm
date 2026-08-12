@@ -115,3 +115,45 @@ def test_finlex_transport_projection_recovers_dotted_groups_without_reparenting_
         defect.startswith("ORACLE_STRUCTURAL_TRANSPORT_NORMALIZED:")
         for defect in projected.defects
     )
+
+
+def test_finlex_transport_projection_keeps_dotted_peer_when_following_item_proves_gap() -> None:
+    """A 6.3 list paragraph is a peer when an explicit 6.4 follows it."""
+    import lawvm.finland.oracle_comparison  # noqa: F401
+
+    node = etree.fromstring(
+        """
+        <section xmlns="urn:akn">
+          <num>1 §</num>
+          <subsection eId="sec_1__subsec_6">
+            <num>6</num>
+            <paragraph eId="sec_1__subsec_6__para_6v20030101">
+              <num>6.</num><content><p>1. Första.</p></content>
+            </paragraph>
+            <paragraph eId="sec_1__subsec_6__para_6">
+              <num>6.</num><content><p>2. Andra.</p></content>
+            </paragraph>
+            <paragraph eId="sec_1__subsec_6__para_6_2">
+              <intro><p>6.3. Återkallande kan ske:</p></intro>
+              <subparagraph><content><p>– första skälet.</p></content></subparagraph>
+            </paragraph>
+            <paragraph eId="sec_1__subsec_6__para_6_3">
+              <num>6.</num><content><p>4. Fjärde.</p></content>
+            </paragraph>
+          </subsection>
+        </section>
+        """
+    )
+    before = etree.tostring(node)
+
+    projected = semantic_structure_from_oracle(node, jurisdiction="sv")
+
+    assert projected is not None
+    subsection = projected.children[0]
+    assert [child.label for child in subsection.children] == ["1", "2", "3", "4"]
+    assert subsection.children[2].facets[0].text == "6.3. Återkallande kan ske:"
+    assert len(subsection.children[2].children) == 1
+    assert any(
+        defect.endswith("finlex_dotted_peer_v1") for defect in projected.defects
+    )
+    assert etree.tostring(node) == before

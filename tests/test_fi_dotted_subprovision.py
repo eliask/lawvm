@@ -263,6 +263,33 @@ def test_real_2002_1000_dotted_repeal_survives_explicit_sv_body_lane() -> None:
     assert folded is not None
     assert materialized is not None
 
+    # The Swedish payload keeps §6's dotted 6.3 peer and its subparagraph list
+    # as a source-shaped peer.  The expression-profile normalizer may recover
+    # only the exact paragraph coordinate; it must not import FI's reparenting
+    # decision or leave the parser's positional ``1`` in the structural key.
+    base_section = next(
+        child
+        for container in replay.ctx.base_ir.children
+        for child in container.children
+        if child.kind is IRNodeKind.SECTION and child.label == "1"
+    )
+    base_subsection = next(
+        child
+        for child in base_section.children
+        if child.kind is IRNodeKind.SUBSECTION and child.label == "6"
+    )
+    assert [
+        child.label
+        for child in base_subsection.children
+        if child.kind is IRNodeKind.PARAGRAPH
+    ] == ["1", "2", "3", "4"]
+    dotted_peer = next(
+        child
+        for child in base_subsection.children
+        if child.kind is IRNodeKind.PARAGRAPH and child.label == "3"
+    )
+    assert any(child.kind is IRNodeKind.SUBPARAGRAPH for child in dotted_peer.children)
+
     folded_subitem_labels = [
         child.label
         for subsection in folded.children
