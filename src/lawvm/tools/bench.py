@@ -1551,10 +1551,15 @@ def _source_effect_witnesses_for_event(
         type(effect) is not EffectRef for effect in source_effects
     ):
         raise TypeError("source_effects must be a tuple of EffectRef records")
+    # The source-effect owner uses core IR names (``paragraph`` /
+    # ``subparagraph``), while the FI/SV terminal/comparison waist uses its
+    # semantic aliases (``item`` / ``subitem``).  Compare their already-typed
+    # paths through the existing benchmark alias projection; never compare
+    # raw ``LegalAddress`` objects and accidentally lose an exact witness.
     terminal_targets = frozenset(
         (
             str(getattr(row, "source_statute", "")).strip(),
-            getattr(row, "target_address", None),
+            _terminal_target_path(getattr(row, "target_address", None)),
         )
         for row in terminal_rows
         if str(getattr(row, "source_statute", "")).strip()
@@ -1567,7 +1572,7 @@ def _source_effect_witnesses_for_event(
         and effect.target_address is not None
         and (
             effect.source_instrument.instrument_id,
-            effect.target_address,
+            _terminal_target_path(effect.target_address),
         )
         in terminal_targets
     )
