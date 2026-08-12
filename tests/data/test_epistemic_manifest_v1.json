@@ -161,6 +161,56 @@
       "proposition": "the 2007/473 replacement owns section 16 before the later 2015 update and leaves the source-faithful final text",
       "independence": "historical source witness and production-path liveness; it is not an independently reconstructed consolidation",
       "reviewed_on": "2026-08-11"
+    },
+    {
+      "test_id": "tests/test_fi_apply_guard_mutation_witness.py::test_granularity_guard_witness",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the real FI apply fire-drill drives the granularity-escalation guard through the production seam",
+      "source_or_reviewer": "A1/E2 guard witness inspected by complexity-reduction/test-evidence",
+      "proposition": "an item-level operation cannot silently escalate to a subsection or section mutation",
+      "independence": "liveness evidence only; the drill does not claim an independent legal interpretation",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_apply_guard_mutation_witness.py::test_payload_smuggling_guard_witness",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the real FI apply fire-drill drives the payload-smuggling guard through the production seam",
+      "source_or_reviewer": "A1/E2 guard witness inspected by complexity-reduction/test-evidence",
+      "proposition": "a child payload cannot silently authorize unrelated parent or sibling state",
+      "independence": "liveness evidence only; the drill does not claim an independent legal interpretation",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_apply_guard_mutation_witness.py::test_unstated_migration_guard_witness",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the real FI apply fire-drill drives the unstated-migration guard through the production seam",
+      "source_or_reviewer": "A1/E2 guard witness inspected by complexity-reduction/test-evidence",
+      "proposition": "a renumber or move cannot change identity without a declared migration witness",
+      "independence": "liveness evidence only; the drill does not claim an independent legal interpretation",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_precedence_mutation_witness.py::test_same_moment_source_sequence_selects_latest_version",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic typed PIT timeline states same-moment source-local sequence precedence directly",
+      "source_or_reviewer": "E2 precedence witness inspected by complexity-reduction/test-evidence",
+      "proposition": "when effective date and source rank tie, the later source-local operation sequence is selected",
+      "independence": "expected selection follows the typed timeline contract and does not compare rendered oracle text",
+      "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_coverage_mutation_witness.py::test_staged_apply_receipt_and_coverage_are_both_total",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the staged FI apply entrypoint emits both the typed write receipt and declared-footprint coverage account",
+      "source_or_reviewer": "E2 receipt/coverage witness inspected by complexity-reduction/test-evidence",
+      "proposition": "a successful staged apply cannot omit either conservation account",
+      "independence": "liveness evidence only; the witness does not independently reconstruct legal state",
+      "reviewed_on": "2026-08-12"
     }
   ]
 }
