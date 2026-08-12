@@ -1055,6 +1055,61 @@ def test_sweden_probe_command_prints_summary(monkeypatch, capsys) -> None:
     assert "2026:290  OK  4/4  ops=2  base=2023:676  classes=editorial_attribution_only,exact,inline_numbering_only" in out
 
 
+def test_sweden_probe_failure_retains_typed_witness(monkeypatch) -> None:
+    import lawvm.tools.sweden as mod
+
+    def _raise(*_args, **_kwargs):
+        raise RuntimeError("official unavailable")
+
+    monkeypatch.setattr(mod, "fetch_se_official_artifacts", _raise)
+
+    rows = mod._probe_sfs_ids(object(), ["2099:1"])
+
+    failure = rows[0]["failure_witness"]
+    assert failure["rule_id"] == "lawvm_sweden_probe_failed"
+    assert failure["stage"] == "probe_sfs"
+    assert failure["detail"] == "RuntimeError: official unavailable"
+
+
+def test_sweden_hydrate_failure_retains_typed_witness(monkeypatch) -> None:
+    import lawvm.tools.sweden as mod
+
+    monkeypatch.setattr(
+        mod,
+        "_se_archive_presence_row",
+        lambda _archive, _sfs_id: {
+            "doc_html": False,
+            "official_pdf": False,
+            "pdf_text": False,
+            "cleaned_text": False,
+            "official_act": False,
+            "official_ops": False,
+            "rk_current": False,
+        },
+    )
+
+    def _raise(*_args, **_kwargs):
+        raise OSError("archive unavailable")
+
+    monkeypatch.setattr(mod, "fetch_se_official_artifacts", _raise)
+
+    rows = mod._hydrate_se_bulk(
+        object(),
+        ["2099:1"],
+        hydrate_current=False,
+        compile_ops=False,
+        force_reextract=False,
+        official_max_age_hours=0.0,
+        current_max_age_hours=0.0,
+        skip_complete=False,
+    )
+
+    failure = rows[0]["failure_witness"]
+    assert failure["rule_id"] == "lawvm_sweden_hydrate_failed"
+    assert failure["stage"] == "hydrate_bulk"
+    assert failure["detail"] == "OSError: archive unavailable"
+
+
 def test_sweden_probe_command_prints_historical_blocked_summary(monkeypatch, capsys) -> None:
     archive = _FakeArchiveContext()
     monkeypatch.setattr("lawvm.tools.sweden.open_se_archive", lambda db_path=None, **_kwargs: archive)
