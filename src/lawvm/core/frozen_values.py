@@ -111,10 +111,37 @@ def _jsonable_value(value: Any, *, path: str) -> Any:
         for key, inner in value.items():
             if not isinstance(key, str):
                 raise TypeError(f"Non-string key at {path}: {key!r}")
-            out[key] = _jsonable_value(inner, path=f"{path}.{key}")
+            inner_type = type(inner)
+            # Exact builtin scalar values are already JSON-safe.  Avoid a
+            # recursive dispatch for the overwhelmingly common frozen-IR
+            # mapping leaves while retaining the broad subclass/diagnostic
+            # path below for every non-exact value.
+            if (
+                inner is None
+                or inner_type is str
+                or inner_type is int
+                or inner_type is float
+                or inner_type is bool
+            ):
+                out[key] = inner
+            else:
+                out[key] = _jsonable_value(inner, path=f"{path}.{key}")
         return out
     if value_type is list or value_type is tuple:
-        return [_jsonable_value(inner, path=f"{path}[{idx}]") for idx, inner in enumerate(value)]
+        out_list: list[Any] = []
+        for idx, inner in enumerate(value):
+            inner_type = type(inner)
+            if (
+                inner is None
+                or inner_type is str
+                or inner_type is int
+                or inner_type is float
+                or inner_type is bool
+            ):
+                out_list.append(inner)
+            else:
+                out_list.append(_jsonable_value(inner, path=f"{path}[{idx}]"))
+        return out_list
     if value_type is set or value_type is frozenset:
         normalized = [_jsonable_value(inner, path=f"{path}[]") for inner in value]
         return sorted(normalized, key=repr)
