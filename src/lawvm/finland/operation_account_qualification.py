@@ -29,7 +29,8 @@ from lawvm.core.operation_observation import (
     OperationObservationCapture,
     capture_operation_observation,
 )
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.tree_ops import resolve
 from lawvm.finland.promotion_apply_batch import FiPromotionApplyBatchClosed
 from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyOccurrence,
@@ -46,11 +47,13 @@ from lawvm.substrate.roots import leaf_hash
 __all__ = [
     "FI_OPERATION_ACCOUNT_QUALIFICATION_RULE_ID",
     "FI_OPERATION_ACCOUNT_QUALIFICATION_SCHEMA",
+    "FI_OPERATION_ACCOUNT_OBSERVATION_FRAME_RULE_ID",
     "FiOperationAccountBlockerCode",
     "FiOperationAccountQualificationError",
     "FiOperationAccountQualificationReport",
     "FiOperationAccountQualificationRow",
     "FiOperationAccountQualificationStatus",
+    "qualify_fi_operation_account_occurrence",
     "qualify_fi_operation_accounts",
 ]
 
@@ -60,6 +63,9 @@ FI_OPERATION_ACCOUNT_QUALIFICATION_SCHEMA: Final[str] = (
 )
 FI_OPERATION_ACCOUNT_QUALIFICATION_RULE_ID: Final[str] = (
     "fi.operation_account.actual_observation_checker.v1"
+)
+FI_OPERATION_ACCOUNT_OBSERVATION_FRAME_RULE_ID: Final[str] = (
+    "fi.operation_account.observation_frame.single_hcontainer.v1"
 )
 _REPORT_DOMAIN: Final[str] = "fi.operation_account_qualification.v0"
 
@@ -125,6 +131,7 @@ class FiOperationAccountQualificationRow:
     after_state_root: str = ""
     observed_path_count: int = 0
     receipt_op_id: str = ""
+    observation_frame_rule_id: str = ""
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -183,6 +190,13 @@ class FiOperationAccountQualificationRow:
                 _hash(value, f"row.{field_name}")
         if self.receipt_op_id:
             _text(self.receipt_op_id, "row.receipt_op_id")
+        if self.observation_frame_rule_id and (
+            self.observation_frame_rule_id
+            != FI_OPERATION_ACCOUNT_OBSERVATION_FRAME_RULE_ID
+        ):
+            raise FiOperationAccountQualificationError(
+                "row.observation_frame_rule_id is not registered"
+            )
         if self.checker_status is OperationAccountCheckStatus.VERIFIED:
             if self.blocker_codes or self.residual_codes:
                 raise FiOperationAccountQualificationError(
@@ -216,6 +230,7 @@ class FiOperationAccountQualificationRow:
             "after_state_root": self.after_state_root,
             "observed_path_count": self.observed_path_count,
             "receipt_op_id": self.receipt_op_id,
+            "observation_frame_rule_id": self.observation_frame_rule_id,
             "authorizes_mutation": False,
             "replay_authorized": False,
         }
@@ -397,10 +412,36 @@ def _qualify_occurrence(
             occurrence,
             blocker=FiOperationAccountBlockerCode.LANDED_WRITE_EVIDENCE_MISSING,
         )
+    before_node = occurrence.before_state.to_ir_node()
+    after_node = occurrence.after_state.to_ir_node()
+    observation_frame_rule_id = ""
+    # The FI apply snapshot is a body-local IRNode with one typed
+    # target-resolving statutory hcontainer (supplement wrappers may coexist).
+    # The receipt/LegalAddress waist is hcontainer-relative for this exact
+    # shape.  Strip that one typed wrapper for the independent observation
+    # only; never mutate or re-root retained snapshots or the legal operation.
+    if before_node.kind is IRNodeKind.BODY and after_node.kind is IRNodeKind.BODY:
+        target_path = occurrence.operation_frame.legal_operation.target.path
+        before_candidates = tuple(
+            child
+            for child in before_node.children
+            if child.kind is IRNodeKind.HCONTAINER
+            and resolve(child, target_path) is not None
+        )
+        after_candidates = tuple(
+            child
+            for child in after_node.children
+            if child.kind is IRNodeKind.HCONTAINER
+            and resolve(child, target_path) is not None
+        )
+        if len(before_candidates) == 1 and len(after_candidates) == 1:
+            before_node = before_candidates[0]
+            after_node = after_candidates[0]
+            observation_frame_rule_id = FI_OPERATION_ACCOUNT_OBSERVATION_FRAME_RULE_ID
     capture: OperationObservationCapture = capture_operation_observation(
         operation,
-        occurrence.before_state.to_ir_node(),
-        occurrence.after_state.to_ir_node(),
+        before_node,
+        after_node,
         receipt=evidence.receipt,
         outcome_subtype=OperationOutcomeSubtype.LANDED,
     )
@@ -426,7 +467,25 @@ def _qualify_occurrence(
         after_state_root=occurrence.after_state.snapshot_root,
         observed_path_count=len(capture.snapshot.observed_paths),
         receipt_op_id=evidence.receipt.op_id,
+        observation_frame_rule_id=observation_frame_rule_id,
     )
+
+
+def qualify_fi_operation_account_occurrence(
+    occurrence: FiPromotionApplyOccurrence,
+    *,
+    outcome_row: FiOperationOutcomeQualificationRow | None = None,
+) -> FiOperationAccountQualificationRow:
+    """Run the existing independent checker for one FI occurrence.
+
+    This is a phase-local adapter for sequential singleton accounting.  It
+    delegates to the same implementation as the closed-batch report and does
+    not accept a producer-composed account root or a caller-selected status.
+    """
+
+    if type(occurrence) is not FiPromotionApplyOccurrence:
+        raise TypeError("occurrence must be exactly FiPromotionApplyOccurrence")
+    return _qualify_occurrence(occurrence, outcome_row=outcome_row)
 
 
 def qualify_fi_operation_accounts(

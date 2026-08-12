@@ -144,19 +144,45 @@ def _host_address(target: ResolvedTargetRef) -> LegalAddress:
 def _target_refs(nodes: Sequence[ResolvedNode]) -> tuple[ResolvedTargetRef, ...]:
     """Flatten resolved scope/coordination nodes without losing dotted arms."""
 
+    def split_target(target: ResolvedTargetRef) -> tuple[ResolvedTargetRef, ...]:
+        """Keep ordinary arms and source-prove each dotted arm independently.
+
+        A shared terminal in a coordinated source phrase is represented by one
+        ``ResolvedTargetRef`` carrying several ``sub_refs``.  Treating that
+        carrier as one target makes source proof report a spurious ambiguity and
+        blocks every arm.  Splitting here is structural elaboration, not a
+        broader target search: each returned target retains the original host,
+        witness, and scope and differs only in its explicitly parsed sub-ref.
+        """
+
+        ordinary = tuple(
+            sub_ref
+            for sub_ref in target.sub_refs
+            if sub_ref.dotted_coordinate is None
+        )
+        dotted = tuple(
+            sub_ref
+            for sub_ref in target.sub_refs
+            if sub_ref.dotted_coordinate is not None
+        )
+        if not dotted:
+            return (target,)
+        arms: list[ResolvedTargetRef] = []
+        if ordinary:
+            arms.append(replace(target, sub_refs=ordinary))
+        arms.extend(replace(target, sub_refs=(sub_ref,)) for sub_ref in dotted)
+        return tuple(arms)
+
     out: list[ResolvedTargetRef] = []
     for node in nodes:
         if isinstance(node, ResolvedTargetRef):
-            out.append(node)
+            out.extend(split_target(node))
         elif isinstance(node, ResolvedScopeBlock):
             out.extend(_target_refs(node.targets))
         elif isinstance(node, ResolvedDescendantCoordination):
-            out.append(node.base)
-            out.extend(
-                replace(node.base, sub_refs=(arm,))
-                for arm in node.arms
-                if arm.dotted_coordinate is not None
-            )
+            out.extend(split_target(node.base))
+            for arm in node.arms:
+                out.extend(split_target(replace(node.base, sub_refs=(arm,))))
     return tuple(out)
 
 
@@ -179,6 +205,9 @@ def _resolve_one(
     coordinate = dotted[0]
     host = _host_address(target)
     if len(dotted) != 1:
+        # ``_target_refs`` splits coordinated dotted arms before this proof
+        # seam.  Keep a typed residual for direct callers that bypass it rather
+        # than allowing one coordinate to stand in for the whole list.
         return DottedSourceResolution(
             status="ambiguous",
             target=target,
@@ -249,7 +278,7 @@ def _resolve_one(
         e_id = current.attrs.get("eId")
         if isinstance(e_id, str) and e_id:
             eids.append(e_id)
-    if action is not StructuralAction.REPEAL:
+    if action not in {StructuralAction.REPEAL, StructuralAction.REPLACE}:
         return DottedSourceResolution(
             status="unsupported_action",
             target=target,
@@ -257,7 +286,7 @@ def _resolve_one(
             host_path=host.path,
             resolved_path=tuple(descendant_path),
             matched_eids=tuple(eids),
-            reason_code="DOTTED_SOURCE_PROOF_EXECUTOR_SUPPORTS_REPEAL_ONLY",
+            reason_code="DOTTED_SOURCE_PROOF_ACTION_NOT_SUPPORTED",
         )
     return DottedSourceResolution(
         status="proved",
@@ -279,8 +308,11 @@ def resolve_dotted_subprovision_operations(
 ) -> DottedSourceResolutionBatch:
     """Prove and lower dotted targets from one resolved FI clause.
 
-    Only exact source-structure matches for repeal are executable.  Missing,
-    ambiguous, too-deep, and non-repeal shapes are returned as typed residuals.
+    Only exact source-structure matches for repeal and replacement are
+    executable.  Missing, ambiguous, too-deep, and other action shapes are
+    returned as typed residuals.  Replacement payload text is deliberately
+    resolved at the later source-model payload seam; this function proves only
+    the FI structural target and never substitutes a whole-section payload.
     """
 
     if resolved is None:
@@ -312,7 +344,7 @@ def resolve_dotted_subprovision_operations(
                 LegalOperation(
                     op_id=operation_id,
                     sequence=sequence_start + occurrence,
-                    action=StructuralAction.REPEAL,
+                    action=action,
                     target=LegalAddress(path=verdict.resolved_path),
                     provenance_tags=(DOTTED_SOURCE_PROOF_RULE_ID,),
                     witness_rule_id=DOTTED_SOURCE_PROOF_RULE_ID,

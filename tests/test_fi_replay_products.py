@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 from contextlib import redirect_stdout
-from dataclasses import replace as dc_replace
+from dataclasses import dataclass, replace as dc_replace
 from io import StringIO
 from typing import Any, cast
 
@@ -90,6 +90,10 @@ from lawvm.finland.replay_history_emission import (
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.process_acquisition import FiSourceWitnessProjection
 from lawvm.finland.source_group_binding import FiSourceGroupBinding
+from lawvm.finland.ordinary_candidate_population import (
+    FiOrdinaryCandidateDossier,
+    FiOrdinaryCandidateDossierRejection,
+)
 from lawvm.finland.ops import ResolvedOp
 from lawvm.finland.johtolause.totality import ParseTotalityPolicy
 from lawvm.core.timeline_addresses import _retarget_root_node
@@ -97,6 +101,53 @@ from lawvm.tools.inspect_amendment import build_amendment_bundle
 from tests.corpus_pin_helpers import pinned_replay
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
+
+
+@dataclass(frozen=True, slots=True)
+class _FiOrdinaryParityRow:
+    """Named semantic row for the old/new FI observation crosswalk.
+
+    The incumbent source-group member and the A3b member intentionally use
+    different identity recipes.  Keeping the comparison in a named carrier
+    prevents a positional zip from silently becoming the replacement proof.
+    """
+
+    target_path: tuple[tuple[str, str], ...]
+    legacy_canonical_op_id: str
+    dossier_operation_id: str
+    legacy_action: str
+    dossier_action: str
+    legacy_rule_id: str
+    dossier_rule_id: str
+    legacy_source_span: tuple[int, int]
+    dossier_source_span: tuple[int, int]
+    legacy_parse_witness_hash: str
+    dossier_parse_witness_hash: str
+    legacy_intrinsic_operation_id: str
+    dossier_intrinsic_operation_id: str
+    legacy_closed_projection_hash: str
+    dossier_closed_projection_hash: str
+    legacy_semantic_projection_hash: str
+    dossier_semantic_projection_hash: str
+    dossier_member_id: str
+    dossier_subject_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class _FiOrdinaryParityMatrix:
+    """Independent fixed-profile parity evidence, not a migration authority."""
+
+    legacy_evidence_id: str
+    dossier_id: str
+    legacy_source_artifact_hash: str
+    dossier_source_artifact_hash: str
+    legacy_source_clause_hash: str
+    legacy_source_group_id: str
+    dossier_group_id: str
+    dossier_group_context_id: str
+    legacy_execution_status: str
+    dossier_execution_status: str
+    rows: tuple[_FiOrdinaryParityRow, ...]
 
 
 @pytest.fixture(scope="module")
@@ -5182,6 +5233,40 @@ def test_replay_xml_1988_161_pseudo_chapter_marker_moves_section_55_to_7c() -> N
 
 
 @pytest.mark.slow
+def test_replay_xml_1988_161_keeps_letter_suffixes_with_pseudo_chapter_stems() -> None:
+    """1996/473's exact pseudo-chapter body scope owns suffix sections too."""
+    replay = replay_xml_for_test(
+        "1988/161",
+        mode="legal_pit",
+        stop_before="2008/732",
+        quiet=True,
+        build_full_products=False,
+    )
+    state = replay.replay_fold_state
+
+    for label in ("53a", "53b", "53d"):
+        assert state.find_section(label, "7a") is not None
+        assert state.find_section(label, "7") is None
+    for label in ("54a", "54b", "54d", "54f"):
+        assert state.find_section(label, "7b") is not None
+        assert state.find_section(label, "7") is None
+
+
+@pytest.mark.slow
+def test_replay_xml_1988_161_applies_2020_same_destination_move_replace_to_10c() -> None:
+    """2020/1039's typed 2a move rider must not block its full replacement."""
+    replay = pinned_replay("1988/161", mode="legal_pit", quiet=True)
+    section10c = replay.materialized_state.find_section("10c", "2a")
+    assert section10c is not None
+    text = " ".join(irnode_to_text(section10c).split())
+    assert "0,01 millisievertiä vuodessa" in text
+    assert all(
+        finding.kind != "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        for finding in replay.findings
+    )
+
+
+@pytest.mark.slow
 def test_replay_xml_1988_161_unscoped_replaces_do_not_become_7c_inserts() -> None:
     """1996/473 bare REPLACE payloads after 7c must not be inserted into 7c."""
 
@@ -5691,12 +5776,15 @@ def test_replay_xml_1951_83_withholds_1982_601_source_group_binding(
     )
 
     binding_results: list[StageResult[tuple[FiSourceGroupBinding, ...]]] = []
-    replay_xml_for_test(
+    ordinary_candidate_dossiers: list[Any] = []
+    replay = replay_xml_for_test(
         "1951/83",
         mode="legal_pit",
         quiet=True,
         source_group_binding_results_out=binding_results,
+        ordinary_candidate_dossiers_out=ordinary_candidate_dossiers,
     )
+    baseline = replay_xml_for_test("1951/83", mode="legal_pit", quiet=True)
 
     assert len(binding_results) == 1
     result = binding_results[0]
@@ -5720,6 +5808,20 @@ def test_replay_xml_1951_83_withholds_1982_601_source_group_binding(
         "EVID.FI_SOURCE_GROUP_BINDING_UNQUALIFIED"
     ]
     assert result.findings[0].blocking is False
+    # This heterogeneous residual is outside the fixed A3b 2026/87 policy.
+    # The new sink must not relabel it as an ordinary dossier, while ordinary
+    # replay remains byte/receipt/product neutral when both evidence lanes are
+    # requested.
+    assert ordinary_candidate_dossiers == []
+    assert replay.serialize_text() == baseline.serialize_text()
+    assert replay.write_receipts == baseline.write_receipts
+    assert replay.timelines == baseline.timelines
+    assert replay.migration_events == baseline.migration_events
+    assert tuple(
+        finding
+        for finding in replay.findings
+        if not finding.kind.startswith("EVID.FI_SOURCE_GROUP_BINDING")
+    ) == baseline.findings
 
 
 def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
@@ -5744,6 +5846,8 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     source_group_binding_results: list[
         StageResult[tuple[FiSourceGroupBinding, ...]]
     ] = []
+    ordinary_candidate_dossiers: list[Any] = []
+    promotion_apply_occurrences: list[Any] = []
     real_aggregate = replay_entrypoint.aggregate_canonical_op_stage
 
     def recording_aggregate(
@@ -5765,6 +5869,8 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
         migration_ledger=migrations,
         canonical_op_stages_out=canonical_op_stages,
         source_group_binding_results_out=source_group_binding_results,
+        ordinary_candidate_dossiers_out=ordinary_candidate_dossiers,
+        promotion_apply_occurrences_out=promotion_apply_occurrences,
     )
     source_ops = tuple(
         op
@@ -5891,6 +5997,7 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     assert not source_group_result.residuals
     assert source_group_result.authority.is_neutral
     assert len(source_group_result.value) == 1
+    source_group_binding_obj = source_group_result.value[0]
     source_group_findings = [
         finding
         for finding in replay.findings
@@ -5919,6 +6026,157 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
         (receipt.action, receipt.bound_target_path)
         for receipt in source_receipts
     )
+    assert len(ordinary_candidate_dossiers) == 1
+    dossier = ordinary_candidate_dossiers[0]
+    assert dossier.valid
+    assert len(promotion_apply_occurrences) == 2
+    assert tuple(
+        occurrence.resolved_op.op_id
+        for occurrence in promotion_apply_occurrences
+    ) == ("op_0", "op_1")
+    assert all(
+        occurrence.ordinary_subject_crosswalk is not None
+        and occurrence.ordinary_subject_crosswalk.dossier.dossier_id
+        == dossier.dossier_id
+        and occurrence.ordinary_subject_crosswalk.dossier.outer_population_root
+        == dossier.outer_population_root
+        and occurrence.ordinary_subject_crosswalk.apply_subject_root
+        == occurrence.execution_subject_root
+        and occurrence.ordinary_subject_crosswalk.apply_subject_leaf_hash
+        == occurrence.subject_leaf_hash
+        and occurrence.ordinary_subject_crosswalk.before_state
+        == occurrence.before_state
+        for occurrence in promotion_apply_occurrences
+    )
+    assert dossier.source_artifact_hash == source_group_binding_obj.source_artifact_hash
+    assert dossier.group_context is not None
+    assert dossier.group_context.execution_status == (
+        source_group_binding_obj.execution_status.value
+    )
+    legacy_by_path = {
+        member.source_member.target.path: member
+        for member in source_group_binding_obj.members
+    }
+    new_by_path = {
+        member.source_member.target_address: member
+        for member in dossier.members
+    }
+    assert set(legacy_by_path) == set(new_by_path) == {
+        (("section", "3"),),
+        (("section", "4"),),
+    }
+    parity_rows: list[_FiOrdinaryParityRow] = []
+    for path in sorted(legacy_by_path):
+        old_member = legacy_by_path[path]
+        new_member = new_by_path[path]
+        assert old_member.canonical_op_id == new_member.canonical_member.operation_id
+        assert old_member.source_member.action.value == new_member.source_member.action
+        assert old_member.source_member.target.path == new_member.source_member.target_address
+        assert old_member.source_member.rule_id == new_member.source_member.rule_id
+        assert old_member.source_member.source_span == new_member.source_member.source_span
+        assert (
+            old_member.source_member.parse_witness_hash
+            == new_member.source_member.parse_witness_hash
+        )
+        # The semantic crosswalk is deliberately explicit about the remaining
+        # replacement blocker: both owners agree on the subject, but their
+        # independently emitted identity recipes are not byte-identical.
+        assert old_member.canonical_intrinsic_operation_id.startswith("fi-op:v1:")
+        assert old_member.canonical_intrinsic_operation_id != (
+            new_member.canonical_member.intrinsic_operation_id
+        )
+        assert old_member.canonical_closed_execution_projection_hash != (
+            new_member.canonical_member.execution_identity_digest
+        )
+        assert old_member.canonical_semantic_execution_projection_hash != (
+            new_member.canonical_member.semantic_projection_hash
+        )
+        parity_rows.append(
+            _FiOrdinaryParityRow(
+                target_path=path,
+                legacy_canonical_op_id=old_member.canonical_op_id,
+                dossier_operation_id=new_member.canonical_member.operation_id,
+                legacy_action=old_member.source_member.action.value,
+                dossier_action=new_member.source_member.action,
+                legacy_rule_id=old_member.source_member.rule_id,
+                dossier_rule_id=new_member.source_member.rule_id,
+                legacy_source_span=old_member.source_member.source_span,
+                dossier_source_span=new_member.source_member.source_span,
+                legacy_parse_witness_hash=(
+                    old_member.source_member.parse_witness_hash
+                ),
+                dossier_parse_witness_hash=(
+                    new_member.source_member.parse_witness_hash
+                ),
+                legacy_intrinsic_operation_id=(
+                    old_member.canonical_intrinsic_operation_id
+                ),
+                dossier_intrinsic_operation_id=(
+                    new_member.canonical_member.intrinsic_operation_id
+                ),
+                legacy_closed_projection_hash=(
+                    old_member.canonical_closed_execution_projection_hash
+                ),
+                dossier_closed_projection_hash=(
+                    new_member.canonical_member.execution_identity_digest
+                ),
+                legacy_semantic_projection_hash=(
+                    old_member.canonical_semantic_execution_projection_hash
+                ),
+                dossier_semantic_projection_hash=(
+                    new_member.canonical_member.semantic_projection_hash
+                ),
+                dossier_member_id=new_member.member_id,
+                dossier_subject_root=(
+                    new_member.execution_subject.execution_subject_root
+                ),
+            )
+        )
+    parity = _FiOrdinaryParityMatrix(
+        legacy_evidence_id=source_group_binding_obj.evidence_id,
+        dossier_id=dossier.dossier_id,
+        legacy_source_artifact_hash=source_group_binding_obj.source_artifact_hash,
+        dossier_source_artifact_hash=dossier.source_artifact_hash,
+        legacy_source_clause_hash=source_group_binding_obj.source_clause_hash,
+        legacy_source_group_id=source_group_binding_obj.source_group_id,
+        dossier_group_id=dossier.group_context.group_id,
+        dossier_group_context_id=dossier.group_context.context_id,
+        legacy_execution_status=source_group_binding_obj.execution_status.value,
+        dossier_execution_status=dossier.group_context.execution_status,
+        rows=tuple(parity_rows),
+    )
+    assert len(parity.rows) == 2
+    assert parity.legacy_source_artifact_hash == parity.dossier_source_artifact_hash
+    assert parity.legacy_execution_status == parity.dossier_execution_status
+    assert parity.legacy_evidence_id != parity.dossier_id
+    assert parity.legacy_source_group_id != parity.dossier_group_id
+    assert parity.dossier_group_context_id == dossier.group_context.context_id
+    assert {row.target_path for row in parity.rows} == set(legacy_by_path)
+    assert all(
+        row.legacy_canonical_op_id == row.dossier_operation_id
+        and row.legacy_action == row.dossier_action
+        and row.legacy_rule_id == row.dossier_rule_id
+        and row.legacy_source_span == row.dossier_source_span
+        and row.legacy_parse_witness_hash == row.dossier_parse_witness_hash
+        for row in parity.rows
+    )
+    assert all(
+        row.legacy_intrinsic_operation_id != row.dossier_intrinsic_operation_id
+        and row.legacy_closed_projection_hash != row.dossier_closed_projection_hash
+        and row.legacy_semantic_projection_hash
+        != row.dossier_semantic_projection_hash
+        and row.dossier_member_id
+        and row.dossier_subject_root.startswith("sha256:")
+        for row in parity.rows
+    )
+    assert source_group_binding_obj.governing_action is StructuralAction.REPLACE
+    assert dossier.group_context is not None
+    assert dossier.group_context.execution_status == (
+        "source_group_atomicity_unproved"
+    )
+    assert source_group_binding_obj.evidence_id != dossier.dossier_id
+    assert not source_group_result.residuals
+    assert not dossier.residuals
     assert replay.products.canonical_op_stage == aggregate_canonical_op_stage(
         tuple(producer_stages)
     )
@@ -5927,16 +6185,691 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
     assert tuple(lo.group_id for lo in stage_los) == (None, None)
 
 
+def test_replay_xml_2023_127_a3b_dossier_sink_is_observation_only_and_guarded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fixed A3b dossier is live only behind its typed sink.
+
+    The no-sink run is the guard-off witness; the sink-on run must expose the
+    exact two-member dossier while preserving replay text, products, receipts,
+    findings, and migrations.  The legacy source-group projection is checked
+    separately by the existing real-path parity test.
+    """
+
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    original_builder = (
+        process_pipeline._build_fi_2026_87_ordinary_candidate_dossier_production
+    )
+
+    def off_builder(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("A3b builder reached with the observation sink disabled")
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_build_fi_2026_87_ordinary_candidate_dossier_production",
+        off_builder,
+    )
+    guard_off = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        build_full_products=True,
+    )
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_build_fi_2026_87_ordinary_candidate_dossier_production",
+        original_builder,
+    )
+    dossiers: list[Any] = []
+    guard_on = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        build_full_products=True,
+        ordinary_candidate_dossiers_out=dossiers,
+    )
+
+    assert guard_off.serialize_text() == guard_on.serialize_text()
+    assert irnode_content_hash(guard_off.state.ir) == irnode_content_hash(guard_on.state.ir)
+    assert irnode_content_hash(guard_off.materialized_state.ir) == irnode_content_hash(
+        guard_on.materialized_state.ir
+    )
+    assert guard_off.timelines == guard_on.timelines
+    assert guard_off.findings == guard_on.findings
+    assert guard_off.write_receipts == guard_on.write_receipts
+    assert guard_off.migration_events == guard_on.migration_events
+    assert len(dossiers) == 1
+    dossier = dossiers[0]
+    assert dossier.valid
+    assert dossier.registered_policy_id == (
+        "fi.ordinary_candidate.a3b.registered_nonblocking.v1"
+    )
+    assert tuple(
+        member.source_member.target_address for member in dossier.members
+    ) == (
+        (("section", "3"),),
+        (("section", "4"),),
+    )
+    assert tuple(member.canonical_member.operation_id for member in dossier.members) == (
+        "op_0",
+        "op_1",
+    )
+    assert all(
+        member.execution_subject.kind.value == "single"
+        and not member.execution_subject.to_canonical_dict()["authorizes_mutation"]
+        for member in dossier.members
+    )
+    assert dossier.outer_coverage.total == 4
+    assert dossier.outer_coverage.owned == 4
+    assert dossier.outer_coverage.residual == 0
+    assert dossier.nonblocking_diagnostics
+    assert all(not diagnostic.blocking for diagnostic in dossier.nonblocking_diagnostics)
+    assert sum(
+        diagnostic.code == "FI_ORDINARY_A3B_SOURCE_NONCLAIM"
+        for diagnostic in dossier.nonblocking_diagnostics
+    ) == 6
+    assert sum(
+        diagnostic.code == "FI_ORDINARY_A3B_STAGE_FINDING"
+        for diagnostic in dossier.nonblocking_diagnostics
+    ) == 2
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    (
+        "omit",
+        "duplicate",
+        "swap",
+        "stale_root",
+        "claim_swap",
+        "subject_swap",
+        "occurrence_swap",
+    ),
+)
+def test_replay_xml_2023_127_invalid_member_closure_is_typed_and_noninterfering(
+    monkeypatch: pytest.MonkeyPatch,
+    mutation: str,
+) -> None:
+    """A malformed A3 member population never becomes an A5 apply input.
+
+    The dossier itself is the typed negative terminal for this observation
+    packet.  The ordinary replay still runs exactly as before, while no
+    occurrence or apply-bound crosswalk is manufactured from an omitted,
+    duplicated, swapped, or stale-root member population.
+    """
+
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    original_builder = (
+        process_pipeline._build_fi_2026_87_ordinary_candidate_dossier_production
+    )
+
+    def malformed_builder(*args: Any, **kwargs: Any) -> Any:
+        dossier = original_builder(*args, **kwargs)
+        if mutation == "omit":
+            members = dossier.members[:1]
+            return dc_replace(dossier, members=members)
+        if mutation == "duplicate":
+            return dc_replace(dossier, members=(dossier.members[0], dossier.members[0]))
+        if mutation == "swap":
+            return dc_replace(dossier, members=tuple(reversed(dossier.members)))
+        if mutation == "stale_root":
+            return dc_replace(
+                dossier,
+                outer_population_root="sha256:" + "0" * 64,
+            )
+        first, second = dossier.members
+        if mutation == "claim_swap":
+            object.__setattr__(first, "selected_claim", second.selected_claim)
+        elif mutation == "subject_swap":
+            object.__setattr__(first, "execution_subject", second.execution_subject)
+        elif mutation == "occurrence_swap":
+            object.__setattr__(first, "occurrence_id", second.occurrence_id)
+        else:
+            raise AssertionError(f"unknown test mutation {mutation!r}")
+        return dc_replace(dossier, members=(first, second))
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_build_fi_2026_87_ordinary_candidate_dossier_production",
+        malformed_builder,
+    )
+    dossiers: list[Any] = []
+    occurrences: list[Any] = []
+    crosswalk_rejections: list[Any] = []
+    attacked = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_candidate_dossiers_out=dossiers,
+        promotion_apply_occurrences_out=occurrences,
+        ordinary_apply_subject_crosswalk_rejections_out=crosswalk_rejections,
+    )
+    baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+
+    assert len(dossiers) == 1
+    assert type(dossiers[0]) is FiOrdinaryCandidateDossier
+    assert dossiers[0].valid is False
+    assert occurrences == []
+    assert crosswalk_rejections == []
+    assert attacked.serialize_text() == baseline.serialize_text()
+    assert attacked.write_receipts == baseline.write_receipts
+    assert attacked.migration_events == baseline.migration_events
+    assert attacked.findings == baseline.findings
+    assert attacked.timelines == baseline.timelines
+    assert irnode_content_hash(attacked.state.ir) == irnode_content_hash(baseline.state.ir)
+    assert irnode_content_hash(attacked.materialized_state.ir) == irnode_content_hash(
+        baseline.materialized_state.ir
+    )
+
+
+def test_replay_xml_2023_127_unmatched_apply_operation_gets_typed_crosswalk_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dossier/live-operation join mismatch cannot disappear at apply."""
+
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    original_apply = process_pipeline._apply_ops_to_tree_typed
+
+    def foreign_operation_apply(*args: Any, **kwargs: Any) -> Any:
+        request = args[0]
+        if request.amendment_id != "2026/87":
+            return original_apply(*args, **kwargs)
+        assert request.resolved
+        foreign = dc_replace(request.resolved[0], op_id="foreign-apply-op")
+        return original_apply(
+            dc_replace(request, resolved=[foreign, *request.resolved[1:]]),
+            *args[1:],
+            **kwargs,
+        )
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_apply_ops_to_tree_typed",
+        foreign_operation_apply,
+    )
+    occurrences: list[Any] = []
+    rejections: list[Any] = []
+    replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        promotion_apply_occurrences_out=occurrences,
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+
+    assert len(occurrences) == 1
+    assert occurrences[0].resolved_op.op_id == "op_1"
+    assert len(rejections) == 1
+    rejection = rejections[0]
+    assert rejection.code.value == (
+        "FI_ORDINARY_A5_CROSSWALK_RESOLVED_OPERATION_MISMATCH"
+    )
+    assert rejection.member_id == ""
+    assert rejection.authorizes_mutation is False
+
+
+def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hostile A5 observer cannot mutate nested live operation state."""
+
+    import lawvm.finland.apply_resolved_op as apply_resolved_op
+
+    original_builder = apply_resolved_op.build_fi_ordinary_apply_subject_crosswalk
+    builder_calls = 0
+
+    def mutating_builder(*args: Any, **kwargs: Any) -> Any:
+        nonlocal builder_calls
+        builder_calls += 1
+        result = original_builder(*args, **kwargs)
+        projection = kwargs["resolved_op"]
+        object.__setattr__(projection, "operation_id", "forged-observer-op")
+        object.__setattr__(projection, "target_path", (("section", "999"),))
+        object.__setattr__(projection, "identity_projection_hash", "sha256:" + "f" * 64)
+        return result
+
+    monkeypatch.setattr(
+        apply_resolved_op,
+        "build_fi_ordinary_apply_subject_crosswalk",
+        mutating_builder,
+    )
+    rejections: list[Any] = []
+    attacked = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+    baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+
+    assert builder_calls == 2
+    assert not rejections
+    assert attacked.serialize_text() == baseline.serialize_text()
+    assert attacked.write_receipts == baseline.write_receipts
+    assert attacked.migration_events == baseline.migration_events
+
+
+@pytest.mark.parametrize(
+    ("tamper", "expected_code"),
+    (
+        (
+            "before_state",
+            "FI_ORDINARY_A5_CROSSWALK_BEFORE_STATE_INVALID",
+        ),
+        (
+            "resolved_op",
+            "FI_ORDINARY_A5_CROSSWALK_RESOLVED_OPERATION_MISMATCH",
+        ),
+        (
+            "attempt",
+            "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID",
+        ),
+        (
+            "member",
+            "FI_ORDINARY_A5_CROSSWALK_A3_MEMBER_DETACHED",
+        ),
+    ),
+)
+def test_replay_xml_2023_127_crosswalk_live_fact_tamper_is_typed_and_neutral(
+    monkeypatch: pytest.MonkeyPatch,
+    tamper: str,
+    expected_code: str,
+) -> None:
+    """A hostile observation result cannot survive the apply boundary."""
+
+    import lawvm.finland.apply_resolved_op as apply_resolved_op
+    from lawvm.core.promotion_chain_carriers.state_snapshot import (
+        ImmutableIRStateSnapshot,
+    )
+    from lawvm.finland.ordinary_apply_subject_crosswalk import (
+        FiOrdinaryApplySubjectCrosswalk,
+    )
+
+    original_builder = apply_resolved_op.build_fi_ordinary_apply_subject_crosswalk
+
+    def tampering_builder(*args: Any, **kwargs: Any) -> Any:
+        result = original_builder(*args, **kwargs)
+        if type(result) is not FiOrdinaryApplySubjectCrosswalk:
+            return result
+        dossier = kwargs["dossier"]
+        if tamper == "before_state":
+            object.__setattr__(
+                result,
+                "before_state",
+                ImmutableIRStateSnapshot(
+                    exclusively_owned_root=IRNode(
+                        kind=IRNodeKind.BODY,
+                        text="tampered crosswalk before-state",
+                    )
+                ),
+            )
+        elif tamper == "resolved_op":
+            object.__setattr__(result.resolved_op, "target_path", (("section", "999"),))
+        elif tamper == "attempt":
+            object.__setattr__(
+                result.resolver_attempt_projection,
+                "resolution_path",
+                (("section", "999"),),
+            )
+        elif tamper == "member":
+            ordinary_member = kwargs["ordinary_member"]
+            replacement = next(
+                member
+                for member in dossier.members
+                if member.member_id != ordinary_member.member_id
+            )
+            object.__setattr__(result, "ordinary_member", replacement)
+        else:
+            raise AssertionError(f"unknown crosswalk tamper {tamper!r}")
+        return result
+
+    monkeypatch.setattr(
+        apply_resolved_op,
+        "build_fi_ordinary_apply_subject_crosswalk",
+        tampering_builder,
+    )
+    occurrences: list[Any] = []
+    rejections: list[Any] = []
+    attacked = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        promotion_apply_occurrences_out=occurrences,
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+    baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+
+    assert occurrences == []
+    assert len(rejections) == 2
+    assert {rejection.code.value for rejection in rejections} == {expected_code}
+    assert attacked.serialize_text() == baseline.serialize_text()
+    assert attacked.timelines == baseline.timelines
+    assert attacked.migration_events == baseline.migration_events
+    assert attacked.write_receipts == baseline.write_receipts
+    assert irnode_content_hash(attacked.state.ir) == irnode_content_hash(baseline.state.ir)
+    assert irnode_content_hash(attacked.materialized_state.ir) == irnode_content_hash(
+        baseline.materialized_state.ir
+    )
+
+
+def test_replay_xml_2023_127_crosswalk_builder_failure_is_typed_and_noninterfering(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failing observation builder cannot abort or alter ordinary apply."""
+
+    import lawvm.finland.apply_resolved_op as apply_resolved_op
+    import lawvm.finland.apply_intent_facade as apply_intent_facade
+    import lawvm.finland.apply_typed_dispatch as apply_typed_dispatch
+
+    original_prepare = apply_typed_dispatch.prepare_section_resolution
+    original_dispatch = apply_typed_dispatch._apply_canonical_intent
+    prepared_by_op: dict[str, list[Any]] = {}
+    dispatched_by_op: dict[str, list[Any]] = {}
+
+    def recording_prepare(*args: Any, **kwargs: Any) -> Any:
+        rop = args[1]
+        preparation = original_prepare(*args, **kwargs)
+        if preparation.attempt is not None:
+            prepared_by_op.setdefault(rop.op_id, []).append(preparation.attempt)
+        return preparation
+
+    def recording_dispatch(*args: Any, **kwargs: Any) -> Any:
+        rop = args[1]
+        attempt = kwargs.get("section_attempt_prepared")
+        if attempt is not None:
+            dispatched_by_op.setdefault(rop.op_id, []).append(attempt)
+        return original_dispatch(*args, **kwargs)
+
+    monkeypatch.setattr(
+        apply_typed_dispatch,
+        "prepare_section_resolution",
+        recording_prepare,
+    )
+    monkeypatch.setattr(
+        apply_intent_facade,
+        "_apply_canonical_intent",
+        recording_dispatch,
+    )
+
+    def failing_builder(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("synthetic crosswalk projection failure")
+
+    monkeypatch.setattr(
+        apply_resolved_op,
+        "build_fi_ordinary_apply_subject_crosswalk",
+        failing_builder,
+    )
+    rejections: list[Any] = []
+    attacked = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+    assert len(rejections) == 2
+    assert all(
+        rejection.code.value
+        == "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID"
+        for rejection in rejections
+    )
+    assert {key: len(value) for key, value in prepared_by_op.items()} == {
+        "op_0": 1,
+        "op_1": 1,
+    }
+    assert {key: len(value) for key, value in dispatched_by_op.items()} == {
+        "op_0": 1,
+        "op_1": 1,
+    }
+    assert all(
+        dispatched_by_op[op_id][0] is prepared_by_op[op_id][0]
+        for op_id in ("op_0", "op_1")
+    )
+    baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+    assert attacked.serialize_text() == baseline.serialize_text()
+    assert attacked.write_receipts == baseline.write_receipts
+    assert attacked.migration_events == baseline.migration_events
+
+
+def test_replay_xml_2023_127_occurrence_projection_failure_exports_terminal_residual(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real replay seam retains a typed residual before fail-loud exit."""
+
+    import lawvm.finland.apply_resolved_op as apply_resolved_op
+
+    def reject_occurrence(*_args: Any, **_kwargs: Any) -> None:
+        raise ValueError("synthetic real-path occurrence projection defect")
+
+    monkeypatch.setattr(
+        apply_resolved_op,
+        "FiPromotionApplyOccurrence",
+        reject_occurrence,
+    )
+    occurrences: list[Any] = []
+    terminal_residuals: list[Any] = []
+    with pytest.raises(
+        ValueError,
+        match="synthetic real-path occurrence projection defect",
+    ):
+        replay_xml_for_test(
+            "2023/127",
+            mode="legal_pit",
+            quiet=True,
+            promotion_apply_occurrences_out=occurrences,
+            promotion_apply_terminal_residuals_out=terminal_residuals,
+        )
+
+    assert occurrences == []
+    assert len(terminal_residuals) == 1
+    residual = terminal_residuals[0]
+    assert type(residual).__name__ == "FiPromotionApplyTerminalResidual"
+    assert residual.failure_phase.value == "occurrence_capture"
+    assert residual.exception_diagnostic == (
+        "synthetic real-path occurrence projection defect"
+    )
+    assert residual.ordinary_subject_crosswalk is not None
+    assert residual.ordinary_subject_crosswalk.dossier.valid
+    assert residual.authorizes_mutation is False
+
+
+def test_replay_xml_2023_127_detached_landed_audit_is_typed_and_neutral(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A receipt/audit mismatch cannot become a positive occurrence."""
+
+    import lawvm.finland.apply_resolved_op as apply_resolved_op
+
+    original_audit_builder = apply_resolved_op.build_observed_write_audit
+
+    def detached_audit(*args: Any, **kwargs: Any) -> Any:
+        audit = original_audit_builder(*args, **kwargs)
+        object.__setattr__(audit, "receipt_declared_paths", ())
+        return audit
+
+    monkeypatch.setattr(
+        apply_resolved_op,
+        "build_observed_write_audit",
+        detached_audit,
+    )
+    occurrences: list[Any] = []
+    with pytest.raises(ValueError, match="exact receipt declared footprint"):
+        replay_xml_for_test(
+            "2023/127",
+            mode="legal_pit",
+            quiet=True,
+            promotion_apply_occurrences_out=occurrences,
+        )
+    assert len(occurrences) == 1
+    assert all(
+        occurrence.terminal_status.value == "apply_exception"
+        for occurrence in occurrences
+    )
+    assert all(
+        "exact receipt declared footprint" in occurrence.exception_diagnostic
+        for occurrence in occurrences
+    )
+    assert all(occurrence.after_state is not None for occurrence in occurrences)
+
+
+def test_replay_xml_2023_127_prepares_one_apply_owned_resolver_per_member(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A5 evidence construction and dispatch share one resolver preparation."""
+
+    import lawvm.finland.apply_typed_dispatch as apply_typed_dispatch
+
+    original_prepare = apply_typed_dispatch.prepare_section_resolution
+    prepared_op_ids: list[str] = []
+
+    def recording_prepare(*args: Any, **kwargs: Any) -> Any:
+        rop = args[1]
+        prepared_op_ids.append(rop.op_id)
+        return original_prepare(*args, **kwargs)
+
+    monkeypatch.setattr(
+        apply_typed_dispatch,
+        "prepare_section_resolution",
+        recording_prepare,
+    )
+    dossiers: list[Any] = []
+    replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_candidate_dossiers_out=dossiers,
+    )
+
+    assert len(dossiers) == 1
+    assert prepared_op_ids == ["op_0", "op_1"]
+
+
+def test_replay_xml_2023_127_resolver_failure_has_no_second_chance_apply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed A5 preparation is terminal, never retried by dispatch."""
+
+    import lawvm.finland.apply_typed_dispatch as apply_typed_dispatch
+
+    calls: list[str] = []
+
+    def failing_prepare(*args: Any, **kwargs: Any) -> Any:
+        calls.append(args[1].op_id)
+        raise RuntimeError("synthetic transient resolver failure")
+
+    monkeypatch.setattr(
+        apply_typed_dispatch,
+        "prepare_section_resolution",
+        failing_prepare,
+    )
+    dossiers: list[Any] = []
+    rejections: list[Any] = []
+    failed = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_candidate_dossiers_out=dossiers,
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+
+    assert len(dossiers) == 1
+    assert calls == ["op_0", "op_1"]
+    assert len(rejections) == 2
+    assert all(
+        rejection.code.value
+        == "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID"
+        for rejection in rejections
+    )
+    assert failed.write_receipts == ()
+
+
+def test_replay_xml_2023_127_swapped_resolver_attempt_is_terminal_and_neutral(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A wrong live resolver path cannot redirect or authorize ordinary apply."""
+
+    import lawvm.finland.apply_typed_dispatch as apply_typed_dispatch
+    from lawvm.finland.apply_policy import (
+        FiSectionResolverAttempt,
+        section_resolver_binding,
+    )
+    from lawvm.finland.ops import SectionPathResolution
+
+    original_prepare = apply_typed_dispatch.prepare_section_resolution
+
+    def swapped_prepare(*args: Any, **kwargs: Any) -> Any:
+        preparation = original_prepare(*args, **kwargs)
+        rop = args[1]
+        if rop.op_id not in {"op_0", "op_1"}:
+            return preparation
+        wrong_label = "4" if rop.op_id == "op_0" else "3"
+        wrong_resolution = SectionPathResolution(
+            path=(("section", wrong_label),),
+            rung_id="scoped_find",
+        )
+        wrong_attempt = FiSectionResolverAttempt(
+            resolution=wrong_resolution,
+            binding=section_resolver_binding(
+                rop,
+                wrong_resolution,
+                f"[swapped {rop.op_id}]",
+            ),
+        )
+        return dc_replace(
+            preparation,
+            resolution=wrong_resolution,
+            attempt=wrong_attempt,
+        )
+
+    monkeypatch.setattr(
+        apply_typed_dispatch,
+        "prepare_section_resolution",
+        swapped_prepare,
+    )
+    occurrences: list[Any] = []
+    rejections: list[Any] = []
+    attacked = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        promotion_apply_occurrences_out=occurrences,
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+    baseline = replay_xml_for_test("2023/127", mode="legal_pit", quiet=True)
+
+    assert occurrences == []
+    assert len(rejections) == 2
+    assert all(
+        rejection.code.value
+        == "FI_ORDINARY_A5_CROSSWALK_TARGET_EQUIVALENCE_MISMATCH"
+        for rejection in rejections
+    )
+    assert attacked.serialize_text() == baseline.serialize_text()
+    assert attacked.timelines == baseline.timelines
+    assert attacked.migration_events == baseline.migration_events
+    assert attacked.write_receipts == baseline.write_receipts
+    assert irnode_content_hash(attacked.state.ir) == irnode_content_hash(baseline.state.ir)
+    assert irnode_content_hash(attacked.materialized_state.ir) == irnode_content_hash(
+        baseline.materialized_state.ir
+    )
+
+
 def test_replay_xml_2021_978_ordinary_ops_keep_move_fields_empty() -> None:
     """Ordinary 2022/526 scope qualifiers are not move destinations."""
 
     canonical_op_stages: list[StageResult[list[ResolvedOp]]] = []
+    ordinary_candidate_dossiers: list[Any] = []
     replay_xml_for_test(
         "2021/978",
         mode="legal_pit",
         quiet=True,
         canonical_op_stages_out=canonical_op_stages,
+        ordinary_candidate_dossiers_out=ordinary_candidate_dossiers,
     )
+    assert ordinary_candidate_dossiers == []
     source_ops = tuple(
         op
         for stage in canonical_op_stages
@@ -5953,6 +6886,180 @@ def test_replay_xml_2021_978_ordinary_ops_keep_move_fields_empty() -> None:
         == (None, None, None)
         for op in source_ops
     )
+
+
+def test_replay_xml_a3b_sink_owns_missing_staged_source() -> None:
+    """An enabled exact sink emits a typed terminal when acquisition is absent."""
+
+    class _MissingA3bSourceCorpus:
+        def __init__(self, inner: Any) -> None:
+            self._inner = inner
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._inner, name)
+
+        def read_source_staged(self, sid: str) -> Any:
+            if sid == "2026/87":
+                return None
+            return self._inner.read_source_staged(sid)
+
+    dossiers: list[Any] = []
+    replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        corpus=_MissingA3bSourceCorpus(get_corpus()),
+        ordinary_candidate_dossiers_out=dossiers,
+    )
+    assert len(dossiers) == 1
+    rejection = dossiers[0]
+    assert type(rejection) is FiOrdinaryCandidateDossierRejection
+    assert rejection.code == "FI_ORDINARY_A3B_STAGED_SOURCE_MISSING"
+    assert rejection.valid is False
+    assert rejection.authorizes_mutation is False
+
+
+def test_replay_xml_a3b_sink_exports_staged_source_failure_before_raise() -> None:
+    """A raised staged-source failure still reaches the caller-owned sink."""
+
+    class _TamperedA3bSourceCorpus:
+        def __init__(self, inner: Any) -> None:
+            self._inner = inner
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._inner, name)
+
+        def read_source_staged(self, sid: str) -> Any:
+            staged = self._inner.read_source_staged(sid)
+            if sid != "2026/87" or staged is None:
+                return staged
+            from lawvm.core.source_witness import DigestWitness, SourceWitness
+            from lawvm.core.stage_result import EvidenceBundle
+
+            witness = staged.evidence.witnesses[0]
+            assert type(witness) is SourceWitness
+            tampered = dc_replace(
+                witness,
+                digest=DigestWitness(
+                    digest_algorithm="sha256",
+                    digest="0" * 64,
+                ),
+            )
+            return dc_replace(staged, evidence=EvidenceBundle((tampered,)))
+
+    dossiers: list[Any] = []
+    with pytest.raises(ValueError):
+        replay_xml_for_test(
+            "2023/127",
+            mode="legal_pit",
+            quiet=True,
+            corpus=_TamperedA3bSourceCorpus(get_corpus()),
+            ordinary_candidate_dossiers_out=dossiers,
+        )
+    assert len(dossiers) == 1
+    rejection = dossiers[0]
+    assert type(rejection) is FiOrdinaryCandidateDossierRejection
+    assert rejection.code == "FI_ORDINARY_A3B_STAGED_SOURCE_VERIFICATION_FAILED"
+    assert rejection.evidence_refs[0] == "2026/87"
+    assert rejection.authorizes_mutation is False
+
+
+def test_replay_xml_a3b_sink_exports_acquired_source_identity_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An acquired-source identity failure is a typed terminal and re-raises."""
+
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    original = process_pipeline._verify_acquired_source_model_identity
+
+    def fail_exact_witness(*, amendment_id: str, **kwargs: Any) -> None:
+        if amendment_id == "2026/87":
+            raise ValueError("A3b test acquired-source identity mismatch")
+        original(amendment_id=amendment_id, **kwargs)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_verify_acquired_source_model_identity",
+        fail_exact_witness,
+    )
+    dossiers: list[Any] = []
+    with pytest.raises(ValueError, match="A3b test acquired-source identity mismatch"):
+        replay_xml_for_test(
+            "2023/127",
+            mode="legal_pit",
+            quiet=True,
+            ordinary_candidate_dossiers_out=dossiers,
+        )
+    assert len(dossiers) == 1
+    rejection = dossiers[0]
+    assert type(rejection) is FiOrdinaryCandidateDossierRejection
+    assert rejection.code == "FI_ORDINARY_A3B_ACQUIRED_SOURCE_IDENTITY_FAILED"
+    assert rejection.authorizes_mutation is False
+
+
+def test_replay_xml_a3b_sink_exports_pre_canonical_key_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pre-canonical typed key failure is not confused with sink-off."""
+
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    original = process_pipeline.compile_amendment_ops
+
+    def fail_exact_compile(*args: Any, **kwargs: Any) -> Any:
+        if kwargs.get("source_ref") == "2026/87":
+            raise KeyError("A3b test canonical source key")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(process_pipeline, "compile_amendment_ops", fail_exact_compile)
+    dossiers: list[Any] = []
+    replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_candidate_dossiers_out=dossiers,
+    )
+    assert len(dossiers) == 1
+    rejection = dossiers[0]
+    assert type(rejection) is FiOrdinaryCandidateDossierRejection
+    assert rejection.code == "FI_ORDINARY_A3B_KEY_ERROR_BEFORE_DOSSIER_TERMINAL"
+    assert rejection.authorizes_mutation is False
+
+
+def test_replay_xml_a3b_sink_does_not_duplicate_after_post_dossier_key_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later KeyError cannot add a false pre-dossier terminal."""
+
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    original_apply = process_pipeline._apply_ops_to_tree_typed
+
+    def fail_after_dossier(*args: Any, **kwargs: Any) -> Any:
+        request = args[0]
+        if request.amendment_id == "2026/87":
+            raise KeyError("A3b test post-dossier key")
+        return original_apply(*args, **kwargs)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_apply_ops_to_tree_typed",
+        fail_after_dossier,
+    )
+    dossiers: list[Any] = []
+    replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        ordinary_candidate_dossiers_out=dossiers,
+    )
+    assert len(dossiers) == 1
+    dossier = dossiers[0]
+    assert type(dossier) is FiOrdinaryCandidateDossier
+    assert dossier.valid
+
+
 def test_real_canonical_stage_capture_does_not_depend_on_legal_op_sink() -> None:
     canonical_op_stages: list[StageResult[list[ResolvedOp]]] = []
 

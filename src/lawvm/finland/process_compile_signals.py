@@ -418,7 +418,25 @@ class ProcessCompileSignalsContext:
                     "ELAB.MISSING_PAYLOAD_SURFACE",
                 )
             ):
-                self.elaboration_observations.append(dict(finding.detail))
+                # Keep the finding's typed identity on the compatibility
+                # observation carrier.  A few compile observations (notably
+                # ``ELAB.REJECTED_OPERATION``) use a FailedOp detail as their
+                # witness, and that detail intentionally does not duplicate
+                # the finding kind/stage/source.  Projecting only the detail
+                # therefore made the observation disappear at the next seam
+                # (ProcessResultBuilder skips rows without ``kind``), even
+                # though the paired strict obligation remained visible.
+                source_statute = finding.source_statute or str(
+                    finding.detail.get("source_statute") or ""
+                )
+                self.elaboration_observations.append(
+                    {
+                        **dict(finding.detail),
+                        "kind": finding.kind,
+                        "stage": finding.stage,
+                        "source_statute": source_statute,
+                    }
+                )
 
     def _project_obligations_and_violations(self) -> None:
         for finding in self.compile_result.findings():
@@ -433,9 +451,18 @@ class ProcessCompileSignalsContext:
                 self.sparse_leftovers.append(dict(finding.detail))
             elif finding.blocking:
                 detail = dict(finding.detail)
+                # The compile finding owns source attribution on its typed
+                # carrier.  Rejected-operation details carry the FailedOp
+                # witness (``amendment_id``), not a duplicate
+                # ``source_statute`` field; consulting the detail alone would
+                # turn a real strict receipt into an unattributed process
+                # finding.
+                source_statute = finding.source_statute or str(
+                    detail.get("source_statute") or ""
+                )
                 self.record_finding(
                     kind=finding.kind,
                     message=str(detail.get("message", "")),
-                    source_statute=str(detail.get("source_statute", "")),
+                    source_statute=source_statute,
                     detail={k: v for k, v in detail.items() if k not in ("message", "source_statute")},
                 )

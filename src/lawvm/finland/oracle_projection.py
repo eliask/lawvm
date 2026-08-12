@@ -304,6 +304,43 @@ def _normalize_subsection_children(
         # A heading-only dash list such as ``6.3.`` belongs to the immediately
         # preceding numbered item when that item's label is one less.  This is
         # a bounded Finlex transport repair, not a general target resolver.
+        #
+        # A separately transported paragraph can have the same visual shape
+        # while remaining a peer: the publisher repeats the enclosing ``<num>``
+        # on the paragraphs before and after it, and the following paragraph's
+        # printed ordinal proves that the dotted heading is the missing item.
+        # Preserve that peer here.  The check uses only the already typed
+        # projected sibling labels/intro marker and the owned dash-list shape;
+        # it never re-reads XML text or creates replay state.
+        following_peer = (
+            children[index + 1]
+            if index + 1 < len(children)
+            and children[index + 1].kind == "item"
+            and children[index + 1].label.isdigit()
+            and children[index + 1].label == str(int(item) + 1)
+            and children[index + 1].label_basis == "transport_recovery"
+            else None
+        )
+        dotted_peer = (
+            child.label in {"", item}
+            and child.label_basis in {"explicit", "ordinal_fallback"}
+            and node.label == outer
+            and following_peer is not None
+        )
+        if dotted_peer:
+            rewritten.append(
+                _make_heading_node(
+                    child,
+                    children=child.children,
+                    kind="item",
+                    label=item,
+                )
+            )
+            rules.add(
+                "ORACLE_STRUCTURAL_TRANSPORT_NORMALIZED:finlex_dotted_peer_v1"
+            )
+            index += 1
+            continue
         if (
             rewritten
             and rewritten[-1].kind == "item"

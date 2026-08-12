@@ -130,6 +130,43 @@ def test_sv_source_effect_join_requires_exact_typed_terminal_target() -> None:
     ) == ()
 
 
+def test_sv_source_effect_join_bridges_typed_paragraph_aliases() -> None:
+    """Core paragraph names and FI comparison item names share one path seam."""
+
+    instrument = SourceInstrumentRef(instrument_id="2007/180", effective="2007-02-22")
+    effect = EffectRef(
+        effect_id="effect-dotted",
+        source_instrument=instrument,
+        target_statute="2002/1000",
+        target_address=LegalAddress(
+            path=(
+                ("section", "1"),
+                ("subsection", "3"),
+                ("paragraph", "3"),
+                ("subparagraph", "2"),
+            )
+        ),
+        source_provision=SourceProvisionRef(instrument=instrument, span_id="formula-1"),
+    )
+    terminal = SimpleNamespace(
+        source_statute="2007/180",
+        target_address=LegalAddress(
+            path=(
+                ("section", "1"),
+                ("subsection", "3"),
+                ("item", "3"),
+                ("subitem", "2"),
+            )
+        ),
+    )
+
+    assert bench._source_effect_witnesses_for_event(
+        source_effects=(effect,),
+        terminal_rows=(terminal,),
+        work_id="2002/1000",
+    ) == (effect,)
+
+
 def test_sv_terminal_section_key_rejects_source_shape() -> None:
     address = LegalAddress(path=(("chapter", "7kap"), ("section", "4")))
 
@@ -1929,6 +1966,56 @@ def test_sv_numeric_subitem_owner_projection_is_neutralized(
         node.kind is IRNodeKind.SUBPARAGRAPH and node.children
         for node in walk(bench._comparison_ir(master))
     )
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
+def test_sv_2002_1000_future_fi_effect_is_typed_oracle_newer() -> None:
+    """A future FI dotted repeal explains the SV wording event, not replay.
+
+    The selected Swedish manifestation at 2007-02-15 already renders the
+    2007/180 repeal notice, while the typed FI effect is effective 2007-02-22.
+    The exact terminal-target join must therefore classify only that event as
+    ``SV_ORACLE_NEWER``; it must not erase the source text or authorize a
+    comparison neutralization.
+    """
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "2002/1000",
+        mode="official_consolidation",
+        diagnostic_replay=True,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        "2002/1000",
+        master,
+        text_scores=False,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    dotted = [
+        row
+        for row in score.event_rows
+        if row.semantic_path
+        == (
+            "section:1",
+            "subsection:3",
+            "item:3",
+            "subitem:2",
+        )
+    ]
+    assert len(dotted) == 1
+    assert dotted[0].attribution_causes == ("SV_ORACLE_NEWER",)
+    assert dotted[0].comparison_disposition == "penalized"
+    assert dict(dotted[0].terminal_evidence)["sv_source_manifestation_id"] == "2007/180"
 
 
 @pytest.mark.skipif(

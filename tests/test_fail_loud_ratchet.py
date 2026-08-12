@@ -17,9 +17,10 @@ Classification (see ``scripts/inventory_control_flow_smells.py``):
   - An inline ``# lawvm-failloud: <reason>`` waiver (on the ``except`` line or the
     line directly above) clears a deliberately-silent site.
 
-This is a FREEZE-and-ratchet, not a drive-to-zero: the current 65 baselined
-broad-swallow sites are fenced, not fixed. Lowering them is future work; this gate
-only forbids ADDING a new one.
+This remains a monotone ratchet, not permission to hide failures. The historical
+baseline was 65 broad-swallow sites; the current committed scope is zero after
+typed-carrier and narrow-boundary closures. The gate still forbids adding a new
+unowned broad swallow.
 """
 from __future__ import annotations
 

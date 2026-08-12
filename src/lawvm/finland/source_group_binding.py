@@ -28,7 +28,6 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import parse_witness_to_dict
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     UnrepresentableSubjectError,
-    closed_legal_operation_projection,
 )
 from lawvm.core.promotion_chain_carriers.hashing import (
     JsonValue,
@@ -40,6 +39,7 @@ from lawvm.core.stage_result import CoverageCertificate, Residual, StageResult
 from lawvm.finland.johtolause.api import ClauseParseResult
 from lawvm.finland.fallback_op_ids import intrinsic_operation_id_v1
 from lawvm.finland.execution_subject_adapter import (
+    fi_comparison_execution_projection_for_resolved_op,
     extract_closed_executable_operation,
 )
 from lawvm.finland.ops import ResolvedOp
@@ -312,35 +312,14 @@ def _canonical_member(
     operation_identity = closed_execution["operation_identity"]
     if not isinstance(operation_identity, dict):
         return None, "canonical_executable_identity_malformed"
-    semantic_operation_identity = dict(operation_identity)
-    # Producer-local op_0-style ids remain in the exact projection hash above,
-    # but cannot become durable evidence identity (AGENTS.md §2.8). The
-    # intrinsic semantic identity remains and the rest of the closed executable
-    # projection—including payload, intent, routing, scope, and provenance—is
-    # unchanged.
-    semantic_operation_identity["op_id"] = ""
-    semantic_operation_identity["amendment_op_id"] = ""
-    semantic_operation_identity["legal_operation_id"] = ""
-    semantic_execution = dict(closed_execution)
-    semantic_execution["operation_identity"] = semantic_operation_identity
-    semantic_legal_operation = closed_legal_operation_projection(operation)
-    semantic_legal_operation["op_id"] = ""
-    semantic_legal_operation["sequence"] = 0
-    mutation_boundary_binding = semantic_execution[
-        "mutation_boundary_binding"
-    ]
-    if not isinstance(mutation_boundary_binding, dict):
-        return None, "canonical_mutation_boundary_binding_malformed"
-    semantic_mutation_boundary_binding = dict(mutation_boundary_binding)
-    semantic_mutation_boundary_binding[
-        "legal_operation_projection_hash"
-    ] = canonical_json_hash(semantic_legal_operation)
-    semantic_execution["mutation_boundary_binding"] = (
-        semantic_mutation_boundary_binding
-    )
-    semantic_execution_projection_hash = canonical_json_hash(
-        semantic_execution
-    )
+    try:
+        comparison = fi_comparison_execution_projection_for_resolved_op(resolved)
+    except UnrepresentableSubjectError:
+        return None, "canonical_comparison_projection_unrepresentable"
+    semantic_execution = comparison.execution_projection
+    semantic_execution_projection_hash = comparison.execution_hash
+    if semantic_execution is None or semantic_execution_projection_hash is None:
+        return None, "canonical_comparison_projection_missing"
     return (
         _CanonicalMember(
             key=_MemberKey(

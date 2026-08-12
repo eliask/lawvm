@@ -6961,6 +6961,21 @@ def _record_duplicate_item_slot_bindings(
             for subsection in payload_subsections
             if _slot_ir_has_item(subsection, target_item)
         )
+        # A repeated item label is only ambiguous when the amendment payload
+        # leaves the containing moment unresolved.  When the source carries
+        # explicit subsection labels, keep the typed label match authoritative:
+        # ``4.1`` and ``6.1`` are distinct coordinates even though both leaf
+        # labels are ``1``.  Falling back to the broad item scan preserves the
+        # existing pathology for genuinely shifted/unlabelled sparse slots.
+        target_slot_label = _norm_num_token(str(target_paragraph))
+        explicitly_labelled_matches = tuple(
+            subsection
+            for subsection in matching_slots
+            if subsection.label
+            and _norm_num_token(subsection.label) == target_slot_label
+        )
+        if explicitly_labelled_matches:
+            matching_slots = explicitly_labelled_matches
         if len(matching_slots) < 2:
             continue
         assigned = assignment.subsec_map.for_op(op)
@@ -7425,7 +7440,18 @@ def _single_subsection_row_table(section: Optional[IRNode]) -> Optional[IRNode]:
     paragraphs = [child for child in subsection.children if child.kind == IRNodeKind.PARAGRAPH]
     if not paragraphs:
         return None
-    if not all(_row_anchor(paragraph) for paragraph in paragraphs):
+    # A live table may contain paragraph-level repeal tombstones from an
+    # earlier amendment.  They deliberately have no row anchor, but their
+    # explicit placeholder marker is structural evidence that they are not
+    # substantive rows.  Admit those shells while continuing to reject an
+    # unanchored substantive paragraph: the row matcher below only indexes
+    # anchored rows, so a named operation cannot target a tombstone by
+    # accident.
+    if not all(
+        _row_anchor(paragraph)
+        or paragraph.attrs.get("lawvm_repeal_placeholder") == "1"
+        for paragraph in paragraphs
+    ):
         return None
     return subsection
 
@@ -8665,6 +8691,12 @@ def elaborate_payload_against_live(
     )
     group_ops = list(table_row_named_replaces.group_ops)
     muutos_ir = table_row_named_replaces.muutos_ir
+    # The named-row seam may conservatively reject an unresolved row rather
+    # than let it fall through as a broad section operation.  Preserve that
+    # typed rejection at this phase boundary; otherwise the operation is
+    # removed from ``group_ops`` with no receipt, violating replay
+    # conservation even though the legal state itself remains unchanged.
+    rejected_ops.extend(table_row_named_replaces.rejected_ops)
     if not table_row_named_replaces.rewritten:
         province_table_named_replaces = _rewrite_named_row_province_table_replaces(
             ctx,

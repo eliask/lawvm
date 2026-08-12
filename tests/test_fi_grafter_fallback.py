@@ -9621,6 +9621,38 @@ def test_stamp_fallback_op_ids_mints_deterministic_ids_for_blank_ops() -> None:
     assert got[0].op_id.startswith("fi:verify/1:")
 
 
+def test_stamp_fallback_op_ids_distinguishes_descendant_targets() -> None:
+    """Distinct item effects in one subsection must not share an op id.
+
+    This is the identity witness for the 1980/669 terminal-account duplicate:
+    both fallback inserts target 31 § 2 mom, but one inserts 7 a and the other
+    9 a.  The id is minted before replay, so the terminal account can own both
+    source occurrences independently.
+    """
+    ops = [
+        AmendmentOp(
+            op_id="",
+            op_type=OpType.INSERT,
+            target_section="31",
+            target_paragraph=2,
+            target_item="7a",
+            target_unit_kind="section",
+        ),
+        AmendmentOp(
+            op_id="",
+            op_type=OpType.INSERT,
+            target_section="31",
+            target_paragraph=2,
+            target_item="9a",
+            target_unit_kind="section",
+        ),
+    ]
+
+    got = stamp_fallback_op_ids(ops, "1996/104")
+
+    assert got[0].op_id != got[1].op_id
+
+
 def test_extract_johtolause_legal_ops_preserves_renumber_clause_notes() -> None:
     johto = "muutetaan 2 §:n numero 4:ksi ja mainitun pykälän 1 momentti"
 

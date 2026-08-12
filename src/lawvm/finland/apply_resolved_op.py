@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
 from collections.abc import Mapping
 from copy import deepcopy
@@ -49,10 +50,10 @@ from lawvm.core.observed_write_audit import ObservedWriteAudit, build_observed_w
 from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.branch_authority import branch_context_from_source
-from lawvm.core.promotion_chain_carriers.execution_subject import (
-    closed_legal_operation_projection,
+from lawvm.core.promotion_chain_carriers.hashing import (
+    canonical_json_bytes,
+    canonical_json_hash,
 )
-from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.stage_result import (
     AuthoritySurface,
@@ -119,21 +120,46 @@ from lawvm.finland.op_provenance import (
     has_recognizer,
     mode_for,
 )
-from lawvm.finland.ops import FailedOp, ResolvedOp, SectionPathResolutionReason
+from lawvm.finland.ops import (
+    FailedOp,
+    ResolvedOp,
+    SectionPathResolution,
+    SectionPathResolutionReason,
+)
 from lawvm.finland.promotion_occupancy import (
     FiPreApplyOccupancyAssessment,
     FiPreApplyOccupancyAssessed,
     FiPreApplyOccupancyNotApplicable,
     FiPreApplyOccupancyUnresolved,
     FiPromotionPreApplyOccupancyInput,
+    FiPromotionApplySequencer,
     assess_fi_promotion_preapply_occupancy_at_apply_boundary,
+    _resolver_legal_path_equivalence,
 )
 from lawvm.finland.apply_policy import (
     FiSectionResolverAttempt,
     FiSectionResolverAttemptRecorder,
 )
+from lawvm.core.promotion_chain_carriers.execution_subject import (
+    ExecutionSubjectDescriptor,
+    ExecutionSubjectMember,
+    SubjectKind,
+)
+from lawvm.core.promotion_chain_carriers.transition_account import (
+    ResolverBindingAccountRecord,
+    capture_resolver_binding_account_record,
+)
 from lawvm.finland.execution_subject_adapter import (
+    fi_composite_operation_projection_for_resolved_op,
     extract_closed_executable_operation,
+)
+from lawvm.finland.ordinary_apply_subject_crosswalk import (
+    FiOrdinaryApplySubjectCrosswalk,
+    FiOrdinaryApplyResolverAttemptProjection,
+    FiOrdinaryApplySubjectCrosswalkCode,
+    FiOrdinaryApplySubjectCrosswalkRejection,
+    build_fi_ordinary_apply_subject_crosswalk,
+    project_fi_ordinary_apply_resolved_operation,
 )
 from lawvm.finland.promotion_apply_occurrence import (
     FiAppliedOperationValidationFrame,
@@ -219,6 +245,9 @@ def _part_container_scope_rebind_prefix(
     return next(iter(prefixes)) if len(prefixes) == 1 else None
 
 if TYPE_CHECKING:
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossier,
+    )
     from lawvm.finland.promotion_shadow_batch import (
         FiPromotionShadowRequest,
         FiPromotionShadowResult,
@@ -375,6 +404,8 @@ class ApplyResolvedOpRequest:
     ) = None
     temporal_events: tuple[TemporalEvent, ...] = ()
     temporal_target_statute: str = ""
+    ordinary_candidate_dossier: "FiOrdinaryCandidateDossier | None" = None
+    ordinary_apply_subject_crosswalk: FiOrdinaryApplySubjectCrosswalk | None = None
 
 
 FI_APPLY_OP_WRITE_HELPER = "fi.apply.resolved_op_write"
@@ -413,6 +444,9 @@ class ApplyResolvedOpSinks:
     promotion_apply_terminal_residuals_out: list[FiPromotionApplyTerminalResidual] = field(
         default_factory=list
     )
+    ordinary_apply_subject_crosswalk_rejections_out: list[
+        FiOrdinaryApplySubjectCrosswalkRejection
+    ] | None = None
     section_attempt_recorder: FiSectionResolverAttemptRecorder | None = None
     section_attempts_out: list[FiSectionResolverAttempt] = field(
         default_factory=list
@@ -449,6 +483,334 @@ class FiPreApplyOccupancyExpectationMismatch(ValueError):
     """The actual immediate-before-write assessment differs from its preview."""
 
 
+def _prepare_ordinary_apply_crosswalk_at_boundary(
+    request: ApplyResolvedOpRequest,
+    sinks: ApplyResolvedOpSinks,
+) -> tuple[ApplyResolvedOpRequest, FiSectionResolverAttempt | None]:
+    """Build the evidence crosswalk from one apply-owned resolver attempt.
+
+    The process-owned dossier is the only A3 input crossing this boundary.  The
+    resolver is prepared exactly once here; the crosswalk receives only scalar
+    evidence about that attempt while the exact attempt object remains local to
+    dispatch and occurrence capture.
+    """
+
+    dossier = request.ordinary_candidate_dossier
+    if dossier is None:
+        if request.ordinary_apply_subject_crosswalk is not None:
+            crosswalk = request.ordinary_apply_subject_crosswalk
+            if type(crosswalk) is not FiOrdinaryApplySubjectCrosswalk:
+                raise TypeError("caller-carried ordinary A5 crosswalk has the wrong exact type")
+            rejection_sink = sinks.ordinary_apply_subject_crosswalk_rejections_out
+            if type(rejection_sink) is not list:
+                raise RuntimeError("ordinary A5 crosswalk rejection sink is required")
+            rejection_sink.append(
+                FiOrdinaryApplySubjectCrosswalkRejection(
+                    dossier_id=crosswalk.dossier.dossier_id,
+                    member_id=crosswalk.ordinary_member.member_id,
+                    code=FiOrdinaryApplySubjectCrosswalkCode.INPUT_SHAPE_INVALID,
+                    detail=(
+                        "caller-carried ordinary A5 crosswalk is not admitted; "
+                        "supply the process-owned dossier"
+                    ),
+                )
+            )
+            return (
+                dc_replace(
+                    request,
+                    ordinary_apply_subject_crosswalk=None,
+                    promotion_preapply_occupancy_input=None,
+                    promotion_expected_preapply_occupancy_assessment=None,
+                ),
+                None,
+            )
+        return request, None
+
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossier,
+        FiOrdinaryCandidateMember,
+    )
+
+    if type(dossier) is not FiOrdinaryCandidateDossier:
+        raise TypeError("ordinary A3 dossier has the wrong exact type")
+    matching_members = tuple(
+        member
+        for member in dossier.members
+        if member.canonical_member.operation_id == (request.rop.op_id or "")
+    )
+    if len(matching_members) != 1:
+        rejection_sink = sinks.ordinary_apply_subject_crosswalk_rejections_out
+        if type(rejection_sink) is not list:
+            raise RuntimeError(
+                "ordinary A5 crosswalk rejection sink is required for member binding"
+            )
+        matching_count = len(matching_members)
+        rejection_sink.append(
+            FiOrdinaryApplySubjectCrosswalkRejection(
+                dossier_id=dossier.dossier_id,
+                member_id="",
+                code=FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
+                detail=(
+                    "ordinary A5 dossier does not have exactly one member for "
+                    f"live operation {request.rop.op_id!r} (matches={matching_count})"
+                )[:400],
+            )
+        )
+        return (
+            dc_replace(
+                request,
+                ordinary_candidate_dossier=None,
+                ordinary_apply_subject_crosswalk=None,
+                promotion_preapply_occupancy_input=None,
+                promotion_expected_preapply_occupancy_assessment=None,
+            ),
+            None,
+        )
+    ordinary_member = matching_members[0]
+    if type(ordinary_member) is not FiOrdinaryCandidateMember:
+        raise TypeError("ordinary A3 member has the wrong exact type")
+    prepared_attempt: FiSectionResolverAttempt | None = None
+
+    def emit_rejection(
+        code: FiOrdinaryApplySubjectCrosswalkCode, detail: str
+    ) -> tuple[
+        ApplyResolvedOpRequest, FiSectionResolverAttempt | None
+    ]:
+        nonlocal prepared_attempt
+        bounded_detail = nfc(detail.strip())[:400] or code.value
+        if prepared_attempt is None:
+            prepared_attempt = FiSectionResolverAttempt(
+                resolution=SectionPathResolution(
+                    path=None,
+                    rung_id="fi.ordinary_a5.apply_owned_preparation_failed",
+                ),
+                binding=None,
+                rejection_diagnostic=bounded_detail,
+            )
+        rejection_sink = sinks.ordinary_apply_subject_crosswalk_rejections_out
+        if type(rejection_sink) is not list:
+            raise RuntimeError(
+                "ordinary A5 crosswalk rejection sink is required at apply boundary"
+            )
+        rejection_sink.append(
+            FiOrdinaryApplySubjectCrosswalkRejection(
+                dossier_id=dossier.dossier_id,
+                member_id=ordinary_member.member_id,
+                code=code,
+                detail=bounded_detail,
+            )
+        )
+        return (
+            dc_replace(
+                request,
+                ordinary_apply_subject_crosswalk=None,
+                ordinary_candidate_dossier=None,
+                promotion_preapply_occupancy_input=None,
+                promotion_expected_preapply_occupancy_assessment=None,
+            ),
+            prepared_attempt,
+        )
+
+    if request.rop.intent is None:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
+            "live apply operation has no canonical typed intent",
+        )
+
+    from lawvm.finland.apply_typed_dispatch import prepare_section_resolution
+
+    try:
+        preparation = prepare_section_resolution(
+            request.state,
+            request.rop,
+            request.rop.intent,
+            path_hint=request.path_hint,
+            ctx_label=(
+                f"[{request.rop.resolved_source_statute}] "
+                f"{request.rop.description()}"
+            ),
+            migration_ledger=request.migration_ledger,
+        )
+    except (TypeError, ValueError, RuntimeError) as error:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
+            f"apply-owned resolver preparation failed: {error}",
+        )
+    except Exception as error:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
+            "apply-owned resolver preparation raised an unexpected "
+            f"{type(error).__name__}: {error}",
+        )
+    attempt = preparation.attempt
+    if type(attempt) is not FiSectionResolverAttempt:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
+            "apply-owned resolver did not emit an exact typed attempt",
+        )
+    prepared_attempt = attempt
+
+    if attempt.binding is None:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
+            attempt.rejection_diagnostic,
+        )
+    binding = attempt.binding
+    if binding.target_path is None or request.rop.resolved_target_address is None:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
+            "ordinary A5 resolver binding has no exact target path",
+        )
+    try:
+        apply_member = ExecutionSubjectMember(
+            member_ordinal=ordinary_member.execution_subject.members[0].member_ordinal,
+            candidate_claim=ordinary_member.selected_claim,
+            resolver_binding_id=binding.binding_id,
+            closed_executable_operation=json.loads(
+                canonical_json_bytes(
+                    ordinary_member.execution_subject.members[0]
+                    .closed_executable_operation
+                ).decode("utf-8")
+            ),
+        )
+        apply_subject = ExecutionSubjectDescriptor(
+            kind=SubjectKind.SINGLE,
+            members=(apply_member,),
+        )
+        resolver_record = capture_resolver_binding_account_record(
+            ResolverBindingAccountRecord(
+                member_ordinal=apply_member.member_ordinal,
+                subject_leaf_hash=apply_member.member_leaf_hash,
+                binding=binding,
+            )
+        )
+        target_equivalence = _resolver_legal_path_equivalence(
+            binding.target_path,
+            tuple(request.rop.resolved_target_address.path),
+        )
+        if target_equivalence is None:
+            return emit_rejection(
+                FiOrdinaryApplySubjectCrosswalkCode.TARGET_EQUIVALENCE_MISMATCH,
+                "ordinary A5 resolver target is not equivalent to the live legal target",
+            )
+        crosswalk_result = build_fi_ordinary_apply_subject_crosswalk(
+            dossier=dossier,
+            ordinary_member=ordinary_member,
+            resolved_op=project_fi_ordinary_apply_resolved_operation(request.rop),
+            apply_subject=apply_subject,
+            resolver_record=resolver_record,
+            resolver_attempt_projection=(
+                FiOrdinaryApplyResolverAttemptProjection.from_attempt(attempt)
+            ),
+            target_equivalence=target_equivalence,
+            before_state=ImmutableIRStateSnapshot(exclusively_owned_root=request.state.ir),
+        )
+    except (TypeError, ValueError, RuntimeError) as error:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
+            f"apply-owned crosswalk construction failed: {error}",
+        )
+    except Exception as error:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
+            "apply-owned crosswalk construction raised an unexpected "
+            f"{type(error).__name__}: {error}",
+        )
+    if type(crosswalk_result) is FiOrdinaryApplySubjectCrosswalkRejection:
+        if sinks.ordinary_apply_subject_crosswalk_rejections_out is None:
+            raise RuntimeError("ordinary A5 crosswalk rejection sink is required")
+        sinks.ordinary_apply_subject_crosswalk_rejections_out.append(crosswalk_result)
+        return (
+            dc_replace(
+                request,
+                ordinary_candidate_dossier=None,
+                ordinary_apply_subject_crosswalk=None,
+                promotion_preapply_occupancy_input=None,
+            ),
+            attempt,
+        )
+    if type(crosswalk_result) is not FiOrdinaryApplySubjectCrosswalk:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.INPUT_SHAPE_INVALID,
+            "ordinary A5 crosswalk builder returned an unknown terminal",
+        )
+    expected_before_state = ImmutableIRStateSnapshot(
+        exclusively_owned_root=request.state.ir
+    )
+    expected_attempt_projection = (
+        FiOrdinaryApplyResolverAttemptProjection.from_attempt(attempt)
+    )
+    if crosswalk_result.dossier.dossier_id != dossier.dossier_id:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.DOSSIER_INVALID,
+            "ordinary A5 crosswalk returned a different dossier",
+        )
+    if crosswalk_result.ordinary_member.member_id != ordinary_member.member_id:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.A3_MEMBER_DETACHED,
+            "ordinary A5 crosswalk returned a different A3 member",
+        )
+    if not crosswalk_result.matches_resolved_op(request.rop):
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVED_OPERATION_MISMATCH,
+            "ordinary A5 crosswalk does not match the live resolved operation",
+        )
+    if crosswalk_result.before_state != expected_before_state:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.BEFORE_STATE_INVALID,
+            "ordinary A5 crosswalk before-state is not the immediate apply state",
+        )
+    if crosswalk_result.resolver_attempt_projection != expected_attempt_projection:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ATTEMPT_INVALID,
+            "ordinary A5 crosswalk resolver attempt differs from the live attempt",
+        )
+    if crosswalk_result.resolver_record.binding != binding:
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.RESOLVER_ENVELOPE_MISMATCH,
+            "ordinary A5 crosswalk resolver record differs from the live binding",
+        )
+    if (
+        crosswalk_result.apply_subject.execution_subject_root
+        != apply_subject.execution_subject_root
+        or crosswalk_result.apply_subject_leaf_hash
+        != apply_member.member_leaf_hash
+    ):
+        return emit_rejection(
+            FiOrdinaryApplySubjectCrosswalkCode.APPLY_SUBJECT_MISMATCH,
+            "ordinary A5 crosswalk returned a different apply subject",
+        )
+    promotion_input = FiPromotionPreApplyOccupancyInput(
+        member=crosswalk_result.apply_member,
+        resolver_record=crosswalk_result.resolver_record,
+        sequencer=FiPromotionApplySequencer(crosswalk_result.apply_subject),
+    )
+    return (
+        dc_replace(
+            request,
+            ordinary_candidate_dossier=None,
+            ordinary_apply_subject_crosswalk=crosswalk_result,
+            promotion_preapply_occupancy_input=promotion_input,
+        ),
+        attempt,
+    )
+
+
+def _section_attempt_since(
+    sinks: ApplyResolvedOpSinks,
+    cursor: int,
+) -> FiSectionResolverAttempt | None:
+    """Return the one live resolver attempt emitted by this apply pass."""
+
+    attempts = sinks.section_attempts_out[cursor:]
+    if len(attempts) > 1:
+        raise RuntimeError(
+            "FI_SECTION_RESOLVER_ATTEMPT_CARDINALITY: one resolved op emitted "
+            f"{len(attempts)} section resolver attempts"
+        )
+    return attempts[0] if attempts else None
+
+
 def _capture_promotion_operation_frame(
     request: ApplyResolvedOpRequest,
     assessment: FiPreApplyOccupancyAssessment,
@@ -463,6 +825,9 @@ def _capture_promotion_operation_frame(
             "promotion apply requires the exact typed LegalOperation used by apply"
         )
     detached_legal_operation = deepcopy(legal_operation)
+    operation_projection = fi_composite_operation_projection_for_resolved_op(
+        resolved_op
+    )
     intent = resolved_op.intent
     detached_contract = (
         deepcopy(intent.contract) if intent is not None else None
@@ -471,9 +836,7 @@ def _capture_promotion_operation_frame(
         member_ordinal=assessment.member_ordinal,
         subject_leaf_hash=assessment.subject_leaf_hash,
         legal_operation=detached_legal_operation,
-        legal_operation_projection_hash=canonical_json_hash(
-            closed_legal_operation_projection(detached_legal_operation)
-        ),
+        legal_operation_projection_hash=operation_projection.selected_hash,
         closed_executable_operation_hash=canonical_json_hash(
             extract_closed_executable_operation(resolved_op)
         ),
@@ -586,6 +949,9 @@ def apply_resolved_op_with_audit(
     sinks: ApplyResolvedOpSinks,
 ) -> ApplyResolvedOpResult:
     """Apply one ResolvedOp and cross-check declared mutation evidence."""
+    request, section_attempt_prepared = (
+        _prepare_ordinary_apply_crosswalk_at_boundary(request, sinks)
+    )
     state = request.state
     rop = request.rop
     result_migration_cursor = (
@@ -611,6 +977,7 @@ def apply_resolved_op_with_audit(
     failed_cursor = 0
     mutation_cursor = 0
     migration_cursor = 0
+    section_attempt_cursor = len(sinks.section_attempts_out)
     exact_assessment_types = {
         FiPreApplyOccupancyAssessed,
         FiPreApplyOccupancyNotApplicable,
@@ -692,7 +1059,9 @@ def apply_resolved_op_with_audit(
             disposition = "APPLY_FAILED"
         elif request.force_apply_pass or rop.replay_requires_apply_pass:
             state, disposition, landed_evidence = _apply_required_resolved_op(
-                request, sinks
+                request,
+                sinks,
+                section_attempt_prepared=section_attempt_prepared,
             )
     except _PromotionPostWriteError as transport:
         assert promotion_input is not None
@@ -711,6 +1080,7 @@ def apply_resolved_op_with_audit(
             failed_cursor=failed_cursor,
             mutation_cursor=mutation_cursor,
             migration_cursor=migration_cursor,
+            section_attempt=_section_attempt_since(sinks, section_attempt_cursor),
             error=transport.original,
             exception_phase=FiPromotionApplyExceptionPhase.POST_WRITE_AUDIT,
         )
@@ -732,6 +1102,7 @@ def apply_resolved_op_with_audit(
                 failed_cursor=failed_cursor,
                 mutation_cursor=mutation_cursor,
                 migration_cursor=migration_cursor,
+                section_attempt=_section_attempt_since(sinks, section_attempt_cursor),
                 error=error,
                 exception_phase=FiPromotionApplyExceptionPhase.PRE_RETURN,
             )
@@ -768,6 +1139,7 @@ def apply_resolved_op_with_audit(
             failed_cursor=failed_cursor,
             mutation_cursor=mutation_cursor,
             migration_cursor=migration_cursor,
+            section_attempt=_section_attempt_since(sinks, section_attempt_cursor),
             error=None,
             exception_phase=None,
         )
@@ -790,6 +1162,7 @@ def _append_promotion_apply_occurrence(
     failed_cursor: int,
     mutation_cursor: int,
     migration_cursor: int,
+    section_attempt: FiSectionResolverAttempt | None,
     error: Exception | None,
     exception_phase: FiPromotionApplyExceptionPhase | None,
 ) -> None:
@@ -814,6 +1187,7 @@ def _append_promotion_apply_occurrence(
             failed_cursor=failed_cursor,
             mutation_cursor=mutation_cursor,
             migration_cursor=migration_cursor,
+            section_attempt=section_attempt,
             error=error,
             exception_phase=exception_phase,
         )
@@ -852,6 +1226,9 @@ def _append_promotion_apply_occurrence(
                         if error is not None
                         else ""
                     ),
+                    ordinary_subject_crosswalk=(
+                        request.ordinary_apply_subject_crosswalk
+                    ),
                 )
             )
         if error is not None:
@@ -873,6 +1250,7 @@ def _build_and_append_promotion_apply_occurrence(
     failed_cursor: int,
     mutation_cursor: int,
     migration_cursor: int,
+    section_attempt: FiSectionResolverAttempt | None,
     error: Exception | None,
     exception_phase: FiPromotionApplyExceptionPhase | None,
 ) -> None:
@@ -898,6 +1276,25 @@ def _build_and_append_promotion_apply_occurrence(
         raise TypeError(
             "promotion occurrence requires its immediate-pre-apply operation frame"
         )
+    ordinary_crosswalk = request.ordinary_apply_subject_crosswalk
+    if ordinary_crosswalk is not None:
+        if type(ordinary_crosswalk) is not FiOrdinaryApplySubjectCrosswalk:
+            raise TypeError(
+                "ordinary apply subject crosswalk has the wrong exact type"
+            )
+        if (
+            type(section_attempt) is not FiSectionResolverAttempt
+            or FiOrdinaryApplyResolverAttemptProjection.from_attempt(section_attempt)
+            != ordinary_crosswalk.resolver_attempt_projection
+            or before_snapshot != ordinary_crosswalk.before_state
+            or assessment.execution_subject_root
+            != ordinary_crosswalk.apply_subject_root
+            or assessment.subject_leaf_hash
+            != ordinary_crosswalk.apply_subject_leaf_hash
+        ):
+            raise ValueError(
+                "ordinary apply subject crosswalk disagrees with live apply facts"
+            )
     projection_residuals: list[FiOccurrenceProjectionResidual] = []
     failure_records_list: list[FiFailedApplyRecord] = []
     for index, failed in enumerate(failed_ops[failed_cursor:]):
@@ -1022,6 +1419,7 @@ def _build_and_append_promotion_apply_occurrence(
             exception_type=f"{type(error).__module__}.{type(error).__qualname__}",
             exception_diagnostic=diagnostic,
             projection_residuals=tuple(projection_residuals),
+            ordinary_subject_crosswalk=ordinary_crosswalk,
         )
     else:
         if exception_phase is not None:
@@ -1097,6 +1495,7 @@ def _build_and_append_promotion_apply_occurrence(
                     idempotent_no_write_observation
                 ),
                 projection_residuals=tuple(projection_residuals),
+                ordinary_subject_crosswalk=ordinary_crosswalk,
             )
         except Exception as capture_error:
             if after_snapshot is None:
@@ -1143,6 +1542,7 @@ def _build_and_append_promotion_apply_occurrence(
                 ),
                 exception_diagnostic=diagnostic,
                 projection_residuals=tuple(projection_residuals),
+                ordinary_subject_crosswalk=ordinary_crosswalk,
             )
             occurrences.append(occurrence)
             raise
@@ -1168,6 +1568,8 @@ def _occurrence_projection_residual(
 def _apply_required_resolved_op(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
+    *,
+    section_attempt_prepared: FiSectionResolverAttempt | None,
 ) -> tuple[ReplayState, ApplyDisposition, FiLandedWriteEvidence | None]:
     state = request.state
     rop = request.rop
@@ -1334,6 +1736,7 @@ def _apply_required_resolved_op(
                 standalone_section_targets=request.standalone_section_targets,
                 migration_ledger=request.migration_ledger,
                 strict_profile=request.strict_profile,
+                _section_attempt_prepared=section_attempt_prepared,
                 section_attempts_out=sinks.section_attempts_out,
                 # ``apply_resolved_op_with_audit`` is the canonical landed-write
                 # waist: it derives one receipt and one independent audit from the
@@ -1538,7 +1941,7 @@ def _apply_required_resolved_op(
         if request.promotion_preapply_occupancy_input is not None:
             raise _PromotionPostWriteError(error, state, landed_evidence) from error
         raise
-    except Exception:
+    except Exception as error:
         # Any OTHER exception AFTER the mutation landed (e.g. a broken per-op
         # authority gate — the S0-02 leak, where the pre-fix broad ``except``
         # muted it into a clean-reading APPLY_FAILED). The write is already in
@@ -1556,6 +1959,17 @@ def _apply_required_resolved_op(
             source_statute=request.amendment_id,
             post_write_gate_exception=True,
         )
+        if request.promotion_preapply_occupancy_input is not None:
+            # Promotion observation must retain the exact post-write failure
+            # envelope.  Returning APPLY_FAILED without the landed evidence
+            # would make the outer occurrence builder try to construct a normal
+            # changed occurrence with no receipt/audit pair, masking the real
+            # defect with a secondary shape error.
+            raise _PromotionPostWriteError(
+                error,
+                state,
+                landed_evidence,
+            ) from error
         disposition = "APPLY_FAILED"
     return state, disposition, landed_evidence
 

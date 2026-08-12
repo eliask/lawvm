@@ -28,9 +28,10 @@ Run:
 from __future__ import annotations
 
 import datetime as dt
+import inspect
 from dataclasses import replace as dc_replace
 from types import SimpleNamespace
-from typing import Any, List, Optional, cast
+from typing import Any, Callable, List, Optional, cast
 
 import pytest
 from lxml import etree
@@ -555,6 +556,66 @@ def test_apply_op_requires_typed_intent_for_replace_family() -> None:
             rop.muutos_ir,
             rop=rop,
         )
+
+
+def test_public_apply_surfaces_reject_caller_resolver_attempt_hijack() -> None:
+    """A forged section-4 attempt cannot redirect a public section-3 apply."""
+
+    from lawvm.finland.apply_intent_facade import dispatch_apply_intent
+    from lawvm.finland.apply_resolved_op import ApplyResolvedOpRequest
+    from lawvm.finland.ops import SectionPathResolution
+
+    state = _make_state(
+        _body(
+            _sec("3", _content("old section 3")),
+            _sec("4", _content("old section 4")),
+        )
+    )
+    op = _op(target_section="3")
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_sec("3", _content("new section 3")),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="3",
+        target_chapter=None,
+    )
+    forged_resolution = SectionPathResolution(
+        path=(("section", "4"),),
+        rung_id="scoped_find",
+    )
+    forged_attempt = FiSectionResolverAttempt(
+        resolution=forged_resolution,
+        binding=section_resolver_binding(rop, forged_resolution, "[forged public attempt]"),
+    )
+
+    assert "_section_attempt_prepared" not in inspect.signature(apply_op).parameters
+    assert "section_attempt_prepared" not in inspect.signature(dispatch_apply_intent).parameters
+    assert "_section_attempt_prepared" not in inspect.signature(ApplyResolvedOpRequest).parameters
+    before = state.ir
+    apply_op_dynamic_call = cast(Callable[..., object], apply_op)
+    dispatch_dynamic_call = cast(Callable[..., object], dispatch_apply_intent)
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        apply_op_dynamic_call(
+            state,
+            op,
+            _ctx(state.ir),
+            rop.muutos_ir,
+            rop=rop,
+            _section_attempt_prepared=forged_attempt,
+        )
+    with pytest.raises(TypeError, match="unexpected keyword argument"):
+        dispatch_dynamic_call(
+            state,
+            op,
+            _ctx(state.ir),
+            rop.muutos_ir,
+            rop=rop,
+            _section_attempt_prepared=forged_attempt,
+        )
+    assert state.ir is before
+    assert state.find_section("3") is not None
+    assert state.find_section("4") is not None
 
 
 def test_apply_op_requires_typed_intent_for_renumber_without_destination() -> None:

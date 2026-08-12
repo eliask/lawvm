@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 93,
-    "live": 1391,
+    "live": 1394,
     "test_only_live": 40
   },
   "replay_counts": {
-    "exercised": 237,
-    "cold": 267,
-    "in_scope": 504
+    "exercised": 238,
+    "cold": 269,
+    "in_scope": 507
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -249,6 +249,8 @@
     "lawvm.finland.operation_account_qualification",
     "lawvm.finland.operation_outcome_qualification",
     "lawvm.finland.oracle_projection",
+    "lawvm.finland.ordinary_apply_subject_crosswalk",
+    "lawvm.finland.ordinary_candidate_population",
     "lawvm.finland.parameter_update",
     "lawvm.finland.pathology_failed_op_projector",
     "lawvm.finland.payload_realization_binding",
@@ -407,7 +409,7 @@
     "source_mtime": "2026-07-20T17:37:39.811193+00:00",
     "corpus": "full farchive, 59,720 statutes (lawvm replay-all enumeration)",
     "replay_mode": "official_consolidation",
-    "module_count": 459,
+    "module_count": 462,
     "post_snapshot_cold_additions": {
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
@@ -418,6 +420,16 @@
         "reason": "Added after the pinned full replay artifact as an ingest-phase surface carrier; the replay-all snapshot is unchanged and this module has no replay authority.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-10"
+      },
+      "lawvm.finland.ordinary_candidate_population": {
+        "reason": "Added after the pinned full replay artifact as the isolated A3a evidence-only scaffold; it is intentionally not wired to replay or apply authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-12"
+      },
+      "lawvm.finland.ordinary_apply_subject_crosswalk": {
+        "reason": "Added after the pinned full replay artifact as a phase-local A5 apply-evidence crosswalk; it is not covered by the full replay census and grants no mutation authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-12"
       }
     },
     "post_snapshot_targeted_additions": {
@@ -437,6 +449,12 @@
         "reason": "Added after the pinned full replay artifact; measured through the production replay-history emission seam with its sparse-omission accept and reject witnesses.",
         "coverage_command": "UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-sparse-coverage --source=src/lawvm/finland -m pytest -n 0 tests/test_fi_timeline_export_plan.py -k 'sparse_omission_merge or sparse_projection' -q",
         "added_on": "2026-07-28"
+      },
+      "lawvm.finland.ordinary_operation_account": {
+        "reason": "Added after the pinned full replay artifact; measured through the A5 exact-resolver identity, typed residual, occurrence-only request, and A6 sink-only real 2023/127 account witnesses.",
+        "coverage_command": "UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-a5-coverage --source=src/lawvm/finland -m pytest -n 0 tests/test_fi_ordinary_operation_account.py tests/test_fi_operation_account_qualification.py -q",
+        "coverage_artifact_sha256": "eaff23081c27079d6c2006219923166945044887d361ccb0561bd3d61835681a",
+        "added_on": "2026-08-12"
       }
     },
     "refresh_command": "Run eight disjoint single-process coverage shards: UV_CACHE_DIR=/tmp/uv-cache uv run coverage run --data-file=/tmp/lawvm-coverage-final-I --source=src/lawvm/finland -m lawvm.tools.cli replay-all --workers 1 --shard I/8 for I=0..7; combine them into /tmp/lawvm-coverage-final-combined; emit /tmp/lawvm-replay-coverage-final.json; reduce coverage summary.num_statements/covered_lines and run scripts/inventory_module_roles.py --update-baseline."
@@ -728,6 +746,9 @@
     "lawvm.finland.oracle_comparison": true,
     "lawvm.finland.oracle_projection": false,
     "lawvm.finland.oracle_versioned_children": true,
+    "lawvm.finland.ordinary_apply_subject_crosswalk": false,
+    "lawvm.finland.ordinary_candidate_population": false,
+    "lawvm.finland.ordinary_operation_account": true,
     "lawvm.finland.parameter_update": false,
     "lawvm.finland.parser_facade": true,
     "lawvm.finland.pathology_failed_op_projector": false,

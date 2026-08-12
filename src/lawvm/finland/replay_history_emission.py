@@ -119,6 +119,12 @@ FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID = (
     "fi.body.chapter_declared_move_replace.v1"
 )
 FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_TAG = "body_chapter_declared_move_replace"
+FI_SAME_DESTINATION_MOVE_REPLACE_RIDER_RULE_ID = (
+    "fi.same_destination_move_replace_rider.v1"
+)
+FI_SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG = (
+    "same_destination_move_replace_rider"
+)
 FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID = (
     "fi.timeline.cross_verb_move_retarget_projection.v1"
 )
@@ -1203,8 +1209,10 @@ def _declared_move_replace_payload(rop: ResolvedOp) -> IRNode | None:
         or template.destination is not None
         or template.move_destination is None
         or template.text_patch is not None
-        or FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_TAG
-        not in template.provenance_tags
+        or not {
+            FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_TAG,
+            FI_SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG,
+        }.intersection(template.provenance_tags)
         or not isinstance(intent, Replace)
         or not isinstance(intent.payload, IRNode)
         or intent.payload.kind is not IRNodeKind.SECTION
@@ -1214,6 +1222,19 @@ def _declared_move_replace_payload(rop: ResolvedOp) -> IRNode | None:
     ):
         return None
     return intent.payload
+
+
+def _declared_move_replace_proof_rule_id(rop: ResolvedOp) -> str | None:
+    """Return the typed projection rule that owns a move+replace rider."""
+
+    template = rop.op.lo
+    if template is None:
+        return None
+    if FI_SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG in template.provenance_tags:
+        return FI_SAME_DESTINATION_MOVE_REPLACE_RIDER_RULE_ID
+    if FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_TAG in template.provenance_tags:
+        return FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID
+    return None
 
 
 def _prove_permanent_section_reinsert_tombstone(
@@ -7825,6 +7846,11 @@ def emit_landed_exact_timeline_ops(
         declared_move_replace_authorized = (
             _declared_move_replace_payload(rop) is not None
         )
+        declared_move_replace_proof_rule_id = (
+            _declared_move_replace_proof_rule_id(rop)
+            if declared_move_replace_authorized
+            else None
+        )
         heading_facet_insert = (
             action is StructuralAction.INSERT
             and address is not None
@@ -8023,8 +8049,8 @@ def emit_landed_exact_timeline_ops(
                                 else ()
                             ),
                             *(
-                                (FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID,)
-                                if declared_move_replace_authorized
+                                (declared_move_replace_proof_rule_id,)
+                                if declared_move_replace_proof_rule_id is not None
                                 else ()
                             ),
                             *(

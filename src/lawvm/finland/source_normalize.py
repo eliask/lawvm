@@ -141,6 +141,7 @@ from lawvm.finland.source_normalization_kinds import (
     BASE_DUPLICATE_SUBNUM_CONTENT_RECOVERED,
     BASE_DUPLICATE_TAIL_SPLIT,
     BASE_DASH_BULLET_ITEM_CONTINUATION,
+    DOTTED_NUM_IN_SUBPARAGRAPH_PEER_RULE_ATTR,
     BASE_NUM_IN_INTRO_MISMATCH,
     BASE_NUM_IN_INTRO_RECOVERED,
     BASE_HEADING_BODY_SUBSECTION_SPLIT,
@@ -174,6 +175,10 @@ _PARAGRAPH_EID_ORDINAL_RE = re.compile(r"(?:^|__)para_(?P<ordinal>\d+)$")
 _SUBPARAGRAPH_EID_ORDINAL_RE = re.compile(r"(?:^|__)subpara_(?P<ordinal>\d+)$")
 _DUPLICATE_NUM_CONTENT_RE = re.compile(
     r"^\s*(?P<label>\d+(?:\.\d+)*)(?P<punct>[.)])\s+(?P<body>.+?)\s*$",
+    re.S,
+)
+_DOTTED_NUM_IN_SUBPARAGRAPH_INTRO_RE = re.compile(
+    r"^\s*(?P<parent>\d+)\.(?P<label>\d+)\.\s+(?P<body>.+?)\s*$",
     re.S,
 )
 
@@ -4027,6 +4032,7 @@ def _recover_repeated_num_content_labels(
     facts: List[SourceNormalizationFact],
     *,
     spec: _RepeatedNumRecoverySpec,
+    allow_proven_dotted_peer: bool = False,
 ) -> List[IRNode]:
     """Recover one typed repeated-``<num>`` family before duplicate pruning.
 
@@ -4072,10 +4078,19 @@ def _recover_repeated_num_content_labels(
             for child in children
             if child.kind == spec.node_kind and child.label is not None
         ]
+        if allow_proven_dotted_peer:
+            candidates = [
+                child
+                for child in candidates
+                if any(grandchild.kind == IRNodeKind.NUM for grandchild in child.children)
+            ]
         labels = {_norm_num_token(str(child.label or "")) for child in candidates}
         if len(candidates) < 2 or len(labels) != 1 or not next(iter(labels), ""):
             return children
-        if not all(any(grandchild.kind == IRNodeKind.NUM for grandchild in child.children) for child in candidates):
+        if not allow_proven_dotted_peer and not all(
+            any(grandchild.kind == IRNodeKind.NUM for grandchild in child.children)
+            for child in candidates
+        ):
             return children
         runs = [candidates]
 
@@ -4133,8 +4148,18 @@ def _recover_duplicate_num_content_labels(
     parent_path: Tuple[str, ...],
     facts: List[SourceNormalizationFact],
 ) -> List[IRNode]:
+    allow_proven_dotted_peer = any(
+        child.attrs.get("lawvm_source_normalization_rule")
+        == DOTTED_NUM_IN_SUBPARAGRAPH_PEER_RULE_ATTR
+        for child in children
+    )
     return _recover_repeated_num_content_labels(
-        children, statute_id, parent_path, facts, spec=_PARAGRAPH_NUM_RECOVERY
+        children,
+        statute_id,
+        parent_path,
+        facts,
+        spec=_PARAGRAPH_NUM_RECOVERY,
+        allow_proven_dotted_peer=allow_proven_dotted_peer,
     )
 
 
@@ -5267,6 +5292,149 @@ def _recover_num_in_intro_peers(
     return rewritten
 
 
+def _recover_expression_dotted_subparagraph_peers(
+    children: List[IRNode],
+    statute_id: str,
+    parent_path: Tuple[str, ...],
+    facts: List[SourceNormalizationFact],
+) -> List[IRNode]:
+    """Recover one dotted paragraph peer in an expression payload.
+
+    A parallel Finlex expression can retain a paragraph whose printed ordinal
+    is in its intro (``6.3.``) while the surrounding paragraphs repeat the
+    enclosing ``<num>6.</num>``.  Native-FI normalization re-parents the peer's
+    subparagraph list; the expression profile must preserve that source shape,
+    but it still needs the intrinsic paragraph coordinate for structural
+    joins.  Admit the coordinate only with all of these typed witnesses:
+
+    * the enclosing subsection label is the dotted intro's parent marker;
+    * at least two neighbouring paragraphs carry the same explicit parent
+      ``<num>`` and their content ordinals agree with their ``para_N`` eIds;
+    * the peer has subparagraph children, its dotted body ordinal agrees with
+      its own ``para_N`` eId, and the immediately surrounding source ordinals
+      prove the missing value (``N-1, N, N+1``).
+
+    The peer's text and children are untouched.  Only the parser-assigned
+    positional label is replaced, and the source-order attribute remains as
+    evidence.  This is an expression-profile source normalization, not a
+    Swedish-language rule and not a replay operation.
+    """
+    parent_label = _repeated_num_parent_label(parent_path, _PARAGRAPH_NUM_RECOVERY)
+    if not parent_label.isdigit():
+        return children
+
+    def _num_child_text(node: IRNode) -> str | None:
+        num = next((child for child in node.children if child.kind == IRNodeKind.NUM), None)
+        return _norm_num_token(str(num.text or "")) if num is not None else None
+
+    def _source_ordinal(node: IRNode) -> int | None:
+        match = _PARAGRAPH_EID_ORDINAL_RE.search(str(node.attrs.get("eId") or ""))
+        return int(match.group("ordinal")) if match is not None else None
+
+    explicit: list[tuple[int, IRNode, int]] = []
+    for index, child in enumerate(children):
+        if child.kind != IRNodeKind.PARAGRAPH or not _paragraph_has_num_child(child):
+            continue
+        num_text = _num_child_text(child)
+        source_ordinal = _source_ordinal(child)
+        content_match = _DUPLICATE_NUM_CONTENT_RE.match(_paragraph_content_text(child))
+        if (
+            num_text is None
+            or num_text.rstrip(".") != parent_label
+            or source_ordinal is None
+            or content_match is None
+            or "." in content_match.group("label")
+            or int(content_match.group("label")) != source_ordinal
+        ):
+            continue
+        explicit.append((index, child, source_ordinal))
+    if len(explicit) < 2:
+        return children
+
+    # Leave the repeated explicit paragraphs untouched here.  The existing
+    # typed repeated-``<num>`` recovery below (step 8.9) consumes this exact
+    # content/eId witness and relabels those siblings, so the expression-only
+    # rule owns only the otherwise unnumbered dotted peer.
+    rewritten = list(children)
+    changed = False
+    for index, child in enumerate(children):
+        if (
+            child.kind != IRNodeKind.PARAGRAPH
+            or _paragraph_has_num_child(child)
+            or not _paragraph_has_subparagraph_children(child)
+        ):
+            continue
+        source_ordinal = _source_ordinal(child)
+        intro_match = _DOTTED_NUM_IN_SUBPARAGRAPH_INTRO_RE.match(
+            _paragraph_content_text(child)
+        )
+        if (
+            source_ordinal is None
+            or intro_match is None
+            or intro_match.group("parent") != parent_label
+            or int(intro_match.group("label")) != source_ordinal
+        ):
+            continue
+        prior = next(
+            (
+                ordinal
+                for prior_index, _prior_child, ordinal in reversed(explicit)
+                if prior_index < index
+            ),
+            None,
+        )
+        following = next(
+            (
+                ordinal
+                for next_index, _next_child, ordinal in explicit
+                if next_index > index
+            ),
+            None,
+        )
+        if prior is None or following is None or not (prior + 1 == source_ordinal == following - 1):
+            continue
+
+        attrs = dict(child.attrs)
+        attrs["lawvm_source_normalization_rule"] = (
+            DOTTED_NUM_IN_SUBPARAGRAPH_PEER_RULE_ATTR
+        )
+        attrs["lawvm_source_normalization_original_label"] = str(child.label or "")
+        rewritten[index] = IRNode(
+            kind=child.kind,
+            label=str(source_ordinal),
+            text=child.text,
+            attrs=attrs,
+            children=child.children,
+        )
+        changed = True
+        facts.append(
+            SourceNormalizationFact(
+                statute_id=statute_id,
+                kind=BASE_NUM_IN_INTRO_RECOVERED,
+                basis=SourceNormalizationBasis.PROFILE_INVALID,
+                before=(
+                    f"dotted paragraph peer eId={child.attrs.get('eId', '')!r} "
+                    f"carried positional label {child.label!r} and intro "
+                    f"{_paragraph_content_text(child)[:120]!r}"
+                ),
+                after=(
+                    f"recovered paragraph label {source_ordinal!r} from dotted "
+                    f"parent/content/eId witness; subparagraph children retained"
+                ),
+                explanation=(
+                    "The paired expression preserved a numbered paragraph as a peer "
+                    "with its printed ordinal in the intro.  The enclosing marker, "
+                    "adjacent repeated parent <num> ordinals, and para_N source order "
+                    "prove the missing coordinate without reparenting or inventing "
+                    "text."
+                ),
+                path=parent_path,
+                confidence=0.99,
+            )
+        )
+    return rewritten if changed else children
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -5793,6 +5961,30 @@ def normalize_source_ir(
                 text=working.text,
                 attrs=working.attrs,
                 children=tuple(split_children),
+            )
+
+    # Step 8.85: in a separately acquired expression payload, recover a
+    # dotted numbered paragraph that remains a peer because it owns a list of
+    # subparagraphs.  The exact source-order witness keeps the expression
+    # profile from importing the native-FI reparenting decision.
+    if (
+        working.kind == IRNodeKind.SUBSECTION
+        and profile is SourceNormalizationProfile.EXPRESSION_PAYLOAD
+    ):
+        new_children = list(working.children)
+        recovered_dotted_children = _recover_expression_dotted_subparagraph_peers(
+            new_children, statute_id, current_path, facts
+        )
+        if len(recovered_dotted_children) != len(new_children) or any(
+            a is not b
+            for a, b in zip(recovered_dotted_children, new_children, strict=True)
+        ):
+            working = IRNode(
+                kind=working.kind,
+                label=working.label,
+                text=working.text,
+                attrs=working.attrs,
+                children=tuple(recovered_dotted_children),
             )
 
     # Step 8.9: recover source-transport duplicate <num> labels before the

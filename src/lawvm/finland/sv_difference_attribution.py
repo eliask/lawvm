@@ -21,6 +21,7 @@ from lawvm.core.semantic_event_account import (
     SemanticEventAccount,
     account_semantic_event,
 )
+from lawvm.substrate.canonical_json import JsonValue
 
 from lawvm.core.ctsf import (
     CTSFElisionWitness,
@@ -35,6 +36,11 @@ SV_DIFFERENCE_ATTRIBUTION_RULE_ID = "fi.sv.difference_attribution.v1"
 SV_SOURCE_TYPO_CANDIDATE_RULE_ID = "fi.sv.source_typo_candidate.v1"
 SV_SPARSE_EVENT_MAPPING_RULE_ID = "fi.sv.sparse_event_mapping_projection.v1"
 SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID = "fi.sv.oracle_suspect_candidate.v1"
+# A paired FI→SV checkpoint can be identity-exact while the exact FI effect
+# joined to one event enters into force after that checkpoint.  This is a
+# comparison-only temporal witness: it explains why the Swedish manifestation
+# already shows a repeal/editorial wording that PIT replay must still retain.
+SV_EFFECT_AFTER_ORACLE_CUTOFF_RULE_ID = "fi.sv.effect_after_oracle_cutoff.v1"
 
 
 class SvDifferenceCause(StrEnum):
@@ -122,7 +128,7 @@ class SvOracleSuspectCandidate:
                 "source effect must be effective no later than the oracle cutoff"
             )
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "rule_id": self.rule_id,
             "effect_id": self.effect_id,
@@ -309,7 +315,7 @@ class SvDifferenceAttribution:
                 f"labels; got {self.address!r}, expected {canonical_address!r}"
             )
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "rule_id": self.witness_rule_id,
             "work_id": self.work_id,
@@ -413,6 +419,39 @@ def _cause_from_commensurability(
         OracleCommensurabilityStatus.KEEPER_VERSION_SKEW: SvDifferenceCause.SV_KEEPER_CORRECTION,
         OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE: SvDifferenceCause.SV_ORACLE_NONCOMMENSURATE,
     }.get(status)
+
+
+def _has_effect_after_oracle_cutoff(evidence: SvDifferenceEvidence) -> bool:
+    """Return whether an exact source-effect witness is future to the checkpoint.
+
+    ``source_effect_witnesses`` are admitted only after the benchmark joins an
+    ``EffectRef`` to the event's exact terminal target.  Comparing its typed
+    effective date with the typed checkpoint date therefore explains this one
+    event's oracle/replay residual without re-reading FI/SV prose or granting
+    any replay authority.  Invalid/missing dates remain unresolved rather than
+    being treated as a temporal match.
+    """
+
+    cutoff_text = evidence.oracle_cutoff_date.strip()
+    if not cutoff_text or not evidence.source_effect_witnesses:
+        return False
+    try:
+        cutoff = date.fromisoformat(cutoff_text)
+    except ValueError:
+        return False
+    for effect in evidence.source_effect_witnesses:
+        if effect.target_statute != evidence.work_id:
+            continue
+        effective_text = effect.source_instrument.effective.strip()
+        if not effective_text:
+            continue
+        try:
+            effective = date.fromisoformat(effective_text)
+        except ValueError:
+            continue
+        if effective > cutoff:
+            return True
+    return False
 
 
 def _cause_from_source_pathology(
@@ -542,6 +581,8 @@ def _classify_event(
         return SvDifferenceCause.SV_SEGMENTATION_ONLY
     if evidence.exact_text_relayout:
         return SvDifferenceCause.SV_SEGMENTATION_ONLY
+    if _has_effect_after_oracle_cutoff(evidence):
+        return SvDifferenceCause.SV_ORACLE_NEWER
     correction = evidence.source_correction_kind.strip().lower()
     if correction in {"keeper", "keeper_correction", "ocr", "transcription"}:
         return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
@@ -760,6 +801,7 @@ __all__ = [
     "SV_DIFFERENCE_ATTRIBUTION_RULE_ID",
     "SV_SOURCE_TYPO_CANDIDATE_RULE_ID",
     "SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID",
+    "SV_EFFECT_AFTER_ORACLE_CUTOFF_RULE_ID",
     "SV_SPARSE_EVENT_MAPPING_RULE_ID",
     "SvDifferenceCause",
     "SvDifferenceEvidence",

@@ -147,7 +147,7 @@ class CitedScopeFact:
         }
 
     @classmethod
-    def from_wire(cls, row: object) -> "CitedScopeFact":
+    def from_wire(cls, row: Mapping[str, object]) -> "CitedScopeFact":
         """Decode one strict fact row without inventing missing fields."""
 
         if not isinstance(row, dict) or set(row) != {

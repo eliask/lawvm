@@ -1867,6 +1867,24 @@ def test_1991_1208_1992_1009_partial_province_table_merge_keeps_unclaimed_provin
         assert province in text
 
 
+def test_1991_1208_2005_873_omission_wrapper_does_not_clear_section_14() -> None:
+    """An attached-PDF amendment's empty XML wrapper must preserve live text."""
+
+    from lawvm.core.ir_helpers import irnode_to_text
+
+    replay = pinned_replay(
+        "1991/1208",
+        mode="official_consolidation",
+        quiet=True,
+        build_full_products=False,
+    )
+    section14 = replay.state.find_section("14")
+    assert section14 is not None
+    text = irnode_to_text(section14)
+    assert "Verokuutiometriin katsotaan sisältyvän" in text
+    assert "Etelä-Suomen lääni" in text
+
+
 def test_2015_1141_2023_1250_keeps_explicit_chunk_insert_sections_in_their_own_chapters() -> None:
     """Real corpus anchor for the explicit-chunk insert retarget hijack family."""
     from lawvm.tools.section_keys import extract_ir_sections
@@ -2447,7 +2465,10 @@ def test_2014_527_2026_178_section_225_binds_item_payload_to_scoped_subsection()
         record.address != "chapter:20/section:225"
         for record in replay.products.fold_timeline_authority_residuals
     )
-    assert any(
+    # The exact typed item projection owns this phenomenon now; the old
+    # section-snapshot recovery row must not be emitted as a second semantic
+    # recognizer for the same source fact.
+    assert not any(
         row.source_statute == "2026/178"
         and row.detail.get("recovery_kind") == RecoveryKind.SECTION_SNAPSHOT_SCOPED_ITEM_PAYLOAD_BIND
         for row in source_pathologies

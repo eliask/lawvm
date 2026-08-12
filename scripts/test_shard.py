@@ -372,6 +372,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.
         "test_fi_source_history_adapter.py",
+        # A3a banked ordinary-candidate population scaffold; evidence-only and
+        # intentionally not wired to replay/apply authority.
+        "test_fi_ordinary_candidate_population.py",
         # D2+D3 e2e: native-PDF SourceDocumentIR ingest + determinism firewall
         # (plan .claude/plans/calm-kindling-wand.md).
         "test_fi_source_document_pdf.py",
@@ -649,6 +652,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_diff_pdf_xml_corrigenda_fail_loud.py",
         "test_fi_guard_liveness.py",
         "test_fi_apply_guard_envelope.py",
+        "test_fi_apply_guard_mutation_witness.py",
+        "test_fi_apply_guard_mutation_runner.py",
         "test_filter_conservation_ratchet.py",
         "test_scope_source_ratchet.py",
         "test_fi_post_process_repeal_consolidation.py",
@@ -667,6 +672,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # CO7 actual-operation account reconstruction is evidence-only; the
         # production FI fixture preserves its source-identity blocker.
         "test_fi_operation_account_qualification.py",
+        # A6 ordinary two-member operation account closes the real 2023/127
+        # singleton population while retaining sequential/non-atomic evidence.
+        "test_fi_ordinary_operation_account.py",
         # Terminal outcome conservation is a replay-owner evidence seam; it
         # does not grant apply authority or create a second operation kernel.
         "test_fi_operation_outcome_qualification.py",
@@ -2014,6 +2022,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # A1 envelope helper is a test-plane adapter over the existing FI guard
     # drills; it must stay on the same bounded replay-rules shard.
     "tests/fi_apply_guard_envelope.py": ("finland_replay_rules",),
+    # Corpus-pin replay helper is a test-plane adapter over the FI replay
+    # evidence sinks; edits must exercise the bounded replay-rules shard.
+    "tests/corpus_pin_helpers.py": ("finland_replay_rules",),
     # The parser-smell inventory is imported by the regex, frozen-residue,
     # classifier-wrap, and inventory tests.  Keep all of those direct owners
     # in the bounded closure; otherwise editing the sensor itself would pass
@@ -2048,6 +2059,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/fi_semantic_mutation_runner.py": ("core_surface_semantic",),
     "scripts/fi_apply_sibling_mutation_runner.py": ("core_tree_apply",),
     "scripts/fi_receipt_coverage_mutation_runner.py": ("core_tree_apply",),
+    "scripts/fi_apply_guard_mutation_runner.py": ("finland_replay_rules",),
     "scripts/fi_precedence_mutation_runner.py": ("core_replay_timeline",),
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
     "tests/data/fail_loud_ratchet_baseline.json": ("core_discipline_gates",),
@@ -2588,6 +2600,7 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/fi_semantic_mutation_matrix_v1.json": ("core_surface_semantic",),
     "tests/data/fi_f1_whole_section_mutation_matrix_v1.json": ("core_surface_semantic",),
     "tests/data/fi_apply_guard_envelopes_v1.json": ("finland_replay_rules",),
+    "tests/data/fi_apply_guard_mutation_run_v1.json": ("finland_replay_rules",),
     # FI↔SV bench-corpus curation is a source census input and a bench input;
     # keep both bounded owners explicit when the generator changes.
     "scripts/curate_sv_bench_corpus.py": (

@@ -619,6 +619,18 @@ FI_2026_87_AFFECTED_WORK_ID = "2023/127"
 FI_2026_87_SOURCE_RULE_ID = "fi.source_history.historical_bundle.2026_87_2023_127.v1"
 FI_2026_87_SOURCE_POLICY_ID = "fi.source_history.archival_exact.2026_87_2023_127.v1"
 FI_2026_87_SOURCE_CORPUS_VERSION = "fi:historical:2026/87->2023/127"
+FI_2026_87_AFFECTING_SOURCE_LOCATOR = "finlex://sd/2026/87/fin/main.xml"
+FI_2026_87_AFFECTED_SOURCE_LOCATOR = "finlex://sd/2023/127/fin/main.xml"
+FI_HISTORICAL_FETCHED_AT_NOT_RECORDED = "not_recorded_in_local_farchive"
+# Raw-byte witness hashes for this deliberately fixed production profile.  The
+# general A2 adapter remains reusable for synthetic/other registered profiles;
+# only the A3b production wrapper pins these exact bytes.
+FI_2026_87_AFFECTING_RAW_WITNESS_HASH = (
+    "sha256:5945a7a544d7a9db67c4099a4712539d13c034eda8a5a1e23abefe8c2e3a23ae"
+)
+FI_2026_87_AFFECTED_RAW_WITNESS_HASH = (
+    "sha256:7e63b4f72a67c55813208b51cb6af4e232a79d90d6e41188aa5f692957163c39"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2565,12 +2577,17 @@ FiReplaySourceHistoryQualificationResult: TypeAlias = (
 __all__ = [
     "FI_2026_87_AFFECTED_WORK_ID",
     "FI_2026_87_AFFECTING_WORK_ID",
+    "FI_2026_87_AFFECTED_SOURCE_LOCATOR",
+    "FI_2026_87_AFFECTING_SOURCE_LOCATOR",
+    "FI_2026_87_AFFECTED_RAW_WITNESS_HASH",
+    "FI_2026_87_AFFECTING_RAW_WITNESS_HASH",
     "FI_2026_87_SOURCE_CORPUS_VERSION",
     "FI_2026_87_SOURCE_POLICY_ID",
     "FI_2026_87_SOURCE_RULE_ID",
     "FI_HISTORICAL_AFFECTED_WORK_ID",
     "FI_HISTORICAL_AFFECTING_WORK_ID",
     "FI_HISTORICAL_RAW_EXTRACTION_PROFILE",
+    "FI_HISTORICAL_FETCHED_AT_NOT_RECORDED",
     "FI_HISTORICAL_SOURCE_CORPUS_VERSION",
     "FI_HISTORICAL_SOURCE_POLICY_ID",
     "FI_HISTORICAL_SOURCE_RULE_ID",

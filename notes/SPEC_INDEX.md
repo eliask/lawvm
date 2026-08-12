@@ -164,6 +164,12 @@ in parallel, but shared semantic owners retain one serialized writer.
   candidate/apply prerequisites, retaining the `2022/526` subset stop, and
   providing exact Luna/Sol dispatch, test, commit, and deletion gates.
 
+- [STORE0_SEMANTIC_STREAM_BOUNDARY_ADR_2026-08-12.md](STORE0_SEMANTIC_STREAM_BOUNDARY_ADR_2026-08-12.md) —
+  documentation-only storage boundary proposal; inventories immutable stage,
+  source, claim, provenance, API/SQLite, and performance stores and defines
+  the reviewed CAS/crash/reopen/idempotency requirements without adding a
+  semantic store or authority.
+
 - [CANONICAL_OPERATION_CALCULUS_INTEGRATION_PLAN.md](CANONICAL_OPERATION_CALCULUS_INTEGRATION_PLAN.md) —
   proposed, non-normative convergence plan for closed operations, intrinsic
   effect/occurrence identity, total outcomes, footprints, groups, transition

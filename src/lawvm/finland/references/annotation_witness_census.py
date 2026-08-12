@@ -46,7 +46,9 @@ carrying a cheap legal signal (``§``, ``NNN/YYYY``, ``artikla``, ``CELEX``,
 ``HE``, ``SopS``, ``-lain``/``-laissa``, directive/regulation markers) that yield
 NO grammar mention → candidate residual (corroboration, not an oracle).
 
-Measure-only: changes no production behaviour, off the replay/apply path. Run via
+Measure-only: changes no production behaviour, off the replay/apply path. A
+per-statute or cheap-signal failure is retained in ``WitnessCensus.residuals``
+with a bounded source witness. Run via
 ``python -m lawvm.finland.references.annotation_witness_census --limit N``.
 Requires the canonical corpus (``LAWVM_CANONICAL_DATA_ROOT`` / ``LAWVM_FARCHIVE_DB``).
 """

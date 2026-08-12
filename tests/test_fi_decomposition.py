@@ -315,6 +315,74 @@ def test_call_replay_xml_legacy_fallback_rejects_canonical_stage_sink() -> None:
     assert invoked is False
 
 
+def test_call_replay_xml_legacy_fallback_rejects_ordinary_account_sink() -> None:
+    def legacy_replay_xml(
+        sid: str,
+        **_kwargs: object,
+    ) -> str:
+        return sid
+
+    with pytest.raises(
+        TypeError,
+        match="typed replay_xml boundary",
+    ):
+        call_replay_xml(
+            legacy_replay_xml,
+            request=ReplayXmlRequest(
+                parent_id="2023/127",
+                mode="legal_pit",
+                quiet=True,
+            ),
+            sinks=ReplayXmlSinks(ordinary_operation_account_results_out=[]),
+        )
+
+
+def test_call_replay_xml_legacy_fallback_rejects_crosswalk_residual_sink() -> None:
+    def legacy_replay_xml(
+        sid: str,
+        **_kwargs: object,
+    ) -> str:
+        return sid
+
+    with pytest.raises(
+        TypeError,
+        match="typed replay_xml boundary",
+    ):
+        call_replay_xml(
+            legacy_replay_xml,
+            request=ReplayXmlRequest(
+                parent_id="2023/127",
+                mode="legal_pit",
+                quiet=True,
+            ),
+            sinks=ReplayXmlSinks(
+                ordinary_apply_subject_crosswalk_rejections_out=[]
+            ),
+        )
+
+
+def test_call_replay_xml_legacy_fallback_rejects_apply_terminal_residual_sink() -> None:
+    def legacy_replay_xml(
+        sid: str,
+        **_kwargs: object,
+    ) -> str:
+        return sid
+
+    with pytest.raises(
+        TypeError,
+        match="typed replay_xml boundary",
+    ):
+        call_replay_xml(
+            legacy_replay_xml,
+            request=ReplayXmlRequest(
+                parent_id="2023/127",
+                mode="legal_pit",
+                quiet=True,
+            ),
+            sinks=ReplayXmlSinks(promotion_apply_terminal_residuals_out=[]),
+        )
+
+
 def test_call_replay_xml_legacy_fallback_propagates_sinks() -> None:
     compiled_ops: list[dict[str, object]] = []
     failed_ops: list[Any] = []

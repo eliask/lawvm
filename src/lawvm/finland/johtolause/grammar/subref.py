@@ -355,31 +355,57 @@ _DESCRIPTOR_STOPWORDS = frozenset(
 
 
 def _dotted_coordinate_subref(scan: _Scan) -> Optional[list[SubRef]]:
-    """Recognize one source-written ``N.N[.N]. kohta`` coordinate.
+    """Recognize a coordinated run of ``N.N[.N]. kohta`` coordinates.
 
     This is a lexical arm only.  It produces a typed coordinate carrier and
     intentionally does not claim that the live statute has a matching node;
-    source-aware elaboration owns that proof later.
+    source-aware elaboration owns that proof later.  Finlex also writes one
+    shared terminal for a coordinated list (``4.1., 4.2. sekä 6.1. kohdat``),
+    so the arm consumes the complete list atomically.  If a separator is not
+    followed by another dotted coordinate, the scanner rewinds to the initial
+    position and leaves the surrounding recognizer in charge.
     """
 
     saved = scan.pos
     token = scan.peek()
-    terminal = scan.peek(1)
-    if token is None or token.cat != "WORD" or terminal is None or terminal.cat != "KOHTA":
+
+    def coordinate_from_token(candidate: Token | None) -> DottedProvisionCoordinate | None:
+        if candidate is None or candidate.cat != "WORD":
+            return None
+        raw = (candidate.text or "").strip()
+        parts_text = raw.rstrip(".").split(".")
+        if not (2 <= len(parts_text) <= 6) or not all(
+            part.isdigit() for part in parts_text
+        ):
+            return None
+        try:
+            return DottedProvisionCoordinate(tuple(int(part) for part in parts_text))
+        except ValueError:
+            return None
+
+    coordinate = coordinate_from_token(token)
+    if coordinate is None:
         return None
-    raw = (token.text or "").strip()
-    parts_text = raw.rstrip(".").split(".")
-    if not (2 <= len(parts_text) <= 6) or not all(part.isdigit() for part in parts_text):
-        scan.goto(saved)
-        return None
-    scan.advance(2)
-    return [
-        SubRef(
-            dotted_coordinate=DottedProvisionCoordinate(
-                tuple(int(part) for part in parts_text)
-            )
-        )
-    ]
+
+    coordinates = [coordinate]
+    scan.advance()
+    while True:
+        terminal = scan.peek()
+        if terminal is not None and terminal.cat == "KOHTA":
+            scan.advance()
+            return [SubRef(dotted_coordinate=item) for item in coordinates]
+
+        separator = scan.peek()
+        if separator is None or separator.cat not in {"COMMA", "CONJ"}:
+            scan.goto(saved)
+            return None
+        scan.advance()
+        next_coordinate = coordinate_from_token(scan.peek())
+        if next_coordinate is None:
+            scan.goto(saved)
+            return None
+        coordinates.append(next_coordinate)
+        scan.advance()
 
 
 def _named_descriptor_subref(scan: _Scan) -> Optional[list[SubRef]]:

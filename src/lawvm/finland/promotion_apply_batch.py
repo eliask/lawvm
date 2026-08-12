@@ -40,7 +40,6 @@ from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
     SubjectKind,
-    closed_legal_operation_projection,
 )
 from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
 from lawvm.core.promotion_chain_carriers.commitments import (
@@ -99,6 +98,8 @@ from lawvm.finland.apply_policy import (
 )
 from lawvm.finland.execution_subject_adapter import (
     FI_PROMOTION_MUTATION_BOUNDARY_STRIP_ROOT_PREFIX,
+    fi_composite_operation_projection,
+    fi_composite_operation_projection_for_resolved_op,
     extract_closed_executable_operation,
 )
 from lawvm.finland.execution_subject_reconcile import (
@@ -1535,13 +1536,13 @@ def finalize_fi_promotion_apply_batch(
                         extract_closed_executable_operation(occurrence.resolved_op)
                     )
                     != frame.closed_executable_operation_hash
-                    or canonical_json_hash(
-                        closed_legal_operation_projection(frame.legal_operation)
-                    )
+                    or fi_composite_operation_projection(
+                        frame.legal_operation
+                    ).selected_hash
                     != frame.legal_operation_projection_hash
-                    or canonical_json_hash(
-                        closed_legal_operation_projection(live_legal_operation)
-                    )
+                    or fi_composite_operation_projection_for_resolved_op(
+                        occurrence.resolved_op
+                    ).selected_hash
                     != frame.legal_operation_projection_hash
                     or _execution_contract_hash(frame.execution_contract)
                     != frame.execution_contract_hash

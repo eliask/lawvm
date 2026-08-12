@@ -12,12 +12,19 @@ if TYPE_CHECKING:
     from lawvm.finland.ops import ResolvedOp
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.source_group_binding import FiSourceGroupBinding
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossierResult,
+    )
     from lawvm.finland.pilot_execution_admission import (
         FiPilotLocalCommitResult,
         FiPilotMainFoldPublicationResult,
     )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
+        FiPromotionApplyTerminalResidual,
+    )
+    from lawvm.finland.ordinary_apply_subject_crosswalk import (
+        FiOrdinaryApplySubjectCrosswalkRejection,
     )
     from lawvm.finland.replay_request import FiPilotReplayEvidenceInputs
 
@@ -188,10 +195,17 @@ class ReplaySignalBuffers:
     source_group_binding_results: list[
         "StageResult[tuple[FiSourceGroupBinding, ...]]"
     ]
+    ordinary_candidate_dossiers: list["FiOrdinaryCandidateDossierResult"]
     source_witness_projections: list["FiSourceWitnessProjection"]
     pilot_local_transition_commits: list["FiPilotLocalCommitResult"]
     pilot_main_fold_publications: list["FiPilotMainFoldPublicationResult"]
     promotion_apply_occurrences: list["FiPromotionApplyOccurrence"]
+    ordinary_apply_subject_crosswalk_rejections: list[
+        "FiOrdinaryApplySubjectCrosswalkRejection"
+    ]
+    promotion_apply_terminal_residuals: list[
+        "FiPromotionApplyTerminalResidual"
+    ]
 
     @classmethod
     def empty(cls) -> "ReplaySignalBuffers":
@@ -215,10 +229,13 @@ class ReplaySignalBuffers:
             restructure_plans=[],
             canonical_op_stages=[],
             source_group_binding_results=[],
+            ordinary_candidate_dossiers=[],
             source_witness_projections=[],
             pilot_local_transition_commits=[],
             pilot_main_fold_publications=[],
             promotion_apply_occurrences=[],
+            ordinary_apply_subject_crosswalk_rejections=[],
+            promotion_apply_terminal_residuals=[],
         )
 
     @classmethod
@@ -243,6 +260,12 @@ class ReplaySignalBuffers:
         ] = None,
         promotion_apply_occurrences_out: Optional[
             List["FiPromotionApplyOccurrence"]
+        ] = None,
+        ordinary_apply_subject_crosswalk_rejections_out: Optional[
+            List["FiOrdinaryApplySubjectCrosswalkRejection"]
+        ] = None,
+        promotion_apply_terminal_residuals_out: Optional[
+            List["FiPromotionApplyTerminalResidual"]
         ] = None,
     ) -> "ReplaySignalBuffers":
         """Build buffers backed by legacy out-parameter lists where provided."""
@@ -287,6 +310,7 @@ class ReplaySignalBuffers:
             # assembly, so this buffer must never alias a caller-owned sink.
             canonical_op_stages=[],
             source_group_binding_results=[],
+            ordinary_candidate_dossiers=[],
             source_witness_projections=(
                 source_witness_projections_out
                 if source_witness_projections_out is not None
@@ -297,6 +321,16 @@ class ReplaySignalBuffers:
             promotion_apply_occurrences=(
                 promotion_apply_occurrences_out
                 if promotion_apply_occurrences_out is not None
+                else []
+            ),
+            ordinary_apply_subject_crosswalk_rejections=(
+                ordinary_apply_subject_crosswalk_rejections_out
+                if ordinary_apply_subject_crosswalk_rejections_out is not None
+                else []
+            ),
+            promotion_apply_terminal_residuals=(
+                promotion_apply_terminal_residuals_out
+                if promotion_apply_terminal_residuals_out is not None
                 else []
             ),
         )
@@ -318,8 +352,17 @@ class ReplaySignalBuffers:
         source_group_binding_results_out: Optional[
             List["StageResult[tuple[FiSourceGroupBinding, ...]]"]
         ] = None,
+        ordinary_candidate_dossiers_out: Optional[
+            List["FiOrdinaryCandidateDossierResult"]
+        ] = None,
         promotion_apply_occurrences_out: Optional[
             List["FiPromotionApplyOccurrence"]
+        ] = None,
+        ordinary_apply_subject_crosswalk_rejections_out: Optional[
+            List["FiOrdinaryApplySubjectCrosswalkRejection"]
+        ] = None,
+        promotion_apply_terminal_residuals_out: Optional[
+            List["FiPromotionApplyTerminalResidual"]
         ] = None,
     ) -> ProcessAmendmentSinks:
         return ProcessAmendmentSinks(
@@ -341,6 +384,11 @@ class ReplaySignalBuffers:
             restructure_plans_out=self.restructure_plans,
             canonical_op_stages_out=self.canonical_op_stages,
             source_group_binding_results_out=source_group_binding_results_out,
+            ordinary_candidate_dossiers_out=(
+                ordinary_candidate_dossiers_out
+                if ordinary_candidate_dossiers_out is not None
+                else None
+            ),
             source_witness_projections_out=self.source_witness_projections,
             pilot_local_transition_commits_out=(
                 pilot_local_transition_commits_out
@@ -352,6 +400,16 @@ class ReplaySignalBuffers:
                 promotion_apply_occurrences_out
                 if promotion_apply_occurrences_out is not None
                 else self.promotion_apply_occurrences
+            ),
+            ordinary_apply_subject_crosswalk_rejections_out=(
+                ordinary_apply_subject_crosswalk_rejections_out
+                if ordinary_apply_subject_crosswalk_rejections_out is not None
+                else self.ordinary_apply_subject_crosswalk_rejections
+            ),
+            promotion_apply_terminal_residuals_out=(
+                promotion_apply_terminal_residuals_out
+                if promotion_apply_terminal_residuals_out is not None
+                else self.promotion_apply_terminal_residuals
             ),
         )
 
@@ -965,6 +1023,12 @@ def execute_replay_plan(
     promotion_apply_occurrences_out: Optional[
         List["FiPromotionApplyOccurrence"]
     ] = None,
+    ordinary_apply_subject_crosswalk_rejections_out: Optional[
+        List["FiOrdinaryApplySubjectCrosswalkRejection"]
+    ] = None,
+    promotion_apply_terminal_residuals_out: Optional[
+        List["FiPromotionApplyTerminalResidual"]
+    ] = None,
     strict_profile: Any = None,
     logger: Any = None,
     checkpoint_callback: Optional[ReplayCheckpointCallback] = None,
@@ -972,6 +1036,7 @@ def execute_replay_plan(
     signal_buffers: Optional[ReplaySignalBuffers] = None,
     pilot_evidence_inputs: Optional["FiPilotReplayEvidenceInputs"] = None,
     capture_source_group_bindings: bool = False,
+    capture_ordinary_candidate_dossiers: bool = False,
 ) -> ReplayState:
     """Execute the replay fold for a prepared plan."""
     state = plan.initial_state
@@ -990,6 +1055,12 @@ def execute_replay_plan(
         temporal_events_out=temporal_events_out,
         source_witness_projections_out=source_witness_projections_out,
         promotion_apply_occurrences_out=promotion_apply_occurrences_out,
+        ordinary_apply_subject_crosswalk_rejections_out=(
+            ordinary_apply_subject_crosswalk_rejections_out
+        ),
+        promotion_apply_terminal_residuals_out=(
+            promotion_apply_terminal_residuals_out
+        ),
         restructure_plans_out=restructure_plans_out,
     )
     signals.findings.extend(
@@ -1237,8 +1308,19 @@ def execute_replay_plan(
                     if capture_source_group_bindings
                     else None
                 ),
+                ordinary_candidate_dossiers_out=(
+                    signals.ordinary_candidate_dossiers
+                    if capture_ordinary_candidate_dossiers
+                    else None
+                ),
                 promotion_apply_occurrences_out=(
                     signals.promotion_apply_occurrences
+                ),
+                ordinary_apply_subject_crosswalk_rejections_out=(
+                    signals.ordinary_apply_subject_crosswalk_rejections
+                ),
+                promotion_apply_terminal_residuals_out=(
+                    signals.promotion_apply_terminal_residuals
                 ),
             ),
         )

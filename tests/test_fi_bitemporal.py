@@ -16,6 +16,7 @@ from typing import Optional, cast
 import pytest
 
 from lawvm.core.ir import IRNode
+from lawvm.corpus_store import CorpusStore
 from lawvm.core.reference_mention import (
     CiteConfidence,
     CiteKind,
@@ -37,7 +38,6 @@ from lawvm.finland.legal_surface.bitemporal import (
     scan_one_statute_current_state,
     scan_broken_references,
 )
-from lawvm.corpus_store import CorpusStore
 from lawvm.finland.references.broken_detection import (
     BrokenCheckUnavailable,
     BrokenReason,

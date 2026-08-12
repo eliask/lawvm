@@ -3374,6 +3374,72 @@ def test_normalize_and_compile_ops_2007_473_repairs_split_muutetaan_verb() -> No
     assert [op.description() for op in phase.output] == ["REPLACE 5 luku 16 §"]
 
 
+def test_same_destination_move_replace_rider_requires_exact_typed_target_parent() -> None:
+    """A redundant chapter move rider is admitted only by the typed proof."""
+
+    from lawvm.core.parse_witness import ParseWitness
+    from lawvm.finland.frontend_compile import (
+        _SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG,
+        _normalize_same_destination_move_replace_riders,
+    )
+    from lawvm.finland.ops import (
+        ScopeConfidence,
+        ScopeResolutionConfidence,
+        ScopeResolutionSource,
+    )
+
+    source = OperationSource(statute_id="2020/1039")
+    target = LegalAddress(path=(("chapter", "2a"), ("section", "10c")))
+    destination = LegalAddress(path=(("chapter", "2a"),))
+    op = AmendmentOp(
+        op_id="same-destination",
+        op_type=OpType.REPLACE,
+        target_section="10c",
+        target_chapter="2a",
+        move_clause_target_unit_kind="chapter",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="2a",
+        ),
+        lo=LegalOperation(
+            op_id="same-destination",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=target,
+            move_destination=destination,
+            source=source,
+            parse_witness=ParseWitness(rule_id="fi.section_ref"),
+        ),
+    )
+
+    normalized, findings = _normalize_same_destination_move_replace_riders(
+        [op], amendment_id="2020/1039"
+    )
+    assert normalized[0].lo is not None
+    assert _SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG in normalized[0].lo.provenance_tags
+    assert [finding.kind for finding in findings] == [
+        "LOWER.SAME_DESTINATION_MOVE_REPLACE_RIDER"
+    ]
+
+    original_lo = op.lo
+    assert original_lo is not None
+    mismatched = replace(
+        op,
+        lo=replace(
+            original_lo,
+            move_destination=LegalAddress(path=(("chapter", "2b"),)),
+        ),
+    )
+    untouched, no_findings = _normalize_same_destination_move_replace_riders(
+        [mismatched], amendment_id="2020/1039"
+    )
+    assert untouched[0].lo is not None
+    assert _SAME_DESTINATION_MOVE_REPLACE_RIDER_TAG not in untouched[0].lo.provenance_tags
+    assert no_findings == []
+
+
 def test_replay_xml_1991_248_heading_only_op_does_not_smuggle_commencement_body() -> None:
     replay = replay_xml("1991/248", stop_before="1996/323", mode="legal_pit", quiet=True, build_full_products=False)
     sections = extract_ir_sections(replay.state.ir)
@@ -3385,7 +3451,13 @@ def test_replay_xml_1991_248_heading_only_op_does_not_smuggle_commencement_body(
 
 
 def test_replay_xml_1996_1200_merges_sparse_omission_item_rows_in_targeted_subsection() -> None:
-    replay = pinned_replay("1996/1200", mode="official_consolidation", quiet=True)
+    source_pathologies = []
+    replay = pinned_replay(
+        "1996/1200",
+        mode="official_consolidation",
+        quiet=True,
+        source_pathologies_out=source_pathologies,
+    )
     section9 = extract_ir_sections(replay.materialized_state.ir)["section:9"]
     text = " ".join(irnode_to_text(section9).split())
 
@@ -3393,6 +3465,12 @@ def test_replay_xml_1996_1200_merges_sparse_omission_item_rows_in_targeted_subse
     assert "6) uudistushakkuussa metsiköittäin" in text
     assert "pääasiallinen puulaji sekä maanpinnan käsittelymenetelmä;" in text
     assert "pääasiallinen puulaji, maanpinnan käsittelymenetelmä sekä taimikon" not in text
+    assert not any(
+        pathology.source_statute == "1998/1225"
+        and pathology.detail.get("reason_code")
+        == "exact_sparse_omission_item_merge_semantic_attrs_unproved"
+        for pathology in source_pathologies
+    )
     assert "7) jos metsätalousmaata otetaan metsälain 3 §:ssä" in text
     assert "8) onko kysymyksessä metsälain 12 §:ssä" in text
     assert "9) jos metsän käsittely koskee metsälain 10 §:n" in text
@@ -6236,6 +6314,63 @@ def test_group_surface_does_not_reuse_payload_claimed_by_another_section_op() ->
         f.kind == "ELAB.SOURCE_PATHOLOGY"
         and f.detail.get("code") == "BODY_SECTION_LABEL_MISMATCH_PAYLOAD"
         for f in result.findings()
+    )
+
+
+def test_group_surface_rejects_sectionless_wrapper_for_partial_amendment_shape() -> None:
+    """A body-only wrapper cannot be projected into each named section group."""
+
+    from lawvm.finland.compile_group_surface import BuildGroupSurfaceRequest, build_group_surface
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    muutos_tree = etree.fromstring(
+        """
+        <act xmlns="urn:test">
+          <body>
+            <hcontainer name="statuteTextWrapper">
+              <content><p class="omission"/></content>
+            </hcontainer>
+          </body>
+        </act>
+        """
+    )
+    current = AmendmentOp(
+        op_id="section-14",
+        op_type=OpType.REPLACE,
+        target_section="14",
+        target_unit_kind="section",
+        source_statute="2005/873",
+        witness_rule_id="fi.section_ref",
+    )
+    other = AmendmentOp(
+        op_id="section-15",
+        op_type=OpType.REPLACE,
+        target_section="15",
+        target_unit_kind="section",
+        source_statute="2005/873",
+        witness_rule_id="fi.section_ref",
+    )
+
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[current],
+            amendment_group_ops=(current, other),
+            target_unit_kind="section",
+            target_norm="14",
+            target_chapter=None,
+            target_part=None,
+            source_model=AmendmentSourceModel.from_tree(
+                muutos_tree,
+                source_ref="2005/873",
+            ),
+        )
+    )
+
+    assert result.output.body_ir is None
+    assert not any(
+        finding.kind == "ELAB.SOURCE_PATHOLOGY"
+        and finding.detail.get("code") == "SECTIONLESS_BODY_ROOT_PAYLOAD"
+        for finding in result.findings()
     )
 
 

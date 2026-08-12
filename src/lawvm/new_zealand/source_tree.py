@@ -1070,7 +1070,14 @@ def _walk_payload_root_nodes(matched_element: etree._Element) -> list[NZSourceNo
 
     nodes: list[NZSourceNode] = []
     legal_text_cache: dict[tuple[etree._Element, bool], str] = {}
-    itertext_unsafe_nodes = _itertext_unsafe_nodes(matched_element)
+    # Include the matched leaf's siblings in the exclusion index: a trailing
+    # table continuation is outside ``matched_element`` itself, so indexing
+    # only the leaf would let lxml's C-level fast path re-introduce a
+    # presentational ``<summary>`` caption from that sibling.
+    unsafe_root = matched_element.getparent()
+    if unsafe_root is None:
+        unsafe_root = matched_element
+    itertext_unsafe_nodes = _itertext_unsafe_nodes(unsafe_root)
     amend_instruction_text_nodes_by_candidate = _amend_instruction_candidate_nodes(matched_element)
     _walk_source_nodes(
         matched_element,

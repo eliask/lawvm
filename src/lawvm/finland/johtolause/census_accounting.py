@@ -9,9 +9,11 @@ from one that is an un-adjudicated parity miss.
 
 This module turns the coarse census into the FIVE accounting buckets the "total
 accounting, not total ownership" terminal state (Pro P0) requires. Every
-amendment johtolause lands in EXACTLY ONE bucket; the five buckets PARTITION the
-corpus (their sum equals the amendment-johtolause total). The partition is the
-proof surface: there is no "other" bucket, nothing falls off the edge.
+eligible amendment johtolause lands in EXACTLY ONE bucket; a source or parser
+failure before eligibility is a typed :class:`CensusResidual` carrying its
+witness. The five buckets PARTITION the eligible denominator (their sum equals
+the amendment-johtolause total), while residuals keep pre-denominator failures
+visible rather than forcing them into a legal bucket.
 
 The five buckets:
 

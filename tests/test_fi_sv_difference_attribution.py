@@ -331,6 +331,10 @@ def test_oracle_candidate_rejects_effect_after_proved_cutoff() -> None:
         ),
     )
 
+    # The future effect is not an oracle-suspect candidate: the effect was not
+    # legally active at the checkpoint.  It is nevertheless a proved temporal
+    # explanation for this event and must not fall into UNCLASSIFIED.
+    assert rows[0].cause is SvDifferenceCause.SV_ORACLE_NEWER
     assert rows[0].candidate_rule_ids == ()
     assert rows[0].oracle_suspect_candidates == ()
 

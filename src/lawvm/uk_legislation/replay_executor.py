@@ -35,6 +35,7 @@ from lawvm.core.write_receipt import WriteReceipt
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.semantic_types import FacetKind, StructuralAction, legacy_text_action_value
 from lawvm.core.totalization import FailureClass, Reject
+from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.uk_legislation.execution_authorization import _uk_execution_authorization
 from lawvm.uk_legislation.canonicalize import (
     UK_SUPPLEMENTS_ROOT,
@@ -654,7 +655,7 @@ class UKReplayExecutor(
                         selector_field_raw=malformed_selector.field_raw,
                         raw_note_preview=malformed_selector.raw_preview,
                         strict_disposition="block",
-                        quirks_disposition="record",
+                        quirks_disposition=QuirksDisposition.RECORD,
                     ),
                 )
                 return
@@ -678,7 +679,7 @@ class UKReplayExecutor(
                         metadata_field=metadata_field,
                         metadata_field_raw=metadata_raw,
                         strict_disposition="block",
-                        quirks_disposition="record",
+                        quirks_disposition=QuirksDisposition.RECORD,
                     ),
                 )
                 return
@@ -701,7 +702,7 @@ class UKReplayExecutor(
                         raw_note_preview=malformed_fragment.raw_preview,
                         item_index=malformed_fragment.item_index,
                         strict_disposition="block",
-                        quirks_disposition="record",
+                        quirks_disposition=QuirksDisposition.RECORD,
                     ),
                 )
                 return
@@ -726,7 +727,7 @@ class UKReplayExecutor(
                         missing_keys=malformed_rewrite_witness.missing_keys,
                         raw_note_preview=malformed_rewrite_witness.raw_preview,
                         strict_disposition="block",
-                        quirks_disposition="record",
+                        quirks_disposition=QuirksDisposition.RECORD,
                     ),
                 )
                 return
@@ -1365,7 +1366,7 @@ class UKReplayExecutor(
                 geometry_issue_count=len(scoped_issues),
                 geometry_issue_witnesses=witnesses,
                 strict_disposition="block",
-                quirks_disposition="record",
+                quirks_disposition=QuirksDisposition.RECORD,
             ),
         )
         return True
@@ -1590,7 +1591,7 @@ class UKReplayExecutor(
                     recovery_rule_id=allowance.rule_id,
                     declared_recovery_paths=tuple(allowance.paths),
                     strict_disposition="block",
-                    quirks_disposition="record",
+                    quirks_disposition=QuirksDisposition.RECORD,
                 ),
             )
             return False
