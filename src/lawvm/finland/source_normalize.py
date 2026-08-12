@@ -6159,6 +6159,18 @@ def strip_fi_projection_markers(node: IRNode) -> FIProjectionMarkerStripResult:
             EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR in current.attrs
         )
 
+        # Most publication payloads end at leaves.  Keep the common
+        # marker-free leaf allocation-free and avoid setting up a child walk;
+        # marker-bearing leaves still take the exact same projection branch
+        # below.  This is a structural fast path only: it does not infer
+        # anything from surface text and preserves both change bits.
+        if not current.children and not native_local and not expression_local:
+            return FIProjectionMarkerStripResult(
+                node=current,
+                native_changed=False,
+                expression_changed=False,
+            )
+
         projected_children: list[IRNode] | None = None
         native_changed = native_local
         expression_changed = expression_local
