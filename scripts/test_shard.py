@@ -561,6 +561,13 @@ def order_work_estimates(
 
     return tuple(sorted(estimates, key=sort_key))
 
+# The canonical runner keeps pytest's assertion rewriting by default.  A local
+# developer may opt into the measured fast collection control with
+# ``LAWVM_PYTEST_ASSERT_MODE=plain``; it changes only failure-reporting detail,
+# never test selection or execution semantics.  Keep this explicit rather than
+# silently weakening diagnostics in CI.
+_PYTEST_ASSERT_MODES = frozenset({"rewrite", "plain"})
+
 # LawVM's deterministic compiler does not use BLAS-style numeric kernels.  A
 # transitive optional dependency (for example NumPy imported by a test helper)
 # can nevertheless initialize a large native thread pool in every xdist
@@ -646,8 +653,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ee_source_anchor.py",
         "test_ee_tool_promotions.py",
         "test_ee_op_provenance_totality.py",
-        # Fail-loud production-path witnesses for Estonia's acquisition,
-        # benchmark, frontier, and self-consistency tooling.
+        # Fail-loud guard-liveness companions for the EE source/tool lanes.
         "test_ee_anchor_manifest_fail_loud.py",
         "test_ee_bench_fail_loud.py",
         "test_ee_corpus_fail_loud.py",
@@ -1368,6 +1374,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_evidence_kernel.py",
         # build-consumption recorder + retraction-taint projection
         "test_fi_build_consumption.py",
+        # R7A public-claim decision carrier and its fail-closed witness.
         "test_r7a_public_claim_decision.py",
     ),
     "evidence_core": (
