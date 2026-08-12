@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 from contextlib import redirect_stdout
-from dataclasses import replace as dc_replace
+from dataclasses import dataclass, replace as dc_replace
 from io import StringIO
 from typing import Any, cast
 
@@ -101,6 +101,53 @@ from lawvm.tools.inspect_amendment import build_amendment_bundle
 from tests.corpus_pin_helpers import pinned_replay
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
+
+
+@dataclass(frozen=True, slots=True)
+class _FiOrdinaryParityRow:
+    """Named semantic row for the old/new FI observation crosswalk.
+
+    The incumbent source-group member and the A3b member intentionally use
+    different identity recipes.  Keeping the comparison in a named carrier
+    prevents a positional zip from silently becoming the replacement proof.
+    """
+
+    target_path: tuple[tuple[str, str], ...]
+    legacy_canonical_op_id: str
+    dossier_operation_id: str
+    legacy_action: str
+    dossier_action: str
+    legacy_rule_id: str
+    dossier_rule_id: str
+    legacy_source_span: tuple[int, int]
+    dossier_source_span: tuple[int, int]
+    legacy_parse_witness_hash: str
+    dossier_parse_witness_hash: str
+    legacy_intrinsic_operation_id: str
+    dossier_intrinsic_operation_id: str
+    legacy_closed_projection_hash: str
+    dossier_closed_projection_hash: str
+    legacy_semantic_projection_hash: str
+    dossier_semantic_projection_hash: str
+    dossier_member_id: str
+    dossier_subject_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class _FiOrdinaryParityMatrix:
+    """Independent fixed-profile parity evidence, not a migration authority."""
+
+    legacy_evidence_id: str
+    dossier_id: str
+    legacy_source_artifact_hash: str
+    dossier_source_artifact_hash: str
+    legacy_source_clause_hash: str
+    legacy_source_group_id: str
+    dossier_group_id: str
+    dossier_group_context_id: str
+    legacy_execution_status: str
+    dossier_execution_status: str
+    rows: tuple[_FiOrdinaryParityRow, ...]
 
 
 @pytest.fixture(scope="module")
@@ -5729,12 +5776,15 @@ def test_replay_xml_1951_83_withholds_1982_601_source_group_binding(
     )
 
     binding_results: list[StageResult[tuple[FiSourceGroupBinding, ...]]] = []
-    replay_xml_for_test(
+    ordinary_candidate_dossiers: list[Any] = []
+    replay = replay_xml_for_test(
         "1951/83",
         mode="legal_pit",
         quiet=True,
         source_group_binding_results_out=binding_results,
+        ordinary_candidate_dossiers_out=ordinary_candidate_dossiers,
     )
+    baseline = replay_xml_for_test("1951/83", mode="legal_pit", quiet=True)
 
     assert len(binding_results) == 1
     result = binding_results[0]
@@ -5758,6 +5808,20 @@ def test_replay_xml_1951_83_withholds_1982_601_source_group_binding(
         "EVID.FI_SOURCE_GROUP_BINDING_UNQUALIFIED"
     ]
     assert result.findings[0].blocking is False
+    # This heterogeneous residual is outside the fixed A3b 2026/87 policy.
+    # The new sink must not relabel it as an ordinary dossier, while ordinary
+    # replay remains byte/receipt/product neutral when both evidence lanes are
+    # requested.
+    assert ordinary_candidate_dossiers == []
+    assert replay.serialize_text() == baseline.serialize_text()
+    assert replay.write_receipts == baseline.write_receipts
+    assert replay.timelines == baseline.timelines
+    assert replay.migration_events == baseline.migration_events
+    assert tuple(
+        finding
+        for finding in replay.findings
+        if not finding.kind.startswith("EVID.FI_SOURCE_GROUP_BINDING")
+    ) == baseline.findings
 
 
 def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
@@ -6001,6 +6065,7 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
         (("section", "3"),),
         (("section", "4"),),
     }
+    parity_rows: list[_FiOrdinaryParityRow] = []
     for path in sorted(legacy_by_path):
         old_member = legacy_by_path[path]
         new_member = new_by_path[path]
@@ -6026,6 +6091,84 @@ def test_replay_xml_2023_127_pins_two_member_all_write_falsifier(
         assert old_member.canonical_semantic_execution_projection_hash != (
             new_member.canonical_member.semantic_projection_hash
         )
+        parity_rows.append(
+            _FiOrdinaryParityRow(
+                target_path=path,
+                legacy_canonical_op_id=old_member.canonical_op_id,
+                dossier_operation_id=new_member.canonical_member.operation_id,
+                legacy_action=old_member.source_member.action.value,
+                dossier_action=new_member.source_member.action,
+                legacy_rule_id=old_member.source_member.rule_id,
+                dossier_rule_id=new_member.source_member.rule_id,
+                legacy_source_span=old_member.source_member.source_span,
+                dossier_source_span=new_member.source_member.source_span,
+                legacy_parse_witness_hash=(
+                    old_member.source_member.parse_witness_hash
+                ),
+                dossier_parse_witness_hash=(
+                    new_member.source_member.parse_witness_hash
+                ),
+                legacy_intrinsic_operation_id=(
+                    old_member.canonical_intrinsic_operation_id
+                ),
+                dossier_intrinsic_operation_id=(
+                    new_member.canonical_member.intrinsic_operation_id
+                ),
+                legacy_closed_projection_hash=(
+                    old_member.canonical_closed_execution_projection_hash
+                ),
+                dossier_closed_projection_hash=(
+                    new_member.canonical_member.execution_identity_digest
+                ),
+                legacy_semantic_projection_hash=(
+                    old_member.canonical_semantic_execution_projection_hash
+                ),
+                dossier_semantic_projection_hash=(
+                    new_member.canonical_member.semantic_projection_hash
+                ),
+                dossier_member_id=new_member.member_id,
+                dossier_subject_root=(
+                    new_member.execution_subject.execution_subject_root
+                ),
+            )
+        )
+    parity = _FiOrdinaryParityMatrix(
+        legacy_evidence_id=source_group_binding_obj.evidence_id,
+        dossier_id=dossier.dossier_id,
+        legacy_source_artifact_hash=source_group_binding_obj.source_artifact_hash,
+        dossier_source_artifact_hash=dossier.source_artifact_hash,
+        legacy_source_clause_hash=source_group_binding_obj.source_clause_hash,
+        legacy_source_group_id=source_group_binding_obj.source_group_id,
+        dossier_group_id=dossier.group_context.group_id,
+        dossier_group_context_id=dossier.group_context.context_id,
+        legacy_execution_status=source_group_binding_obj.execution_status.value,
+        dossier_execution_status=dossier.group_context.execution_status,
+        rows=tuple(parity_rows),
+    )
+    assert len(parity.rows) == 2
+    assert parity.legacy_source_artifact_hash == parity.dossier_source_artifact_hash
+    assert parity.legacy_execution_status == parity.dossier_execution_status
+    assert parity.legacy_evidence_id != parity.dossier_id
+    assert parity.legacy_source_group_id != parity.dossier_group_id
+    assert parity.dossier_group_context_id == dossier.group_context.context_id
+    assert {row.target_path for row in parity.rows} == set(legacy_by_path)
+    assert all(
+        row.legacy_canonical_op_id == row.dossier_operation_id
+        and row.legacy_action == row.dossier_action
+        and row.legacy_rule_id == row.dossier_rule_id
+        and row.legacy_source_span == row.dossier_source_span
+        and row.legacy_parse_witness_hash == row.dossier_parse_witness_hash
+        for row in parity.rows
+    )
+    assert all(
+        row.legacy_intrinsic_operation_id != row.dossier_intrinsic_operation_id
+        and row.legacy_closed_projection_hash != row.dossier_closed_projection_hash
+        and row.legacy_semantic_projection_hash
+        != row.dossier_semantic_projection_hash
+        and row.dossier_member_id
+        and row.dossier_subject_root.startswith("sha256:")
+        for row in parity.rows
+    )
     assert source_group_binding_obj.governing_action is StructuralAction.REPLACE
     assert dossier.group_context is not None
     assert dossier.group_context.execution_status == (
