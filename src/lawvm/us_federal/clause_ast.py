@@ -40,6 +40,7 @@ from lawvm.us_federal.amendatory import (
     _multi_section_head_items,
     _parse_explicit_subunit_target_list,
     _prior_sibling_target_resolution,
+    _prior_sibling_title_resolution,
     _quoted_content_node,
     _refine_with_subunit_scope_anchor,
     _shallow_text,
@@ -97,6 +98,9 @@ CLAUSE_AST_SOURCE_TREE_CONTAINER_SCOPE_RULE_ID = (
 )
 CLAUSE_AST_SOURCE_TREE_CONTAINER_RELATIVE_RULE_ID = (
     "us_clause_ast_source_tree_container_relative_target"
+)
+CLAUSE_AST_SOURCE_TREE_SIBLING_TITLE_RULE_ID = (
+    "us_clause_ast_source_tree_sibling_title"
 )
 CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID = (
     "us_clause_ast_source_tree_structural_targets"
@@ -2256,6 +2260,34 @@ def build_clause_ast_source_tree(
             if container_relative_target is not None:
                 own_target = container_relative_target
                 container_relative_target_admitted = True
+        sibling_title_target_admitted = False
+        sibling_title_candidate_targets: tuple[LegalAddress, ...] = ()
+        source_section_for_relative = section_by_element.get(element)
+        if own_target is None and source_section_for_relative is not None:
+            sibling_title_resolution = _prior_sibling_title_resolution(
+                source_section_for_relative,
+                element,
+            )
+            if sibling_title_resolution.title is not None:
+                sibling_title_target = parse_relative_usc_target(
+                    source_scope_text,
+                    inherited_title=sibling_title_resolution.title,
+                )
+                if sibling_title_target is not None:
+                    own_target = sibling_title_target
+                    sibling_title_target_admitted = True
+            elif sibling_title_resolution.candidate_titles:
+                sibling_title_candidate_targets = tuple(
+                    candidate
+                    for title in sibling_title_resolution.candidate_titles
+                    if (
+                        candidate := parse_relative_usc_target(
+                            source_scope_text,
+                            inherited_title=title,
+                        )
+                    )
+                    is not None
+                )
         container_scope_admitted = own_target is None and container_scope is not None
         if (
             own_target is None
@@ -2307,7 +2339,11 @@ def build_clause_ast_source_tree(
                     else (
                         CLAUSE_AST_SOURCE_TREE_CONTAINER_RELATIVE_RULE_ID
                         if container_relative_target_admitted
-                        else ""
+                        else (
+                            CLAUSE_AST_SOURCE_TREE_SIBLING_TITLE_RULE_ID
+                            if sibling_title_target_admitted
+                            else ""
+                        )
                     )
                 )
             ),
@@ -2381,7 +2417,14 @@ def build_clause_ast_source_tree(
             base_address=base_address,
         )
         combined_candidates = tuple(
-            dict.fromkeys((*sibling_candidates, *target_list_candidates, *parenthetical_candidates))
+            dict.fromkeys(
+                (
+                    *sibling_candidates,
+                    *sibling_title_candidate_targets,
+                    *target_list_candidates,
+                    *parenthetical_candidates,
+                )
+            )
         )
         if len(target_list_candidates) > 1:
             # A plural/list grammar proves the candidate set but not one target;
@@ -2398,6 +2441,13 @@ def build_clause_ast_source_tree(
                 candidates=combined_candidates,
                 origin=ClauseASTScopeOrigin.UNRESOLVED,
                 resolution_rule_id=CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID,
+            )
+        elif sibling_title_candidate_targets:
+            target = ClauseASTTarget(
+                address=None,
+                candidates=combined_candidates,
+                origin=ClauseASTScopeOrigin.UNRESOLVED,
+                resolution_rule_id=CLAUSE_AST_SOURCE_TREE_SIBLING_TITLE_RULE_ID,
             )
         elif len(parenthetical_candidates) > 1:
             target = ClauseASTTarget(
@@ -2468,6 +2518,9 @@ def build_clause_ast_source_tree(
         if sibling_candidates:
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_SIBLING_RULE_ID)
+        if sibling_title_target_admitted or sibling_title_candidate_targets:
+            node_residuals.append(CLAUSE_AST_SOURCE_TREE_SIBLING_TITLE_RULE_ID)
+            residuals.append(CLAUSE_AST_SOURCE_TREE_SIBLING_TITLE_RULE_ID)
         if structural_targets is not None:
             node_residuals.append(CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID)
             residuals.append(CLAUSE_AST_SOURCE_TREE_STRUCTURAL_TARGET_RULE_ID)

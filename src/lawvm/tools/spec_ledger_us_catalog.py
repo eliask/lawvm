@@ -2221,6 +2221,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "container prose remains unresolved and no container address is widened "
         "into a child mutation target."
     ),
+    "us_clause_ast_source_tree_sibling_title": (
+        "A child section named relative to `such title` is admitted only from the "
+        "canonical prior-sibling title resolver; conflicting or absent titles "
+        "remain typed candidate residuals, and table/editorial prose is not "
+        "promoted."
+    ),
     "us_clause_ast_source_tree_structural_targets": (
         "Bounded U.S. structural range/list recognizers preserve every proved child "
         "target beside the enclosing ClauseAST scope; no member is selected, widened, "
