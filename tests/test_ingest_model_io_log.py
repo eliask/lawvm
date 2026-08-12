@@ -90,3 +90,19 @@ def test_append_only_and_malformed_never_raises(monkeypatch, tmp_path):
     rows = log.read_text().splitlines()
     assert len(rows) == 3
     assert json.loads(rows[1])["completion"] == ""  # malformed degrades, never raises
+
+
+def test_logging_failure_is_retained_as_a_typed_side_channel_witness(monkeypatch, tmp_path):
+    log = tmp_path / "mio.jsonl"
+    mio = _reload_with_path(monkeypatch, log)
+
+    def _raise(_messages):
+        raise ValueError("sanitizer unavailable")
+
+    monkeypatch.setattr(mio, "_sanitize_messages", _raise)
+    mio.record(_PAYLOAD, {"choices": []}, 1.0)
+
+    assert mio.failures()[0].rule_id == "lawvm_model_io_log_failure"
+    assert mio.failures()[0].stage == "record"
+    assert mio.failures()[0].detail == "ValueError: sanitizer unavailable"
+    assert not log.exists() or log.read_text() == ""

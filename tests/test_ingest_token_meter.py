@@ -226,6 +226,42 @@ def test_missing_usage_degrades_to_partial_row(monkeypatch) -> None:
     assert row.wall_ms >= 0.0  # wall still measured
 
 
+def test_observe_parse_failure_is_retained_without_losing_partial_row(
+    monkeypatch,
+) -> None:
+    meter = TokenMeter()
+
+    def _raise(*_args, **_kwargs):
+        raise ValueError("row shape unavailable")
+
+    monkeypatch.setattr(token_meter, "row_from_response", _raise)
+    row = meter.observe({"bad": True}, 12.0)
+
+    assert row.partial is True
+    assert len(meter.failures()) == 1
+    failure = meter.failures()[0]
+    assert failure.rule_id == "lawvm_token_meter_failure"
+    assert failure.stage == "row_from_response"
+    assert failure.detail == "ValueError: row shape unavailable"
+
+
+def test_post_chat_meter_firewall_retains_meter_failure(monkeypatch) -> None:
+    token_meter.reset()
+    _install_fake_urlopen(monkeypatch, _response())
+
+    def _raise_observe(self, *_args, **_kwargs):
+        raise RuntimeError("meter unavailable")
+
+    monkeypatch.setattr(token_meter.TokenMeter, "observe", _raise_observe)
+    producer = VisionPageProducer(base_url="http://unused")
+
+    assert producer._post_chat(_payload(), page_num=2) == "1 HEADING 0 L1\x1f"
+    failures = token_meter.METER.failures()
+    assert len(failures) == 1
+    assert failures[0].stage == "vision_post_chat_meter_observe"
+    assert failures[0].detail == "RuntimeError: meter unavailable"
+
+
 def test_row_from_response_defensive_on_garbage() -> None:
     # Not a mapping at all → partial row, never a raise.
     row = row_from_response("not-a-dict", 12.0, (("unit", "unattributed"),))
