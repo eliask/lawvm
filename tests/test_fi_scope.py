@@ -48,6 +48,73 @@ def test_clear_scope_caches_releases_replay_root_references() -> None:
     assert not scope_module._PART_SCOPED_CHAPTERS_CACHE
 
 
+def test_base_section_chapter_cache_preserves_duplicate_and_part_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="2",
+                        children=(IRNode(kind=IRNodeKind.SECTION, label="8"),),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="3",
+                        children=(IRNode(kind=IRNodeKind.SECTION, label="8"),),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="4",
+                children=(IRNode(kind=IRNodeKind.SECTION, label="8"),),
+            ),
+        ),
+    )
+    scope_module.clear_scope_caches()
+    calls = 0
+    original = scope_module._build_base_section_chapter_index
+
+    def build(base_ir: IRNode):
+        nonlocal calls
+        calls += 1
+        return original(base_ir)
+
+    monkeypatch.setattr(scope_module, "_build_base_section_chapter_index", build)
+
+    assert scope_module._section_chapter_candidates_in_base_ir(root, "8") == (
+        "2",
+        "3",
+        "4",
+    )
+    assert scope_module._section_chapter_candidates_in_base_ir(
+        root,
+        "8",
+        part_label="1",
+    ) == ("2",)
+    assert scope_module._section_chapter_candidates_in_base_ir(
+        root,
+        "8",
+        part_label="2",
+    ) == ("3",)
+    assert calls == 1
+
+    scope_module.clear_scope_caches()
+    assert not scope_module._BASE_SECTION_CHAPTER_INDEX_CACHE
+
+
 def test_master_section_scope_defaults_to_cached_index(monkeypatch: pytest.MonkeyPatch) -> None:
     root = IRNode(
         kind=IRNodeKind.BODY,

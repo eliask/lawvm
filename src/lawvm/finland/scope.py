@@ -142,9 +142,20 @@ class _ChapterSectionIndex:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class _BaseSectionChapterIndex:
+    """Duplicate-preserving section/chapter facts for one immutable base IR."""
+
+    chapters_by_section: dict[str, tuple[str, ...]]
+    chapters_by_section_part: dict[tuple[str, str], tuple[str, ...]]
+
+
 _CHAPTER_SECTION_INDEX_CACHE: dict[tuple[int, int], tuple[IRNode, _ChapterSectionIndex]] = {}
 _CHAPTER_SECTION_INDEX_BY_PROVISION_INDEX_CACHE: dict[int, tuple[object, _ChapterSectionIndex]] = {}
 _PART_SCOPED_CHAPTERS_CACHE: dict[tuple[int, int, str | None], tuple[IRNode, list[IRNode]]] = {}
+_BASE_SECTION_CHAPTER_INDEX_CACHE: dict[
+    int, tuple[IRNode, _BaseSectionChapterIndex]
+] = {}
 
 
 def clear_scope_caches() -> None:
@@ -161,6 +172,7 @@ def clear_scope_caches() -> None:
     _CHAPTER_SECTION_INDEX_CACHE.clear()
     _CHAPTER_SECTION_INDEX_BY_PROVISION_INDEX_CACHE.clear()
     _PART_SCOPED_CHAPTERS_CACHE.clear()
+    _BASE_SECTION_CHAPTER_INDEX_CACHE.clear()
 
 
 @lru_cache(maxsize=65536)
@@ -874,17 +886,11 @@ def _unique_base_section_chapter(
     return next(iter(chapters))
 
 
-def _section_chapter_candidates_in_base_ir(
-    base_ir: IRNode,
-    section_label: str,
-    *,
-    part_label: str | None = None,
-) -> tuple[str, ...]:
-    """Collect original chapters for one section label from immutable FI IR."""
+def _build_base_section_chapter_index(base_ir: IRNode) -> _BaseSectionChapterIndex:
+    """Build the exact duplicate-preserving base section/chapter lookup."""
 
-    wanted_section = _norm_num_token(section_label)
-    wanted_part = _norm_num_token(part_label) if part_label else None
-    chapters: list[str] = []
+    chapters_by_section: dict[str, list[str]] = defaultdict(list)
+    chapters_by_section_part: dict[tuple[str, str], list[str]] = defaultdict(list)
 
     def walk(
         node: IRNode,
@@ -899,16 +905,59 @@ def _section_chapter_candidates_in_base_ir(
             next_chapter = _norm_num_token(node.label or "") or None
         elif (
             node.kind is IRNodeKind.SECTION
-            and _norm_num_token(node.label or "") == wanted_section
-            and (wanted_part is None or next_part == wanted_part)
+            and node.label
             and next_chapter is not None
         ):
-            chapters.append(next_chapter)
+            section_norm = _norm_num_token(node.label)
+            if section_norm:
+                chapters_by_section[section_norm].append(next_chapter)
+                if next_part is not None:
+                    chapters_by_section_part[(section_norm, next_part)].append(
+                        next_chapter
+                    )
         for child in node.children:
             walk(child, next_part, next_chapter)
 
     walk(base_ir, None, None)
-    return tuple(chapters)
+    return _BaseSectionChapterIndex(
+        chapters_by_section={
+            key: tuple(values) for key, values in chapters_by_section.items()
+        },
+        chapters_by_section_part={
+            key: tuple(values)
+            for key, values in chapters_by_section_part.items()
+        },
+    )
+
+
+def _base_section_chapter_index(base_ir: IRNode) -> _BaseSectionChapterIndex:
+    """Return a bounded, base-identity-bound section/chapter index."""
+
+    cache_key = id(base_ir)
+    cached = _BASE_SECTION_CHAPTER_INDEX_CACHE.get(cache_key)
+    if cached is not None and cached[0] is base_ir:
+        return cached[1]
+    index = _build_base_section_chapter_index(base_ir)
+    if len(_BASE_SECTION_CHAPTER_INDEX_CACHE) >= 64:
+        _BASE_SECTION_CHAPTER_INDEX_CACHE.clear()
+    _BASE_SECTION_CHAPTER_INDEX_CACHE[cache_key] = (base_ir, index)
+    return index
+
+
+def _section_chapter_candidates_in_base_ir(
+    base_ir: IRNode,
+    section_label: str,
+    *,
+    part_label: str | None = None,
+) -> tuple[str, ...]:
+    """Collect original chapters for one section label from immutable FI IR."""
+
+    wanted_section = _norm_num_token(section_label)
+    wanted_part = _norm_num_token(part_label) if part_label else None
+    index = _base_section_chapter_index(base_ir)
+    if wanted_part is None:
+        return index.chapters_by_section.get(wanted_section, ())
+    return index.chapters_by_section_part.get((wanted_section, wanted_part), ())
 
 
 def _unique_substantive_section_chapter(
