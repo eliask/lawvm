@@ -7,19 +7,26 @@ This is an iteration/matrix helper.  The canonical local gate remains
 from __future__ import annotations
 
 import argparse
+import ast
 import fnmatch
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TEST_DIR = REPO_ROOT / "tests"
+
+TEST_COLLECTION_MANIFEST_SCHEMA = "lawvm.pytest.test_collection_manifest.v1"
+TEST_COLLECTION_MANIFEST_GENERATOR_REVISION = "test-shard-collection-v1"
+TEST_COLLECTION_MANIFEST_PATH = REPO_ROOT / "tests/data/test_collection_manifest_v1.json"
 
 # Pytest workers are bounded per shard rather than globally maximized.  The
 # Finland source shard contains a real-corpus candidate-account file whose
@@ -2576,6 +2583,7 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/module_roles_baseline.json": ("core_ir_contracts",),
     "tests/data/naming_hygiene_ratchet_baseline.json": ("core_ir_contracts",),
     "tests/data/naming_hygiene_ratchet_exceptions.json": ("core_ir_contracts",),
+    "tests/data/test_collection_manifest_v1.json": ("core_ir_contracts",),
     "tests/data/test_epistemic_manifest_v1.json": ("core_discipline_gates", "core_ir_contracts"),
     "tests/data/fi_semantic_mutation_matrix_v1.json": ("core_surface_semantic",),
     "tests/data/fi_f1_whole_section_mutation_matrix_v1.json": ("core_surface_semantic",),
@@ -2647,6 +2655,390 @@ def explicit_matches(filename: str) -> list[str]:
         for shard, patterns in SHARD_PATTERNS.items()
         if _matches(patterns, filename)
     ]
+
+
+class TestCollectionManifestError(ValueError):
+    """Raised when a collection manifest is malformed or cannot be built."""
+
+
+def _strict_mapping(
+    value: object,
+    *,
+    label: str,
+    required: frozenset[str],
+    allowed: frozenset[str],
+) -> dict[str, object]:
+    if type(value) is not dict:
+        raise TestCollectionManifestError(f"{label} must be a JSON object")
+    mapping = cast(dict[object, object], value)
+    keys = set(mapping)
+    if not all(type(key) is str for key in keys):
+        raise TestCollectionManifestError(f"{label} keys must be strings")
+    text_keys = cast(set[str], keys)
+    missing = sorted(required - text_keys)
+    unknown = sorted(text_keys - allowed)
+    if missing or unknown:
+        detail: list[str] = []
+        if missing:
+            detail.append("missing=" + ",".join(missing))
+        if unknown:
+            detail.append("unknown=" + ",".join(unknown))
+        raise TestCollectionManifestError(f"{label} fields: " + "; ".join(detail))
+    return cast(dict[str, object], mapping)
+
+
+def _text_tuple(value: object, *, label: str) -> tuple[str, ...]:
+    if type(value) is not list or not all(type(item) is str for item in value):
+        raise TestCollectionManifestError(f"{label} must be a list of strings")
+    return tuple(cast(list[str], value))
+
+
+def _pytest_mark_name(node: ast.AST) -> str | None:
+    if not isinstance(node, ast.Attribute) or not isinstance(node.value, ast.Attribute):
+        return None
+    parent = node.value
+    if parent.attr != "mark" or not isinstance(parent.value, ast.Name):
+        return None
+    return node.attr if parent.value.id == "pytest" else None
+
+
+def _static_test_metadata(source: bytes, *, path: Path) -> tuple[tuple[str, ...], int, int]:
+    try:
+        tree = ast.parse(source.decode("utf-8"), filename=str(path))
+    except (UnicodeDecodeError, SyntaxError) as exc:
+        raise TestCollectionManifestError(
+            f"TEST_COLLECTION_MANIFEST.PARSE_FAILURE: {path}: {exc}"
+        ) from exc
+    markers = {
+        name
+        for node in ast.walk(tree)
+        if (name := _pytest_mark_name(node)) is not None
+    }
+    parametrized_cases = sum(
+        1
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and _pytest_mark_name(node.func) == "parametrize"
+    )
+    assertions = sum(1 for node in ast.walk(tree) if isinstance(node, ast.Assert))
+    return tuple(sorted(markers)), assertions, parametrized_cases
+
+
+def _collection_size_class(*, byte_count: int, assertion_count: int) -> str:
+    if byte_count >= 1_000_000 or assertion_count >= 2_000:
+        return "large"
+    if byte_count >= 256_000 or assertion_count >= 500:
+        return "medium"
+    return "small"
+
+
+@dataclass(frozen=True, slots=True)
+class TestCollectionFile:
+    """One content-addressed, scheduling-only test-file manifest row."""
+
+    path: str
+    content_sha256: str
+    size_bytes: int
+    owner_shards: tuple[str, ...]
+    markers: tuple[str, ...]
+    resource_needs: tuple[str, ...]
+    assertion_count: int
+    parametrized_case_count: int
+    collection_size_class: str
+    execution_size_class: str
+    excluded_reason: str | None
+
+    def __post_init__(self) -> None:
+        if not self.path.startswith("tests/") or self.path.endswith("/"):
+            raise TestCollectionManifestError(
+                f"TEST_COLLECTION_MANIFEST.PATH: invalid test path {self.path!r}"
+            )
+        if (
+            type(self.content_sha256) is not str
+            or len(self.content_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in self.content_sha256)
+        ):
+            raise TestCollectionManifestError(
+                f"TEST_COLLECTION_MANIFEST.DIGEST: invalid digest for {self.path!r}"
+            )
+        for name, value in (
+            ("size_bytes", self.size_bytes),
+            ("assertion_count", self.assertion_count),
+            ("parametrized_case_count", self.parametrized_case_count),
+        ):
+            if type(value) is not int or value < 0:
+                raise TestCollectionManifestError(
+                    f"TEST_COLLECTION_MANIFEST.{name.upper()}: invalid {self.path!r}"
+                )
+        for name, value in (
+            ("owner_shards", self.owner_shards),
+            ("markers", self.markers),
+            ("resource_needs", self.resource_needs),
+        ):
+            if type(value) is not tuple or not all(type(item) is str for item in value):
+                raise TestCollectionManifestError(
+                    f"TEST_COLLECTION_MANIFEST.{name.upper()}: invalid {self.path!r}"
+                )
+            if tuple(sorted(set(value))) != value:
+                raise TestCollectionManifestError(
+                    f"TEST_COLLECTION_MANIFEST.{name.upper()}: values must be sorted and unique"
+                )
+        if self.collection_size_class not in {"small", "medium", "large"}:
+            raise TestCollectionManifestError(
+                "TEST_COLLECTION_MANIFEST.COLLECTION_CLASS: unsupported value"
+            )
+        if self.execution_size_class not in {"unmeasured", "small", "medium", "large"}:
+            raise TestCollectionManifestError(
+                "TEST_COLLECTION_MANIFEST.EXECUTION_CLASS: unsupported value"
+            )
+        if self.excluded_reason is not None and type(self.excluded_reason) is not str:
+            raise TestCollectionManifestError(
+                "TEST_COLLECTION_MANIFEST.EXCLUDED_REASON: expected string or null"
+            )
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "path": self.path,
+            "content_sha256": self.content_sha256,
+            "size_bytes": self.size_bytes,
+            "owner_shards": list(self.owner_shards),
+            "markers": list(self.markers),
+            "resource_needs": list(self.resource_needs),
+            "assertion_count": self.assertion_count,
+            "parametrized_case_count": self.parametrized_case_count,
+            "collection_size_class": self.collection_size_class,
+            "execution_size_class": self.execution_size_class,
+            "excluded_reason": self.excluded_reason,
+        }
+
+    @classmethod
+    def from_wire(cls, value: object) -> "TestCollectionFile":
+        row = _strict_mapping(
+            value,
+            label="TestCollectionFile",
+            required=frozenset(
+                {
+                    "path",
+                    "content_sha256",
+                    "size_bytes",
+                    "owner_shards",
+                    "markers",
+                    "resource_needs",
+                    "assertion_count",
+                    "parametrized_case_count",
+                    "collection_size_class",
+                    "execution_size_class",
+                    "excluded_reason",
+                }
+            ),
+            allowed=frozenset(
+                {
+                    "path",
+                    "content_sha256",
+                    "size_bytes",
+                    "owner_shards",
+                    "markers",
+                    "resource_needs",
+                    "assertion_count",
+                    "parametrized_case_count",
+                    "collection_size_class",
+                    "execution_size_class",
+                    "excluded_reason",
+                }
+            ),
+        )
+        if type(row["path"]) is not str or type(row["content_sha256"]) is not str:
+            raise TestCollectionManifestError("TestCollectionFile path/digest must be text")
+        if type(row["size_bytes"]) is not int or type(row["assertion_count"]) is not int:
+            raise TestCollectionManifestError("TestCollectionFile integer fields are invalid")
+        if type(row["parametrized_case_count"]) is not int:
+            raise TestCollectionManifestError("TestCollectionFile parametrized count is invalid")
+        if type(row["collection_size_class"]) is not str or type(row["execution_size_class"]) is not str:
+            raise TestCollectionManifestError("TestCollectionFile size classes must be text")
+        excluded = row["excluded_reason"]
+        if excluded is not None and type(excluded) is not str:
+            raise TestCollectionManifestError("TestCollectionFile excluded_reason is invalid")
+        return cls(
+            path=row["path"],
+            content_sha256=row["content_sha256"],
+            size_bytes=row["size_bytes"],
+            owner_shards=_text_tuple(row["owner_shards"], label="owner_shards"),
+            markers=_text_tuple(row["markers"], label="markers"),
+            resource_needs=_text_tuple(row["resource_needs"], label="resource_needs"),
+            assertion_count=row["assertion_count"],
+            parametrized_case_count=row["parametrized_case_count"],
+            collection_size_class=row["collection_size_class"],
+            execution_size_class=row["execution_size_class"],
+            excluded_reason=excluded,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class TestCollectionManifest:
+    """Strict generated inventory used to validate shard-file selection."""
+
+    schema: str
+    generator_revision: str
+    files: tuple[TestCollectionFile, ...]
+
+    def __post_init__(self) -> None:
+        if self.schema != TEST_COLLECTION_MANIFEST_SCHEMA:
+            raise TestCollectionManifestError("unsupported collection-manifest schema")
+        if self.generator_revision != TEST_COLLECTION_MANIFEST_GENERATOR_REVISION:
+            raise TestCollectionManifestError("unsupported collection-manifest generator")
+        paths = tuple(entry.path for entry in self.files)
+        if tuple(sorted(set(paths))) != paths:
+            raise TestCollectionManifestError(
+                "TEST_COLLECTION_MANIFEST.PATHS: entries must be sorted and unique"
+            )
+
+    def to_wire(self) -> dict[str, object]:
+        return {
+            "schema": self.schema,
+            "generator_revision": self.generator_revision,
+            "files": [entry.to_wire() for entry in self.files],
+        }
+
+    def canonical_bytes(self) -> bytes:
+        return (
+            json.dumps(
+                self.to_wire(),
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            + b"\n"
+        )
+
+    @property
+    def content_sha256(self) -> str:
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+    @classmethod
+    def from_wire(cls, value: object) -> "TestCollectionManifest":
+        row = _strict_mapping(
+            value,
+            label="TestCollectionManifest",
+            required=frozenset({"schema", "generator_revision", "files"}),
+            allowed=frozenset({"schema", "generator_revision", "files"}),
+        )
+        if type(row["schema"]) is not str or type(row["generator_revision"]) is not str:
+            raise TestCollectionManifestError("collection manifest schema fields must be text")
+        if type(row["files"]) is not list:
+            raise TestCollectionManifestError("collection manifest files must be a list")
+        return cls(
+            schema=row["schema"],
+            generator_revision=row["generator_revision"],
+            files=tuple(TestCollectionFile.from_wire(item) for item in cast(list[object], row["files"])),
+        )
+
+    def write(self, path: Path = TEST_COLLECTION_MANIFEST_PATH) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self.canonical_bytes())
+
+
+def build_test_collection_manifest() -> TestCollectionManifest:
+    """Build the manifest from current files and the reviewed shard table."""
+
+    entries: list[TestCollectionFile] = []
+    for filename in sorted(_all_test_files()):
+        path = TEST_DIR / filename
+        source = path.read_bytes()
+        markers, assertions, parametrized_cases = _static_test_metadata(source, path=path)
+        excluded_reason = EXCLUDED_TESTS.get(filename)
+        matches = tuple(explicit_matches(filename))
+        if excluded_reason is not None:
+            if matches:
+                raise TestCollectionManifestError(
+                    "TEST_COLLECTION_MANIFEST.EXCLUDED_FILE_ASSIGNED: "
+                    f"{filename} -> {', '.join(matches)}"
+                )
+            owners = ()
+        else:
+            if len(matches) != 1:
+                raise TestCollectionManifestError(
+                    "TEST_COLLECTION_MANIFEST.OWNERSHIP: "
+                    f"{filename} has {len(matches)} explicit shard matches"
+                )
+            owners = matches
+        resource_needs = tuple(
+            marker
+            for marker in markers
+            if marker in {"network", "slow"}
+            or marker.startswith("needs_")
+            or marker.startswith("requires_")
+        )
+        entries.append(
+            TestCollectionFile(
+                path=f"tests/{filename}",
+                content_sha256=hashlib.sha256(source).hexdigest(),
+                size_bytes=len(source),
+                owner_shards=owners,
+                markers=markers,
+                resource_needs=resource_needs,
+                assertion_count=assertions,
+                parametrized_case_count=parametrized_cases,
+                collection_size_class=_collection_size_class(
+                    byte_count=len(source), assertion_count=assertions
+                ),
+                execution_size_class="unmeasured",
+                excluded_reason=excluded_reason,
+            )
+        )
+    return TestCollectionManifest(
+        schema=TEST_COLLECTION_MANIFEST_SCHEMA,
+        generator_revision=TEST_COLLECTION_MANIFEST_GENERATOR_REVISION,
+        files=tuple(entries),
+    )
+
+
+def load_test_collection_manifest(
+    path: Path = TEST_COLLECTION_MANIFEST_PATH,
+) -> TestCollectionManifest:
+    """Load one canonical manifest and reject malformed/non-canonical JSON."""
+
+    try:
+        raw = path.read_bytes()
+        value = json.loads(raw.decode("utf-8"))
+        manifest = TestCollectionManifest.from_wire(value)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, TestCollectionManifestError) as exc:
+        if isinstance(exc, TestCollectionManifestError):
+            raise
+        raise TestCollectionManifestError(
+            f"TEST_COLLECTION_MANIFEST.LOAD_FAILURE: {path}: {exc}"
+        ) from exc
+    if raw != manifest.canonical_bytes():
+        raise TestCollectionManifestError(
+            f"TEST_COLLECTION_MANIFEST.NON_CANONICAL: {path}"
+        )
+    return manifest
+
+
+def validate_test_collection_manifest(
+    path: Path = TEST_COLLECTION_MANIFEST_PATH,
+) -> list[str]:
+    """Return typed, human-actionable stale/missing manifest diagnostics."""
+
+    try:
+        actual = load_test_collection_manifest(path)
+    except TestCollectionManifestError as exc:
+        return [str(exc)]
+    try:
+        expected = build_test_collection_manifest()
+    except TestCollectionManifestError as exc:
+        return [str(exc)]
+    if actual.schema != expected.schema or actual.generator_revision != expected.generator_revision:
+        return ["TEST_COLLECTION_MANIFEST.SCHEMA_OR_GENERATOR_MISMATCH"]
+    actual_by_path = {entry.path: entry for entry in actual.files}
+    expected_by_path = {entry.path: entry for entry in expected.files}
+    diagnostics: list[str] = []
+    for missing in sorted(expected_by_path.keys() - actual_by_path.keys()):
+        diagnostics.append(f"TEST_COLLECTION_MANIFEST.MISSING_ENTRY: {missing}")
+    for extra in sorted(actual_by_path.keys() - expected_by_path.keys()):
+        diagnostics.append(f"TEST_COLLECTION_MANIFEST.EXTRA_ENTRY: {extra}")
+    for path_name in sorted(actual_by_path.keys() & expected_by_path.keys()):
+        if actual_by_path[path_name] != expected_by_path[path_name]:
+            diagnostics.append(f"TEST_COLLECTION_MANIFEST.STALE_ENTRY: {path_name}")
+    return diagnostics
 
 
 def shard_assignments() -> dict[str, list[str]]:
@@ -3138,6 +3530,33 @@ def list_files(shard: str) -> int:
     return 0
 
 
+def collection_manifest_command(path: Path, *, write: bool, json_output: bool) -> int:
+    """Generate or validate the strict content-addressed collection manifest."""
+
+    if write:
+        manifest = build_test_collection_manifest()
+        manifest.write(path)
+        print(
+            f"wrote {path} ({len(manifest.files)} files; "
+            f"sha256={manifest.content_sha256})"
+        )
+        return 0
+    diagnostics = validate_test_collection_manifest(path)
+    if diagnostics:
+        for diagnostic in diagnostics:
+            print(diagnostic, file=sys.stderr)
+        return 1
+    manifest = load_test_collection_manifest(path)
+    if json_output:
+        print(json.dumps(manifest.to_wire(), ensure_ascii=False, sort_keys=True))
+    else:
+        print(
+            f"valid {path}: {len(manifest.files)} files; "
+            f"sha256={manifest.content_sha256}"
+        )
+    return 0
+
+
 def shard_plan(shard: str = "all") -> dict[str, Any]:
     assignments = shard_assignments()
     if shard != "all" and shard not in assignments and shard not in SHARD_GROUPS:
@@ -3398,6 +3817,17 @@ def main(argv: list[str] | None = None) -> int:
     affected_parser.add_argument("paths", nargs="*")
     expand_parser = subparsers.add_parser("expand")
     expand_parser.add_argument("shards", nargs="+")
+    collection_manifest_parser = subparsers.add_parser(
+        "collection-manifest",
+        help="generate or validate the content-addressed test collection manifest",
+    )
+    collection_manifest_parser.add_argument(
+        "--path",
+        type=Path,
+        default=TEST_COLLECTION_MANIFEST_PATH,
+    )
+    collection_manifest_parser.add_argument("--write", action="store_true")
+    collection_manifest_parser.add_argument("--json", action="store_true", dest="json_output")
     timings_parser = subparsers.add_parser("timings")
     timings_parser.add_argument("path")
     timings_parser.add_argument("--json", action="store_true", dest="json_output")
@@ -3434,6 +3864,12 @@ def main(argv: list[str] | None = None) -> int:
         return print_affected(args.paths, json_output=args.json_output)
     if args.command == "expand":
         return print_expanded(args.shards)
+    if args.command == "collection-manifest":
+        return collection_manifest_command(
+            args.path,
+            write=args.write,
+            json_output=args.json_output,
+        )
     if args.command == "timings":
         return print_timing_balance(
             args.path,

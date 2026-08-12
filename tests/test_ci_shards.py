@@ -4,6 +4,7 @@ import importlib.util
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -16,6 +17,9 @@ def _load_test_shard_module():
     assert spec is not None
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
+    # ``dataclasses`` resolves postponed annotations through sys.modules;
+    # register this explicitly-loaded script like a normal import.
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -121,6 +125,69 @@ def test_test_shard_validate_is_clean() -> None:
     module = _load_test_shard_module()
 
     assert module.validate() == 0
+
+
+def test_test_collection_manifest_is_current_and_complete() -> None:
+    module = _load_test_shard_module()
+
+    diagnostics = module.validate_test_collection_manifest(
+        module.TEST_COLLECTION_MANIFEST_PATH
+    )
+    assert diagnostics == []
+    manifest = module.load_test_collection_manifest(
+        module.TEST_COLLECTION_MANIFEST_PATH
+    )
+    assert len(manifest.files) == len(module._all_test_files())
+    assert all(entry.path.startswith("tests/") for entry in manifest.files)
+    excluded = next(
+        entry
+        for entry in manifest.files
+        if entry.path == "tests/test_fi_citation_routing.py"
+    )
+    assert excluded.owner_shards == ()
+    assert excluded.excluded_reason == module.EXCLUDED_TESTS["test_fi_citation_routing.py"]
+
+
+def test_test_collection_manifest_rejects_stale_and_unknown_rows(
+    tmp_path: Path,
+) -> None:
+    module = _load_test_shard_module()
+    manifest = module.load_test_collection_manifest(
+        module.TEST_COLLECTION_MANIFEST_PATH
+    )
+    payload = manifest.to_wire()
+    rows = cast(list[dict[str, object]], payload["files"])
+    rows[0] = {**rows[0], "content_sha256": "0" * 64}
+    rows.pop()
+    payload["unexpected"] = True
+    path = tmp_path / "collection.json"
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        + "\n",
+        encoding="utf-8",
+    )
+
+    diagnostics = module.validate_test_collection_manifest(path)
+    assert len(diagnostics) == 1
+    assert "unknown=unexpected" in diagnostics[0]
+
+    payload.pop("unexpected")
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        + "\n",
+        encoding="utf-8",
+    )
+    diagnostics = module.validate_test_collection_manifest(path)
+    assert any("STALE_ENTRY" in item for item in diagnostics)
+    assert any("MISSING_ENTRY" in item for item in diagnostics)
+
+
+def test_test_collection_manifest_has_a_bounded_affected_owner() -> None:
+    module = _load_test_shard_module()
+
+    assert module.affected_shards(
+        ["tests/data/test_collection_manifest_v1.json"]
+    ) == ["core_ir_contracts"]
 
 
 def test_test_shard_assigns_every_bounded_file_once() -> None:

@@ -6,6 +6,8 @@
 #   ./scripts/test_shard.sh validate
 #   ./scripts/test_shard.sh files norway
 #   ./scripts/test_shard.sh plan norway --json
+#   ./scripts/test_shard.sh collection-manifest --write
+#   ./scripts/test_shard.sh collection-manifest
 #   ./scripts/test_shard.sh affected src/lawvm/finland/frontend_compile.py
 #   ./scripts/test_shard.sh run norway
 #   ./scripts/test_shard.sh run --timing-jsonl .tmp/shard-timings.jsonl norway
