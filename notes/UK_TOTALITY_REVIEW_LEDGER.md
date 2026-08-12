@@ -2697,3 +2697,31 @@ Evidence and gates:
 This adds no replay operation and does not remove any temporal, extent,
 savings, or manual frontier; an absent or stale manifest remains an explicit
 blocking residual.
+
+### v361 UK effect-binding and apply-terminal account (2026-08-12)
+
+The UK replay seam now emits an independent source-effect binding account and,
+when requested, exactly one typed apply terminal for every input operation.  A
+binding is proven from the affecting-act identity, typed target reference,
+action family, and a reverified source-byte anchor; missing, ambiguous, or
+mismatched bindings remain evidence-plane statuses and never authorize replay.
+The apply account distinguishes landed writes (with the exact apply-owned
+``WriteReceipt`` and before/after statute roots), no-write terminals,
+preparation rejections, and exceptions.  If an exception stops the fold, the
+unattempted tail is retained as typed rejected terminals rather than silently
+disappearing.  Existing write-receipt, write-audit, mutation, and amendment
+program sinks remain intact and share the same physical apply seam.
+
+Evidence and gates:
+
+- positive, ambiguous, and tampered-anchor binding witnesses;
+- landed/no-write terminal witnesses, exception-tail conservation, and a
+  production pipeline terminal-account witness;
+- focused operation-account/receipt tests: 26 passed; full UK shard: 5,948
+  passed, 3 skipped; boundary: 47 passed; Ruff, Ty, ownership, and release
+  hygiene green under the bounded systemd scope.
+
+This closes the missing source-to-operation and operation-to-terminal
+accounting seams without treating evidence as authority.  A terminal with a
+contradictory receipt/root transition is retained as a typed rejection; no
+operation is widened, retried, or invented by the account layer.
