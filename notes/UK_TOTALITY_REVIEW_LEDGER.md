@@ -2013,7 +2013,7 @@ Evidence and gates:
 - targeted Ruff/Ty and diff checks clean;
 - ledger status rows UK-TOT-001, 019–026, 028–030, and 037 reconciled to the
   closed inventory; UK-TOT-027 remains the explicit manual frontier;
-- committed as ``pending`` (this documentation checkpoint).
+- committed as ``83d0deec1`` (this documentation checkpoint).
 
 This closes the inventory/audit tranche without granting any evidence
 projection replay authority or converting path-only display helpers into legal
