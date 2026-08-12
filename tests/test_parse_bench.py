@@ -38,6 +38,199 @@ def test_parse_bench_uses_runnable_posix_worker_context() -> None:
         assert context is None
 
 
+def _raise_runtime(message: str):
+    def _raise(*_args, **_kwargs):
+        raise RuntimeError(message)
+
+    return _raise
+
+
+def test_fi_parse_scan_failure_retains_source_witness(monkeypatch) -> None:
+    import farchive
+    import lawvm.finland.metadata as metadata
+    import lawvm.finland.transparent_store as transparent_store
+    import lawvm.tools.parse_bench as parse_bench
+
+    class _Archive:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+    class _Store:
+        def __init__(self, _archive):
+            pass
+
+        def read_source(self, _sid):
+            return b"source"
+
+        def read_amendment(self, _sid):
+            return None
+
+    monkeypatch.setattr(farchive, "Farchive", _Archive)
+    monkeypatch.setattr(transparent_store, "TransparentCorpusStore", _Store)
+    monkeypatch.setattr(metadata, "get_johtolause", _raise_runtime("metadata boom"))
+
+    result = parse_bench._scan_one("fi/1988/1")
+
+    assert result is not None
+    assert result.sid == "fi/1988/1"
+    assert result.failure is not None
+    assert result.failure.rule_id == "fi_parse_bench_johtolause_failed"
+    assert result.failure.reason == "RuntimeError: metadata boom"
+
+
+def test_fi_parse_scan_parse_failure_retains_typed_residual(monkeypatch) -> None:
+    import farchive
+    import lawvm.finland.johtolause.api as clause_api
+    import lawvm.finland.metadata as metadata
+    import lawvm.finland.transparent_store as transparent_store
+    import lawvm.tools.parse_bench as parse_bench
+
+    class _Archive:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+    class _Store:
+        def __init__(self, _archive):
+            pass
+
+        def read_source(self, _sid):
+            return b"source"
+
+        def read_amendment(self, _sid):
+            return None
+
+    monkeypatch.setattr(farchive, "Farchive", _Archive)
+    monkeypatch.setattr(transparent_store, "TransparentCorpusStore", _Store)
+    monkeypatch.setattr(metadata, "get_johtolause", lambda _source: "muutetaan 1 §")
+    monkeypatch.setattr(clause_api, "parse_clause", _raise_runtime("parser boom"))
+
+    result = parse_bench._scan_one("fi/1988/2")
+
+    assert result is not None
+    assert result.is_amendment is True
+    assert result.failure is not None
+    assert result.failure.rule_id == "fi_parse_bench_parse_failed"
+    assert result.failure.reason == "RuntimeError: parser boom"
+
+
+def test_ee_parse_scan_read_failure_retains_locator(monkeypatch) -> None:
+    import farchive
+    import lawvm.tools.parse_bench as parse_bench
+
+    class _Archive:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def get(self, _locator):
+            raise RuntimeError("archive boom")
+
+    monkeypatch.setattr(farchive, "Farchive", _Archive)
+
+    result = parse_bench._ee_scan_one("akn/ee/akt/123.xml")
+
+    assert result is not None
+    assert result.oid == "123"
+    assert result.failure is not None
+    assert result.failure.rule_id == "ee_parse_bench_entry_read_failed"
+
+
+def test_ee_parse_scan_audit_failure_retains_locator(monkeypatch) -> None:
+    import farchive
+    import lawvm.estonia.coverage_audit as coverage_audit
+    import lawvm.tools.parse_bench as parse_bench
+
+    class _Archive:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def get(self, _locator):
+            return b"xml"
+
+    monkeypatch.setattr(farchive, "Farchive", _Archive)
+    monkeypatch.setattr(
+        coverage_audit,
+        "audit_amendment_xml",
+        _raise_runtime("audit boom"),
+    )
+
+    result = parse_bench._ee_scan_one("akn/ee/akt/456.xml")
+
+    assert result is not None
+    assert result.oid == "456"
+    assert result.failure is not None
+    assert result.failure.rule_id == "ee_parse_bench_audit_failed"
+
+
+def test_us_parse_scan_lowering_failure_retains_locator(monkeypatch) -> None:
+    import lawvm.tools.parse_bench as parse_bench
+    import lawvm.us_federal.amendatory as amendatory
+    import lawvm.us_federal.sources as sources
+
+    class _Archive:
+        def get(self, _locator):
+            return b"plaw"
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(sources, "open_us_federal_farchive", lambda **_kwargs: _Archive())
+    monkeypatch.setattr(amendatory, "lower_plaw_amendatory", _raise_runtime("lower boom"))
+
+    result = parse_bench._us_scan_one("us/pl/1")
+
+    assert result is not None
+    assert result.sid == "us/pl/1"
+    assert result.failure is not None
+    assert result.failure.rule_id == "us_parse_bench_lowering_failed"
+
+
+def test_nz_parse_scan_readiness_failure_retains_work_id(monkeypatch) -> None:
+    import lawvm.new_zealand.effect_readiness as effect_readiness
+    import lawvm.tools.parse_bench as parse_bench
+
+    monkeypatch.setattr(parse_bench, "_nz_db_path", lambda: "/tmp/nz.farchive")
+    monkeypatch.setattr(
+        effect_readiness,
+        "build_archived_work_effect_readiness_surface",
+        _raise_runtime("readiness boom"),
+    )
+
+    result = parse_bench._nz_scan_one("work-1")
+
+    assert result is not None
+    assert result.work_id == "work-1"
+    assert result.failure is not None
+    assert result.failure.rule_id == "nz_parse_bench_readiness_failed"
+
+
+def test_uk_parse_scan_effect_load_failure_retains_statute_id(monkeypatch) -> None:
+    import farchive
+    import lawvm.tools.parse_bench as parse_bench
+    import lawvm.uk_legislation.effects as effects
+
+    class _Archive:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(farchive, "Farchive", _Archive)
+    monkeypatch.setattr(parse_bench, "_uk_db_path", lambda: "/tmp/uk.farchive")
+    monkeypatch.setattr(
+        effects,
+        "load_effects_for_statute_from_archive",
+        _raise_runtime("effects boom"),
+    )
+
+    result = parse_bench._uk_scan_one("uk/act/1")
+
+    assert result is not None
+    assert result.sid == "uk/act/1"
+    assert result.failure is not None
+    assert result.failure.rule_id == "uk_parse_bench_effects_load_failed"
+
+
 def test_amendment_verb_prefixes_classify_real_johtolause_heads() -> None:
     """The amendment-vs-enactment split keys on the leading operative verb."""
 

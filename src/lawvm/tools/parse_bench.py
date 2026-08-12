@@ -58,6 +58,22 @@ from lawvm.finland.johtolause.coverage_audit import classify_uncovered_spans
 _AMENDMENT_VERB_PREFIXES = ("muute", "kumot", "lisät", "siirre", "korva")
 
 
+@dataclass(frozen=True, slots=True)
+class _ScanFailure:
+    """A typed parse-bench residual for one source-keyed scan failure."""
+
+    rule_id: str
+    reason: str
+
+
+def _record_scan_failure(rule_id: str, exc: Exception) -> _ScanFailure:
+    """Bound an exception witness without turning it into an invisible skip."""
+    return _ScanFailure(
+        rule_id=rule_id,
+        reason=f"{type(exc).__name__}: {str(exc)[:360]}",
+    )
+
+
 def _parse_bench_worker_context() -> BaseContext | None:
     """Return a runnable worker context for the parse-only pool.
 
@@ -81,6 +97,7 @@ class _StatuteResult:
     n_drop_spans: int  # interior/trailing high-signal uncovered spans
     drop_shapes: tuple[tuple[str, ...], ...]
     drop_tiers: tuple[str, ...]
+    failure: _ScanFailure | None = None
 
 
 def _archive_path() -> str:
@@ -102,8 +119,16 @@ def _scan_one(sid: str) -> _StatuteResult | None:
         return None
     try:
         johto = get_johtolause(xb) or ""
-    except Exception:
-        return None
+    except Exception as exc:
+        return _StatuteResult(
+            sid=sid,
+            is_amendment=False,
+            n_ops=0,
+            n_drop_spans=0,
+            drop_shapes=(),
+            drop_tiers=(),
+            failure=_record_scan_failure("fi_parse_bench_johtolause_failed", exc),
+        )
     if not johto or "§" not in johto:
         return None
 
@@ -119,8 +144,16 @@ def _scan_one(sid: str) -> _StatuteResult | None:
             if c.position in ("interior", "trailing")
             and c.tier in ("verb_no_op", "unmatched_section")
         ]
-    except Exception:
-        return _StatuteResult(sid, is_amendment, 0, 0, (), ())
+    except Exception as exc:
+        return _StatuteResult(
+            sid=sid,
+            is_amendment=is_amendment,
+            n_ops=0,
+            n_drop_spans=0,
+            drop_shapes=(),
+            drop_tiers=(),
+            failure=_record_scan_failure("fi_parse_bench_parse_failed", exc),
+        )
 
     return _StatuteResult(
         sid=sid,
@@ -161,7 +194,9 @@ def run_fi(args) -> None:
             if i and i % 10000 == 0:
                 print(f"  {i}/{len(ids)}", file=sys.stderr)
 
-    amendments = [r for r in results if r.is_amendment]
+    failures = [r for r in results if r.failure is not None]
+    successful = [r for r in results if r.failure is None]
+    amendments = [r for r in successful if r.is_amendment]
     clean = [r for r in amendments if r.n_drop_spans == 0]
     dropped = [r for r in amendments if r.n_drop_spans > 0]
     coverage = (len(clean) / len(amendments) * 100.0) if amendments else 0.0
@@ -176,6 +211,15 @@ def run_fi(args) -> None:
         json.dump(
             {
                 "scanned": len(results),
+                "errors": [
+                    {
+                        "sid": r.sid,
+                        "rule_id": r.failure.rule_id,
+                        "reason": r.failure.reason,
+                    }
+                    for r in failures
+                    if r.failure is not None
+                ],
                 "amendments": len(amendments),
                 "clean": len(clean),
                 "dropped": len(dropped),
@@ -196,8 +240,9 @@ def run_fi(args) -> None:
 
     print("\n=== parse-bench (grammar coverage) ===")
     print(f"  statutes scanned          : {len(results)}")
+    print(f"  scan failures (witnessed) : {len(failures)}")
     print(f"  amendment johtolauses     : {len(amendments)}")
-    print(f"  non-amendment enactments  : {len(results) - len(amendments)}")
+    print(f"  non-amendment enactments  : {len(successful) - len(amendments)}")
     print(f"  clean (no silent drop)    : {len(clean)}")
     print(f"  with silent drop          : {len(dropped)}")
     print(f"  GRAMMAR COVERAGE          : {coverage:.3f}%")
@@ -224,6 +269,7 @@ class _EeResult:
     drop_tiers: tuple[str, ...]
     # A few self-evidencing examples (item text + label) for the worklist.
     examples: tuple[tuple[str, str, str], ...]  # (tier, label, item_text)
+    failure: _ScanFailure | None = None
 
 
 def _ee_archive_path() -> str:
@@ -263,14 +309,32 @@ def _ee_scan_one(locator: str) -> _EeResult | None:
     archive = Farchive(_ee_archive_path(), readonly=True)
     try:
         xb = archive.get(locator)
-    except Exception:
-        return None
+    except Exception as exc:
+        return _EeResult(
+            oid=aid,
+            n_ops=0,
+            n_verb_items=0,
+            n_clean_items=0,
+            drop_shapes=(),
+            drop_tiers=(),
+            examples=(),
+            failure=_record_scan_failure("ee_parse_bench_entry_read_failed", exc),
+        )
     if not xb:
         return None
     try:
         cov = audit_amendment_xml(xb, sid=aid)
-    except Exception:
-        return None
+    except Exception as exc:
+        return _EeResult(
+            oid=aid,
+            n_ops=0,
+            n_verb_items=0,
+            n_clean_items=0,
+            drop_shapes=(),
+            drop_tiers=(),
+            examples=(),
+            failure=_record_scan_failure("ee_parse_bench_audit_failed", exc),
+        )
 
     examples = tuple(
         (d.tier, d.label, d.item_text[:200]) for d in cov.drops[:3]
@@ -316,7 +380,9 @@ def run_ee(args) -> None:
                 print(f"  {i}/{len(ids)}", file=sys.stderr)
 
     # Amendments that actually carry verb-bearing op-items.
-    amendments = [r for r in results if r.n_verb_items > 0]
+    failures = [r for r in results if r.failure is not None]
+    successful = [r for r in results if r.failure is None]
+    amendments = [r for r in successful if r.n_verb_items > 0]
     total_items = sum(r.n_verb_items for r in amendments)
     clean_items = sum(r.n_clean_items for r in amendments)
     dropped = [r for r in amendments if r.drop_tiers]
@@ -334,6 +400,15 @@ def run_ee(args) -> None:
                 "jurisdiction": "ee",
                 "unit": "verb_bearing_op_item",
                 "scanned": len(results),
+                "errors": [
+                    {
+                        "oid": r.oid,
+                        "rule_id": r.failure.rule_id,
+                        "reason": r.failure.reason,
+                    }
+                    for r in failures
+                    if r.failure is not None
+                ],
                 "amendments": len(amendments),
                 "verb_items": total_items,
                 "clean": clean_items,
@@ -359,6 +434,7 @@ def run_ee(args) -> None:
 
     print("\n=== parse-bench (grammar coverage, ee) ===")
     print(f"  amendments scanned        : {len(results)}")
+    print(f"  scan failures (witnessed) : {len(failures)}")
     print(f"  amendments w/ verb-items  : {len(amendments)}")
     print(f"  verb-bearing op-items     : {total_items}")
     print(f"  clean (no label drop)     : {clean_items}")
@@ -419,6 +495,7 @@ class _UsResult:
     action_counts: tuple[tuple[str, int], ...]
     # (rule_id, raw_text) self-evidencing examples of UNLOWERED instructions.
     examples: tuple[tuple[str, str], ...]
+    failure: _ScanFailure | None = None
 
 
 def _us_plaw_locators(limit: int) -> list[str]:
@@ -451,8 +528,16 @@ def _us_scan_one(locator: str) -> _UsResult | None:
         return None
     try:
         report = lower_plaw_amendatory(data, statute_id="")
-    except Exception:
-        return None
+    except Exception as exc:
+        return _UsResult(
+            sid=locator,
+            instructions_total=0,
+            instructions_lowered=0,
+            finding_rule_counts=(),
+            action_counts=(),
+            examples=(),
+            failure=_record_scan_failure("us_parse_bench_lowering_failed", exc),
+        )
     cov = report.coverage()
     total = int(cov.get("instructions_total", 0) or 0)
     if total == 0:
@@ -497,19 +582,21 @@ def run_us(args) -> None:
             if i and i % 500 == 0:
                 print(f"  {i}/{len(locs)}", file=sys.stderr)
 
-    total = sum(r.instructions_total for r in results)
-    lowered = sum(r.instructions_lowered for r in results)
+    failures = [r for r in results if r.failure is not None]
+    successful = [r for r in results if r.failure is None]
+    total = sum(r.instructions_total for r in successful)
+    lowered = sum(r.instructions_lowered for r in successful)
     coverage = (lowered / total * 100.0) if total else 0.0
 
     rule_ct: collections.Counter[str] = collections.Counter()
     action_ct: collections.Counter[str] = collections.Counter()
-    for r in results:
+    for r in successful:
         for rule, n in r.finding_rule_counts:
             rule_ct[rule] += n
         for act, n in r.action_counts:
             action_ct[act] += n
     worst = sorted(
-        (r for r in results if r.instructions_lowered < r.instructions_total),
+        (r for r in successful if r.instructions_lowered < r.instructions_total),
         key=lambda r: (r.instructions_lowered - r.instructions_total),
     )
 
@@ -520,6 +607,15 @@ def run_us(args) -> None:
                 "metric": "lowering_coverage",
                 "unit": "amendatory_instruction",
                 "scanned": len(results),
+                "errors": [
+                    {
+                        "sid": r.sid,
+                        "rule_id": r.failure.rule_id,
+                        "reason": r.failure.reason,
+                    }
+                    for r in failures
+                    if r.failure is not None
+                ],
                 "instructions_total": total,
                 "instructions_lowered": lowered,
                 "instructions_unlowered": total - lowered,
@@ -544,6 +640,7 @@ def run_us(args) -> None:
         return
 
     print("\n=== parse-bench: LOWERING COVERAGE (us) ===")
+    print(f"  scan failures (witnessed) : {len(failures)}")
     print(f"  public laws scanned       : {len(results)}")
     print(f"  amendatory instructions   : {total}")
     print(f"  lowered into ops          : {lowered}")
@@ -579,6 +676,7 @@ class _NzResult:
     rows: int
     ready: int
     status_counts: tuple[tuple[str, int], ...]
+    failure: _ScanFailure | None = None
 
 
 def _nz_db_path() -> str:
@@ -608,8 +706,14 @@ def _nz_scan_one(work_id: str) -> _NzResult | None:
         report = build_archived_work_effect_readiness_surface(
             Path(_nz_db_path()), work_id
         )
-    except Exception:
-        return None
+    except Exception as exc:
+        return _NzResult(
+            work_id=work_id,
+            rows=0,
+            ready=0,
+            status_counts=(),
+            failure=_record_scan_failure("nz_parse_bench_readiness_failed", exc),
+        )
     summary = report.summary()
     rows = int(summary.get("rows", 0) or 0)
     if rows == 0:
@@ -648,12 +752,14 @@ def run_nz(args) -> None:
             if i and i % 200 == 0:
                 print(f"  {i}/{len(work_ids)}", file=sys.stderr)
 
-    total = sum(r.rows for r in results)
-    ready = sum(r.ready for r in results)
+    failures = [r for r in results if r.failure is not None]
+    successful = [r for r in results if r.failure is None]
+    total = sum(r.rows for r in successful)
+    ready = sum(r.ready for r in successful)
     coverage = (ready / total * 100.0) if total else 0.0
 
     status_ct: collections.Counter[str] = collections.Counter()
-    for r in results:
+    for r in successful:
         for status, n in r.status_counts:
             status_ct[status] += n
     # The worklist of UNREADY (blocked) shapes excludes the ready bucket.
@@ -661,7 +767,7 @@ def run_nz(args) -> None:
         {s: n for s, n in status_ct.items() if s != "ready_for_canonical_effect_lowering"}
     )
     worst = sorted(
-        (r for r in results if r.ready < r.rows),
+        (r for r in successful if r.ready < r.rows),
         key=lambda r: (r.ready - r.rows),
     )
 
@@ -672,6 +778,15 @@ def run_nz(args) -> None:
                 "metric": "lowering_coverage",
                 "unit": "effect_row",
                 "scanned": len(results),
+                "errors": [
+                    {
+                        "work_id": r.work_id,
+                        "rule_id": r.failure.rule_id,
+                        "reason": r.failure.reason,
+                    }
+                    for r in failures
+                    if r.failure is not None
+                ],
                 "effect_rows_total": total,
                 "ready_for_canonical_effect_lowering": ready,
                 "blocked": total - ready,
@@ -691,6 +806,7 @@ def run_nz(args) -> None:
         return
 
     print("\n=== parse-bench: LOWERING COVERAGE (nz) ===")
+    print(f"  scan failures (witnessed) : {len(failures)}")
     print(f"  works scanned             : {len(results)}")
     print(f"  effect rows               : {total}")
     print(f"  ready for canonical lower : {ready}")
@@ -731,6 +847,7 @@ class _UkResult:
     rejection_rule_counts: tuple[tuple[str, int], ...]
     # (rule_id, affected_provisions, effect_type) self-evidencing examples.
     examples: tuple[tuple[str, str, str], ...]
+    failure: _ScanFailure | None = None
 
 
 def _uk_db_path() -> str:
@@ -767,9 +884,16 @@ def _uk_scan_one(statute_id: str) -> _UkResult | None:
     archive = Farchive(_uk_db_path(), readonly=True)
     try:
         effects = load_effects_for_statute_from_archive(statute_id, archive)
-    except Exception:
+    except Exception as exc:
         archive.close()
-        return None
+        return _UkResult(
+            sid=statute_id,
+            effects_total=0,
+            effects_lowered=0,
+            rejection_rule_counts=(),
+            examples=(),
+            failure=_record_scan_failure("uk_parse_bench_effects_load_failed", exc),
+        )
     finally:
         archive.close()
     if not effects:
@@ -842,16 +966,18 @@ def run_uk(args) -> None:
             if i and i % 50 == 0:
                 print(f"  {i}/{len(sids)}", file=sys.stderr)
 
-    total = sum(r.effects_total for r in results)
-    lowered = sum(r.effects_lowered for r in results)
+    failures = [r for r in results if r.failure is not None]
+    successful = [r for r in results if r.failure is None]
+    total = sum(r.effects_total for r in successful)
+    lowered = sum(r.effects_lowered for r in successful)
     coverage = (lowered / total * 100.0) if total else 0.0
 
     rule_ct: collections.Counter[str] = collections.Counter()
-    for r in results:
+    for r in successful:
         for rule, n in r.rejection_rule_counts:
             rule_ct[rule] += n
     worst = sorted(
-        (r for r in results if r.effects_lowered < r.effects_total),
+        (r for r in successful if r.effects_lowered < r.effects_total),
         key=lambda r: (r.effects_lowered - r.effects_total),
     )
 
@@ -864,6 +990,15 @@ def run_uk(args) -> None:
                 "bounded_sample": True,
                 "cost_note": cost_note,
                 "scanned": len(results),
+                "errors": [
+                    {
+                        "sid": r.sid,
+                        "rule_id": r.failure.rule_id,
+                        "reason": r.failure.reason,
+                    }
+                    for r in failures
+                    if r.failure is not None
+                ],
                 "effects_total": total,
                 "effects_lowered": lowered,
                 "effects_unlowered": total - lowered,
@@ -887,6 +1022,7 @@ def run_uk(args) -> None:
         return
 
     print("\n=== parse-bench: LOWERING COVERAGE (uk) ===")
+    print(f"  scan failures (witnessed) : {len(failures)}")
     print(f"  {cost_note}")
     print(f"  statutes scanned          : {len(results)}")
     print(f"  effect records            : {total}")
