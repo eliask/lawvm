@@ -6358,6 +6358,21 @@ def test_observation_fire_drills_name_real_non_blocking_codes() -> None:
         )
 
 
+def test_paired_expression_projection_registry_matches_producer_contract() -> None:
+    """Paired projection residuals stay visible without aborting later groups.
+
+    The producer emits this code as a non-blocking observation for both proved
+    and unresolved shape results.  Historical paired expressions commonly leave
+    an unresolved structural residual while later groups still carry exact
+    proofs, so registry metadata must not classify the observation as a strict
+    barrier by accident.
+    """
+
+    spec = FINDING_REGISTRY["ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"]
+    assert spec.role == "observation"
+    assert spec.default_enforcement == "warn"
+
+
 def test_blocking_code_inventory_is_fully_partitioned() -> None:
     """Every blocking finding code is covered by a fire-drill or the explicit allowlist.
 

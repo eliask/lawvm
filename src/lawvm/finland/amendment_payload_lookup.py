@@ -243,6 +243,7 @@ def _embedded_letter_suffix_section_ir(
     *,
     target_unit_kind: str,
     target_norm: str,
+    preserve_positional_label_witness: bool = False,
 ) -> Optional[IRNode]:
     if target_unit_kind != "section":
         return None
@@ -268,7 +269,11 @@ def _embedded_letter_suffix_section_ir(
     if target_norm == base_norm:
         # lxml elements are mutable and may be re-parented by the parser, so
         # clone the source subsection before handing it to the IR converter.
-        first_sub_ir = fi_xml_to_ir_node(copy.deepcopy(subsections[0]), _fi_label_postprocessor)
+        first_sub_ir = fi_xml_to_ir_node(
+            copy.deepcopy(subsections[0]),
+            _fi_label_postprocessor,
+            preserve_positional_label_witness=preserve_positional_label_witness,
+        )
         trimmed_text = re.sub(
             rf"\s*{re.escape(base_norm)}\s*{re.escape(suffix)}\s*§\s*$",
             "",
@@ -286,7 +291,11 @@ def _embedded_letter_suffix_section_ir(
     embedded_subs = [
         # Same XML detachment boundary as above: each subsection is cloned before
         # conversion so the original subtree stays untouched.
-        fi_xml_to_ir_node(copy.deepcopy(sub), _fi_label_postprocessor)
+        fi_xml_to_ir_node(
+            copy.deepcopy(sub),
+            _fi_label_postprocessor,
+            preserve_positional_label_witness=preserve_positional_label_witness,
+        )
         for sub in subsections[1:]
     ]
     if not embedded_subs:
@@ -501,6 +510,7 @@ def _payload_ir_from_muutos_node(
     *,
     target_unit_kind: str,
     target_norm: str,
+    preserve_positional_label_witness: bool = False,
 ) -> Tuple[Optional[IRNode], Optional[IRNode]]:
     """Convert one selected amendment-body XML node into payload/cross-heading IR."""
 
@@ -508,6 +518,7 @@ def _payload_ir_from_muutos_node(
         muutos_sec,
         target_unit_kind=str(target_unit_kind),
         target_norm=target_norm,
+        preserve_positional_label_witness=preserve_positional_label_witness,
     )
     if muutos_ir is None:
         payload_el, attached_orphan_subsections = (
@@ -515,7 +526,11 @@ def _payload_ir_from_muutos_node(
             if _tag(muutos_sec) == "section"
             else (muutos_sec, False)
         )
-        muutos_ir = fi_xml_to_ir_node(payload_el, _fi_label_postprocessor)
+        muutos_ir = fi_xml_to_ir_node(
+            payload_el,
+            _fi_label_postprocessor,
+            preserve_positional_label_witness=preserve_positional_label_witness,
+        )
         if attached_orphan_subsections:
             muutos_ir = _with_payload_normalization_rule(
                 muutos_ir,

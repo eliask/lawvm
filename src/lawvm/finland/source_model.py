@@ -436,11 +436,19 @@ class _SourcePayloadIrEntry:
                     target_norm=self.label,
                 )
                 if self._payload[0] is None and _xml_localname(self.el) == "section":
-                    marker_ir, cross_ir = _payload_ir_from_muutos_node(
-                        self.el,
-                        target_unit_kind="section",
-                        target_norm=self.label,
-                    )
+                    if self.expression_payload:
+                        marker_ir, cross_ir = _payload_ir_from_muutos_node(
+                            self.el,
+                            target_unit_kind="section",
+                            target_norm=self.label,
+                            preserve_positional_label_witness=True,
+                        )
+                    else:
+                        marker_ir, cross_ir = _payload_ir_from_muutos_node(
+                            self.el,
+                            target_unit_kind="section",
+                            target_norm=self.label,
+                        )
                     marker_children = (
                         tuple(
                             child
@@ -460,11 +468,19 @@ class _SourcePayloadIrEntry:
                             cross_ir,
                         )
             else:
-                self._payload = _payload_ir_from_muutos_node(
-                    self.el,
-                    target_unit_kind=self.kind,
-                    target_norm=self.label,
-                )
+                if self.expression_payload:
+                    self._payload = _payload_ir_from_muutos_node(
+                        self.el,
+                        target_unit_kind=self.kind,
+                        target_norm=self.label,
+                        preserve_positional_label_witness=True,
+                    )
+                else:
+                    self._payload = _payload_ir_from_muutos_node(
+                        self.el,
+                        target_unit_kind=self.kind,
+                        target_norm=self.label,
+                    )
             if self.expression_payload:
                 payload, cross_heading = self._payload
                 self._payload = (

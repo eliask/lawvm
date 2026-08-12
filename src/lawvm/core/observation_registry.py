@@ -248,7 +248,7 @@ FINDING_REGISTRY: Dict[str, FindingSpec] = {f.code: f for f in (
                 "paired non-Finnish payload kept its explicit subsection boundaries because typed item witnesses crossed local payload numbering",
                 ("parse_witness", "preservation", "strictness"), role="observation"),
     FindingSpec("ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION", "_build_group_surface",
-                "recovery", "strict_fail", "compile_group_surface",
+                "recovery", "warn", "compile_group_surface",
                 "paired expression body text was projected onto the FI operation-language structural template after an exact shape proof",
                 ("parse_witness", "provenance", "preservation", "strictness"), role="observation"),
     FindingSpec("ELAB.FLAT_DOTTED_BODY_PAYLOAD_SURFACE", "_build_group_surface",
