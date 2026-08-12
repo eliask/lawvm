@@ -2611,3 +2611,29 @@ Evidence and gates:
 This closes the remaining Wave 0C manifestation-identity gap.  It does not
 infer legal content from a URL, classify opaque storage keys, or change the
 intentional typed-empty/current-manifestation lane.
+
+### v358 UK savings-frontier score guard follows source-first accounting (2026-08-12)
+
+The live ``ukpga/1968/67`` savings-qualified schedule witness already proved
+the substantive invariant: Sch. 1A and Sch. 2 remain conserved rather than
+being replayed as unconditional whole-schedule repeals, while Sch. 1 remains
+the explicitly source-backed/manual frontier.  Its aggregate replay-versus-
+keeper EID overlap is below the historical ``0.95`` test threshold because the
+same run contains additional typed blocking frontiers (payload, table,
+ordering, and source-action residuals).  The test therefore no longer treats
+that score as an assurance gate.  It asserts the named
+``accepted_non_executable_frontier`` residual, ``frontier`` status, and the
+source-owned savings-qualified-repeal blockers instead.
+
+Evidence and gates:
+
+- archive-backed ``ukpga/1968/67`` production test passes with both qualified
+  schedules absent from ``only_in_oracle`` and Sch. 1 retained as a residual;
+- focused ``uk_misses`` helper tests: 10 passed; targeted Ruff clean;
+- affected canonical gate: Ruff, Ty, shard ownership, boundary (47 passed),
+  UK shard, and release checks complete successfully under a 32-GiB systemd
+  scope.
+
+This is a test-contract/evidence-plane correction only.  It does not lower a
+replay rejection, promote keeper overlap to source truth, or authorize any
+new operation.
