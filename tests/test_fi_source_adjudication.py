@@ -10,6 +10,7 @@ from lawvm.finland.source_adjudication import (
 )
 from lawvm.replay_adjudication import (
     OracleCheckpointCoverage,
+    OracleCheckpointGap,
     OracleCheckpointProof,
     OracleCommensurabilityStatus,
 )
@@ -284,6 +285,27 @@ def test_checkpoint_proof_rejects_lineage_effect_after_legal_cutoff() -> None:
 
     assert proof is not None
     assert proof.coverage is OracleCheckpointCoverage.INCOMPLETE
+    assert proof.gap_reasons == (OracleCheckpointGap.SELECTED_EFFECT_AFTER_CUTOFF,)
+    assert "checkpoint-gap:selected_effect_after_cutoff" in proof.evidence_refs
+
+
+def test_checkpoint_gap_classifies_known_newer_source_account() -> None:
+    fields = _checkpoint_fields()
+    late = list(_valid_lineage())
+    late[1] = {**late[1], "effective_date": "2025-01-01"}
+    proof = build_oracle_checkpoint_proof(
+        **fields,
+        lineage=tuple(late),
+        selection_residuals=(),
+    )
+
+    assert proof is not None
+    row = classify_oracle_commensurability(
+        **{key: fields[key] for key in fields if key != "observed_manifestation_digest"},
+        checkpoint_proof=proof,
+    )
+    assert row.status is OracleCommensurabilityStatus.SV_ORACLE_NEWER
+    assert "effective date after" in row.reason
 
 
 def test_checkpoint_proof_rejects_malformed_lineage_date() -> None:

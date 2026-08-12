@@ -14,6 +14,7 @@ from typing import Any, Iterable
 from lawvm.replay_adjudication import (
     OracleCommensurability,
     OracleCheckpointCoverage,
+    OracleCheckpointGap,
     OracleCheckpointProof,
     OracleCommensurabilityStatus,
     SourceAdjudication,
@@ -217,6 +218,21 @@ def classify_oracle_commensurability(
     elif suspect:
         status = OracleCommensurabilityStatus.KEEPER_VERSION_SKEW
         reason = suspect
+    elif (
+        checkpoint_proof is not None
+        and OracleCheckpointGap.SELECTED_EFFECT_AFTER_CUTOFF
+        in checkpoint_proof.gap_reasons
+    ):
+        # The proof is intentionally incomplete: the selected source account
+        # contains a legal effect after the oracle's declared cutoff.  This is
+        # a known newer-account relationship, not an unclassified missing
+        # proof.  Keep the row out of the exact score while preserving the
+        # distinct adjudication status.
+        status = OracleCommensurabilityStatus.SV_ORACLE_NEWER
+        reason = (
+            "selected source account contains an effective date after the "
+            "replay legal_as_of cutoff"
+        )
     elif checkpoint_proof is None:
         status = OracleCommensurabilityStatus.NO_COMMENSURATE_ORACLE
         reason = "selected checkpoint has no typed commensurability proof"
@@ -345,6 +361,7 @@ def build_oracle_checkpoint_proof(
     else:
         valid = True
     identities: list[dict[str, str]] = []
+    gap_reasons: set[OracleCheckpointGap] = set()
     valid = valid and (bool(rows) or source_account_head == included_amendment_root)
     previous_effective_date: dt.date | None = None
     for row in rows:
@@ -416,6 +433,7 @@ def build_oracle_checkpoint_proof(
                 # legal state.  Retain the row/evidence, but withhold exact
                 # commensurability rather than silently trimming it.
                 valid = False
+                gap_reasons.add(OracleCheckpointGap.SELECTED_EFFECT_AFTER_CUTOFF)
             if (
                 previous_effective_date is not None
                 and effective_date is not None
@@ -527,6 +545,7 @@ def build_oracle_checkpoint_proof(
     ]
     if residual_digest:
         evidence_refs.append(f"selection-residuals:{residual_digest}")
+    evidence_refs.extend(f"checkpoint-gap:{reason.value}" for reason in gap_reasons)
     return OracleCheckpointProof(
         proof_id=proof_id,
         rule_id=CHECKPOINT_PROOF_RULE_ID,
@@ -549,6 +568,7 @@ def build_oracle_checkpoint_proof(
             else OracleCheckpointCoverage.INCOMPLETE
         ),
         evidence_refs=tuple(evidence_refs),
+        gap_reasons=tuple(sorted(gap_reasons, key=lambda reason: reason.value)),
         selection_residual_digest=residual_digest,
         nonblocking_selection_residual_count=len(nonblocking_residuals),
         blocking_selection_residual_count=len(blocking_residuals),
