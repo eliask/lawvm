@@ -445,7 +445,7 @@ def _walk_source_subtree(
         xml_id = attrib.get("id", "")
         segment = _path_segment(kind, label, xml_id, len(nodes) + 1)
         current_path = (*path, segment)
-        history_notes = tuple(_direct_history_notes(node))
+        history_notes = _direct_history_notes(node)
         history_witnesses = tuple(_history_witness(note) for note in history_notes)
         # Keep the source element objects for attachment bookkeeping. The final
         # document-level history scan can then test ownership directly instead of
@@ -600,7 +600,20 @@ def _path_segment(kind: str, label: str, xml_id: str, ordinal: int) -> str:
     return f"{kind}#{ordinal}"
 
 
-def _direct_history_notes(node: etree._Element) -> Iterable[etree._Element]:
+def _direct_history_notes(node: etree._Element) -> tuple[etree._Element, ...]:
+    """Return history notes directly owned by one structural source node.
+
+    This helper is called for every structural node in a source document.  It
+    has no lazy-consumer use: callers immediately materialize the complete
+    collection before constructing the typed node.  Returning the tuple
+    directly avoids allocating a generator and then copying it through an
+    additional ``tuple(...)`` call on the hot parse path.  The ownership rule
+    remains unchanged: only a direct ``notes`` wrapper (whose descendants are
+    selected by lxml's C-level QName iterator) or a direct ``history-note``
+    child contributes a witness.
+    """
+
+    notes: list[etree._Element] = []
     for child in node:
         if not isinstance(child.tag, str):
             continue
@@ -610,9 +623,10 @@ def _direct_history_notes(node: etree._Element) -> Iterable[etree._Element]:
             # document order for both namespaced and unnamespaced source tags.
             # The surrounding ownership walk remains Python-owned: only notes
             # that are direct children of this source node are attached here.
-            yield from child.iter("{*}history-note")
+            notes.extend(child.iter("{*}history-note"))
         elif child_kind == "history-note":
-            yield child
+            notes.append(child)
+    return tuple(notes)
 
 
 def _iter_localname(root: etree._Element, localname: str) -> Iterable[etree._Element]:
