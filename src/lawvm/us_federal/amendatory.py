@@ -2885,8 +2885,9 @@ _HREF_TARGET_RE = re.compile(
     r"^/us/usc/t(?P<title>\d+)/s(?P<section>\d+[A-Za-z]*(?:[-‐‑‒–]\d+)?)"
     r"(?P<rest>(?:/[^/]+)*)$"
 )
-# A RELATIVE prose target: "Section 3680(a)(3) of such title", "in section
-# 3672(b)(2)(C)", "in subsection (d)". The title is NOT named — it is inherited
+# A RELATIVE prose target: "Section 3680(a)(3) of such title", "Section
+# 9502(d)(1) of the Internal Revenue Code", "in section 3672(b)(2)(C)", "in
+# subsection (d)". The title is NOT named — it is inherited
 # from the enclosing instruction (a parent unit / the section ref). The leaf may
 # be a bare "section X(...)" anchored mid-instruction ("in section X, by ...") or
 # the head of the instruction ("Section X of such title is amended"). We capture
@@ -2898,7 +2899,9 @@ _RELATIVE_PROSE_TARGET_RE = re.compile(
     r"(?:^|\b)(?:in\s+)?(?P<section_word>[Ss]ections?)\s+"
     r"(?P<section>\d+[A-Za-z]*(?:[-‐‑‒–]\d+)?)"
     r"(?P<segments>(?:\s*\([0-9A-Za-z]+\))*)"
-    r"(?:\s+of\s+such\s+title\b|\s+is\s+amended\b|\s*,|\s*[—–-])"
+    r"(?:\s+of\s+such\s+(?:title|Code)\b|"
+    r"\s+of\s+the\s+(?:Code|Internal\s+Revenue\s+Code(?:\s+of\s+\d{4})?)\b|"
+    r"\s+is\s+amended\b|\s*,|\s*[—–-])"
 )
 
 
@@ -17563,7 +17566,8 @@ _USC_CLASSIFY_REF_RE = re.compile(r"^/us/usc/t(?P<title>\d+)/s(?P<section>\d+[A-
 _RELATIVE_HEAD_SECTION_RE = re.compile(
     r"(?:^|\b)(?:in\s+)?[Ss]ection\s+(?P<section>\d+[A-Za-z]*)"
     r"(?:\s*\([0-9A-Za-z]+\))*"
-    r"(?:\s+of\s+such\s+title\b)?"
+    r"(?:\s+of\s+(?:such\s+(?:title|Code)|"
+    r"the\s+(?:Code|Internal\s+Revenue\s+Code(?:\s+of\s+\d{4})?)))?"
     r"(?:,[^.]*?)?(?:\s+is\s+amended\b|\s*[—–-])",
 )
 

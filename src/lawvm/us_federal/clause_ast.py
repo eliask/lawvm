@@ -1673,6 +1673,7 @@ def _source_tree_classification_target(
     *,
     section: ET.Element | None,
     source_scope_text: str,
+    existing_target: LegalAddress | None,
 ) -> LegalAddress | None:
     """Thread one source-section classification title into a relative head.
 
@@ -1689,7 +1690,17 @@ def _source_tree_classification_target(
     title = _inherited_title_from_section_classification(section, source_scope_text)
     if not title:
         return None
-    return parse_relative_usc_target(source_scope_text, inherited_title=title)
+    classified = parse_relative_usc_target(source_scope_text, inherited_title=title)
+    if classified is None:
+        return None
+    if existing_target is None:
+        return classified
+    if (
+        classified.path[:2] == existing_target.path[:2]
+        and len(classified.path) > len(existing_target.path)
+    ):
+        return classified
+    return None
 
 
 def _source_tree_resolve_typed_own_target(
@@ -2153,15 +2164,15 @@ def build_clause_ast_source_tree(
             )
             if typed_own_target is not None:
                 own_target = typed_own_target
-        if own_target is None:
-            classified_target = _source_tree_classification_target(
-                element,
-                section=section_by_element.get(element),
-                source_scope_text=source_scope_text,
-            )
-            if classified_target is not None:
-                own_target = classified_target
-                classification_target_admitted = True
+        classified_target = _source_tree_classification_target(
+            element,
+            section=section_by_element.get(element),
+            source_scope_text=source_scope_text,
+            existing_target=own_target,
+        )
+        if classified_target is not None:
+            own_target = classified_target
+            classification_target_admitted = True
         if (
             own_target is None
             and len(parenthetical_candidates) == 1
