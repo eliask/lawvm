@@ -744,7 +744,13 @@ def _exact_target_matches_unique_covering_state(
     exact: AppliedPathState,
     states: tuple[AppliedPathState, ...],
 ) -> bool:
-    """Bind an exact capture to its complete producer snapshot account."""
+    """Bind an exact capture to its complete producer snapshot account.
+
+    Native parser-order labels are source witnesses, not legal-state fields.
+    The reconstruction proof therefore compares the witness-projected nodes;
+    raw nodes remain on ``AppliedPathState`` for the independent hash/account
+    ledger.
+    """
 
     covering = tuple(
         state
@@ -756,18 +762,32 @@ def _exact_target_matches_unique_covering_state(
         parent = covering[0]
         suffix = exact.path[len(parent.path) :]
         before_resolved, before = _resolve_unique_relative_ir(
-            parent.before_node,
+            strip_native_source_positional_witnesses(parent.before_node)
+            if parent.before_node is not None
+            else None,
             suffix,
         )
         after_resolved, after = _resolve_unique_relative_ir(
-            parent.after_node,
+            strip_native_source_positional_witnesses(parent.after_node)
+            if parent.after_node is not None
+            else None,
             suffix,
         )
         return (
             before_resolved
             and after_resolved
-            and before == exact.before_node
-            and after == exact.after_node
+            and before
+            == (
+                strip_native_source_positional_witnesses(exact.before_node)
+                if exact.before_node is not None
+                else None
+            )
+            and after
+            == (
+                strip_native_source_positional_witnesses(exact.after_node)
+                if exact.after_node is not None
+                else None
+            )
         )
     if covering:
         return False
@@ -801,14 +821,24 @@ def _exact_target_matches_unique_covering_state(
     ):
         return False
 
-    reconstructed_after = exact.before_node
+    projected_exact_before = (
+        strip_native_source_positional_witnesses(exact.before_node)
+        if exact.before_node is not None
+        else None
+    )
+    projected_exact_after = (
+        strip_native_source_positional_witnesses(exact.after_node)
+        if exact.after_node is not None
+        else None
+    )
+    reconstructed_after = projected_exact_before
     for suffix, child in relative_states:
         before_resolved, before = _resolve_unique_relative_ir(
-            exact.before_node,
+            projected_exact_before,
             suffix,
         )
         after_resolved, after = _resolve_unique_relative_ir(
-            exact.after_node,
+            projected_exact_after,
             suffix,
         )
         reconstructed, reconstructed_after = _replace_unique_relative_ir(
@@ -820,11 +850,21 @@ def _exact_target_matches_unique_covering_state(
             not before_resolved
             or not after_resolved
             or not reconstructed
-            or before != child.before_node
-            or after != child.after_node
+            or before
+            != (
+                strip_native_source_positional_witnesses(child.before_node)
+                if child.before_node is not None
+                else None
+            )
+            or after
+            != (
+                strip_native_source_positional_witnesses(child.after_node)
+                if child.after_node is not None
+                else None
+            )
         ):
             return False
-    return reconstructed_after == exact.after_node
+    return reconstructed_after == projected_exact_after
 
 
 def _resolve_unique_relative_ir(
@@ -3934,6 +3974,7 @@ def emit_landed_recovery_timeline_ops(
     source_pathologies_out: list["SourcePathology"] | None = None,
     *,
     path_hint: tuple[tuple[str, str], ...] | None = None,
+    defer_failed_exact_descendant: bool = False,
 ) -> frozenset[str]:
     """Emit a covering snapshot or exact repeal from a proved recovery receipt."""
 
@@ -3954,6 +3995,17 @@ def emit_landed_recovery_timeline_ops(
         evidence = matching[0]
         receipt = evidence.write_receipt
         audit = evidence.write_audit
+        defer_exact_descendant = (
+            defer_failed_exact_descendant
+            and resolve_exact_descendant_target(rop) is not None
+            and rop.resolved_action_type in {"REPLACE", "INSERT", "REPEAL"}
+        )
+        if rop.op_id and not defer_exact_descendant:
+            # The recovery lane owns a refused projection by default: its
+            # typed pathology is the terminal account for receipt-directed
+            # groups.  Exact-descendant callers may explicitly defer this
+            # ownership so their narrower exporter can prove the same op.
+            owned.add(rop.op_id)
         source = _timeline_source_for_rop(rop, group_source)
         part_rebound_subsection = _part_rebound_exact_subsection_projection_proof(
             rop,
@@ -4088,7 +4140,6 @@ def emit_landed_recovery_timeline_ops(
             lo_ops_out.append(root_reparent_heading)
             owned.add(rop.op_id or "")
             continue
-        owned.add(rop.op_id or "")
         item_johd_projections, item_johd_reason = (
             _exact_item_johd_recovery_projections(
                 rop,
@@ -4156,6 +4207,7 @@ def emit_landed_recovery_timeline_ops(
                         execution_authorization=None,
                     )
                 )
+            owned.add(rop.op_id or "")
             continue
         sparse_parent_projections, sparse_parent_reason = (
             _exact_sparse_parent_child_recovery_projections(
@@ -4226,6 +4278,7 @@ def emit_landed_recovery_timeline_ops(
                         execution_authorization=None,
                     )
                 )
+            owned.add(rop.op_id or "")
             continue
         exact_subparagraph, exact_subparagraph_reason = (
             _exact_subparagraph_recovery_projection(
@@ -4294,6 +4347,7 @@ def emit_landed_recovery_timeline_ops(
                     execution_authorization=None,
                 )
             )
+            owned.add(rop.op_id or "")
             continue
         if receipt is not None and audit is not None:
             section_merge_projection, section_merge_reason = (
@@ -4357,6 +4411,7 @@ def emit_landed_recovery_timeline_ops(
                     execution_authorization=None,
                 )
             )
+            owned.add(rop.op_id or "")
             continue
         resolved_address = rop.resolved_target_address
         resolved_path = (
@@ -4423,6 +4478,7 @@ def emit_landed_recovery_timeline_ops(
                     execution_authorization=None,
                 )
             )
+            owned.add(rop.op_id or "")
             continue
         boundary_reason = _mutation_boundary_failure_reason(evidence)
         reason = (
@@ -4635,6 +4691,7 @@ def emit_landed_recovery_timeline_ops(
                     rop,
                     recovery_kind=recovery_kind,
                     target_state=exact_source_state,
+                    reject_native_positional_witness=True,
                 )
                 if semantic_reason is not None:
                     reason = f"landed_recovery_{semantic_reason}"
@@ -4790,8 +4847,11 @@ def emit_landed_recovery_timeline_ops(
                 and state.after_node is not None
                 and not complete_payload_marker_delta_proved
                 and not source_owned_payload_normalization_proved
-                and _has_unproved_semantic_projection_attrs(
-                    state.after_node,
+                and (
+                    _has_unproved_semantic_projection_attrs(state.after_node)
+                    or _has_unproved_native_positional_witness(
+                        state.after_node
+                    )
                 )
                 for state in path_states
             )
@@ -4947,6 +5007,8 @@ def emit_landed_recovery_timeline_ops(
                     execution_authorization=None,
                 )
             )
+        if rop.op_id:
+            owned.add(rop.op_id)
     return frozenset(owned)
 
 
@@ -5460,9 +5522,17 @@ def _section_replace_bootstrap_projection_failure_reason(
         return "landed_bootstrap_exact_target_state_missing"
     if exact_state.before_node is not None or exact_state.after_node is None:
         return "landed_bootstrap_exact_target_occupancy_invalid"
+    projected_template_payload = (
+        strip_native_source_positional_witnesses(template.payload)
+        if template.payload is not None
+        else None
+    )
+    projected_landed_payload = strip_native_source_positional_witnesses(
+        exact_state.after_node
+    )
     if (
-        template.payload is None
-        or template.payload != exact_state.after_node
+        projected_template_payload is None
+        or projected_template_payload != projected_landed_payload
         or _has_unproved_semantic_projection_attrs(exact_state.after_node)
     ):
         return "landed_bootstrap_payload_not_canonical_source"
@@ -9044,6 +9114,7 @@ def _exact_recovery_semantic_failure_reason(
     *,
     recovery_kind: RecoveryKind,
     target_state: AppliedPathState,
+    reject_native_positional_witness: bool = False,
 ) -> str | None:
     """Require the typed source claim needed by each exact recovery family."""
 
@@ -9095,11 +9166,16 @@ def _exact_recovery_semantic_failure_reason(
                 proved_attrs = proved_attrs | frozenset(
                     {"lawvm_preserve_implicit_paragraph_numbering"}
                 )
-    if (
-        target_state.after_node is not None
-        and _has_unproved_semantic_projection_attrs(
+    if target_state.after_node is not None and (
+        _has_unproved_semantic_projection_attrs(
             target_state.after_node,
             proved_attrs=proved_attrs,
+        )
+        or (
+            reject_native_positional_witness
+            and _has_unproved_native_positional_witness(
+                target_state.after_node
+            )
         )
     ):
         return "exact_recovery_semantic_attrs_unproved"
@@ -9355,6 +9431,10 @@ _NON_SEMANTIC_SOURCE_WITNESS_ATTRS = frozenset(
         # The discriminator itself is source-plane metadata and is retained
         # only for paired-expression payloads.
         EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
+        # Native and paired source payloads both carry this parser witness;
+        # exact descendant rows may carry it as evidence, while the recovery
+        # covering lane applies the stricter native-witness check below.
+        "lawvm_source_positional_label",
     }
 )
 _COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS = frozenset(
@@ -9376,21 +9456,15 @@ def _is_unproved_projection_attr(
     *,
     proved_attrs: frozenset[str],
 ) -> bool:
-    """Classify one carried ``lawvm_*`` attr without widening native FI.
+    """Classify carried ``lawvm_*`` attrs for projection evidence.
 
-    Native FI and paired expression payloads share the parser's positional
-    source-order marker.  Only the latter has a typed lane discriminator;
-    generic marker admission therefore remains scoped to that exact witness.
+    Parser-order labels are source witnesses and are intentionally excluded
+    from this semantic-attribute predicate.  Covering recovery applies the
+    stricter native-witness predicate separately; exact descendant rows may
+    retain the witness as evidence.
     """
 
     key_text = str(key)
-    if key_text == "lawvm_source_positional_label":
-        # A native parser-order coordinate is not a semantic projection.  The
-        # paired-expression lane may carry the same witness only when the
-        # typed lane discriminator is present on that exact node.
-        return node.attrs.get(
-            EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR
-        ) is not True
     return (
         key_text.startswith("lawvm_")
         and key_text not in _NON_SEMANTIC_SOURCE_WITNESS_ATTRS
@@ -9419,6 +9493,30 @@ def _has_unproved_semantic_projection_attrs(
             child,
             proved_attrs=proved_attrs,
         )
+        for child in node.children
+    )
+
+
+def _has_unproved_native_positional_witness(node: IRNode) -> bool:
+    """Reject native parser-order labels for covering timeline snapshots.
+
+    The generic semantic-attribute predicate treats positional labels as
+    source witnesses so exact descendant projections and replay apply can
+    preserve their evidence.  A covering recovery row is a different seam:
+    carrying a native parser coordinate through that row would project a
+    lossy source-order guess as if it were the complete legal payload.  The
+    paired-expression lane has an explicit discriminator and is therefore
+    exempt on the exact node that carries it.
+    """
+
+    if (
+        "lawvm_source_positional_label" in node.attrs
+        and node.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+        is not True
+    ):
+        return True
+    return any(
+        _has_unproved_native_positional_witness(child)
         for child in node.children
     )
 

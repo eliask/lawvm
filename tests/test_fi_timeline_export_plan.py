@@ -93,6 +93,7 @@ from lawvm.finland.replay_history_emission import (
     FI_SECTION_INSERT_CHAPTER_MERGE_ABSORB_PROJECTION_RULE_ID,
     FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID,
     _has_unproved_semantic_projection_attrs,
+    _has_unproved_native_positional_witness,
     _exact_recovery_semantic_failure_reason,
     _omission_merge_source_payload_matches_landed,
     _part_rebound_exact_subsection_projection_proof,
@@ -150,9 +151,11 @@ def test_timeline_projection_distinguishes_source_witness_from_semantic_attrs() 
             "lawvm_source_positional_label": "1",
         },
     )
-    # A native parser-order coordinate is not enough to authorize an exact
-    # timeline projection; only the typed paired-expression lane may retain it.
-    assert _has_unproved_semantic_projection_attrs(positional_witness)
+    # A native parser-order coordinate is source evidence, not an unproved
+    # semantic projection.  The covering recovery lane applies a stricter
+    # native-witness check, while exact descendant rows may retain it.
+    assert not _has_unproved_semantic_projection_attrs(positional_witness)
+    assert _has_unproved_native_positional_witness(positional_witness)
     paired_expression_witness = dc_replace(
         positional_witness,
         attrs={
@@ -161,6 +164,7 @@ def test_timeline_projection_distinguishes_source_witness_from_semantic_attrs() 
         },
     )
     assert not _has_unproved_semantic_projection_attrs(paired_expression_witness)
+    assert not _has_unproved_native_positional_witness(paired_expression_witness)
     assert _has_unproved_semantic_projection_attrs(
         dc_replace(
             source_witness,
@@ -9686,14 +9690,14 @@ def test_sparse_omission_merge_accepts_existing_positional_witness_only() -> Non
         attrs={**after.attrs, "lawvm_repeal_placeholder": "1"},
     )
     hostile_state = AppliedPathState(fixture.target_path, before, hostile_after)
-    witness_receipt = witness_fixture.evidence.write_receipt
-    assert witness_receipt is not None
+    hostile_receipt = witness_fixture.evidence.write_receipt
+    assert hostile_receipt is not None
     hostile_fixture = dc_replace(
         witness_fixture,
         evidence=dc_replace(
             witness_fixture.evidence,
             write_receipt=dc_replace(
-                witness_receipt,
+                hostile_receipt,
                 post_hashes={
                     target_key: structural_subtree_hash(hostile_after)
                 },

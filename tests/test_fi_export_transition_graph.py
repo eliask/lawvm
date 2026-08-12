@@ -30,6 +30,7 @@ from lawvm.finland.interlink_targets import (
     fi_transition_graph_overlay_provider,
     resolve_fi_interlink_target_row,
 )
+from lawvm.finland import transition_graph_replay as fi_transition_graph_replay
 from lawvm.finland.ops import FailedOp
 from lawvm.tools import export_transition_graph as etg
 from lawvm.tools.transition_graph_interlinks import (
@@ -1901,3 +1902,61 @@ def test_fi_profile_urls_use_current_finlex_scheme() -> None:
     # Malformed ids degrade to empty (no link is fine; a wrong link is not).
     assert fi_current_statute_url("", "2007") == ""
     assert fi_amendment_url("", "2007") == ""
+
+
+def test_fi_transition_graph_replay_exports_final_typed_findings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The graph must retain the replay result's final finding ledger.
+
+    ``findings_out`` is a legacy sink and is not guaranteed to receive the
+    post-materialization filtering pass.  The typed ``ReplayResult.findings``
+    carrier is the authoritative evidence surface used by the exporter.
+    """
+
+    finding = Finding(
+        kind="SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+        role="observation",
+        stage="amendment_source_acquisition",
+        source_statute="216/2023",
+        detail={"target_path": (("section", "186"),)},
+    )
+    fake_result = SimpleNamespace(
+        title="Testilaki",
+        timelines={},
+        findings=(finding,),
+    )
+
+    def fake_call_replay_xml(*_args: Any, **_kwargs: Any) -> Any:
+        return fake_result
+
+    monkeypatch.setattr(
+        "lawvm.finland.replay_request.call_replay_xml",
+        fake_call_replay_xml,
+    )
+
+    from lawvm.finland.transition_graph_profile import (
+        finland_transition_graph_export_profile,
+    )
+
+    bundle = fi_transition_graph_replay.run_fi_transition_graph_replay(
+        "2004/301",
+        profile=finland_transition_graph_export_profile(),
+    )
+
+    assert bundle.replay_findings == [finding]
+
+
+def test_evidence_projection_preserves_typed_target_path() -> None:
+    """A source-local typed path remains visible without guessed context."""
+
+    assert etg._target_address_from_detail(
+        {"target_path": (("section", "186"),)}
+    ) == "section:186"
+    assert etg._target_address_from_detail(
+        {"target_path": (("chapter", "12"), ("section", "186"))}
+    ) == "chapter:12/section:186"
+    # Malformed evidence must not become a synthetic address.
+    assert etg._target_address_from_detail(
+        {"target_path": (("section", "186"), ("subsection",))}
+    ) == ""

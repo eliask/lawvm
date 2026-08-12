@@ -86,7 +86,13 @@ def run_fi_transition_graph_replay(
         lo_ops=lo_ops,
         timelines=timelines,
         change_dates=change_dates,
-        replay_findings=replay_findings,
+        # ``ReplayXmlSinks.findings_out`` is a legacy side-channel.  The
+        # replay entrypoint deliberately applies its final evidence filters
+        # after product assembly and carries that authoritative ledger on the
+        # typed result.  Exporting the side-channel alone therefore loses
+        # process/source findings (including FI/SV structure-divergence
+        # observations) from the transition-graph evidence surface.
+        replay_findings=list(far_result.findings),
         failed_ops=failed_ops,
         source_pathologies=source_pathologies,
     )

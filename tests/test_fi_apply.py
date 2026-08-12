@@ -49,6 +49,7 @@ from lawvm.corpus_store import get_corpus_store
 from lawvm.finland.apply import apply_op
 from lawvm.finland.apply_resolved_op import (
     _qualify_exact_vts_repeal_target_from_event,
+    _source_witness_projected_observed_paths,
 )
 from lawvm.finland.apply_events import (
     ApplyMutationAccountingResult,
@@ -9789,6 +9790,52 @@ def test_fi_boundary_cross_check_reconciles_item_alias_with_ir_paragraph() -> No
             ("paragraph", "5"),
             ("content", ""),
         ),
+    )
+
+
+def test_source_witness_projection_excludes_native_parser_metadata_from_receipt_diff() -> None:
+    """Parser-order labels are evidence, not an observed legal write."""
+    before = _body(_sec("6", _sub("1", _content("unchanged"))))
+    before_section = before.children[0]
+    before_subsection = before_section.children[0]
+    witness_only = dc_replace(
+        before,
+        children=(
+            dc_replace(
+                before_section,
+                children=(
+                    dc_replace(
+                        before_subsection,
+                        attrs={"lawvm_source_positional_label": "1"},
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    assert _source_witness_projected_observed_paths(before, witness_only) == ()
+
+    legal_change = dc_replace(
+        witness_only,
+        children=(
+            dc_replace(
+                before_section,
+                children=(
+                    dc_replace(
+                        before_subsection,
+                        attrs={"lawvm_source_positional_label": "1"},
+                        children=(_content("changed"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    observed = _source_witness_projected_observed_paths(before, legal_change)
+    assert observed
+    assert observed[-1] == (
+        ("section", "6"),
+        ("subsection", "1"),
+        ("content", ""),
     )
 
 
