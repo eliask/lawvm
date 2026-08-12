@@ -468,7 +468,16 @@ def fi_xml_to_ir_node(
     label_postprocessor=None,
     sink: Optional["_IngestSink"] = None,
     _structural_path: tuple[tuple[str, str], ...] = (),
+    *,
+    preserve_positional_label_witness: bool = False,
 ) -> IRNode:
+    """Parse one FI XML node into IR.
+
+    Positional labels assigned while recovering an unlabeled source child are
+    useful evidence for the paired-expression normalization profile, but they
+    are not native legal identity.  Keep that witness opt-in so the normal
+    Finlex path remains byte-for-byte stable for semantic identity consumers.
+    """
     special = _parse_table_subsection(el, label_postprocessor)
     if special is not None:
         return special
@@ -602,6 +611,7 @@ def fi_xml_to_ir_node(
                     label_postprocessor,
                     sink,
                     structural_path,
+                    preserve_positional_label_witness=preserve_positional_label_witness,
                 )
             )
             if sink is not None:
@@ -668,20 +678,14 @@ def fi_xml_to_ir_node(
                         ),
                         snippet=irnode_to_text(child)[:400],
                     )
+                child_attrs = dict(child.attrs)
+                if preserve_positional_label_witness:
+                    child_attrs["lawvm_source_positional_label"] = assigned
                 children[i] = IRNode(
                     kind=child.kind,
                     label=assigned,
                     text=child.text,
-                    attrs={
-                        **dict(child.attrs),
-                        # The label is a source-order witness, not an
-                        # intrinsic legal coordinate.  Parallel expression
-                        # payloads may contain a later explicit list whose
-                        # labels collide with these guesses; retain the
-                        # witness so the normalization profile can preserve
-                        # the unit without treating the guess as authority.
-                        "lawvm_source_positional_label": assigned,
-                    },
+                    attrs=child_attrs,
                     children=child.children,
                 )
         if tag == IRNodeKind.SUBSECTION:

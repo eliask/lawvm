@@ -11,7 +11,7 @@ must distinguish:
 from __future__ import annotations
 
 from datetime import date
-from typing import Optional
+from typing import Optional, cast
 
 import pytest
 
@@ -37,6 +37,7 @@ from lawvm.finland.legal_surface.bitemporal import (
     scan_one_statute_current_state,
     scan_broken_references,
 )
+from lawvm.corpus_store import CorpusStore
 from lawvm.finland.references.broken_detection import (
     BrokenCheckUnavailable,
     BrokenReason,
@@ -399,7 +400,7 @@ def test_legal_pit_replay_failure_is_typed_unavailable_and_cached(monkeypatch) -
 
     monkeypatch.setattr(replay_entrypoint, "replay_xml", _boom)
     cache = PitCache()
-    tree_as_of = legal_pit_tree_as_of(object(), cache=cache)  # type: ignore[arg-type]
+    tree_as_of = legal_pit_tree_as_of(cast(CorpusStore, object()), cache=cache)
     on = date(2024, 1, 1)
     assert tree_as_of("999/1999", on) is None
     assert tree_as_of("999/1999", on) is None
@@ -879,7 +880,7 @@ def test_lifecycle_cache_unknown_when_no_corpus_xml() -> None:
         def read_oracle(self, sid):
             return None
 
-    lookup = oracle_lifecycle_lookup(_Empty())  # ty: ignore[invalid-argument-type]
+    lookup = oracle_lifecycle_lookup(cast(CorpusStore, _Empty()))
     lc = lookup("999/1999")
     assert lc.known is False
 
@@ -897,7 +898,7 @@ def test_lifecycle_cache_absence_errors_are_narrow_and_programmer_errors_propaga
         def read_oracle(self, sid):
             raise OSError(sid)
 
-    missing = oracle_lifecycle_lookup(_OperationalMissing())
+    missing = oracle_lifecycle_lookup(cast(CorpusStore, _OperationalMissing()))
     assert missing("999/1999").known is False
 
     class _BrokenStore:
@@ -911,7 +912,7 @@ def test_lifecycle_cache_absence_errors_are_narrow_and_programmer_errors_propaga
             return None
 
     with pytest.raises(RuntimeError, match="broken store contract"):
-        oracle_lifecycle_lookup(_BrokenStore())("999/1999")
+        oracle_lifecycle_lookup(cast(CorpusStore, _BrokenStore()))("999/1999")
 
 
 def test_lifecycle_cache_in_force_when_no_repeal_block() -> None:

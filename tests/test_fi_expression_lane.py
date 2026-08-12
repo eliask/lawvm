@@ -276,8 +276,38 @@ def test_real_sv_expression_payload_keeps_1993_1709_long_list() -> None:
             fact.kind_value == "base_expression_payload_positional_label_unresolved"
             for fact in ctx.source_normalization_facts
         )
+
     finally:
         store.close()
+
+
+def test_native_profile_keeps_positional_label_witness_out_of_ir_identity() -> None:
+    """Native parser recovery must not dirty semantic IR with an evidence attr."""
+
+    xml = b"""
+    <akomaNtoso><act><meta><docNumber>1/2026</docNumber>
+      <docTitle>Native witness boundary</docTitle></meta><body>
+      <section><num>1</num><subsection><num>1</num>
+        <paragraph><content><p>first source paragraph</p></content></paragraph>
+        <paragraph><content><p>second source paragraph</p></content></paragraph>
+      </subsection></section>
+    </body></act></akomaNtoso>
+    """
+
+    ctx = StatuteContext.from_xml(xml)
+    paragraphs: list[IRNode] = []
+    pending = [ctx.base_ir]
+    while pending:
+        node = pending.pop()
+        if node.kind is IRNodeKind.PARAGRAPH:
+            paragraphs.append(node)
+        pending.extend(node.children)
+
+    assert sorted(paragraph.label for paragraph in paragraphs) == ["1", "2"]
+    assert all(
+        "lawvm_source_positional_label" not in paragraph.attrs
+        for paragraph in paragraphs
+    )
 
 
 def test_expression_lane_pair_seam_is_payload_language_explicit() -> None:

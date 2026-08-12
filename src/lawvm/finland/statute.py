@@ -280,7 +280,14 @@ class StatuteContext:
         # positional-label assignment, structural-repair re-parenting/merges)
         # are witnessed on the real FI path, not only in xml_body_to_ir.
         sink = _IngestSink()
-        raw_ir = fi_xml_to_ir_node(body_el, label_postprocessor, sink)
+        raw_ir = fi_xml_to_ir_node(
+            body_el,
+            label_postprocessor,
+            sink,
+            preserve_positional_label_witness=(
+                normalization_profile is SourceNormalizationProfile.EXPRESSION_PAYLOAD
+            ),
+        )
         # Emit base statute observations on the RAW (pre-normalization) IR so
         # that unnumbered paragraph peers are still present in the tree when
         # detect_unnumbered_paragraph_peers runs.  After normalize_source_ir,

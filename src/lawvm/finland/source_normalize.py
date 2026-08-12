@@ -915,7 +915,11 @@ def _promote_dotted_paragraph_subsections(
 _PREVIOUS_MOMENT_REFERENCE_MARKERS = ("1 mom", "1 moment")
 
 
-def _first_tail_has_peer_moment_signal(node: IRNode) -> bool:
+def _first_tail_has_peer_moment_signal(
+    node: IRNode,
+    *,
+    allow_expression_marker: bool = False,
+) -> bool:
     """Recognize a bounded source cue for a new peer subsection.
 
     The cue is deliberately structural rather than language-selected.  Native
@@ -930,6 +934,14 @@ def _first_tail_has_peer_moment_signal(node: IRNode) -> bool:
 
     text = irnode_to_text(node).strip().casefold()
     prefix = text[:240]
+    if not allow_expression_marker:
+        # Preserve the native-Finlex predicate: an in-sentence reference such
+        # as ``1 momentin 1 ja 3 kohdassa`` is not by itself a peer-moment
+        # boundary.  The broader coordinate marker is owned by the explicit
+        # paired-expression profile below.
+        return prefix.startswith("edellä 1 momentissa tarkoitet") or prefix.startswith(
+            "jos "
+        )
     return prefix.startswith("jos ") or any(
         marker in prefix for marker in _PREVIOUS_MOMENT_REFERENCE_MARKERS
     )
@@ -940,6 +952,8 @@ def _split_intro_list_tail_moment_subsections(
     statute_id: str,
     parent_path: Tuple[str, ...],
     facts: List[SourceNormalizationFact],
+    *,
+    allow_expression_marker: bool = False,
 ) -> List[IRNode]:
     """Split multi-moment tail prose after a one-moment intro-list section payload.
 
@@ -984,7 +998,10 @@ def _split_intro_list_tail_moment_subsections(
         return children
     if not all(child.kind in {IRNodeKind.CONTENT, IRNodeKind.WRAP_UP} for child in trailing):
         return children
-    if not _first_tail_has_peer_moment_signal(trailing[0]):
+    if not _first_tail_has_peer_moment_signal(
+        trailing[0],
+        allow_expression_marker=allow_expression_marker,
+    ):
         return children
 
     split_subsections: list[IRNode] = [
@@ -3593,6 +3610,8 @@ def _split_intro_then_numbered_list_subsections(
     statute_id: str,
     parent_path: Tuple[str, ...],
     facts: List[SourceNormalizationFact],
+    *,
+    allow_unpunctuated_list_lead: bool = False,
 ) -> List[IRNode]:
     """Split malformed subsection pairs encoded as one intro-bearing subsection.
 
@@ -3655,25 +3674,37 @@ def _split_intro_then_numbered_list_subsections(
         if intro_text.endswith(":") or not intro_text.endswith((".", "!", "?")):
             rewritten.append(child)
             continue
-        # AKN exports normally terminate a list lead with ``:``, but some
-        # authentic parallel expressions omit that punctuation (the Swedish
-        # 2025/572 payload is a real witness). Once the following children
-        # prove a fresh explicit 1..N run, the absent colon is not evidence
-        # that the lead belongs to the preceding moment. Keep the predicate
-        # structural and bounded: a complete sentence/heading remains out.
-        if lead_text.endswith((".", "!", "?", ";")):
-            rewritten.append(child)
-            continue
-        if not remaining or any(
-            c.kind not in (IRNodeKind.PARAGRAPH, IRNodeKind.OMISSION)
-            or (
-                c.kind == IRNodeKind.PARAGRAPH
-                and not _paragraph_has_num_child(c)
-            )
-            for c in remaining
-        ):
-            rewritten.append(child)
-            continue
+        if allow_unpunctuated_list_lead:
+            # AKN exports normally terminate a list lead with ``:``, but some
+            # authentic parallel expressions omit that punctuation (the
+            # Swedish 2025/572 payload is a real witness). Once the following
+            # children prove a fresh explicit 1..N run, the absent colon is
+            # not evidence that the lead belongs to the preceding moment.
+            # Keep the predicate structural and bounded: a complete
+            # sentence/heading remains out.
+            if lead_text.endswith((".", "!", "?", ";")):
+                rewritten.append(child)
+                continue
+            if not remaining or any(
+                c.kind not in (IRNodeKind.PARAGRAPH, IRNodeKind.OMISSION)
+                or (
+                    c.kind == IRNodeKind.PARAGRAPH
+                    and not _paragraph_has_num_child(c)
+                )
+                for c in remaining
+            ):
+                rewritten.append(child)
+                continue
+        else:
+            if not lead_text.endswith(":"):
+                rewritten.append(child)
+                continue
+            if not remaining or not all(
+                c.kind == IRNodeKind.PARAGRAPH and _paragraph_has_num_child(c)
+                for c in remaining
+            ):
+                rewritten.append(child)
+                continue
         numbered_remaining = [c for c in remaining if c.kind == IRNodeKind.PARAGRAPH]
         if not numbered_remaining or numbered_remaining[0].label != "1":
             rewritten.append(child)
@@ -5463,7 +5494,13 @@ def normalize_source_ir(
         )
     if ir.kind == IRNodeKind.SECTION:
         initial_children = _split_intro_list_tail_moment_subsections(
-            initial_children, statute_id, current_path, facts
+            initial_children,
+            statute_id,
+            current_path,
+            facts,
+            allow_expression_marker=(
+                profile is SourceNormalizationProfile.EXPRESSION_PAYLOAD
+            ),
         )
         initial_children = _split_treaty_protocol_self_referenced_moment(
             initial_children, statute_id, current_path, facts
@@ -5478,7 +5515,13 @@ def normalize_source_ir(
             initial_children, statute_id, current_path, facts
         )
         initial_children = _split_intro_then_numbered_list_subsections(
-            initial_children, statute_id, current_path, facts
+            initial_children,
+            statute_id,
+            current_path,
+            facts,
+            allow_unpunctuated_list_lead=(
+                profile is SourceNormalizationProfile.EXPRESSION_PAYLOAD
+            ),
         )
         initial_children = _fold_section_scoped_item_style_subsections(
             initial_children, statute_id, current_path, facts

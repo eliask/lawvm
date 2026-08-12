@@ -486,12 +486,14 @@ def test_real_fi_2026_source_population_uses_one_account_for_both_occurrences() 
         item.code for item in wrong_bytes.residuals
     }
 
-    first_anchor = source_operations[0].source.source_anchor
+    first_source = source_operations[0].source
+    assert first_source is not None
+    first_anchor = first_source.source_anchor
     assert first_anchor is not None
     wrong_anchor_operation = replace(
         source_operations[0],
         source=replace(
-            source_operations[0].source,
+            first_source,
             source_anchor=replace(first_anchor, source_artifact_id="2022/526"),
         ),
     )
@@ -512,7 +514,7 @@ def test_real_fi_2026_source_population_uses_one_account_for_both_occurrences() 
     wrong_quote_operation = replace(
         source_operations[0],
         source=replace(
-            source_operations[0].source,
+            first_source,
             source_anchor=replace(first_anchor, quote_hash=_sha256(b"not-the-quote")),
         ),
     )
