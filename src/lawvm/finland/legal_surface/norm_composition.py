@@ -207,6 +207,13 @@ _KIND_RULE: dict[str, str] = {
 NO_CORE_IN_SENTENCE = "no_deontic_core_in_sentence"
 NO_GRAPH_NODE_FOR_CUE = "no_exception_condition_cue_node_for_qualifier"
 NO_GRAPH_NODE_FOR_CORE = "no_deontic_core_node_for_attached_core"
+# A source unit could not be sentence-partitioned at the composition seam.  The
+# pass retains one typed residual per already-owned graph node instead of
+# silently dropping the unit.
+CLAUSE_INDEX_FAILURE = "clause_index_failure"
+# The structural fallback could not assemble its source forest.  Candidate cues
+# remain visible as typed residuals; no edge is invented.
+FOREST_ASSEMBLY_FAILURE = "forest_assembly_failure"
 #: A back-reference exception cue with no LOCAL core whose excepted-norm provision
 #: lies in ANOTHER statute (``cite_kind != "internal"``) or whose back-reference
 #: names no provision at all — the cross-sentence target is not in THIS graph, so
@@ -230,6 +237,36 @@ class UnattachedQualifier:
     cue_char_start: int
     cue_char_end: int
     reason: str
+
+
+def _qualifier_failure_rows(
+    graph: LegalSurfaceGraph,
+    cue_nodes: list[tuple[str, SourceSpanRef]],
+    reason: str,
+) -> tuple[UnattachedQualifier, ...]:
+    """Retain cue ownership when a composition prerequisite fails."""
+    rows: list[UnattachedQualifier] = []
+    for node_id, ref in cue_nodes:
+        node = graph.nodes[node_id]
+        kind_value = node.payload.get("qualifier_kind")
+        if not isinstance(kind_value, str) or not kind_value:
+            kind_value = node.payload.get("kind")
+        kind = kind_value if isinstance(kind_value, str) and kind_value else node.node_kind
+        cue_value = node.payload.get("cue")
+        if not isinstance(cue_value, str):
+            cue_value = node.payload.get("marker_surface")
+        cue = cue_value if isinstance(cue_value, str) else ""
+        rows.append(
+            UnattachedQualifier(
+                source_unit_id=ref.source_unit_id,
+                kind=kind,
+                cue=cue,
+                cue_char_start=ref.char_start,
+                cue_char_end=ref.char_end,
+                reason=reason,
+            )
+        )
+    return tuple(rows)
 
 
 def _node_index_by_unit_kind(
@@ -385,8 +422,12 @@ class ConditionAttachmentPass:
                     if isinstance(unit.clause_index, ClauseIndex)
                     else build_clause_index(unit_id, unit.raw_text, token_tape=tape)
                 )
-            except Exception:
-                # raw_text unparseable for this unit → no sentences, no edges.
+            except Exception:  # lawvm-failloud: typed qualifier residual
+                # Preserve every cue as a typed residual; a failed sentence
+                # partition cannot authorize a guessed attachment.
+                self.unattached.extend(
+                    _qualifier_failure_rows(graph, cue_nodes, CLAUSE_INDEX_FAILURE)
+                )
                 continue
             for sent in index.sentences:
                 base = sent.char_start
@@ -857,7 +898,33 @@ class DeonticFrameAttachmentPass:
                     if isinstance(unit.clause_index, ClauseIndex)
                     else build_clause_index(unit_id, unit.raw_text, token_tape=tape)
                 )
-            except Exception:
+            except Exception:  # lawvm-failloud: typed core residual
+                for core_id, core_ref in cores:
+                    node = graph.nodes[core_id]
+                    core_kind_value = node.payload.get("kind")
+                    core_kind = (
+                        core_kind_value
+                        if isinstance(core_kind_value, str)
+                        else node.node_kind
+                    )
+                    edge_kind = (
+                        EDGE_DELEGATES_TO
+                        if core_kind == _POWER_KIND
+                        else EDGE_SANCTIONED_BY
+                        if core_kind in _SANCTIONABLE_KINDS
+                        else None
+                    )
+                    if edge_kind is not None:
+                        self.unattached.append(
+                            UnattachedCore(
+                                source_unit_id=core_ref.source_unit_id,
+                                edge_kind=edge_kind,
+                                core_kind=core_kind,
+                                core_char_start=core_ref.char_start,
+                                core_char_end=core_ref.char_end,
+                                reason=CLAUSE_INDEX_FAILURE,
+                            )
+                        )
                 continue
             sentences = [(s.char_start, s.char_end) for s in index.sentences]
             if not sentences:
@@ -1383,7 +1450,14 @@ class SanctionReferencePass:
                     if isinstance(unit.clause_index, ClauseIndex)
                     else build_clause_index(unit_id, unit.raw_text, token_tape=tape)
                 )
-            except Exception:
+            except Exception:  # lawvm-failloud: typed sanction residual
+                for sanction_id, sanction_ref in sancts:
+                    self._tag(
+                        unit_id,
+                        graph.nodes[sanction_id],
+                        sanction_ref,
+                        reason=CLAUSE_INDEX_FAILURE,
+                    )
                 continue
             sentences = [(s.char_start, s.char_end) for s in index.sentences]
             if not sentences:
@@ -1512,7 +1586,12 @@ class SanctionReferencePass:
         return ref.char_start, ref.char_end
 
     def _tag(
-        self, unit_id: str, node: SurfaceNode, ref: SourceSpanRef
+        self,
+        unit_id: str,
+        node: SurfaceNode,
+        ref: SourceSpanRef,
+        *,
+        reason: str = NO_DEFERRAL_REFERENCE,
     ) -> None:
         self.unattached.append(
             UnattachedSanction(
@@ -1520,7 +1599,7 @@ class SanctionReferencePass:
                 sanction_kind=str(node.payload.get("sanction_kind")),
                 frame_char_start=ref.char_start,
                 frame_char_end=ref.char_end,
-                reason=NO_DEFERRAL_REFERENCE,
+                reason=reason,
             )
         )
 
@@ -1819,7 +1898,26 @@ class ProcedureGovernancePass:
                     if isinstance(unit.clause_index, ClauseIndex)
                     else build_clause_index(unit_id, unit.raw_text, token_tape=tape)
                 )
-            except Exception:
+            except Exception:  # lawvm-failloud: typed procedure residual
+                for core_id, core_ref in cores:
+                    node = graph.nodes[core_id]
+                    core_kind_value = node.payload.get("kind")
+                    core_kind = (
+                        core_kind_value
+                        if isinstance(core_kind_value, str)
+                        else node.node_kind
+                    )
+                    if core_kind in _PROCEDURE_GOVERNED_KINDS:
+                        self.unattached.append(
+                            UnattachedCore(
+                                source_unit_id=core_ref.source_unit_id,
+                                edge_kind=EDGE_GOVERNED_BY_PROCEDURE,
+                                core_kind=core_kind,
+                                core_char_start=core_ref.char_start,
+                                core_char_end=core_ref.char_end,
+                                reason=CLAUSE_INDEX_FAILURE,
+                            )
+                        )
                 continue
             sentences = [(s.char_start, s.char_end) for s in index.sentences]
             if not sentences:
@@ -2418,7 +2516,10 @@ class ForestStructuralAttachmentPass:
                     if isinstance(unit.clause_index, ClauseIndex)
                     else build_clause_index(unit_id, unit.raw_text, token_tape=tape)
                 )
-            except Exception:
+            except Exception:  # lawvm-failloud: typed forest qualifier residual
+                self.unattached.extend(
+                    _qualifier_failure_rows(graph, cue_nodes, CLAUSE_INDEX_FAILURE)
+                )
                 continue
             # The forest carries the structural segments + inherits_chapeau the
             # clause-segmented sentence drops. Built per-unit, surface-only.
@@ -2427,7 +2528,10 @@ class ForestStructuralAttachmentPass:
                     subject=graph.subject,
                     unit=unit,
                 )
-            except Exception:
+            except Exception:  # lawvm-failloud: typed forest assembly residual
+                self.unattached.extend(
+                    _qualifier_failure_rows(graph, cue_nodes, FOREST_ASSEMBLY_FAILURE)
+                )
                 continue
             structural = [
                 n
@@ -2691,6 +2795,8 @@ __all__ = [
     "ENCLOSING_SCOPE_WHOLE_LAW",
     "NO_CORE_IN_ENCLOSING_PROVISION",
     "NO_CORE_IN_SENTENCE",
+    "CLAUSE_INDEX_FAILURE",
+    "FOREST_ASSEMBLY_FAILURE",
     "NO_DEFERRAL_REFERENCE",
     "NO_PROVISION_INDEX_FOR_UNIT",
     "NO_SUBSECTION_FOR_MOMENTTI_ANAPHOR",
