@@ -4,9 +4,15 @@ from __future__ import annotations
 
 from lxml import etree as ET
 
-from lawvm.core.semantic_types import FacetKind, StructuralAction
+from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
 from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.canonicalize import (
+    UKCanonicalNodeMatch,
+    uk_schedule_partition_schedule_entry_matches,
+)
+from lawvm.uk_legislation.target_anchors import uk_match_kind_label
 
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
@@ -75,7 +81,7 @@ def _effect(*, affected_provisions: str) -> UKEffectRecord:
 def _compile(
     root: ET._Element,
     effect: UKEffectRecord,
-) -> tuple[list[object], list[dict[str, object]]]:
+) -> tuple[list[LegalOperation], list[dict[str, object]]]:
     extracted = next(element for element in root.iter() if element.get("id") == "effect")
     records: list[dict[str, object]] = []
     operations = compile_effect_to_ir_ops(
@@ -115,6 +121,13 @@ def test_schedule_terminology_rows_lower_heading_body_and_schedule() -> None:
         operation = operations[0]
         assert operation.action is StructuralAction.TEXT_PATCH
         assert operation.target.special is facet
+        if affected_provisions == "Sch. 1":
+            assert operation.target.path == (
+                ("schedule", "1"),
+                ("schedule_entry", "The Communities"),
+            )
+        else:
+            assert operation.target.path == (("section", "20a"),)
         assert operation.text_patch is not None
         assert operation.text_patch.selector.match_text == original
         assert operation.text_patch.replacement == replacement
@@ -123,6 +136,20 @@ def test_schedule_terminology_rows_lower_heading_body_and_schedule() -> None:
             and row.get("reason_code") == "unique_schedule_terminology_table_row_match"
             for row in records
         )
+        if affected_provisions == "Sch. 1":
+            assert any(
+                row.get("rule_id")
+                == "uk_effect_schedule_terminology_definition_entry_target_refined"
+                and row.get("blocking") is False
+                and row.get("definition_term") == "The Communities"
+                for row in records
+            )
+        else:
+            assert not any(
+                row.get("rule_id")
+                == "uk_effect_schedule_terminology_definition_entry_target_refined"
+                for row in records
+            )
 
 
 def test_schedule_terminology_duplicate_rows_remain_blocking() -> None:
@@ -145,3 +172,46 @@ def test_schedule_terminology_row_target_mismatch_does_not_widen() -> None:
     assert not operations
     assert not any(row.get("rule_id") == _RULE_ID for row in records)
     assert any(bool(row.get("blocking")) for row in records)
+
+
+def test_schedule_entry_matching_uses_typed_definition_term_only() -> None:
+    node = IRNode(
+        kind=IRNodeKind.SCHEDULE_ENTRY,
+        label="1",
+        text="The Communities — legacy text",
+        attrs={"definition_term": "The Communities"},
+    )
+    assert uk_match_kind_label(node, "schedule_entry", "The Communities")
+    assert uk_match_kind_label(node, "schedule_entry", " the   communities ")
+    assert not uk_match_kind_label(node, "schedule_entry", "The Treaties")
+
+    unmarked = IRNode(
+        kind=IRNodeKind.SCHEDULE_ENTRY,
+        label="1",
+        text="The Communities",
+    )
+    assert not uk_match_kind_label(unmarked, "schedule_entry", "The Communities")
+
+
+def test_schedule_entry_target_descends_only_through_partition_wrappers() -> None:
+    entry = IRNode(
+        kind=IRNodeKind.SCHEDULE_ENTRY,
+        attrs={"definition_term": "The Communities"},
+    )
+    crossheading = IRNode(
+        kind=IRNodeKind.CROSSHEADING,
+        children=(entry,),
+    )
+    schedule = IRNode(
+        kind=IRNodeKind.SCHEDULE,
+        label="1",
+        children=(crossheading,),
+    )
+    matches = uk_schedule_partition_schedule_entry_matches(
+        [UKCanonicalNodeMatch(schedule, None, 0)],
+        p_label="The Communities",
+        match_kind_label=uk_match_kind_label,
+    )
+    assert len(matches) == 1
+    assert matches[0].node is entry
+    assert matches[0].parent is crossheading

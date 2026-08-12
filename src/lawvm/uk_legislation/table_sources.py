@@ -212,6 +212,9 @@ _UK_DEFINITION_SELECTOR_SEPARATOR = "\x1f"
 _UK_SCHEDULE_TERMINOLOGY_TABLE_WORD_SUBSTITUTION_RULE_ID = (
     "uk_effect_schedule_terminology_table_word_substitution"
 )
+_UK_SCHEDULE_TERMINOLOGY_DEFINITION_TARGET_REFINED_RULE_ID = (
+    "uk_effect_schedule_terminology_definition_entry_target_refined"
+)
 # Routed through the sound required-literal prefilter: this is `.search`ed over
 # repeal-table clause text that usually contains no "definition of"/"entry for"
 # phrase, so the prefilter short-circuits those misses. Sound (no false negatives),
@@ -340,6 +343,7 @@ class _UKTableDrivenWordSubstitution:
     table_index: int = -1
     row_text: str = ""
     rule_id: str = "uk_effect_corresponding_table_entry_word_substitution"
+    target: Optional[LegalAddress] = None
 
 
 @dataclass(frozen=True)
@@ -351,6 +355,7 @@ class UKTableWordSubstitutionLowering:
     fragment_subs: Optional[list[dict[str, str]]]
     op_text_match: Optional[str]
     op_text_replacement: Optional[str]
+    target: Optional[LegalAddress] = None
 
 
 @dataclass(frozen=True)
@@ -4673,6 +4678,7 @@ class _UKScheduleTerminologyTableMatch:
     replacement: str
     row_text: str
     reason_code: str = ""
+    target: Optional[LegalAddress] = None
 
 
 def _uk_schedule_terminology_expression(
@@ -4696,6 +4702,22 @@ def _uk_schedule_terminology_expression(
         normalized = re.sub(r"([“‘])\s*", r"\1 ", normalized)
         normalized = re.sub(r"\s*([”’])", r" \1", normalized)
     return " ".join(normalized.split()).strip()
+
+
+def _uk_schedule_terminology_definition_term(expression: str) -> str:
+    """Return the first source-quoted definition term in a table expression.
+
+    The Schedule 1 terminology row carries several alternatives inside one
+    outer quote.  Its first nested quote is the stable ``definition_term``
+    discriminator already carried by the schedule-entry IR.  This helper is
+    intentionally limited to the source-table recognizer: it never scans live
+    legal text or supplies a replay fallback when the source row is absent.
+    """
+
+    match = _UK_QUOTED_TEXT_RE.search(expression)
+    if match is None:
+        return ""
+    return " ".join(_strip_outer_uk_quotes(match.group(0)).split()).strip()
 
 
 def _uk_table_driven_schedule_terminology_word_substitution(
@@ -4760,6 +4782,20 @@ def _uk_table_driven_schedule_terminology_word_substitution(
                 continue
             original = _uk_schedule_terminology_expression(row[1], replacement=False)
             replacement = _uk_schedule_terminology_expression(row[2], replacement=True)
+            refined_target: Optional[LegalAddress] = None
+            if (
+                target.special is None
+                and len(target.path) == 1
+                and str(target.path[0][0]).lower() == "schedule"
+                and re.search(r"\bdefinitions?\b", provision_cell, flags=re.I)
+            ):
+                definition_term = _uk_schedule_terminology_definition_term(original)
+                if definition_term:
+                    refined_target = dc_replace(
+                        target,
+                        path=target.path + (("schedule_entry", definition_term),),
+                        special=None,
+                    )
             matches.append(
                 _UKScheduleTerminologyTableMatch(
                     table_index=table_index,
@@ -4771,6 +4807,7 @@ def _uk_table_driven_schedule_terminology_word_substitution(
                         if original and replacement
                         else "missing_expression_cell"
                     ),
+                    target=refined_target,
                 )
             )
         table_index += 1
@@ -4798,6 +4835,7 @@ def _uk_table_driven_schedule_terminology_word_substitution(
         table_index=match.table_index,
         row_text=match.row_text,
         rule_id=_UK_SCHEDULE_TERMINOLOGY_TABLE_WORD_SUBSTITUTION_RULE_ID,
+        target=match.target,
     )
 
 
@@ -5184,12 +5222,43 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
             detail={
                 "target_ref": target_ref,
                 "target": legal_address_identity_token(target),
+                "target_after_refinement": (
+                    legal_address_identity_token(substitution.target)
+                    if substitution.target is not None
+                    else legal_address_identity_token(target)
+                ),
                 "table_index": substitution.table_index,
                 "row_text": substitution.row_text,
                 "original": substitution.original,
                 "replacement": substitution.replacement,
             },
         )
+        if substitution.target is not None:
+            definition_term = substitution.target.path[-1][1]
+            _append_uk_effect_lowering_observation(
+                lowering_rejections_out,
+                rule_id=_UK_SCHEDULE_TERMINOLOGY_DEFINITION_TARGET_REFINED_RULE_ID,
+                family="target_resolution_recovery",
+                reason_code="unique_source_marked_definition_term_target",
+                reason=(
+                    "The source-marked Schedule 1 definitions row carries one "
+                    "nested definition term, so the terminology patch is scoped "
+                    "to that typed schedule_entry rather than the broad schedule."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "target_ref": target_ref,
+                    "source_target": legal_address_identity_token(target),
+                    "refined_target": legal_address_identity_token(substitution.target),
+                    "definition_term": definition_term,
+                    "table_index": substitution.table_index,
+                    "row_text": substitution.row_text,
+                    "strict_disposition": "record",
+                    "quirks_disposition": "apply",
+                },
+            )
         return UKTableWordSubstitutionLowering(
             recognized=True,
             skip_effect=False,
@@ -5198,6 +5267,7 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
             fragment_subs=[fragment],
             op_text_match=substitution.original,
             op_text_replacement=substitution.replacement,
+            target=substitution.target,
         )
 
     _append_uk_effect_lowering_rejection(

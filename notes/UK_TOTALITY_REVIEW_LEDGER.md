@@ -2271,3 +2271,38 @@ Schedule 1 row: earlier broad schedule-level patches have already changed the
 same live target.  The new source row is therefore compiled and conserved
 without pretending that a later replay target-granularity recovery is proved;
 that separate replay seam remains an explicit next-family frontier.
+
+### v347 UK terminology definition-entry target binding (2026-08-12)
+
+The Schedule 1 definitions row now carries its first nested source-quoted
+definition term into the typed operation address as
+`schedule_entry:The Communities`.  This refinement is admitted only when the
+source row is a unique `Schedule ... (definitions)` row, the original target
+is an un-faceted schedule root, and the nested term is non-empty.  The lowering
+emits `uk_effect_schedule_terminology_definition_entry_target_refined`; it
+does not infer a child from live rendered text or from the explanatory
+“appropriate place” note.
+
+Replay matching for that logical child is likewise source-carried: the
+`schedule_entry` matcher compares only the IR node's typed `definition_term`
+attribute, and the target lookup descends through enacted Part/crossheading
+partition wrappers only when that exact typed term matches.  The physical
+wrapper binding is recorded under
+`uk_replay_schedule_partition_transparent_schedule_entry_resolved`; no
+generic recursive target fallback is used for this witness.  Unmarked entries
+and nearby terms remain non-matches.
+
+Evidence and gates:
+
+- synthetic compile positives for heading/body/Schedule rows, a typed
+  definition-term matcher negative, and a partition-wrapper target-resolution
+  witness;
+- focused terminology tests: 5 passed; targeted Ty and Ruff checks clean;
+- production PIT replay (`ukpga/1978/30`, as of `2009-12-02`): the
+  `key-7aaed76b0f1d83add86c3d98785e6f58` operation now resolves to
+  `@supplements schedule:1/schedule_entry:The Communities` with one
+  `uk_replay_schedule_partition_transparent_schedule_entry_resolved`
+  observation and no `uk_replay_text_patch_preimage_drift_multi_prior_same_target`
+  row for that operation.  The operation remains conservatively blocked by the
+  independent `uk_replay_text_match_multi_fragment_selector_gap` residual,
+  which is the next replay-family frontier rather than a target-scope guess.

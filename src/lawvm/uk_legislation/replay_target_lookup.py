@@ -29,6 +29,7 @@ from lawvm.uk_legislation.canonicalize import (
     uk_recursive_kind_match,
     uk_recursive_kind_match_all,
     uk_schedule_ordinal_paragraph_matches,
+    uk_schedule_partition_schedule_entry_matches,
     uk_schedule_partition_transparent_matches,
     uk_schedule_root_candidates,
 )
@@ -58,6 +59,9 @@ _UK_REPLAY_SCHEDULE_P1GROUP_PARAGRAPH_WRAPPER_RESOLVED_RULE_ID = (
 )
 UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_PARAGRAPH_RESOLVED_RULE_ID = (
     "uk_replay_schedule_partition_transparent_paragraph_resolved"
+)
+UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_SCHEDULE_ENTRY_RESOLVED_RULE_ID = (
+    "uk_replay_schedule_partition_transparent_schedule_entry_resolved"
 )
 UK_REPLAY_TARGET_RESOLVED_BY_RECURSIVE_DESCENT_RULE_ID = (
     "uk_replay_target_resolved_by_recursive_descent"
@@ -1197,12 +1201,27 @@ class UKReplayTargetLookupMixin:
                             next_cands.append(compound)
                 if not next_cands:
                     if container == "schedule":
-                        partition_matches = uk_schedule_partition_transparent_matches(
-                            curr_cands,
-                            p_kind=p_kind,
-                            p_label=p_label,
-                            match_kind_label=uk_match_kind_label,
-                        )
+                        if str(p_kind).lower() == "schedule_entry":
+                            partition_matches = (
+                                uk_schedule_partition_schedule_entry_matches(
+                                    curr_cands,
+                                    p_label=p_label,
+                                    match_kind_label=uk_match_kind_label,
+                                )
+                            )
+                            partition_rule_id = (
+                                UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_SCHEDULE_ENTRY_RESOLVED_RULE_ID
+                            )
+                        else:
+                            partition_matches = uk_schedule_partition_transparent_matches(
+                                curr_cands,
+                                p_kind=p_kind,
+                                p_label=p_label,
+                                match_kind_label=uk_match_kind_label,
+                            )
+                            partition_rule_id = (
+                                UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_PARAGRAPH_RESOLVED_RULE_ID
+                            )
                         if legal_ordinal is not None:
                             partition_matches = (
                                 [partition_matches[legal_ordinal - 1]]
@@ -1215,14 +1234,18 @@ class UKReplayTargetLookupMixin:
                                 target_resolution_op is not None
                                 and resolved_node is not None
                             ):
+                                is_schedule_entry = (
+                                    str(p_kind).lower() == "schedule_entry"
+                                )
                                 _append_uk_replay_adjudication(
                                     self.adjudications_out,
-                                    kind=UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_PARAGRAPH_RESOLVED_RULE_ID,
+                                    kind=partition_rule_id,
                                     message=(
-                                        "UK replay resolved an explicit schedule paragraph "
+                                        "UK replay resolved an explicit schedule "
+                                        f"{'definition entry' if is_schedule_entry else 'paragraph'} "
                                         "target by descending transparently through Part/"
                                         "crossheading partition wrappers to the single "
-                                        "matching paragraph."
+                                        f"matching {'definition entry' if is_schedule_entry else 'paragraph'}."
                                     ),
                                     op=target_resolution_op,
                                     detail=uk_replay_action_target_detail(
@@ -1230,6 +1253,9 @@ class UKReplayTargetLookupMixin:
                                         target,
                                         blocking=False,
                                         paragraph_label=str(p_label),
+                                        definition_term=(
+                                            str(p_label) if is_schedule_entry else ""
+                                        ),
                                         wrapper_kind=_uk_kind_value(resolved_parent.kind)
                                         if resolved_parent is not None
                                         else "",
@@ -1237,11 +1263,11 @@ class UKReplayTargetLookupMixin:
                                         quirks_disposition=QuirksDisposition.APPLY,
                                         target_resolution=TargetResolutionCoverage(
                                             rule_id=(
-                                                UK_REPLAY_SCHEDULE_PARTITION_TRANSPARENT_PARAGRAPH_RESOLVED_RULE_ID
+                                                partition_rule_id
                                             ),
                                             phase="replay",
                                             reason=(
-                                                "explicit_schedule_paragraph_resolved_through_partition_wrappers"
+                                                "explicit_schedule_target_resolved_through_partition_wrappers"
                                             ),
                                             resolution_status=TARGET_RECOVERED,
                                             source_target=legal_address_identity_token(target),
@@ -1249,7 +1275,11 @@ class UKReplayTargetLookupMixin:
                                             candidates=(
                                                 TargetResolutionCandidate(
                                                     target=legal_address_identity_token(target),
-                                                    reason="schedule_partition_transparent_single_paragraph",
+                                                    reason=(
+                                                        "schedule_partition_transparent_single_definition_entry"
+                                                        if is_schedule_entry
+                                                        else "schedule_partition_transparent_single_paragraph"
+                                                    ),
                                                     detail={
                                                         "paragraph_label": str(p_label),
                                                         "wrapper_kind": (

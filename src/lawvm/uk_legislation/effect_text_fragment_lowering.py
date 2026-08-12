@@ -855,6 +855,8 @@ def lower_uk_text_fragment_rewrite(
     fragment_subs = table_substitution.fragment_subs
     op_text_match = table_substitution.op_text_match
     op_text_replacement = table_substitution.op_text_replacement
+    if table_substitution.target is not None:
+        target = table_substitution.target
     if table_substitution.skip_effect:
         return UKTextFragmentLowering(
             target=target,

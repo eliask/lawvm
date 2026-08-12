@@ -590,6 +590,10 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A table-entry text patch rewrites the text of the addressed table entry.",
     "uk_effect_schedule_terminology_table_word_substitution":
         "A source-owned Existing expression/Substituted expression table row uniquely matches the affected enactment and typed provision, then lowers its exact preimage and replacement without inferring appropriate-place placement.",
+    "uk_effect_schedule_terminology_definition_entry_target_refined":
+        "A unique source-marked Schedule definition term refines a broad terminology-table target to one typed schedule_entry carrier before replay, preserving the source row boundary.",
+    "uk_replay_schedule_partition_transparent_schedule_entry_resolved":
+        "A logical Schedule definition-entry target resolves through only the enacted Part/crossheading wrappers that carry its typed source-marked schedule_entry, preserving the exact logical address and recording the physical carrier.",
     "uk_effect_table_row_column_text_patch":
         "A table-row column patch rewrites the text of the named column in the addressed row.",
     "uk_effect_source_parent_table_column_entry_omission_text_patch":
