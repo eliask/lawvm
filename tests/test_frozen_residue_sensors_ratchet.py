@@ -26,9 +26,9 @@ preclears excluded):
 
 HONESTY (the generator's stopping rule)
 =======================================
-This is IMPL-at-frozen-baseline, NOT clean-at-0. The current tree carries 430
+This is IMPL-at-frozen-baseline, NOT clean-at-0. The current tree carries 413
 occurrences of frozen structural debt (per_op_fstring_regex 280,
-multi_finditer_same_src 116, clause_boundary_dup 14, span_overlap_dedup 20).
+multi_finditer_same_src 116, clause_boundary_dup 14, span_overlap_dedup 3).
 FW-08's job is to FENCE that debt: it may only fall, never grow. Each category
 is a STRUCTURAL sensor (a shape), not a semantic proof — a near-duplicate clause
 boundary differing by one char is NOT caught (verbatim-repeat only), and the
@@ -89,7 +89,7 @@ class TestFrozenResidueSensorsRatchet:
         reason=(
             "Reviewed pre-existing cross-frontend FW-08 frontier: current totals "
             "are per_op_fstring_regex=280, multi_finditer_same_src=116, "
-            "span_overlap_dedup=20, clause_boundary_dup=14; UK/US/FI owner lanes "
+            "span_overlap_dedup=3, clause_boundary_dup=14; UK/US/FI owner lanes "
             "expire 2026-09-30 (see "
             "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
         ),
@@ -153,8 +153,8 @@ class TestFrozenResidueSensorsRatchet:
 
     @pytest.mark.xfail(
         reason=(
-            "Same reviewed FW-08 frontier; current grand total is 430 against a "
-            "baseline of 388, and UK/US/FI owner lanes expire 2026-09-30 (see "
+            "Same reviewed FW-08 frontier; current grand total is 413 against a "
+            "baseline of 372, and UK/US/FI owner lanes expire 2026-09-30 (see "
             "notes/ACCIDENTAL_COMPLEXITY_REGEX_FRONTIER_REVIEW_2026-08-11.md)."
         ),
         strict=False,
@@ -237,8 +237,8 @@ class TestFrozenResidueGuardLiveness:
         src = (
             "def f(matches):\n"
             "    seen = set()\n"
-            "    for m in matches:\n"
-            "        if m.start in seen:\n"
+            "    for m, previous in matches:\n"
+            "        if m.start < previous.end:\n"
             "            continue\n"
             "        seen.add(m.start)\n"
             "    return seen\n"
@@ -248,6 +248,18 @@ class TestFrozenResidueGuardLiveness:
 
     def test_span_without_dedup_not_flagged(self) -> None:
         src = "def f(m):\n    return m.start, m.end\n"
+        tree = ast.parse(src)
+        assert _INV._fw08_span_overlap_dedup(tree) == []
+
+    def test_span_read_with_exact_dedup_without_overlap_not_flagged(self) -> None:
+        src = (
+            "def f(matches):\n"
+            "    seen = set()\n"
+            "    for m in matches:\n"
+            "        if m.start in seen:\n"
+            "            continue\n"
+            "        seen.add(m.start)\n"
+        )
         tree = ast.parse(src)
         assert _INV._fw08_span_overlap_dedup(tree) == []
 

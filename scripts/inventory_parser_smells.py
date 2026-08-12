@@ -1231,6 +1231,14 @@ _FW08_REGEX_BINDING_RE = re.compile(
     r"(?:pattern|regex|boundary)|(?:_RE|_PATTERNS?)$",
     re.IGNORECASE,
 )
+_FW08_SPAN_NAME_RE = re.compile(
+    r"(?:^|_)(?:start|end|span)(?:$|_)",
+    re.IGNORECASE,
+)
+_FW08_OVERLAP_HELPER_RE = re.compile(
+    r"(?:span(?:s)?_)?overlap$",
+    re.IGNORECASE,
+)
 
 
 def _fw08_iter_scanned_files(repo_root: Path) -> list[str]:
@@ -1332,18 +1340,65 @@ def _fw08_multi_finditer_same_source(tree: ast.AST) -> list[int]:
     return sorted(hits)
 
 
+def _fw08_contains_span_endpoint(node: ast.AST) -> bool:
+    """Whether an expression contains a span endpoint or ``span()`` call."""
+    if isinstance(node, ast.Name):
+        return _FW08_SPAN_NAME_RE.search(node.id) is not None
+    if isinstance(node, ast.Attribute):
+        return node.attr in {"start", "end", "span"}
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        return node.func.attr == "span"
+    return any(_fw08_contains_span_endpoint(child) for child in ast.iter_child_nodes(node))
+
+
 def _fw08_span_overlap_dedup(tree: ast.AST) -> list[int]:
-    """Function-def lines where the body BOTH compares span endpoints AND keeps a
-    dedup/seen membership set (the ad-hoc span-overlap-dedup shape)."""
+    """Function-def lines that compare span endpoints and keep a dedup set.
+
+    Merely reading ``match.start()``/``match.end()`` while de-duplicating exact
+    references is not an overlap algorithm.  Require a comparison containing at
+    least two endpoint expressions (``start``/``end``/``span()``) so citation
+    dedup and horizon checks do not masquerade as span-overlap residue.
+    """
     hits: list[int] = []
     for scope in ast.walk(tree):
         if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        has_span = False
+        has_span_overlap = False
+        has_span_source = False
+        has_overlap_helper = False
         has_dedup = False
         for node in ast.walk(scope):
             if isinstance(node, ast.Attribute) and node.attr in {"start", "end", "span"}:
-                has_span = True
+                has_span_source = True
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr == "span":
+                    has_span_source = True
+                if (
+                    _FW08_OVERLAP_HELPER_RE.fullmatch(node.func.attr.lstrip("_"))
+                    is not None
+                    and len(node.args) >= 2
+                ):
+                    has_overlap_helper = True
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                if (
+                    _FW08_OVERLAP_HELPER_RE.fullmatch(node.func.id.lstrip("_"))
+                    is not None
+                    and len(node.args) >= 2
+                ):
+                    has_overlap_helper = True
+            if isinstance(node, ast.Compare):
+                operands = (node.left, *node.comparators)
+                endpoint_count = sum(
+                    1
+                    for operand in operands
+                    if _fw08_contains_span_endpoint(operand)
+                )
+                ordered = any(
+                    isinstance(op, (ast.Lt, ast.LtE, ast.Gt, ast.GtE))
+                    for op in node.ops
+                )
+                if endpoint_count >= 2 and ordered:
+                    has_span_overlap = True
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                 # seen.add(...) / used.add(...)
                 recv = node.func.value
@@ -1359,7 +1414,12 @@ def _fw08_span_overlap_dedup(tree: ast.AST) -> list[int]:
                     if isinstance(op, ast.In) and isinstance(comp, ast.Name):
                         if any(tok in comp.id.lower() for tok in ("seen", "used", "dedup", "emitted")):
                             has_dedup = True
-        if has_span and has_dedup:
+        if has_overlap_helper:
+            has_span_overlap = True
+        if (
+            (has_overlap_helper or (has_span_overlap and has_span_source))
+            and has_dedup
+        ):
             hits.append(getattr(scope, "lineno", 0))
     return hits
 
