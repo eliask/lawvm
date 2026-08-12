@@ -73,6 +73,29 @@ def _r4b_real_replay():
     )
 
 
+def test_fi_r4b_production_sink_is_live_and_neutral() -> None:
+    accounts = []
+    with_sink = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        build_full_products=True,
+        fi_r4b_selection_accounts_out=accounts,
+    )
+    without_sink = _r4b_real_replay()
+
+    assert len(accounts) == 1
+    account = accounts[0]
+    assert account.qualified
+    assert account.authorizes_mutation is False
+    assert account.replay_authorized is False
+    assert with_sink.state.ir == without_sink.state.ir
+    assert with_sink.write_receipts == without_sink.write_receipts
+    assert with_sink.findings == without_sink.findings
+    assert with_sink.temporal_events == without_sink.temporal_events
+    assert with_sink.migration_events == without_sink.migration_events
+
+
 def _r4b_cell_map(account):
     return {(cell.address.path, cell.as_of): cell for cell in account.cells}
 
