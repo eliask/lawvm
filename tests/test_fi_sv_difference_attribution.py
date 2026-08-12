@@ -604,6 +604,29 @@ def test_timeline_authority_witness_beats_positional_label_for_wording() -> None
     assert rows[0].cause is SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
 
 
+def test_timeline_authority_witness_beats_pair_shape_for_structure() -> None:
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1995/849",
+            address="chapter:5/section:32a",
+            source_pathology_codes=(
+                "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
+                "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",
+            ),
+        ),
+        events=(
+            {
+                "kind": "unit_missing_left",
+                "semantic_path": ["section:32a"],
+                "left_text": "",
+                "right_text": "payload",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
+
+
 def test_subsection_rebound_pathology_remains_sv_target_gap() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(
