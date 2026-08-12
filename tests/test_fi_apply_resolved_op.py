@@ -23,7 +23,11 @@ from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
     _part_container_scope_rebind_prefix,
+    _prepare_ordinary_apply_crosswalk_at_boundary,
     apply_resolved_op_with_audit,
+)
+from lawvm.finland.ordinary_apply_subject_crosswalk import (
+    FiOrdinaryApplySubjectCrosswalkCode,
 )
 from lawvm.finland.ops import (
     OpType,
@@ -102,6 +106,33 @@ def _empty_slot_assignment() -> SubsectionSlotAssignmentResult:
         used_subs=(),
         unassigned_payload_slots=(),
     )
+
+
+def test_mixed_dossier_and_caller_crosswalk_is_typed_and_not_silent() -> None:
+    """An unsupported extra crosswalk cannot disappear beside the dossier."""
+
+    state = _state()
+    request = dc_replace(
+        _request(state, _rop()),
+        ordinary_candidate_dossier=cast(Any, object()),
+        ordinary_apply_subject_crosswalk=cast(Any, object()),
+    )
+    rejections: list[Any] = []
+    sinks = ApplyResolvedOpSinks(
+        ordinary_apply_subject_crosswalk_rejections_out=rejections,
+    )
+
+    prepared, attempt = _prepare_ordinary_apply_crosswalk_at_boundary(
+        request, sinks
+    )
+
+    assert attempt is None
+    assert prepared.ordinary_candidate_dossier is None
+    assert prepared.ordinary_apply_subject_crosswalk is None
+    assert prepared.promotion_preapply_occupancy_input is None
+    assert len(rejections) == 1
+    assert rejections[0].code is FiOrdinaryApplySubjectCrosswalkCode.INPUT_SHAPE_INVALID
+    assert "cannot accompany" in rejections[0].detail
 
 
 def test_part_container_scope_rebind_requires_typed_heading_scope_and_exact_prefix() -> None:

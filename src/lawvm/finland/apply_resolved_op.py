@@ -607,6 +607,48 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
     """
 
     dossier = request.ordinary_candidate_dossier
+    from lawvm.finland.ordinary_candidate_population import (
+        FiOrdinaryCandidateDossier,
+        FiOrdinaryCandidateMember,
+    )
+
+    # A caller-carried crosswalk is never an additional input alongside the
+    # process-owned dossier.  The old branch simply overwrote/ignored that
+    # value while rebuilding the crosswalk, which made an unsupported evidence
+    # carrier disappear without a terminal.  Reject the mixed shape before any
+    # resolver work; the ordinary legal apply remains unaffected and the
+    # rejection is retained in the evidence sink.
+    if dossier is not None and request.ordinary_apply_subject_crosswalk is not None:
+        rejection_sink = sinks.ordinary_apply_subject_crosswalk_rejections_out
+        if type(rejection_sink) is not list:
+            raise RuntimeError("ordinary A5 crosswalk rejection sink is required")
+        dossier_id = (
+            dossier.dossier_id
+            if type(dossier) is FiOrdinaryCandidateDossier
+            else ""
+        )
+        rejection_sink.append(
+            FiOrdinaryApplySubjectCrosswalkRejection(
+                dossier_id=dossier_id,
+                member_id="",
+                code=FiOrdinaryApplySubjectCrosswalkCode.INPUT_SHAPE_INVALID,
+                detail=(
+                    "caller-carried ordinary A5 crosswalk cannot accompany the "
+                    "process-owned dossier; supply only the dossier"
+                ),
+            )
+        )
+        return (
+            dc_replace(
+                request,
+                ordinary_candidate_dossier=None,
+                ordinary_apply_subject_crosswalk=None,
+                promotion_preapply_occupancy_input=None,
+                promotion_expected_preapply_occupancy_assessment=None,
+            ),
+            None,
+        )
+
     if dossier is None:
         if request.fi_s2_member_account is not None:
             return _prepare_fi_s2_apply_subject_at_boundary(request)
@@ -638,11 +680,6 @@ def _prepare_ordinary_apply_crosswalk_at_boundary(
                 None,
             )
         return request, None
-
-    from lawvm.finland.ordinary_candidate_population import (
-        FiOrdinaryCandidateDossier,
-        FiOrdinaryCandidateMember,
-    )
 
     if type(dossier) is not FiOrdinaryCandidateDossier:
         raise TypeError("ordinary A3 dossier has the wrong exact type")
