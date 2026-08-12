@@ -82,6 +82,31 @@ class StructInfo:
         return len(self.parts)
 
 
+@dataclass(frozen=True, slots=True)
+class BilingualFailure:
+    """Bounded witness for a bilingual read/parse or archive-close failure."""
+
+    statute_id: str
+    stage: str
+    detail: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "statute_id", self.statute_id[:200])
+        object.__setattr__(self, "stage", self.stage[:80])
+        object.__setattr__(self, "detail", self.detail[:400])
+
+    def as_error(self) -> str:
+        return f"{self.stage}: {self.detail}"
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": "fi_bilingual_failure",
+            "statute": self.statute_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
+
+
 @dataclass
 class BilingualResult:
     """Comparison result for one statute."""
@@ -216,6 +241,7 @@ class _FarchiveBilingualReader:
     def __init__(self) -> None:
         from lawvm.corpus_store import get_corpus_store
         self._cs = get_corpus_store()
+        self.close_failure: BilingualFailure | None = None
 
     def _swe_url(self, sid: str) -> str:
         return f"finlex://sd/{sid}/swe/main.xml"
@@ -257,8 +283,12 @@ class _FarchiveBilingualReader:
         if archive is not None:
             try:
                 archive.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                self.close_failure = BilingualFailure(
+                    statute_id="",
+                    stage="archive_close",
+                    detail=f"{type(exc).__name__}: {exc}",
+                )
 
 
 def _get_reader(zip_path: Path | None = None, archive_db: Path | None = None):
@@ -283,7 +313,12 @@ def compare_statute(sid: str, reader) -> BilingualResult:
         result.fin = parse_struct(fin_bytes) if fin_bytes is not None else None
         result.swe = parse_struct(swe_bytes) if swe_bytes is not None else None
     except Exception as exc:
-        result.error = str(exc)
+        failure = BilingualFailure(
+            statute_id=sid,
+            stage="compare_statute",
+            detail=f"{type(exc).__name__}: {exc}",
+        )
+        result.error = failure.as_error()
     return result
 
 
