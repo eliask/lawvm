@@ -2231,3 +2231,43 @@ Evidence and gates:
 This closes an evidence/lowering classification seam for a recurring
 application-overlay construction without treating source prose, an oracle, or
 an application claim as authority for textual replay.
+
+### v346 UK Schedule terminology-table substitutions (2026-08-12)
+
+The affecting source for three `ukpga/1978/30` residuals is a typed Part 2
+terminology table with `Existing expression` and `Substituted expression`
+columns.  The source-owned table recognizer now requires the affected
+enactment citation, a unique provision row, and an exact heading/body facet
+match before lowering a text patch.  It strips only the row's explanatory
+`appropriate place` note and never infers an insertion position from that
+phrase.  Nested Schedule 1 alternatives retain the enacted spaces inside
+quoted terms so the preimage remains a conservative selector.
+
+The three archive effects (`key-384029a951207560ed4481983745978c`,
+`key-562f1f34e48ea308588a8172f6b189cc`, and
+`key-7aaed76b0f1d83add86c3d98785e6f58`) now emit one source-table text patch
+each under `uk_effect_schedule_terminology_table_word_substitution`; duplicate
+or malformed rows remain blocking under its `_unresolved` diagnostic and are
+classified as table-entry manual-frontier candidates.  No table-wide or
+oracle-derived mutation is admitted.
+
+Evidence and gates:
+
+- synthetic heading, body, Schedule 1 nested-quote, duplicate-row, and
+  target-mismatch witnesses through `compile_effect_to_ir_ops`;
+- production source-first `ukpga/1978/30`: operations 115→118, blocking
+  compile residuals 10→7, with all three table rows carrying unique source
+  witnesses and no appropriate-place blocker;
+- focused source-adjudication plus terminology-table tests: 372 passed;
+  full `tests/test_uk_schedule_compile.py`: 1,508 passed; targeted syntax,
+  Ruff/Ty, supplement-catalog, and `git diff --check` gates clean.
+
+This closes one exact source-table substitution family while preserving
+ambiguous rows and source acquisition gaps as explicit residuals.
+
+The 2009 point-in-time replay witness also retains the existing
+`uk_replay_text_patch_preimage_drift_multi_prior_same_target` residual for the
+Schedule 1 row: earlier broad schedule-level patches have already changed the
+same live target.  The new source row is therefore compiled and conserved
+without pretending that a later replay target-granularity recovery is proved;
+that separate replay seam remains an explicit next-family frontier.

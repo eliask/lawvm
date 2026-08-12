@@ -10,6 +10,7 @@ from typing import Any, NamedTuple, Optional, Sequence
 from lawvm.core.ir import LegalAddress
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.semantic_types import FacetKind
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.canonicalize import UK_SUPPLEMENTS_ROOT
 from lawvm.uk_legislation.affecting_act_commencement import _normalize_schedule_part_label
@@ -208,6 +209,9 @@ _UK_REPEAL_TABLE_PARENT_CHILD_TEXT_REPEAL_SPLIT_RULE_ID = (
     "uk_effect_repeal_table_parent_child_text_repeal_split"
 )
 _UK_DEFINITION_SELECTOR_SEPARATOR = "\x1f"
+_UK_SCHEDULE_TERMINOLOGY_TABLE_WORD_SUBSTITUTION_RULE_ID = (
+    "uk_effect_schedule_terminology_table_word_substitution"
+)
 # Routed through the sound required-literal prefilter: this is `.search`ed over
 # repeal-table clause text that usually contains no "definition of"/"entry for"
 # phrase, so the prefilter short-circuits those misses. Sound (no false negatives),
@@ -335,6 +339,7 @@ class _UKTableDrivenWordSubstitution:
     match_count: int = 0
     table_index: int = -1
     row_text: str = ""
+    rule_id: str = "uk_effect_corresponding_table_entry_word_substitution"
 
 
 @dataclass(frozen=True)
@@ -4654,6 +4659,148 @@ def _uk_table_rows_with_rowspans(table: ET._Element) -> list[list[str]]:
     return rows
 
 
+_UK_SCHEDULE_TERMINOLOGY_NOTE_RE = re.compile(
+    r"\s*\(to\s+be\s+substituted\s+in\s+the\s+appropriate\s+place\s+"
+    r"in\s+the\s+schedule\)\s*$",
+    flags=re.I,
+)
+
+
+@dataclass(frozen=True)
+class _UKScheduleTerminologyTableMatch:
+    table_index: int
+    original: str
+    replacement: str
+    row_text: str
+    reason_code: str = ""
+
+
+def _uk_schedule_terminology_expression(
+    text: str,
+    *,
+    replacement: bool,
+) -> str:
+    """Normalize one quoted expression from an owned terminology-table row.
+
+    The Schedule 2 table carries a second layer of quotes for the Schedule 1
+    alternatives.  The enacted IR preserves spaces inside those nested quotes;
+    retaining that source punctuation makes the selector exact while the text
+    patch matcher still allows only its existing whitespace flexibility.
+    """
+
+    normalized = " ".join((text or "").split()).strip()
+    if replacement:
+        normalized = _UK_SCHEDULE_TERMINOLOGY_NOTE_RE.sub("", normalized).strip()
+    normalized = _strip_outer_uk_quotes(normalized)
+    if "“" in normalized or "”" in normalized or "‘" in normalized or "’" in normalized:
+        normalized = re.sub(r"([“‘])\s*", r"\1 ", normalized)
+        normalized = re.sub(r"\s*([”’])", r" \1", normalized)
+    return " ".join(normalized.split()).strip()
+
+
+def _uk_table_driven_schedule_terminology_word_substitution(
+    *,
+    effect: UKEffectRecord,
+    source_root: Optional[ET._Element],
+    target: LegalAddress,
+) -> _UKTableDrivenWordSubstitution:
+    """Resolve a Schedule ``Existing/Substituted expression`` table row.
+
+    This recognizer is deliberately source-owned: the table header must name
+    both expression columns and cite the affected enactment, the provision cell
+    must uniquely match the typed feed target, and a heading target may only
+    select the row explicitly marked ``(heading)``.  The parenthetical
+    ``appropriate place`` note is never used to infer a placement; it is only
+    removed from the replacement cell after the exact row is proved.
+    """
+
+    effect_type = " ".join(str(effect.effect_type or "").lower().split())
+    if "substitut" not in effect_type or "word" not in effect_type:
+        return _UKTableDrivenWordSubstitution(recognized=False)
+    if source_root is None:
+        return _UKTableDrivenWordSubstitution(recognized=False)
+
+    affected_year = str(effect.affected_year or "").strip()
+    affected_number = str(effect.affected_number or "").strip()
+    target_is_heading = target.special is FacetKind.HEADING
+    matches: list[_UKScheduleTerminologyTableMatch] = []
+    table_index = 0
+    for table in source_root.iter():
+        if _tag(table).lower() != "table":
+            continue
+        rows = _uk_table_rows_with_rowspans(table)
+        header = ""
+        for row in rows[:3]:
+            candidate = " ".join(row).lower()
+            if "existing expression" in candidate and "substituted expression" in candidate:
+                header = candidate
+                break
+        if not header:
+            table_index += 1
+            continue
+        if affected_year and affected_year not in header:
+            table_index += 1
+            continue
+        if affected_number and _uk_short_ukpga_citation_number_re(affected_number).search(header) is None:
+            table_index += 1
+            continue
+
+        for row in rows:
+            if len(row) < 3:
+                continue
+            provision_cell = row[0]
+            if not _uk_table_cell_mentions_target(
+                provision_cell,
+                target=target,
+                affected_year=affected_year,
+            ):
+                continue
+            row_is_heading = re.search(r"\(\s*heading\s*\)", provision_cell, flags=re.I) is not None
+            if row_is_heading != target_is_heading:
+                continue
+            original = _uk_schedule_terminology_expression(row[1], replacement=False)
+            replacement = _uk_schedule_terminology_expression(row[2], replacement=True)
+            matches.append(
+                _UKScheduleTerminologyTableMatch(
+                    table_index=table_index,
+                    original=original,
+                    replacement=replacement,
+                    row_text=" | ".join(row[:3]),
+                    reason_code=(
+                        "unique_schedule_terminology_table_row_match"
+                        if original and replacement
+                        else "missing_expression_cell"
+                    ),
+                )
+            )
+        table_index += 1
+
+    if not matches:
+        return _UKTableDrivenWordSubstitution(recognized=False)
+    if len(matches) != 1:
+        return _UKTableDrivenWordSubstitution(
+            recognized=True,
+            replacement=matches[0].replacement,
+            reason_code="no_unique_matching_table_row",
+            match_count=len(matches),
+            table_index=matches[0].table_index,
+            row_text=matches[0].row_text,
+            rule_id=_UK_SCHEDULE_TERMINOLOGY_TABLE_WORD_SUBSTITUTION_RULE_ID,
+        )
+
+    match = matches[0]
+    return _UKTableDrivenWordSubstitution(
+        recognized=True,
+        original=match.original or None,
+        replacement=match.replacement or None,
+        reason_code=match.reason_code,
+        match_count=1,
+        table_index=match.table_index,
+        row_text=match.row_text,
+        rule_id=_UK_SCHEDULE_TERMINOLOGY_TABLE_WORD_SUBSTITUTION_RULE_ID,
+    )
+
+
 def _uk_table_is_fee_table(table: ET._Element) -> bool:
     rows = _uk_table_rows_with_rowspans(table)
     for row in rows[:3]:
@@ -4983,12 +5130,18 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
     extracted_text: Optional[str],
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> UKTableWordSubstitutionLowering:
-    substitution = _uk_table_driven_corresponding_entry_word_substitution(
+    substitution = _uk_table_driven_schedule_terminology_word_substitution(
         effect=effect,
-        extracted_text=extracted_text,
         source_root=source_root,
         target=target,
     )
+    if not substitution.recognized:
+        substitution = _uk_table_driven_corresponding_entry_word_substitution(
+            effect=effect,
+            extracted_text=extracted_text,
+            source_root=source_root,
+            target=target,
+        )
     if not substitution.recognized:
         substitution = _uk_table_driven_fee_substitution(
             effect=effect,
@@ -5011,13 +5164,16 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
         fragment = {
             "original": substitution.original,
             "replacement": substitution.replacement,
-            "rule_id": "uk_effect_corresponding_table_entry_word_substitution",
+            "rule_id": substitution.rule_id,
         }
         _append_uk_effect_lowering_observation(
             lowering_rejections_out,
-            rule_id="uk_effect_corresponding_table_entry_word_substitution",
+            rule_id=substitution.rule_id,
             family="source_table_elaboration",
-            reason_code="unique_column_1_target_column_2_words_match",
+            reason_code=(
+                substitution.reason_code
+                or "unique_column_1_target_column_2_words_match"
+            ),
             reason=(
                 "UK table-driven word substitution resolved by matching "
                 "the affected provision to a unique source table row"
@@ -5046,7 +5202,7 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
 
     _append_uk_effect_lowering_rejection(
         lowering_rejections_out,
-        rule_id="uk_effect_corresponding_table_entry_word_substitution_unresolved",
+        rule_id=f"{substitution.rule_id}_unresolved",
         family="source_table_elaboration",
         reason_code=substitution.reason_code,
         reason=(

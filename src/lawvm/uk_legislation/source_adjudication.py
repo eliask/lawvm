@@ -2798,7 +2798,12 @@ def classify_uk_effect_source_pathology(
             return "heading_facet_target_unsupported"
         if re.search(r"\bfor (?:the )?inserted text\b", norm_text):
             return "amendment_text_target_unsupported"
-        if "uk_effect_corresponding_table_entry_word_substitution_unresolved" in lowering_rules:
+        if (
+            "uk_effect_schedule_terminology_table_word_substitution_unresolved"
+            in lowering_rules
+            or "uk_effect_corresponding_table_entry_word_substitution_unresolved"
+            in lowering_rules
+        ):
             return "table_entry_target_unsupported"
         if _looks_like_table_surface_instruction(norm_text, target_paths=targets):
             return "table_entry_target_unsupported"
@@ -3899,7 +3904,12 @@ def classify_uk_manual_compile_frontier(
             "reason": "The source inserts material into a table entry/list position; a claim or future table compiler must prove the row/cell placement and preserve unclaimed table structure.",
         }
 
-    if "uk_effect_corresponding_table_entry_word_substitution_unresolved" in blocking_rules:
+    if (
+        "uk_effect_schedule_terminology_table_word_substitution_unresolved"
+        in blocking_rules
+        or "uk_effect_corresponding_table_entry_word_substitution_unresolved"
+        in blocking_rules
+    ):
         return {
             "manual_frontier_status": UKManualFrontierStatus.MANUAL_COMPILE_CANDIDATE.value,
             "rule_id": "uk_manual_frontier_table_entry_candidate",

@@ -588,6 +588,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A table-entry row replace substitutes the addressed table row with the payload.",
     "uk_effect_table_entry_text_patch":
         "A table-entry text patch rewrites the text of the addressed table entry.",
+    "uk_effect_schedule_terminology_table_word_substitution":
+        "A source-owned Existing expression/Substituted expression table row uniquely matches the affected enactment and typed provision, then lowers its exact preimage and replacement without inferring appropriate-place placement.",
     "uk_effect_table_row_column_text_patch":
         "A table-row column patch rewrites the text of the named column in the addressed row.",
     "uk_effect_source_parent_table_column_entry_omission_text_patch":
