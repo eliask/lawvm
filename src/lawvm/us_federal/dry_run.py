@@ -388,6 +388,14 @@ US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID = (
 US_DRY_RUN_RESIDUAL_ORACLE_TYPED_SUBSECTION_CATCHLINE_RULE_ID = (
     "us_dry_run_residual_oracle_typed_subsection_catchline_projection"
 )
+# A fresh typed whole-section INSERT may carry USLM wrapper quotes and enacted
+# curly apostrophes that the annual-edition surface drops or re-renders.  This
+# classifier is narrower than the generic editorial normalizer: it requires one
+# typed section child, an empty before edition, and exact equality after deleting
+# only the witnessed quote characters.  Replay keeps the source-faithful payload.
+US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_QUOTE_WRAPPER_RULE_ID = (
+    "us_dry_run_residual_oracle_typed_insert_quote_wrapper_projection"
+)
 # Explicit source text patches can change unique phrases while the after-edition
 # retains the exact before text (for example, 10 U.S.C. §1410's ``paragraph
 # (3)`` -> ``paragraph (3) or (4)`` correction).  This comparison projection is
@@ -3247,6 +3255,70 @@ def _has_oracle_typed_insert_usc_reference_projection(
         if _norm_editorial(projected) == _norm_editorial(oracle):
             matching_projections += 1
     return matching_projections == 1
+
+
+def _has_oracle_typed_insert_quote_wrapper_projection(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove a fresh typed section INSERT differs only by quote glyphs.
+
+    USLM wraps a newly inserted section in smart quotes, while the annual Code
+    may drop the wrapper and render an enacted curly apostrophe as a straight
+    apostrophe.  The typed SECTION child owns the body; this helper only
+    classifies that comparison surface when deleting the declared editorial
+    quote characters makes the two complete strings byte-identical.  It never
+    strips quotes during replay and refuses a non-fresh or multi-operation row.
+    """
+    if before_text.strip() or not materialized or not oracle:
+        return False
+    if len(operations) != 1:
+        return False
+    operation = operations[0]
+    if (
+        operation.action is not StructuralAction.INSERT
+        or operation.target.leaf_kind() != "section"
+        or operation.payload is None
+        or len(operation.payload.children) != 1
+        or operation.source is None
+    ):
+        return False
+    child = operation.payload.children[0]
+    target_section = operation.target.path[-1][1]
+    if (
+        child.kind is not IRNodeKind.SECTION
+        or not child.label
+        or not US_LABEL_ALGEBRA.collides(
+            US_LABEL_ALGEBRA.parse(child.label),
+            (US_LABEL_ALGEBRA.parse(target_section),),
+        )
+        or not child.text
+    ):
+        return False
+    quote_table = {ord(char): None for char in _EDITORIAL_QUOTE_CHARS}
+    if _norm(child.text.translate(quote_table)) != _norm(
+        materialized.translate(quote_table)
+    ):
+        return False
+    # The source wrapper is a required witness; a quote-only comparison without
+    # a source quote boundary is not this family and stays on the generic lane.
+    source_text = operation.source.raw_text
+    source_boundary_proven = any(
+        f"{marker}§" in source_text or f"{marker}({child.label}" in source_text
+        for marker in ('“', '"', '‘')
+    )
+    if not source_boundary_proven:
+        return False
+    materialized_unquoted = materialized.translate(quote_table)
+    oracle_unquoted = oracle.translate(quote_table)
+    if materialized_unquoted != oracle_unquoted:
+        return False
+    # Ensure this rule is doing work.  If ordinary comparison already agrees,
+    # admitting the row here would hide an unrelated ordering/transport issue.
+    return _norm(materialized) != _norm(oracle)
 
 
 def _locate_subsection_text(
@@ -10940,6 +11012,33 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_typed_insert_quote_wrapper_projection(
+            before_text=before_text,
+            materialized=materialized,
+            oracle=oracle_text,
+            operations=operations,
+        ):
+            # A fresh typed section INSERT carries source wrapper quotes and
+            # enacted quote glyphs that the annual Code surface drops or
+            # re-renders.  Preserve the typed payload in replay and classify
+            # only the exact quote-character projection.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_QUOTE_WRAPPER_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,

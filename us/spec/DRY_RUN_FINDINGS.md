@@ -1560,6 +1560,20 @@ the connector cannot silently consume a compound tail. Pinned by
 `test_strike_insert_punctuation_word_rejects_unbounded_each_place_tail`, and the
 archive-backed Title 10 §1558 replay witness.
 
+## F88 — fresh-section quote-wrapper projection — RESOLVED (comparison classification)
+
+PL 115-72 §1005(a) adds new positive-law §1232 to title 11. The typed
+whole-section INSERT carries the source USLM wrapper quotes and the enacted
+curly apostrophe in `debtor’s`; the annual USC surface drops the wrapper and
+renders `debtor's`. The source-faithful materialization is therefore not a
+replay mismatch. A bounded comparison-only classifier now requires one typed
+SECTION child, an empty before edition, a source quote-boundary witness, and
+exact equality after deleting only the declared editorial quote characters.
+Non-fresh, multi-operation, and changed-word canaries remain `lawvm_wrong`;
+replay retains every source quote and `effect_execution_authorization` remains
+false. The archive-backed Title 11 2016→2018 regression and synthetic
+production-path positives/negatives pin the rule.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

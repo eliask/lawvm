@@ -97,6 +97,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_CITATION_SUFFIX_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_TYPED_CHILD_CODIFIED_REFERENCE_PROJECTION_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_USC_REFERENCE_PROJECTION_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_QUOTE_WRAPPER_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_TYPED_SUBSECTION_CATCHLINE_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_SUBSECTION_HEADING_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
@@ -151,6 +152,7 @@ from lawvm.us_federal.dry_run import (
     _has_source_truncated_clause_payload,
     _has_source_truncated_section_insert_payload,
     _has_source_truncated_headingless_subsection_payload,
+    _has_oracle_typed_insert_quote_wrapper_projection,
     _index_node_text,
     _locate_subsection_text,
     _locate_subsection_text_resolved,
@@ -4734,7 +4736,11 @@ def test_real_title11_2016_2018_applicability_at_enactment_is_not_deferred() -> 
     row1232 = next(row for row in report.rows if row.section_key == "11:1232")
     assert row1232.row_status is USDryRunRowStatus.RESIDUAL
     assert row1232.disposition == DISPOSITION_ORACLE_SUSPECT
-    assert row1232.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert row1232.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_QUOTE_WRAPPER_RULE_ID
+    assert "debtor’s" in row1232.materialized_text
+    assert "debtor's" in row1232.oracle_text
+    assert row1232.materialized_text != row1232.oracle_text
+    assert report.effect_execution_authorization is False
 
 
 @pytest.mark.skipif(
@@ -12061,6 +12067,55 @@ def test_norm_editorial_folds_straight_and_curly_quote_shapes() -> None:
     # in any non-quote character.
     other = 'the term "CARES forbearance claim" means a SUPPLEMENTARY claim'
     assert _norm_editorial(enacted) != _norm_editorial(other)
+
+
+def test_typed_fresh_section_insert_quote_wrapper_projection_is_bounded() -> None:
+    """Only a typed fresh-section quote-only delta is an oracle projection."""
+    body = "(a) Any debtor’s claim is treated as unsecured."
+    operation = LegalOperation(
+        op_id="synthetic-quote-wrapper-insert",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "11"), ("section", "1232"))),
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="1232",
+            text=body,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1232", text=body),),
+        ),
+        source=OperationSource(
+            statute_id="PL 99-123",
+            enacted="2024-01-01",
+            raw_text=(
+                '(a) by adding at the end the following:“§ 1232. '
+                'Claim by a governmental unit“(a) Any debtor’s claim.”'
+            ),
+        ),
+        witness_rule_id="synthetic_add_at_end_new_section",
+    )
+    oracle = '(a) Any debtor\'s claim is treated as unsecured."'
+    assert _has_oracle_typed_insert_quote_wrapper_projection(
+        before_text="",
+        materialized=body,
+        oracle=oracle,
+        operations=(operation,),
+    ) is True
+
+    # A changed word is a replay residual, even though the same source wrapper
+    # and quote glyphs are present.
+    assert _has_oracle_typed_insert_quote_wrapper_projection(
+        before_text="",
+        materialized=body,
+        oracle='(a) Any debtor\'s claim is treated as secured.',
+        operations=(operation,),
+    ) is False
+    # An existing section is not a fresh-section transport projection.
+    assert _has_oracle_typed_insert_quote_wrapper_projection(
+        before_text="(a) Previous.",
+        materialized=body,
+        oracle=oracle,
+        operations=(operation,),
+    ) is False
 
 
 def test_source_truncated_clause_payload_is_detected() -> None:

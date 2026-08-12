@@ -1421,6 +1421,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "complete source-citation projection as oracle_suspect and preserve the "
         "enacted citation in replay."
     ),
+    "us_dry_run_residual_oracle_typed_insert_quote_wrapper_projection": (
+        "Contradiction: a fresh typed section INSERT carries source wrapper quotes "
+        "or quote glyphs that the annual-edition surface drops or re-renders. "
+        "Admit only exact equality after deleting those declared quote characters "
+        "as oracle_suspect; preserve every quote in source-faithful replay."
+    ),
     "us_dry_run_residual_oracle_typed_subsection_catchline_projection": (
         "Contradiction: compound typed subsection replacements carry enacted "
         "subsection and nested paragraph catchlines, while the OLRC section-body "
@@ -2504,6 +2510,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_residual_oracle_act_section_reference_typo": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_act_section_insert_catchline_rekey": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_typed_insert_usc_reference_projection": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_typed_insert_quote_wrapper_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_typed_subsection_catchline_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_typed_child_codified_reference_projection": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_section_catchline_body_projection": US_CONFIDENCE_HEURISTIC,

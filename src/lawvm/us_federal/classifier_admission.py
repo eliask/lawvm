@@ -654,6 +654,14 @@ def inventory_us_classifier_rules() -> tuple[USClassifierRule, ...]:
             "never use an inserted-reference projection as replay authority or rewrite the enacted citation",
         ),
         _inventory_rule(
+            "us_dry_run_residual_oracle_typed_insert_quote_wrapper_projection",
+            "oracle_typed_insert_quote_wrapper",
+            "A fresh typed section insert may differ from the annual-edition surface only by USLM wrapper and quote-glyph characters.",
+            "one typed section child, an empty before edition, a source quote boundary, and exact quote-deletion closure",
+            "delete only the declared editorial quote characters in the comparison projection",
+            "never strip quotes from replay text or classify a non-fresh/multi-operation composition",
+        ),
+        _inventory_rule(
             "us_dry_run_residual_oracle_typed_subsection_catchline_projection",
             "oracle_typed_subsection_catchline",
             "A compound typed subsection replacement may carry subsection and nested paragraph catchlines that the section-body after-edition omits.",
