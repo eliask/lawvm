@@ -349,7 +349,14 @@ def build_uk_apply_terminal_account(
     input_ops: Sequence[LegalOperation],
     terminals: Sequence[UKApplyTerminal],
 ) -> UKApplyTerminalAccount:
-    """Validate one terminal per input position without treating ids as keys."""
+    """Validate one terminal per input position without treating ids as keys.
+
+    The checks here are deliberately cross-record evidence checks.  They do
+    not authorize a write: the apply seam has already produced the terminal
+    and receipt.  They catch the falsifier classes that a positional account
+    otherwise cannot see (receipt/op swap, source-anchor swap, foreign root
+    chain, and a receipt footprint unrelated to the observed changed paths).
+    """
 
     violations: list[str] = []
     ordered = tuple(sorted(terminals, key=lambda terminal: terminal.input_index))
@@ -362,10 +369,50 @@ def build_uk_apply_terminal_account(
     for index, terminal in enumerate(ordered):
         if index < len(input_ops) and terminal.op_id != input_ops[index].op_id:
             violations.append(f"uk_apply_terminal_account_op_id_mismatch:{index}")
+        if index >= len(input_ops):
+            continue
+        operation = input_ops[index]
+        if terminal.status is UKApplyTerminalStatus.LANDED:
+            receipt = terminal.write_receipt
+            if receipt is None:
+                # The terminal constructor already rejects this shape; keep
+                # the account diagnostic explicit if a future carrier widens.
+                violations.append(f"uk_apply_terminal_account_receipt_missing:{index}")
+                continue
+            if receipt.op_id != terminal.op_id:
+                violations.append(f"uk_apply_terminal_account_receipt_op_id_mismatch:{index}")
+            expected_anchor = operation.source.source_anchor if operation.source is not None else None
+            if receipt.source_anchor != expected_anchor:
+                violations.append(f"uk_apply_terminal_account_receipt_source_anchor_mismatch:{index}")
+            footprint = receipt.declared_footprint
+            if not footprint or not any(
+                _paths_related(changed, declared)
+                for changed in terminal.changed_paths
+                for declared in footprint
+            ):
+                violations.append(f"uk_apply_terminal_account_changed_footprint_mismatch:{index}")
+
+    # A normal batch is sequential.  Every terminal must consume the root
+    # emitted by its predecessor, including no-write, preparation-rejected,
+    # and unattempted-tail rows.  This is an evidence integrity check, not a
+    # substitute for recomputing the roots from state.
+    for index, (previous, current) in enumerate(zip(ordered, ordered[1:], strict=False)):
+        if previous.after_root != current.before_root:
+            violations.append(f"uk_apply_terminal_account_root_chain_mismatch:{index + 1}")
     return UKApplyTerminalAccount(
         input_count=len(input_ops),
         terminals=ordered,
         violations=tuple(dict.fromkeys(violations)),
+    )
+
+
+def _paths_related(left: tuple[tuple[str, str], ...], right: tuple[tuple[str, str], ...]) -> bool:
+    """Return whether two typed tree paths overlap by ancestor/descendant."""
+
+    return (
+        left == right
+        or (len(left) <= len(right) and right[: len(left)] == left)
+        or (len(right) <= len(left) and left[: len(right)] == right)
     )
 
 

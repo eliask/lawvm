@@ -10,6 +10,7 @@ from lawvm.finland.scoped_section_resolver import (
     unique_root_or_only_section_path,
     unique_same_part_different_chapter_section_path,
 )
+from lawvm.finland.statute import ReplayState
 
 
 def _sec(label: str) -> IRNode:
@@ -116,6 +117,52 @@ def test_scoped_section_path_uses_index_for_part_scoped_lookup() -> None:
         find_path=fail_find_path,
         provision_index=index,
     ) is None
+
+
+def test_scoped_section_path_rejects_ambiguous_chapterless_part_lookup() -> None:
+    ir = _body(
+        _part("2", _chapter("1", _sec("8")), _chapter("2", _sec("8"))),
+    )
+    index = _tops.build_label_index(ir)
+
+    def fail_find_path(
+        _kind: str,
+        _label: str,
+        _scope_kind: str | None,
+        _scope_label: str | None,
+    ) -> Path | None:
+        raise AssertionError("ambiguous indexed lookup must not fall through to scanning")
+
+    assert find_scoped_section_path(
+        ir,
+        target_section="8",
+        target_part="II",
+        find_path=fail_find_path,
+        provision_index=index,
+    ) is None
+
+
+def test_scoped_section_path_rejects_ambiguous_chapterless_part_lookup_without_index() -> None:
+    ir = _body(
+        _part("2", _chapter("1", _sec("8")), _chapter("2", _sec("8"))),
+    )
+
+    assert find_scoped_section_path(
+        ir,
+        target_section="8",
+        target_part="II",
+        find_path=lambda *_args: None,
+    ) is None
+
+
+def test_replay_state_rejects_ambiguous_chapterless_part_lookup() -> None:
+    """The production convenience path must not reintroduce first-match lookup."""
+
+    ir = _body(
+        _part("2", _chapter("1", _sec("8")), _chapter("2", _sec("8"))),
+    )
+
+    assert ReplayState(ir=ir).find_section_path("8", target_part="II") is None
 
 
 def test_chapter_scoped_section_path_uses_index_without_hijacking_ambiguity() -> None:

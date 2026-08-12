@@ -18,6 +18,7 @@ from typing import cast
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
+from lawvm.core.semantic_types import FacetKind
 from lawvm.core.stage_result import Residual
 from lawvm.finland.ops import ResolvedOp, ScopeResolutionSource
 from lawvm.finland.helpers import (
@@ -417,6 +418,30 @@ def _detail_address(value: object) -> LegalAddress | None:
     return address if canonical == address else None
 
 
+def _binding_subject_is_exact(
+    binding_address: LegalAddress,
+    target_address: LegalAddress,
+) -> bool:
+    """Treat a heading facet as the same typed container subject.
+
+    Binding findings carry the structural container path and deliberately do
+    not repeat its facet. A heading operation therefore has the same subject
+    path as the proved payload binding; descendants must not compete with that
+    exact container witness.
+    """
+
+    if binding_address == target_address:
+        return True
+    return (
+        target_address.special is FacetKind.HEADING
+        and target_address.root is None
+        and not target_address.ordinals
+        and binding_address.root == target_address.root
+        and not binding_address.ordinals
+        and binding_address.path == target_address.path
+    )
+
+
 def _payload_binding_evidence(
     findings: Sequence[Finding],
     *,
@@ -444,8 +469,10 @@ def _payload_binding_evidence(
         if legal_target is None:
             continue
         source_address = _detail_address(detail.get("payload_source_address_path"))
+        subject_exact = _binding_subject_is_exact(legal_target, target_address)
         exact_or_prefix = (
-            legal_target.has_path_prefix(target_address)
+            subject_exact
+            or legal_target.has_path_prefix(target_address)
             or target_address.has_path_prefix(legal_target)
         )
         # The FI ClauseAST intentionally keeps a bare section leaf when the
@@ -504,7 +531,7 @@ def _payload_binding_evidence(
                             if unscoped_container and not exact_or_prefix
                             else (
                                 PayloadBindingJoinMode.SCOPED_SOURCE_CONTAINER
-                                if exact_or_prefix and legal_target != target_address
+                                if exact_or_prefix and not subject_exact
                                 else PayloadBindingJoinMode.EXACT_TARGET
                             )
                         )
@@ -561,8 +588,9 @@ def _payload_binding_evidence(
     # evidence-plane join, not a target resolver: exact subject wins, then the
     # nearest typed ancestor/descendant subject wins; ties remain ambiguous.
     exact = [
-        evidence for address, evidence, _recovery_rule_id in candidates
-        if address == target_address
+        evidence
+        for address, evidence, _recovery_rule_id in candidates
+        if _binding_subject_is_exact(address, target_address)
     ]
     if len(exact) == 1:
         return exact[0]

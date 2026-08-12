@@ -7,6 +7,7 @@ from lxml import etree
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.expression_account import LanguageTag
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.amendment_payload_lookup import _find_muutos_ir
@@ -971,6 +972,98 @@ def test_source_model_real_chapter_payload_lookup_uses_current_source_unit(
     assert lookup.payload_ir.kind is IRNodeKind.CHAPTER
     assert lookup.payload_ir.label == "2"
     assert "Chapter-owned payload" in irnode_to_text(lookup.payload_ir)
+
+
+def test_source_model_paired_chapter_payload_lookup_does_not_duplicate_subject_scope() -> None:
+    operation_tree = etree.fromstring(
+        """
+        <akomaNtoso>
+          <act><body>
+            <chapter><num>7 luku</num><heading>FI otsikko</heading>
+              <section><num>129 a \xc2\xa7</num>
+                <subsection><content>FI operation text.</content></subsection>
+              </section>
+            </chapter>
+          </body></act>
+        </akomaNtoso>
+        """
+    )
+    payload_tree = etree.fromstring(
+        """
+        <akomaNtoso>
+          <act><body>
+            <chapter><num>7 kap.</num><heading>SV rubrik</heading>
+              <section><num>129 a \xc2\xa7</num>
+                <subsection><content>SV body text.</content></subsection>
+              </section>
+            </chapter>
+          </body></act>
+        </akomaNtoso>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(
+        operation_tree,
+        source_ref="2015/193",
+        payload_tree=payload_tree,
+        payload_language=LanguageTag(value="sv"),
+    )
+
+    lookup = model.lookup_payload_ir("chapter", "7")
+
+    assert lookup.lookup_status == "unique"
+    assert lookup.query.chapter is None
+    assert lookup.query.part is None
+    assert lookup.payload_ir is not None
+    assert lookup.payload_ir.kind is IRNodeKind.CHAPTER
+    assert lookup.payload_ir.label == "7"
+    assert "SV rubrik" in irnode_to_text(lookup.payload_ir)
+    assert "SV body text" in irnode_to_text(lookup.payload_ir)
+
+
+def test_source_model_proves_paired_preceding_cross_heading_payload() -> None:
+    operation_tree = etree.fromstring(
+        """
+        <akomaNtoso><act><body>
+          <chapter><num>5 luku</num>
+            <crossHeading>FI työntekijän ja yrittäjän asema</crossHeading>
+            <section><num>72 §</num><subsection><content>FI body.</content></subsection></section>
+            <crossHeading>FI later context</crossHeading>
+            <section><num>76 §</num><subsection><content>FI later body.</content></subsection></section>
+          </chapter>
+        </body></act></akomaNtoso>
+        """
+    )
+    payload_tree = etree.fromstring(
+        """
+        <akomaNtoso><act><body>
+          <chapter><num>5 kap.</num>
+            <crossHeading>SV arbetstagarens och företagarens ställning</crossHeading>
+            <section><num>72 §</num><subsection><content>SV body.</content></subsection></section>
+            <crossHeading>SV senare kontext</crossHeading>
+            <section><num>76 §</num><subsection><content>SV senare text.</content></subsection></section>
+          </chapter>
+        </body></act></akomaNtoso>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(
+        operation_tree,
+        source_ref="2013/1218",
+        payload_tree=payload_tree,
+        payload_language=LanguageTag(value="sv"),
+    )
+
+    lookup = model.lookup_preceding_cross_heading_payload("70")
+
+    assert lookup.lookup_status == "unique"
+    assert lookup.payload_basis == "preceding_cross_heading"
+    assert lookup.payload_ir is None
+    assert lookup.cross_heading_ir is not None
+    assert irnode_to_text(lookup.cross_heading_ir) == (
+        "SV arbetstagarens och företagarens ställning"
+    )
+    assert lookup.payload_binding is not None
+    assert lookup.payload_binding.binding_status.value == "PROVED"
+    assert lookup.payload_binding.payload_source_address.path == (("chapter", "5"), ("section", "72"))
 
 
 def test_source_model_payload_lookup_converts_only_selected_source_unit(

@@ -9,6 +9,7 @@ walk and reinterpret the same XML tree.
 from __future__ import annotations
 
 import datetime as dt
+import copy
 import hashlib
 import re
 from collections.abc import Callable, Iterable, Mapping
@@ -26,7 +27,7 @@ from lawvm.core.expression_account import (
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.payload_surface import TargetUnitKind
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.core.source_witness import DigestWitness
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef, extract_body_coverage
@@ -49,6 +50,7 @@ from lawvm.finland.effective_date_authority import (
 )
 from lawvm.finland.corrigendum import AmendmentSourceCorrectionEvidence
 from lawvm.finland.helpers import (
+    _fi_label_postprocessor,
     _normalize_source_part_num,
     _normalize_source_section_num,
     _norm_num_token,
@@ -97,6 +99,13 @@ EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_PROJECTION_RULE_ID = (
 )
 EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR = (
     "lawvm_expression_payload_projection"
+)
+# A leading-clause operation may explicitly target the cross-heading that
+# precedes a body section even when that section is not carried in the
+# amendment payload.  This is a source-shape proof, not a generic missing-node
+# fallback: the FI and payload trees must each expose one matching candidate.
+FI_PRECEDING_CROSS_HEADING_PAYLOAD_RULE_ID = (
+    "fi.payload.preceding_cross_heading.v1"
 )
 
 
@@ -213,6 +222,7 @@ class SourcePayloadLookupResult:
         "coverage_payload_ref",
         "sectionless_body_root",
         "flat_dotted_body",
+        "preceding_cross_heading",
         "none",
     ]
     payload_ir: IRNode | None
@@ -229,6 +239,22 @@ class _PayloadBindingCandidate:
     source_unit: ObservedBodyUnit
     payload_ir: IRNode | None
     cross_heading_ir: IRNode | None
+
+
+@dataclass(frozen=True, slots=True)
+class _PrecedingCrossHeadingCandidate:
+    """One uniquely recoverable cross-heading source shape.
+
+    ``container_key`` identifies the immediate XML container (including a
+    named ``hcontainer`` wrapper where present).  ``source_address`` is the
+    following section's structural address and is evidence for the payload
+    alias; it is never used as the FI operation target.
+    """
+
+    container_key: tuple[tuple[str, str], ...]
+    source_address: LegalAddress
+    cross_heading: etree._Element
+    following_section_label: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -361,6 +387,7 @@ class SourcePayloadTextLookupResult:
         "coverage_payload_ref",
         "sectionless_body_root",
         "flat_dotted_body",
+        "preceding_cross_heading",
         "none",
     ]
     text: str
@@ -662,6 +689,113 @@ def _xml_num_text(el: etree._Element) -> str | None:
     if num_el is None or not num_el.text:
         return None
     return num_el.text.strip()
+
+
+def _source_body_root(muutos_tree: etree._Element) -> etree._Element | None:
+    """Return the source body without widening the XML search surface."""
+
+    if _xml_localname(muutos_tree) == "body":
+        return muutos_tree
+    body = muutos_tree.find(".//{*}body")
+    if body is not None:
+        return body
+    return muutos_tree.find(".//body")
+
+
+def _preceding_cross_heading_candidates(
+    muutos_tree: etree._Element,
+) -> tuple[_PrecedingCrossHeadingCandidate, ...]:
+    """Find named, source-shaped preceding cross-heading candidates.
+
+    A candidate is deliberately narrow. A container with one cross-heading
+    may place it before a later section; a container with several headings is
+    eligible only when exactly one lies before the first direct section. No
+    text, ordinal, or sibling from another container fills the gap.
+    """
+
+    body = _source_body_root(muutos_tree)
+    if body is None:
+        return ()
+
+    candidates: list[_PrecedingCrossHeadingCandidate] = []
+
+    def walk(
+        parent: etree._Element,
+        structural_path: tuple[tuple[str, str], ...],
+    ) -> None:
+        direct_children = tuple(parent)
+        cross_heading_indices = tuple(
+            index
+            for index, child in enumerate(direct_children)
+            if _xml_localname(child) == "crossHeading"
+        )
+        section_children = tuple(
+            (index, child, _normalize_source_section_num(_xml_num_text(child) or ""))
+            for index, child in enumerate(direct_children)
+            if (
+                _xml_localname(child) == "section"
+                and _xml_num_text(child)
+                and not _norm_num_token(_xml_num_text(child) or "").endswith(
+                    ("luku", "kap")
+                )
+                and _normalize_source_section_num(_xml_num_text(child) or "")
+            )
+        )
+        if cross_heading_indices and section_children:
+            if len(cross_heading_indices) == 1:
+                selected_indices = cross_heading_indices
+            else:
+                first_section_index = min(
+                    index for index, _child, _label in section_children
+                )
+                selected_indices = tuple(
+                    index
+                    for index in cross_heading_indices
+                    if index < first_section_index
+                )
+            if len(selected_indices) == 1:
+                selected_index = selected_indices[0]
+                following = tuple(
+                    (index, child, label)
+                    for index, child, label in section_children
+                    if index > selected_index
+                )
+                if following:
+                    _following_index, _following_section, following_label = following[0]
+                    container_key = structural_path
+                    if _xml_localname(parent) == "hcontainer":
+                        container_key = (
+                            *structural_path,
+                            ("hcontainer", parent.get("name") or ""),
+                        )
+                    candidates.append(
+                        _PrecedingCrossHeadingCandidate(
+                            container_key=container_key,
+                            source_address=LegalAddress(
+                                path=(*structural_path, ("section", following_label))
+                            ),
+                            cross_heading=direct_children[selected_index],
+                            following_section_label=following_label,
+                        )
+                    )
+
+        for child in direct_children:
+            kind = _xml_localname(child)
+            child_path = structural_path
+            if kind == "part":
+                part_label = _normalize_source_part_num(_xml_num_text(child) or "")
+                if part_label:
+                    child_path = (*structural_path, ("part", part_label))
+            elif kind == "chapter":
+                chapter_label = canonical_structural_label(
+                    "chapter", _norm_num_token(_xml_num_text(child) or "")
+                )
+                if chapter_label:
+                    child_path = (*structural_path, ("chapter", chapter_label))
+            walk(child, child_path)
+
+    walk(body, ())
+    return tuple(candidates)
 
 
 def _is_pseudo_chapter_marker(el: etree._Element) -> bool:
@@ -1102,6 +1236,13 @@ class AmendmentSourceModel:
         repr=False,
     )
     _payload_ir_cache: dict[SourceUnitLookup, SourcePayloadLookupResult] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
+    _preceding_cross_heading_payload_cache: dict[
+        SourceUnitLookup, SourcePayloadLookupResult
+    ] = field(
         default_factory=dict,
         init=False,
         repr=False,
@@ -2056,6 +2197,17 @@ class AmendmentSourceModel:
             container = self._effect_container_address(target)
             if container is not None and container not in containers:
                 containers.append(container)
+        heading_targets_by_container: dict[LegalAddress, tuple[LegalAddress, ...]] = {}
+        for target in self._fi_effect_targets():
+            if target.special is not FacetKind.HEADING:
+                continue
+            container = self._effect_container_address(target)
+            if container is None:
+                continue
+            heading_targets_by_container[container] = (
+                *heading_targets_by_container.get(container, ()),
+                target,
+            )
         bindings: list[PayloadRealizationBinding] = []
         for container in containers:
             kind, label = container.path[-1]
@@ -2085,6 +2237,54 @@ class AmendmentSourceModel:
             # FI target and the payload source unit remain independently typed.
             binding_chapter = chapter if kind != "chapter" else None
             binding_part = part if kind != "part" else None
+            heading_targets = heading_targets_by_container.get(container, ())
+            container_targets = tuple(
+                target
+                for target in self._fi_effect_targets()
+                if self._effect_container_address(target) == container
+            )
+            if (
+                kind == "section"
+                and self.payload_tree is not None
+                and self.payload_language is not None
+                and len(heading_targets) == 1
+                and len(container_targets) == 1
+            ):
+                heading_target = heading_targets[0]
+                heading_lookup = self.lookup_preceding_cross_heading_payload(
+                    label,
+                    target_chapter=next(
+                        (
+                            value
+                            for candidate_kind, value in heading_target.path
+                            if candidate_kind == "chapter"
+                        ),
+                        None,
+                    ),
+                    target_part=next(
+                        (
+                            value
+                            for candidate_kind, value in heading_target.path
+                            if candidate_kind == "part"
+                        ),
+                        None,
+                    ),
+                )
+                if (
+                    heading_lookup.payload_binding is not None
+                    and heading_lookup.payload_binding.binding_status
+                    is PayloadRealizationBindingStatus.PROVED
+                ):
+                    bindings.append(
+                        replace(
+                            heading_lookup.payload_binding,
+                            proof_refs=(
+                                *heading_lookup.payload_binding.proof_refs,
+                                FI_PAYLOAD_BINDING_CONTAINER_CONTEXT_RULE_ID,
+                            ),
+                        )
+                    )
+                    continue
             binding = self.payload_realization_binding(
                 kind,
                 label,
@@ -2859,6 +3059,217 @@ class AmendmentSourceModel:
                 cross_heading_ir=cross_heading_ir,
             )
         return self._payload_ir_cache[key]
+
+    def lookup_preceding_cross_heading_payload(
+        self,
+        target_norm: str,
+        *,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
+    ) -> SourcePayloadLookupResult:
+        """Resolve an explicit ``otsikko_edella`` source-shape witness.
+
+        Some Finlex amendment bodies carry only the cross-heading named by the
+        Finnish leading clause; the section number in that clause is a legal
+        target, not a body payload coordinate.  Admit that shape only when the
+        FI operation tree and the payload tree each expose exactly one matching
+        container candidate.  The returned IR is Swedish (or the explicit
+        payload language); FI source structure supplies only the uniqueness
+        proof.
+        """
+
+        key = SourceUnitLookup(
+            unit_kind="section",
+            label=_norm_num_token(target_norm),
+            chapter=(
+                canonical_structural_label("chapter", target_chapter)
+                if target_chapter
+                else None
+            ),
+            part=_norm_num_token(target_part or "") if target_part else None,
+        )
+        cached = self._preceding_cross_heading_payload_cache.get(key)
+        if cached is not None:
+            return cached
+
+        body_lookup = self.lookup_body_unit(
+            "section",
+            key.label,
+            target_chapter=key.chapter,
+            target_part=key.part,
+        )
+        query = body_lookup.query
+
+        def matches_scope(candidate: _PrecedingCrossHeadingCandidate) -> bool:
+            path = candidate.source_address.path
+            if key.chapter is not None:
+                candidate_chapters = tuple(
+                    _norm_num_token(label)
+                    for kind, label in path
+                    if kind == "chapter"
+                )
+                # A sectionless provisions wrapper has no chapter node even
+                # when FI's leading clause supplies a chapter-scoped target.
+                # Permit that shape only for the named wrapper candidate; a
+                # concrete, conflicting chapter remains a contradiction.
+                if candidate_chapters and key.chapter not in candidate_chapters:
+                    return False
+                if not candidate_chapters and not any(
+                    kind == "hcontainer" and label == "statuteProvisionsWrapper"
+                    for kind, label in candidate.container_key
+                ):
+                    return False
+            if key.part is not None and not any(
+                kind == "part" and _norm_num_token(label) == key.part
+                for kind, label in path
+            ):
+                return False
+            return True
+
+        operation_candidates = tuple(
+            candidate
+            for candidate in _preceding_cross_heading_candidates(self.muutos_tree)
+            if matches_scope(candidate)
+        )
+        payload_candidates = (
+            operation_candidates
+            if self.payload_tree is None
+            else tuple(
+                candidate
+                for candidate in _preceding_cross_heading_candidates(self.payload_tree)
+                if matches_scope(candidate)
+            )
+        )
+        operation_by_key: dict[
+            tuple[tuple[str, str], ...], tuple[_PrecedingCrossHeadingCandidate, ...]
+        ] = {}
+        payload_by_key: dict[
+            tuple[tuple[str, str], ...], tuple[_PrecedingCrossHeadingCandidate, ...]
+        ] = {}
+        for candidate in operation_candidates:
+            operation_by_key[candidate.container_key] = (
+                *operation_by_key.get(candidate.container_key, ()),
+                candidate,
+            )
+        for candidate in payload_candidates:
+            payload_by_key[candidate.container_key] = (
+                *payload_by_key.get(candidate.container_key, ()),
+                candidate,
+            )
+        pairs = tuple(
+            (operation_by_key[container_key][0], payload_by_key[container_key][0])
+            for container_key in operation_by_key.keys() & payload_by_key.keys()
+            if len(operation_by_key[container_key]) == 1
+            and len(payload_by_key[container_key]) == 1
+        )
+
+        if len(pairs) != 1:
+            status: Literal["unique", "missing", "ambiguous"] = (
+                "missing"
+                if not operation_candidates or not payload_candidates or not pairs
+                else "ambiguous"
+            )
+            result = SourcePayloadLookupResult(
+                lookup_status=status,
+                query=query,
+                body_lookup_status=body_lookup.lookup_status,
+                body_candidates=body_lookup.candidates,
+                payload_basis="none",
+                payload_ir=None,
+                cross_heading_ir=None,
+            )
+            self._preceding_cross_heading_payload_cache[key] = result
+            return result
+
+        operation_candidate, payload_candidate = pairs[0]
+        cross_heading_ir = fi_xml_to_ir_node(
+            copy.deepcopy(payload_candidate.cross_heading),
+            _fi_label_postprocessor,
+        )
+        if self.payload_tree is not None:
+            cross_heading_ir = _mark_expression_payload_positional_witness(
+                cross_heading_ir
+            )
+        payload_source_address = payload_candidate.source_address
+        legal_target = self._lookup_effect_target(
+            "section",
+            key.label,
+            key.chapter,
+            key.part,
+        )
+        source_key = "/".join(
+            f"{kind}:{label}" for kind, label in payload_candidate.container_key
+        )
+        source_unit_id = (
+            f"crossHeading:{source_key}:before:{payload_candidate.following_section_label}"
+        )
+        sectionless_scope_ref = (
+            "fi_sectionless_payload_wrapper_scope_reconciled"
+            if not any(kind == "chapter" for kind, _label in payload_source_address.path)
+            and key.chapter is not None
+            else None
+        )
+        binding = PayloadRealizationBinding(
+            effect_occurrence_id=f"{self.source_ref}:{legal_target}",
+            legal_target=legal_target,
+            payload_expression_ref=ExpressionAddressRef(
+                expression=self._payload_expression_ref(),
+                address=payload_source_address,
+            ),
+            payload_source_address=payload_source_address,
+            payload_source_unit_id=source_unit_id,
+            relation=PayloadRealizationRelation.SOURCE_ADDRESS_ALIAS,
+            binding_status=PayloadRealizationBindingStatus.PROVED,
+            payload_subtree_digest=content_digest_witness(
+                etree.tostring(payload_candidate.cross_heading, encoding="utf-8")
+            ),
+            proof_refs=(
+                FI_PRECEDING_CROSS_HEADING_PAYLOAD_RULE_ID,
+                "fi_preceding_cross_heading_unique",
+                (
+                    "payload_preceding_cross_heading_unique"
+                    if self.payload_tree is not None
+                    else "source_preceding_cross_heading_unique"
+                ),
+                "fi_operation_payload_container_pair_unique",
+                str(operation_candidate.source_address),
+                *( (sectionless_scope_ref,) if sectionless_scope_ref is not None else () ),
+            ),
+        )
+        result = SourcePayloadLookupResult(
+            lookup_status="unique",
+            query=query,
+            body_lookup_status=body_lookup.lookup_status,
+            body_candidates=body_lookup.candidates,
+            payload_basis="preceding_cross_heading",
+            payload_ir=None,
+            cross_heading_ir=cross_heading_ir,
+            payload_binding=binding,
+        )
+        self._preceding_cross_heading_payload_cache[key] = result
+        return result
+
+    def has_preceding_cross_heading_payload(
+        self,
+        target_norm: str,
+        *,
+        target_chapter: str | None = None,
+        target_part: str | None = None,
+    ) -> bool:
+        """Return whether the named cross-heading recovery is proved."""
+
+        lookup = self.lookup_preceding_cross_heading_payload(
+            target_norm,
+            target_chapter=target_chapter,
+            target_part=target_part,
+        )
+        return (
+            lookup.lookup_status == "unique"
+            and lookup.cross_heading_ir is not None
+            and lookup.payload_binding is not None
+            and lookup.payload_binding.binding_status
+            is PayloadRealizationBindingStatus.PROVED
+        )
 
     def _proved_expression_payload_binding(
         self,
@@ -4200,13 +4611,36 @@ class AmendmentSourceModel:
             raise ValueError("payload binding source address has no body unit")
         source_base = LegalAddress(path=source_path[: last_container + 1])
         kind, label = source_base.path[-1]
-        chapter = next(
-            (value for candidate_kind, value in source_base.path if candidate_kind == "chapter"),
-            None,
+        # The terminal container is the subject, not an enclosing scope.  A
+        # chapter binding therefore queries ``chapter:N`` with no enclosing
+        # chapter ``N`` (and likewise a part binding has no enclosing part).
+        # Keeping the subject label in both slots makes paired-expression
+        # lookups miss their own inventory unit, even though the binding is
+        # otherwise proved; section descendants still retain both enclosing
+        # scopes here.
+        chapter = (
+            None
+            if kind == "chapter"
+            else next(
+                (
+                    value
+                    for candidate_kind, value in source_base.path
+                    if candidate_kind == "chapter"
+                ),
+                None,
+            )
         )
-        part = next(
-            (value for candidate_kind, value in source_base.path if candidate_kind == "part"),
-            None,
+        part = (
+            None
+            if kind == "part"
+            else next(
+                (
+                    value
+                    for candidate_kind, value in source_base.path
+                    if candidate_kind == "part"
+                ),
+                None,
+            )
         )
         body_lookup = self.lookup_body_unit(
             kind,

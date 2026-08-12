@@ -6815,6 +6815,68 @@ def test_group_surface_preserves_cross_heading_for_typed_preceding_heading_op() 
     )
 
 
+def test_group_surface_recovers_paired_preceding_cross_heading_without_section_payload() -> None:
+    from lawvm.finland.compile_group_surface import (
+        BuildGroupSurfaceRequest,
+        build_group_surface,
+    )
+    from lawvm.finland.source_model import AmendmentSourceModel
+    from lawvm.core.expression_account import LanguageTag
+
+    operation_tree = etree.fromstring(
+        """
+        <act><body><chapter><num>5 luku</num>
+          <crossHeading>FI heading</crossHeading>
+          <section><num>72 §</num><subsection><content>FI payload.</content></subsection></section>
+        </chapter></body></act>
+        """
+    )
+    payload_tree = etree.fromstring(
+        """
+        <act><body><chapter><num>5 kap.</num>
+          <crossHeading>SV heading</crossHeading>
+          <section><num>72 §</num><subsection><content>SV payload.</content></subsection></section>
+        </chapter></body></act>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(
+        operation_tree,
+        source_ref="2013/1218",
+        payload_tree=payload_tree,
+        payload_language=LanguageTag(value="sv"),
+    )
+    op = AmendmentOp(
+        op_id="heading-70",
+        op_type=OpType.INSERT,
+        target_section="70",
+        target_special="otsikko_edella",
+        target_unit_kind="section",
+        source_statute="2013/1218",
+    )
+
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[op],
+            target_unit_kind="section",
+            target_norm="70",
+            target_chapter=None,
+            target_part=None,
+            source_model=model,
+        )
+    )
+
+    assert result.output.body_ir is None
+    assert result.output.cross_heading_ir is not None
+    assert irnode_to_text(result.output.cross_heading_ir) == "SV heading"
+    finding = next(
+        finding
+        for finding in result.findings()
+        if finding.kind == "ELAB.SOURCE_PATHOLOGY"
+        and finding.detail.get("rule_id") == "fi.payload.preceding_cross_heading.v1"
+    )
+    assert finding.detail["rule_id"] == "fi.payload.preceding_cross_heading.v1"
+
+
 def test_replay_xml_1932_244_updates_section_54_after_1971_304_label_mismatch() -> None:
     from tests.corpus_pin_helpers import replay_xml_for_test
 
