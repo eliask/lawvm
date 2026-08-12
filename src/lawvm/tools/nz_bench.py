@@ -306,6 +306,7 @@ def _score_one_work(archive: Any, work_id: str, db_path: Path) -> _WorkResult:
             families=NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES,
             surface=surface,
         )
+    # lawvm-failloud: per-work replay failure is retained in the typed _WorkResult row.
     except Exception as exc:  # surface the failure loudly per-work, never silent
         return _WorkResult(
             work_id=work_id,

@@ -385,6 +385,7 @@ def main(argv: list[str] | None = None) -> int:
     for sid in args.statute_ids:
         try:
             scores = probe_statute(sid)
+        # lawvm-failloud: prototype batch prints a per-statute error and continues.
         except Exception as exc:  # noqa: BLE001 — prototype: surface, don't crash the batch
             print(f"\n=== {sid} === ERROR: {exc}", file=sys.stderr)
             continue

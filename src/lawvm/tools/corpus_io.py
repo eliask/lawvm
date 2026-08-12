@@ -108,5 +108,6 @@ def get_finland_corpus_store(*, readonly: bool = False) -> Any:
 def read_oracle_xml(statute_id: str, store: Any) -> bytes | None:
     try:
         return store.read_oracle(statute_id)
+    # lawvm-failloud: optional corpus helper reports unavailable oracle as None to its residual caller.
     except Exception:
         return None

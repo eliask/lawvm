@@ -1304,6 +1304,8 @@ def main(args: "argparse.Namespace") -> None:
         oracle_ir = None
         if enacted_source_status == "available":
             assert enacted_bytes is not None
+            # lawvm-failloud: this boundary emits ``uk_source_xml_parse_rejection``
+            # into ``source_parse_observations``; failure is never a silent empty IR.
             try:
                 enacted_maps = extract_eid_map_bytes(enacted_bytes)
                 enacted_ir = parse_uk_statute_ir_bytes(
@@ -1313,7 +1315,7 @@ def main(args: "argparse.Namespace") -> None:
                     source_path=enacted_url,
                 )
                 source_parse_observations.extend(uk_source_parse_observations_from_ir(enacted_ir))
-            except Exception as exc:
+            except Exception as exc:  # lawvm-failloud: emits typed source parse rejection
                 enacted_source_parse_failed = True
                 source_parse_observations.append(
                     uk_source_xml_parse_rejection(
@@ -1328,6 +1330,8 @@ def main(args: "argparse.Namespace") -> None:
                 base_text_map = enacted_maps.get("text_map", {})
         if oracle_source_status == "available":
             assert oracle_bytes is not None
+            # lawvm-failloud: retain the typed oracle-side parse rejection in the
+            # evidence surface while withholding the resolver on failure.
             try:
                 oracle_ir = parse_uk_statute_ir_bytes(
                     oracle_bytes,
@@ -1337,7 +1341,7 @@ def main(args: "argparse.Namespace") -> None:
                 )
                 source_parse_observations.extend(uk_source_parse_observations_from_ir(oracle_ir))
                 oracle_maps = extract_eid_map_bytes(oracle_bytes)
-            except Exception as exc:
+            except Exception as exc:  # lawvm-failloud: emits typed source parse rejection
                 oracle_source_parse_failed = True
                 source_parse_observations.append(
                     uk_source_xml_parse_rejection(

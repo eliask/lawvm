@@ -172,6 +172,7 @@ def detect_content_version_drift(
                 checkpoint_callback=collector,
             ),
         )
+    # lawvm-failloud: optional version sidecar read leaves the drift field unresolved.
     except Exception:
         return None
 

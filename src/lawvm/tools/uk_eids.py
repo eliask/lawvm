@@ -278,6 +278,7 @@ def main(args: "argparse.Namespace") -> None:
             assert blob is not None
             try:
                 data = extract_eid_map_bytes(blob)
+            # lawvm-failloud: source parse rejection is retained in the emitted side report.
             except Exception as exc:
                 source_parse_rejection = uk_source_xml_parse_rejection(
                     statute_id=statute_id,
@@ -309,6 +310,7 @@ def main(args: "argparse.Namespace") -> None:
                     version_label="enacted" if which == "base" else "oracle",
                     source_path=url,
                 )
+            # lawvm-failloud: IR parse rejection is retained in the emitted observation report.
             except Exception as exc:
                 source_parse_observations.append(
                     uk_source_xml_parse_rejection(

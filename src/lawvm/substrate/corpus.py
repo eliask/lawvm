@@ -45,6 +45,7 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import json
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -416,8 +417,6 @@ def _sha256_file(path: Path) -> str:
 
 def _git_commit() -> str:
     try:
-        import subprocess
-
         out = subprocess.run(
             ["git", "rev-parse", "HEAD"],
             capture_output=True,
@@ -426,7 +425,7 @@ def _git_commit() -> str:
             cwd=str(Path(__file__).resolve().parent),
         )
         return out.stdout.strip() or "unknown"
-    except Exception:
+    except (OSError, ValueError, subprocess.SubprocessError):
         return "unknown"
 
 

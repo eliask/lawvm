@@ -71,6 +71,32 @@ class NZBenchmarkSelectionError(ValueError):
     """
 
 
+@dataclass(frozen=True, slots=True)
+class NZBenchmarkActualReplayFailure:
+    """Typed witness for one optional actual-replay benchmark failure."""
+
+    work_id: str
+    detail: str
+    rule_id: str = "lawvm_nz_benchmark_actual_replay_failed"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "work_id", self.work_id[:200])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_summary(self) -> dict[str, Any]:
+        return {
+            "work_id": self.work_id,
+            "transitions_replayed": 0,
+            "transitions_refused": 0,
+            "target_slice_nodes": 0,
+            "target_slice_agreements": 0,
+            "residual_family_counts": {"error": 1},
+            "residual_status_counts": {"error": 1},
+            "actual_replay_build_error": self.detail,
+        }
+
+
 @dataclass(frozen=True)
 class NZBenchmarkWorkReport:
     work_id: str
@@ -679,16 +705,11 @@ def _actual_replay_summary_for_work(
             surface=surface,
         )
     except Exception as exc:  # surfaced as a typed crash residual, never silent
-        return {
-            "work_id": work_id,
-            "transitions_replayed": 0,
-            "transitions_refused": 0,
-            "target_slice_nodes": 0,
-            "target_slice_agreements": 0,
-            "residual_family_counts": {"error": 1},
-            "residual_status_counts": {"error": 1},
-            "actual_replay_build_error": f"{type(exc).__name__}: {str(exc)[:200]}",
-        }
+        failure = NZBenchmarkActualReplayFailure(
+            work_id=work_id,
+            detail=f"{type(exc).__name__}: {str(exc)[:200]}",
+        )
+        return failure.to_summary()
     return report.summary()
 
 

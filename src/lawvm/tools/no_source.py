@@ -60,6 +60,7 @@ def main(args: "argparse.Namespace") -> None:
                     "candidates": report["candidate_scan_direct"].get("statsrad_candidates", []),
                 },
             }
+        # lawvm-failloud: candidate scan failure is retained in the report error field.
         except Exception as exc:
             report["candidate_scan_direct_error"] = str(exc)
     report.update(staleness)

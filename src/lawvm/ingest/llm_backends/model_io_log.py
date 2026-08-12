@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import threading
+from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from lawvm.ingest.llm_backends.token_meter import current_unit
@@ -32,9 +33,39 @@ _LOG_PATH: Optional[str] = os.environ.get("LAWVM_MODEL_IO_LOG") or None
 _LOCK = threading.Lock()
 
 
+@dataclass(frozen=True, slots=True)
+class ModelIOLogFailure:
+    """Bounded witness for a durable model-I/O logging failure."""
+
+    stage: str
+    detail: str
+    rule_id: str = "lawvm_model_io_log_failure"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "stage", self.stage[:120])
+        object.__setattr__(self, "detail", self.detail[:400])
+        object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "rule_id": self.rule_id,
+            "stage": self.stage,
+            "detail": self.detail,
+        }
+
+
+_FAILURES: list[ModelIOLogFailure] = []
+
+
 def enabled() -> bool:
     """The log writes only when ``LAWVM_MODEL_IO_LOG`` names a path (else inert)."""
     return _LOG_PATH is not None
+
+
+def failures() -> tuple[ModelIOLogFailure, ...]:
+    """Return durable-log failures recorded by the guarded side channel."""
+    with _LOCK:
+        return tuple(_FAILURES)
 
 
 def _sanitize_content(content: Any) -> Any:
@@ -89,7 +120,8 @@ def record(payload: Mapping[str, Any], out: Any, wall_ms: float) -> None:
     """Append one call record (request sans image blobs + completion + usage + tags).
 
     Fully guarded: any fault (disabled, malformed response, unwritable path) drops the
-    record silently — the caller's content is never affected."""
+    record while retaining a typed failure witness — the caller's content is never
+    affected."""
     if _LOG_PATH is None:
         return
     try:
@@ -126,5 +158,10 @@ def record(payload: Mapping[str, Any], out: Any, wall_ms: float) -> None:
         with _LOCK:
             with open(_LOG_PATH, "a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
-    except Exception:
-        pass
+    except Exception as exc:
+        failure = ModelIOLogFailure(
+            stage="record",
+            detail=f"{type(exc).__name__}: {exc}",
+        )
+        with _LOCK:
+            _FAILURES.append(failure)

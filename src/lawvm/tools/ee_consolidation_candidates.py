@@ -134,6 +134,7 @@ def build_consolidation_candidates_payload(
         for row in candidate_rows:
             try:
                 as_of = _resolve_as_of(row.oracle_id, archive)
+            # lawvm-failloud: as-of resolution failure is appended to the serialized error rows.
             except Exception as exc:  # noqa: BLE001 — typed error row, not swallowed
                 as_of_errors.append(
                     {

@@ -475,6 +475,26 @@ def _cause_from_source_pathology(
     upper_codes = tuple(code.upper() for code in codes)
     if any("ABRIDGED_BASE" in code or "SOURCE_INCOMPLETE" in code for code in upper_codes):
         return SvDifferenceCause.SV_SOURCE_INCOMPLETE
+    has_timeline_authority_gap = any(
+        "TIMELINE_EXPORT_AUTHORITY_UNRESOLVED" in code for code in upper_codes
+    )
+    if has_timeline_authority_gap:
+        # This finding is emitted only after the typed FI operation failed to
+        # prove an exact export target/payload/source.  It is a direct
+        # legal-state accounting gap and therefore outranks a lower-level raw
+        # FI/SV shape observation on the same event.
+        return SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
+    has_scope_gap = any(
+        "UNRESOLVED_DESCENDANT_SCOPE_CUE" in code
+        or "SUBSECTION_TARGET_REBOUND" in code
+        for code in upper_codes
+    )
+    structural_event = event_kind.startswith("unit_missing") or event_kind in {
+        "facet_added",
+        "facet_removed",
+    }
+    if not structural_event and has_scope_gap:
+        return SvDifferenceCause.SV_TARGET_BINDING_GAP
     # A raw pair-shape witness may be accompanied by a typed source-model
     # reconciliation.  The latter proves that the ordinary FI structural
     # normalizer consumed the shape difference; it must not be charged as a
@@ -484,12 +504,31 @@ def _cause_from_source_pathology(
     reconciled_pair_shape = any(
         "EXPRESSION_PAIR_STRUCTURE_RECONCILED" in code for code in upper_codes
     )
-    if any(
+    proved_operation_structure_projection = any(
+        code.startswith(
+            "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION:PROVED"
+        )
+        for code in upper_codes
+    )
+    pair_shape_divergence = any(
         "EXPRESSION_PAIR_STRUCTURE_DIVERGENCE" in code
         or "EXPRESSION_BASE_STRUCTURE_DIVERGENCE" in code
         for code in upper_codes
-    ) and not reconciled_pair_shape:
-        return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
+    )
+    if pair_shape_divergence and not reconciled_pair_shape:
+        if proved_operation_structure_projection and (
+            event_kind.startswith("unit_missing")
+            or event_kind in {"facet_added", "facet_removed"}
+        ):
+            # The typed elaboration projection proves that FI operation
+            # structure and the paired body were reconciled at the source
+            # seam.  A remaining structural comparison event is therefore a
+            # source-shape residual, not evidence that the Swedish body
+            # contradicted the FI operation.  Wording events deliberately do
+            # not receive this classification.
+            return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
+        if not proved_operation_structure_projection:
+            return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
     has_shape = any(
         code.startswith("BASE_")
         or "DUPLICATE_" in code
@@ -537,11 +576,9 @@ def _cause_from_source_pathology(
         return None
     if has_shape:
         return SvDifferenceCause.SV_PAYLOAD_SHAPE_DIVERGENCE
-    if any(
-        "TIMELINE_EXPORT_AUTHORITY_UNRESOLVED" in code for code in upper_codes
+    if has_scope_gap and any(
+        "UNRESOLVED_DESCENDANT_SCOPE_CUE" in code for code in upper_codes
     ):
-        return SvDifferenceCause.FI_TIMELINE_EXPORT_AUTHORITY_GAP
-    if any("UNRESOLVED_DESCENDANT_SCOPE_CUE" in code for code in upper_codes):
         return SvDifferenceCause.SV_TARGET_BINDING_GAP
     if any("SUBSECTION_TARGET_REBOUND" in code for code in upper_codes):
         return SvDifferenceCause.SV_TARGET_BINDING_GAP

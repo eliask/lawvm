@@ -256,6 +256,33 @@ def test_sv_source_pathology_join_projects_canonical_owner_prefix() -> None:
     ) == ("FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED",)
 
 
+def test_sv_expression_projection_join_uses_typed_operation_source_address() -> None:
+    finding = SimpleNamespace(
+        kind="ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION",
+        source_statute="1993/1569",
+        detail={
+            "status": "proved",
+            "operation_source_address": "section:94",
+            "proof_refs": (
+                "fi.expression_payload.nested_numeric_subsection_projection.v1",
+            ),
+        },
+    )
+    event = {
+        "semantic_path": ["section:94", "subsection:1"],
+    }
+    row = SimpleNamespace(source_statute="1993/1569", op_id="op-94")
+
+    assert bench._source_pathology_codes_for_event(
+        event,
+        (finding,),
+        (row,),
+        section_key="chapter:6/section:94",
+    ) == (
+        "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION:proved",
+    )
+
+
 def test_sv_source_pathology_join_maps_paragraph_to_semantic_item_exactly() -> None:
     """Source ``paragraph`` witnesses align to semantic ``item`` nodes only."""
 

@@ -171,6 +171,7 @@ def enrich_with_content_absent(
                 e.content_absent = False
         except (NameError, TypeError, AttributeError):
             raise  # programming bugs — fail loud
+        # lawvm-failloud: best-effort enrichment leaves content_absent unresolved; the coverage row remains.
         except Exception:
             pass
         if verbose and (i + 1) % 5000 == 0:

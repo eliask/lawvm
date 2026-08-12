@@ -1169,6 +1169,7 @@ def _compile_one(args: tuple[int, str]) -> dict[str, Any]:
             "elapsed_s": elapsed,
             "error": "",
         }
+    # lawvm-failloud: strict-report worker returns a complete error-shaped report row.
     except Exception as exc:
         elapsed = time.time() - t0
         return {

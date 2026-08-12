@@ -390,6 +390,7 @@ def _load_johtolause(source_amendment_id: str) -> str:
             return _normalize_johtolause_verbs(johto)
     except (NameError, TypeError, AttributeError):
         raise  # programming bugs — fail loud
+    # lawvm-failloud: optional johtolause evidence remains absent; explanation stays non-authoritative.
     except Exception:
         pass
     return ""

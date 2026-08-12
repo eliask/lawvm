@@ -139,6 +139,7 @@ def build_no_op_trace_report(
                 str(source.get("member_name", "")),
                 source_path,
             )
+        # lawvm-failloud: source failure is retained in the serialized source summary.
         except Exception as exc:  # pragma: no cover - surfaced in report
             summary = dict(source)
             summary["compiled_op_count"] = 0

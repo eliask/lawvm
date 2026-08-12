@@ -85,6 +85,7 @@ def probe_uk_observation_promoted_to_authority(
             op_id=op_id_str,
             owner_phase="replay_products",
         )
+    # lawvm-failloud: probe failure emits a typed make_probe_skip_adjudication.
     except Exception as exc:  # noqa: BLE001 — fail-loud-as-no-op, never strict
         if adjudications_out is not None:
             adjudications_out.append(

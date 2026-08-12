@@ -95,6 +95,7 @@ def probe_uk_overlay_authorization(
         # discipline at audit_impl_D8 §9 suggests fail-loud on tag-vocab
         # drift — surface as a probe-skipped diagnostic, never silent.
         materialised = list(findings)
+    # lawvm-failloud: probe failure emits a typed make_probe_skip_adjudication.
     except Exception as exc:  # noqa: BLE001 — fail-loud-as-no-op, never strict
         if adjudications_out is not None:
             adjudications_out.append(

@@ -235,7 +235,7 @@ def build_uk_effect_summary_context(
                 source_path=enacted_url,
             )
             source_parse_observations.extend(uk_source_parse_observations_from_ir(enacted_ir))
-        except Exception as exc:
+        except Exception as exc:  # lawvm-failloud: emits typed source parse rejection
             enacted_source_parse_failed = True
             source_parse_observations.append(
                 uk_source_xml_parse_rejection(
@@ -266,7 +266,7 @@ def build_uk_effect_summary_context(
             )
             source_parse_observations.extend(uk_source_parse_observations_from_ir(oracle_ir))
             oracle_maps = extract_eid_map_bytes(oracle_bytes)
-        except Exception as exc:
+        except Exception as exc:  # lawvm-failloud: emits typed source parse rejection
             oracle_source_parse_failed = True
             source_parse_observations.append(
                 uk_source_xml_parse_rejection(

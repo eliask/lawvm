@@ -226,6 +226,7 @@ def _se_archive_fetch(
             )
             with urllib.request.urlopen(req, timeout=30) as resp:
                 data = resp.read()
+        # lawvm-failloud: acquisition boundary emits a typed named_swallow finding with URL witness.
         except Exception as exc:
             # Unexpected fetch failure (HTTP error, network reset, etc.):
             # previously ``return None`` silently swallowed; now route through
@@ -2755,6 +2756,7 @@ def plan_se_older_base_rebuild(
             return
         try:
             fetch_se_official_artifacts(sfs_id, archive)
+        # lawvm-failloud: acquisition failure is retained in the typed base-seed failure list.
         except Exception as exc:  # noqa: BLE001 — acquisition boundary; no source clause text available; treat as IO/utility boundary per named_swallow module docstring
             acquisition_failures.append(
                 {

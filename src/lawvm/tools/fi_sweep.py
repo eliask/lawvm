@@ -475,6 +475,7 @@ def _snapshot(meter: Optional[TokenMeter]) -> Optional[Tuple[int, float]]:
     try:
         toks, wall = meter.snapshot()
         return (int(toks), float(wall))
+    # lawvm-failloud: optional token telemetry remains unavailable; stage results are preserved.
     except Exception:  # a flaky/absent meter must never sink the sweep
         return None
 

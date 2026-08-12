@@ -1159,11 +1159,13 @@ def _iter_scan_results(
                     index, pair = pending.pop(future)
                     try:
                         completed[index] = (future.result(), None)
+                    # lawvm-failloud: worker failure becomes _failed_scan_diagnostic output.
                     except Exception as exc:  # noqa: BLE001 - worker boundary emits a typed diagnostic
                         completed[index] = (None, _failed_scan_diagnostic(pair, exc))
                 while next_yield in completed:
                     yield completed.pop(next_yield)
                     next_yield += 1
+    # lawvm-failloud: scheduler failure is converted into one _failed_scan_diagnostic per pending pair.
     except Exception as exc:  # noqa: BLE001 - scheduler boundary emits typed diagnostics
         scheduler_error = exc
     if scheduler_error is not None:

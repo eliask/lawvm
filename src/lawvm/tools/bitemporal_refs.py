@@ -32,6 +32,7 @@ import sys
 import time
 import traceback
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
 
 from lawvm.finland.legal_surface.bitemporal import (
     BrokenRefReport,
@@ -46,6 +47,18 @@ from lawvm.finland.legal_surface.bitemporal import (
 # Per-worker store (loaded once per process).
 # ---------------------------------------------------------------------------
 _STORE = None
+
+
+@dataclass(frozen=True, slots=True)
+class BitemporalScanFailure:
+    """Bounded worker failure witness retained in ``StatuteScanResult.error``."""
+
+    statute_id: str
+    detail: str
+    rule_id: str = "fi.bitemporal_refs.scan_failed"
+
+    def to_error(self) -> str:
+        return f"{self.rule_id} {self.statute_id}: {self.detail[:400]}"
 
 
 def _archive_path() -> str:
@@ -94,13 +107,20 @@ def _scan_one(sid: str) -> StatuteScanResult:
             tree_as_of=legal_pit_tree_as_of(store),
             provision_present=default_provision_present,
         )
-    except Exception:
+    except Exception as exc:
+        failure = BitemporalScanFailure(
+            statute_id=sid,
+            detail=(
+                f"{type(exc).__name__}: {exc} | "
+                + " | ".join(traceback.format_exc(limit=4).strip().splitlines())
+            ),
+        )
         return StatuteScanResult(
             sid=sid,
             mentions_checked=0,
             findings=(),
             unavailable=(),
-            error=traceback.format_exc(limit=4).strip(),
+            error=failure.to_error(),
         )
 
 

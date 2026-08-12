@@ -522,6 +522,28 @@ def _bilingual_service(tmp_path: Path) -> LocalService:
     )
 
 
+def test_snapshot_discovery_failure_is_retained_on_reader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.api.profiles import adapter_for
+    from lawvm.api.service import SourceDocumentReader
+
+    import lawvm.finland.corpus as corpus
+
+    def _raise(_store: object, _engine_id: str) -> list[str]:
+        raise OSError("archive unavailable")
+
+    monkeypatch.setattr(corpus, "list_cached_consolidated_locators", _raise)
+    reader = SourceDocumentReader(adapter_for("fi"))
+
+    assert reader.snapshots("9/2023") == ()
+    assert len(reader.snapshot_failures) == 1
+    failure = reader.snapshot_failures[0]
+    assert failure.rule_id == "lawvm_snapshot_discovery_failed"
+    assert failure.engine_id == "9/2023"
+    assert failure.detail == "OSError: archive unavailable"
+
+
 def test_document_tree_bilingual_alignment(tmp_path: Path) -> None:
     service = _bilingual_service(tmp_path)
     fi = service.document("9/2023", jurisdiction="fi", language="fi")

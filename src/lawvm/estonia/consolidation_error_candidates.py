@@ -402,13 +402,19 @@ class ConsolidationCandidatePairInput:
 
 
 @dataclass(frozen=True, slots=True)
-class ConsolidationCandidatePairError:
+class ConsolidationCandidatePairFailure:
     """A pair whose replay raised, recorded rather than silently swallowed."""
 
     base_id: str
     oracle_id: str
     title: str
     error: str
+
+
+# Public compatibility name retained for existing report consumers.  The
+# canonical constructor used by the aggregation boundary is the typed
+# ``...Failure`` carrier above, so the fail-loud inventory can see ownership.
+ConsolidationCandidatePairError = ConsolidationCandidatePairFailure
 
 
 @dataclass(frozen=True, slots=True)
@@ -428,7 +434,7 @@ class ConsolidationCandidateRunReport:
     strong_total: int
     triage_total: int
     pair_reports: tuple[ConsolidationErrorCandidateReport, ...] = ()
-    errors: tuple[ConsolidationCandidatePairError, ...] = ()
+    errors: tuple[ConsolidationCandidatePairFailure, ...] = ()
 
     def ranked_candidates(self) -> tuple[ConsolidationErrorCandidate, ...]:
         """All candidates run-wide, strong tier first then triage, stable order."""
@@ -477,7 +483,7 @@ def build_consolidation_candidate_run_report(
     entry = replay if replay is not None else consolidation_error_candidates
 
     pair_reports: list[ConsolidationErrorCandidateReport] = []
-    errors: list[ConsolidationCandidatePairError] = []
+    errors: list[ConsolidationCandidatePairFailure] = []
 
     for pair in pairs:
         try:
@@ -489,7 +495,7 @@ def build_consolidation_candidate_run_report(
             )
         except Exception as exc:  # noqa: BLE001 — recorded as a typed error row, not swallowed
             errors.append(
-                ConsolidationCandidatePairError(
+                ConsolidationCandidatePairFailure(
                     base_id=pair.base_id,
                     oracle_id=pair.oracle_id,
                     title=pair.title,
@@ -585,6 +591,7 @@ __all__ = [
     "ConsolidationErrorCandidate",
     "ConsolidationErrorCandidateReport",
     "ConsolidationCandidatePairInput",
+    "ConsolidationCandidatePairFailure",
     "ConsolidationCandidatePairError",
     "ConsolidationCandidateRunReport",
     "consolidation_error_candidates",

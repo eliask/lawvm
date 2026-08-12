@@ -65,6 +65,7 @@ def compile_one_statute(sid: str) -> WorkerResult:
             warning_count=len(caught),
             error="",
         )
+    # lawvm-failloud: worker result carries the compile error for the corpus fold.
     except Exception as exc:
         return WorkerResult(
             sid=sid,

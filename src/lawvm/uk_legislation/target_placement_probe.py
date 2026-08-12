@@ -177,6 +177,7 @@ def probe_uk_target_placement(
     statute_id = str(source_statute or "")
     try:
         witnesses = derive_uk_insertion_placement_witnesses(mutation_events)
+    # lawvm-failloud: probe failure emits a typed make_probe_skip_adjudication.
     except Exception as exc:  # noqa: BLE001 — probe failure remains audible
         if adjudications_out is not None:
             adjudications_out.append(

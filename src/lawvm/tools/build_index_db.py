@@ -137,6 +137,7 @@ def _detect_cross_profile_joins(parquets: List[Path]) -> Optional[str]:
             profile_bytes = schema_meta.get(b"lawvm.claim_profile")
             if profile_bytes is not None:
                 profiles[p.name] = profile_bytes.decode()
+        # lawvm-failloud: optional parquet metadata inspection is non-load-bearing; profile census remains conservative.
         except Exception:
             continue
 
