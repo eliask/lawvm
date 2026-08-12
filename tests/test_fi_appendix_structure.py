@@ -17,6 +17,7 @@ from lawvm.core.source_document.ir import (
     SourceDocumentNodeKind,
 )
 from lawvm.tools.fi_appendix_structure import (
+    AppendixFailure,
     GRADE_EXACT_VISUAL,
     GRADE_SELF_VERIFIED,
     ROUTE_NO_WITNESS_DEFERRED,
@@ -45,6 +46,8 @@ from lawvm.tools.fi_appendix_structure import (
     VisionReadStore,
     VisionRegionRead,
     _make_per_bbox_reader,
+    _page_text_runs,
+    _resolve_producer_model_id,
     _normalize_pdfium_bounded_sentinel,
     cross_witness,
     make_cached_region_reader,
@@ -422,6 +425,50 @@ def test_per_bbox_reader_inset_does_not_clip_trailing_glyph() -> None:
     out = read((0.0, 0.0, 50.0, 10.0))
     assert out == "Nimi"                       # full trailing glyph preserved
     assert tp.calls[0][2] == 49.5              # right edge inset by only 0.5 pt, not 2.0
+
+
+def test_pdfium_character_failure_is_retained_as_typed_witness() -> None:
+    class _BrokenTextpage:
+        def count_chars(self) -> int:
+            return 1
+
+        def get_text_range(self, _index: int, _length: int) -> str:
+            raise RuntimeError("char unavailable")
+
+        def get_charbox(self, _index: int) -> tuple[float, float, float, float]:
+            return (0.0, 0.0, 1.0, 1.0)
+
+    failures: list[AppendixFailure] = []
+    assert _page_text_runs(
+        _BrokenTextpage(), 100.0, failure_sink=failures, page_num=2
+    ) == []
+    assert failures[0].rule_id == "lawvm_fi_appendix_pdfium_charbox_failed"
+    assert failures[0].page_num == 2 and failures[0].index == 0
+
+
+def test_bbox_reader_and_model_resolution_retain_failures() -> None:
+    class _BrokenTextpage:
+        def get_text_bounded(self, **_kwargs: float) -> str:
+            raise OSError("bounded read unavailable")
+
+    class _BrokenProducer:
+        _model = "fallback-model"
+
+        def _resolve_model(self) -> str:
+            raise RuntimeError("model resolver unavailable")
+
+    failures: list[AppendixFailure] = []
+    reader = _make_per_bbox_reader(
+        _BrokenTextpage(), 100.0, failure_sink=failures, page_num=1
+    )
+    assert reader((0.0, 0.0, 10.0, 10.0)) == ""
+    assert _resolve_producer_model_id(_BrokenProducer(), failure_sink=failures) == (
+        "fallback-model"
+    )
+    assert {f.rule_id for f in failures} == {
+        "lawvm_fi_appendix_pdfium_bounded_failed",
+        "lawvm_fi_appendix_model_resolution_failed",
+    }
 
 
 def test_pdfium_bounded_soft_hyphen_sentinel_normalized_to_canonical() -> None:
