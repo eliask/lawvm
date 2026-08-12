@@ -460,6 +460,7 @@ def run_he_corpus(
     for i, unit in enumerate(units):
         try:
             result = comparer(unit)
+        # lawvm-failloud: comparer failure becomes the typed HECompareResult error row.
         except Exception as exc:  # one bad HE never sinks the corpus run
             result = HECompareResult(
                 unit.he_id,

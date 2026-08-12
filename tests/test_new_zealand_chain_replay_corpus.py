@@ -17,7 +17,9 @@ import pytest
 from lawvm.new_zealand.chain_replay_corpus import (
     DEFAULT_WORKERS,
     NZChainReplayCorpusReport,
+    NZChainReplayWorkFailure,
     NZChainReplayWorkResult,
+    _run_one_work,
     _histogram,
     _percentile_sorted,
     aggregate_per_family,
@@ -54,6 +56,25 @@ def _result(
         n_divergences=n_divergences,
         error=error,
     )
+
+
+def test_isolated_worker_failure_keeps_typed_witness_and_error_result(monkeypatch) -> None:
+    import lawvm.new_zealand.chain_replay_corpus as corpus
+
+    def _raise(*_args, **_kwargs):
+        raise OSError("chain archive unavailable")
+
+    monkeypatch.setattr(corpus, "build_archived_work_chain_replay", _raise)
+
+    result = _run_one_work("missing.farchive", "act_public_2020_1", "all")
+
+    assert result.error == "OSError: chain archive unavailable"
+    failure = NZChainReplayWorkFailure(
+        work_id=result.work_id,
+        detail=result.error,
+    )
+    assert failure.rule_id == "lawvm_nz_chain_replay_work_failed"
+    assert failure.detail == result.error
 
 
 # --- distribution arithmetic ---

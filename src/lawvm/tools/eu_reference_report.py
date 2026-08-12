@@ -80,6 +80,7 @@ def _read_body(store: _StoreLike, sid: str) -> Optional[bytes]:
     for reader in (store.read_oracle, store.read_source, store.read_amendment):
         try:
             xb = reader(sid)
+        # lawvm-failloud: source-reader fallback is conservative; no body is returned when every lane fails.
         except Exception:
             xb = None
         if xb:

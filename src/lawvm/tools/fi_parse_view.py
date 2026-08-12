@@ -487,6 +487,7 @@ def build_morph_view(word: str) -> dict[str, Any]:
     for lemma in lemmas_to_generate:
         try:
             entry = head_entry(lemma)
+        # lawvm-failloud: morphology failure is appended as an explicit paradigm error row.
         except Exception as ex:  # noqa: BLE001 — surfaced as a typed paradigm error
             paradigms.append({"lemma": lemma, "error": str(ex), "forms": []})
             continue

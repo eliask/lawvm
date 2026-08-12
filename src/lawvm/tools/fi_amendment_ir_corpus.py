@@ -117,6 +117,7 @@ def make_router(
                 return Route(sid, LANE_LOAD_ERROR, None, 0.0, 0, "media PDF empty")
             man = _manifestation(data, media_locator)
             pages = _load_pages(man, max_pages)
+        # lawvm-failloud: unreadable PDF is retained as the typed LANE_LOAD_ERROR route.
         except Exception as exc:  # a bad/unreadable PDF is a typed route, never a sink
             return Route(sid, LANE_LOAD_ERROR, None, 0.0, 0, f"{type(exc).__name__}: {exc}")
 

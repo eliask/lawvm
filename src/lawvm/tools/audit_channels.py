@@ -29,6 +29,23 @@ class AuditChannelSpec:
     description: str
 
 
+@dataclass(frozen=True, slots=True)
+class AuditChannelWorkerFailure:
+    """Bounded failure witness for one warnings-channel compile worker."""
+
+    statute_id: str
+    detail: str
+    rule_id: str = "fi.audit_channel.compile_failed"
+
+    def to_warning(self) -> dict[str, object]:
+        return {
+            "category": "ERROR",
+            "message": self.detail,
+            "filename": "",
+            "lineno": 0,
+        }
+
+
 def resolve_audit_corpus(path: Path | None = None) -> list[str]:
     if path is None:
         return load_statute_ids(resolve_finland_bench_source())
@@ -81,14 +98,11 @@ def _compile_with_warnings_worker(sid: str) -> tuple[str, list[dict[str, object]
         try:
             compile_fi_facade(sid)
         except Exception as exc:
-            return sid, [
-                {
-                    "category": "ERROR",
-                    "message": str(exc),
-                    "filename": "",
-                    "lineno": 0,
-                }
-            ]
+            failure = AuditChannelWorkerFailure(
+                statute_id=sid,
+                detail=f"{type(exc).__name__}: {str(exc)[:400]}",
+            )
+            return sid, [failure.to_warning()]
 
     return sid, [
         {

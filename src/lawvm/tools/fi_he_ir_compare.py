@@ -4171,6 +4171,7 @@ def make_he_page_vision_reader(
             return ""
         try:
             pdf_bytes, digest, page_texts = _load(pending.region)
+        # lawvm-failloud: missing vision source yields no corroboration; replay remains conservative.
         except Exception:
             return ""  # a missing/unreadable PDF is not a corroboration (never fabricate one)
         # BLIND contract: candidate_text is used ONLY to LOCATE the body's page (deterministic,

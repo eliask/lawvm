@@ -286,6 +286,7 @@ def _run_fts_query(
                 ]
             results.extend(rows)
             success = True
+        # lawvm-failloud: optional FTS lane emits a warning and falls back to keyword search.
         except Exception:
             pass
         if not success:

@@ -550,6 +550,7 @@ def _project_self_consistency(
                     replay_meta_out=meta,
                 ),
             )
+    # lawvm-failloud: replay crash is retained in the explicit error-row partition.
     except Exception as exc:  # a crashing replay is itself a finding
         return [], [{"statute_id": statute_id, "error": f"{type(exc).__name__}: {exc}"}]
 

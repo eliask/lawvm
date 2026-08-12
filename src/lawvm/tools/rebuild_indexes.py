@@ -281,6 +281,7 @@ def _rebuild_projection(
         )
         write_state(parquet_out, state)
 
+    # lawvm-failloud: projection failure is retained in the serialized rebuild result.
     except Exception as exc:
         result["rebuild_status"] = "error"
         result["error"] = str(exc)

@@ -9,6 +9,7 @@ from lawvm.new_zealand.bench_corpus import (
     CORPUS_CSV_FIELDS,
     SMOKE_PINNED_WORK_IDS,
     NZBenchCorpusError,
+    NZBenchCorpusParseFailure,
     NZBenchCorpusRow,
     read_corpus_work_ids,
     scan_amendment_bearing_works,
@@ -152,6 +153,49 @@ def test_smoke_slice_refuses_when_canary_not_amendment_bearing() -> None:
     rows = tuple(_pinned_rows()[:-1] + [_row("act_public_2020_1", families={"inserted": 1})])
     with pytest.raises(NZBenchCorpusError, match="pinned canaries are not amendment-bearing"):
         select_smoke_rows(rows, smoke_size=10)
+
+
+def test_scan_surface_failure_is_emitted_to_typed_sink(monkeypatch, tmp_path: Path) -> None:
+    import types
+    import lawvm.new_zealand.bench_corpus as bench_corpus
+
+    class _Archive:
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(bench_corpus, "open_farchive", lambda _path: _Archive())
+    monkeypatch.setattr(
+        bench_corpus,
+        "_archived_work_max_version_year",
+        lambda _archive: {
+            "act_public_2020_1": 2020,
+            "act_public_2020_2": 2020,
+        },
+    )
+
+    def _surface(_db_path: Path, work_id: str):
+        if work_id.endswith("_1"):
+            raise OSError("operation surface unavailable")
+        return types.SimpleNamespace(
+            rows=(types.SimpleNamespace(operation_family="insert"),),
+            version_id="v2",
+        )
+
+    monkeypatch.setattr(bench_corpus, "build_archived_work_operation_surface", _surface)
+    failures: list[NZBenchCorpusParseFailure] = []
+
+    rows, stats = scan_amendment_bearing_works(
+        tmp_path / "nz.farchive",
+        work_id_prefix="act_public_2020_",
+        failure_sink=failures.append,
+    )
+
+    assert [row.work_id for row in rows] == ["act_public_2020_2"]
+    assert stats["parse_failed"] == 1
+    assert len(failures) == 1
+    assert failures[0].rule_id == "lawvm_nz_bench_corpus_surface_failed"
+    assert failures[0].work_id == "act_public_2020_1"
+    assert failures[0].detail == "OSError: operation surface unavailable"
 
 
 # --- CLI wiring ------------------------------------------------------------
