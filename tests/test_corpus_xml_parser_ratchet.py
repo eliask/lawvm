@@ -334,7 +334,7 @@ class TestCorpusXmlParserRatchet:
         reason=(
             "Known FI/US corpus-XML frontier: current unwaived sites exceed the reviewed "
             "baseline in finland/expression_lane.py, frontend_compile.py, source_model.py, "
-            "statute.py, title_metadata.py, and us_federal/amendatory.py. The UK owner is "
+            "statute.py, and us_federal/amendatory.py. The UK/title-metadata owners are "
             "closed; do NOT rebaseline these unrelated increases until their parser owners "
             "route through parse_corpus_xml."
         ),

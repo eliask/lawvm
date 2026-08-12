@@ -166,6 +166,18 @@ def test_finlex_title_metadata_keeps_source_absence_explicit(monkeypatch) -> Non
     assert result.status == "finlex_source_expression_unavailable"
 
 
+def test_finlex_title_metadata_keeps_malformed_source_explicit(monkeypatch) -> None:
+    class FakeCorpus:
+        def read_source_expression(self, _ref):
+            return b"<act><preface>"
+
+    monkeypatch.setattr(title_metadata, "get_corpus", lambda: FakeCorpus())
+    result = title_metadata.finlex_title_metadata("1086/2003", "sv")
+    assert result.title is None
+    assert result.source == "replay_bundle"
+    assert result.status == "finlex_source_expression_title_unavailable"
+
+
 def test_export_writes_manifest_and_accounts_failed_language_job(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         exporter,
