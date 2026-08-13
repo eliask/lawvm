@@ -37,6 +37,7 @@ from lawvm.new_zealand.chain_replay import (
     _AppliedOp,
     _apply_transition,
     _cached_section_similarity_cleaned,
+    _SimilarityMemo,
     _EvolvingTree,
     _op_local_divergence,
     _similarity_point,
@@ -520,6 +521,49 @@ def test_cached_section_similarity_short_circuits_exact_text(
     assert calls == 0
     assert _cached_section_similarity_cleaned("left", "right", cache) == 0.0
     assert calls == 1
+
+
+def test_similarity_memo_reuses_integer_pair_keys_without_changing_score(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+    original = chain_replay_module.section_similarity_cleaned
+
+    def ratio(
+        lhs: str,
+        rhs: str,
+        *,
+        score_cutoff: float | None = None,
+    ) -> float:
+        nonlocal calls
+        calls += 1
+        return original(lhs, rhs, score_cutoff=score_cutoff)
+
+    monkeypatch.setattr(chain_replay_module, "section_similarity_cleaned", ratio)
+    memo = _SimilarityMemo()
+    lhs = "left text with a long enough witness"
+    rhs = "right text with a long enough witness"
+
+    first = _cached_section_similarity_cleaned(
+        lhs,
+        rhs,
+        None,
+        similarity_memo=memo,
+    )
+    second = _cached_section_similarity_cleaned(
+        lhs,
+        rhs,
+        None,
+        similarity_memo=memo,
+    )
+
+    assert first == second
+    assert calls == 1
+    assert len(memo.ratios) == 1
+    assert all(
+        isinstance(key, tuple) and all(isinstance(part, int) for part in key)
+        for key in memo.ratios
+    )
 
 
 def test_cached_best_similarity_prunes_without_caching_cutoff_sentinel(
