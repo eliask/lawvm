@@ -54,6 +54,16 @@ _UK_DIRECT_DEFINITION_ENTRY_LIST_END_INSERT_RULE_ID = (
     "uk_effect_direct_definition_entry_list_end_schedule_entry_insert"
 )
 
+# A feed reference such as ``Sch. 18 Pt. 6(3) Note 2`` names the savings note
+# attached to a repeal-table group, not the parent group row that carries the
+# concrete extent instruction.  Keep that distinction in the evidence plane;
+# it must never turn a nearby table row into replay authority.
+_UK_AFFECTING_NOTE_REFERENCE_RE = compile_classifier_regex(
+    r"\bnotes?\s+[0-9A-Za-z]+\b",
+    flags=re.I,
+    classifier_id="uk_affecting_note_reference",
+)
+
 
 _UK_SOURCE_STRUCTURED_NONSTRUCTURAL_RULE_IDS: frozenset[str] = frozenset(
     {
@@ -2041,6 +2051,33 @@ def _looks_like_repeal_schedule_table_source(
     return bool(re.search(r"\bthe\s+whole\s+act\s+except\b", norm))
 
 
+def _looks_like_savings_note_repeal_table_frontier(
+    *,
+    effect_type: str,
+    affecting_provisions: str,
+    extracted_tag: str,
+    extracted_text: str,
+) -> bool:
+    """Recognize a feed note reference that cannot own a nearby table row.
+
+    This is an evidence classifier only.  It requires the blocking
+    repeal-table lowering record at the call site; the note reference and the
+    repeal-table source witness then refine the manual-frontier label without
+    widening the source search or emitting an operation.
+    """
+    if extracted_tag not in {"Schedule", "Part", "Table", "Tgroup", "Pblock"}:
+        return False
+    if not _UK_AFFECTING_NOTE_REFERENCE_RE.search(
+        " ".join(str(affecting_provisions or "").split())
+    ):
+        return False
+    effect_type_norm = _normalize_effect_text(effect_type)
+    if not any(term in effect_type_norm for term in ("repeal", "omit")):
+        return False
+    source_norm = _normalize_effect_text(extracted_text)
+    return "table" in source_norm and "repeal" in source_norm
+
+
 def _looks_like_structural_sibling_insert_instruction(text: str) -> bool:
     norm = _normalize_effect_text(text)
     if re.search(
@@ -3330,6 +3367,7 @@ def _has_source_parent_grouped_substitution_context(
 def classify_uk_manual_compile_frontier(
     *,
     effect_type: str,
+    affecting_provisions: str = "",
     source_pathology: str,
     extracted_tag: str,
     extracted_text: str,
@@ -3352,6 +3390,9 @@ def classify_uk_manual_compile_frontier(
     }
     all_rules = {str(rejection.get("rule_id") or "") for rejection in lowering_rows}
     effect_type_norm = " ".join(str(effect_type or "").lower().split())
+    affecting_provisions_norm = " ".join(
+        str(affecting_provisions or "").lower().split()
+    )
     source_pathology_norm = str(source_pathology or "")
     compare_shape_norm = str(compare_shape or "")
     extracted_tag_norm = str(extracted_tag or "")
@@ -3854,6 +3895,27 @@ def classify_uk_manual_compile_frontier(
             "manual_frontier_status": UKManualFrontierStatus.SOURCE_INSUFFICIENT.value,
             "rule_id": "uk_manual_frontier_repeal_table_feed_source_target_gap",
             "reason": "The repeal-table source proves at least one feed-expanded target but leaves another feed-expanded target without a unique source row; replay needs an explicit source-feed target correction or missing-source witness rather than a manual lowering guess.",
+        }
+
+    if (
+        "uk_effect_repeal_table_quoted_words_text_repeal_unresolved" in blocking_rules
+        and _looks_like_savings_note_repeal_table_frontier(
+            effect_type=effect_type_norm,
+            affecting_provisions=affecting_provisions_norm,
+            extracted_tag=extracted_tag_norm,
+            extracted_text=extracted_text_norm,
+        )
+    ):
+        return {
+            "manual_frontier_status": UKManualFrontierStatus.MANUAL_COMPILE_CANDIDATE.value,
+            "rule_id": "uk_manual_frontier_savings_references_qualified_repeal_candidate",
+            "reason": (
+                "The effect feed points at a savings note attached to a repeal-"
+                "table group, while the extracted table instruction belongs to the "
+                "parent group row. A future claim or compiler must reconcile that "
+                "source/feed boundary before selecting any table entry; the nearby "
+                "row is not replay authority."
+            ),
         }
 
     if blocking_rules & {

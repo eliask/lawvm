@@ -3333,6 +3333,36 @@ Evidence and gates:
 - focused feed + UK schedule suite: 1,517 passed; targeted Ruff and Ty green;
   the new rule is cataloged and no oracle or live-text authority was used.
 
+### v441 UK savings-note repeal-table residual is source/feed-owned (2026-08-13)
+
+The archived ``ukpga/1970/9`` residual
+``key-e735896d09388e44fac75ee92a98deb5`` is not a missing two-column table
+selector.  Its feed reference is ``Sch. 18 Pt. 6(3) Note 2``: the savings note
+attached to the Profit-related-pay repeal group.  The extracted source
+schedule contains the parent ``(3)`` extent row, which names two table entries,
+but the effect's addressed source component is the later Note 2.  Borrowing
+the nearby row would therefore cross the source/feed boundary and apply an
+unconditional text delete under a savings-qualified reference.
+
+The source-adjudication classifier now carries the affecting-provisions
+coordinate into its evidence-only frontier decision and names this exact
+shape ``uk_manual_frontier_savings_references_qualified_repeal_candidate``.
+Lowering remains unchanged and emits the blocking
+``uk_effect_repeal_table_quoted_words_text_repeal_unresolved`` receipt; no
+operation, oracle text, or live-table scan is promoted.  The existing
+synthetic negative and a production archive-backed compile/classification
+witness pin the distinction.
+
+Evidence and gates:
+
+- source-owned table negative: the savings-note effect remains at zero ops;
+- archive-backed ``ukpga/1970/9`` witness preserves the blocking lowering
+  receipt and the named manual frontier;
+- source-adjudication and source-owned table tests pass; targeted Ruff/Ty
+  remain the next gate;
+- this is a classification closure, not a claim that the savings condition is
+  mechanically replayable.
+
 ### v382 UK case-only source-parent target normalization (2026-08-13)
 
 Seven archived `ukpga/1970/9` paragraph-insert rows were blocked by a

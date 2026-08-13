@@ -1429,6 +1429,34 @@ def test_classify_uk_manual_compile_frontier_marks_savings_references_qualified_
     )
 
 
+def test_classify_uk_manual_compile_frontier_distinguishes_savings_note_table_row() -> None:
+    result = classify_uk_manual_compile_frontier(
+        effect_type="words repealed",
+        affecting_provisions="Sch. 18 Pt. 6(3) Note 2",
+        source_pathology="unhandled_instruction_text",
+        extracted_tag="Schedule",
+        extracted_text=(
+            "SCHEDULE 18 Repeals Part VI (3) Profit-related pay. "
+            "In section 98, in the Table, the entry relating to section 181(1)."
+        ),
+        lowering_rejections=(
+            {
+                "rule_id": "uk_effect_repeal_table_quoted_words_text_repeal_unresolved",
+                "blocking": True,
+            },
+        ),
+        compiled_op_count=0,
+        replay_applicable=True,
+        structural_for_replay=True,
+    )
+
+    assert result["manual_frontier_status"] == "manual_compile_candidate"
+    assert (
+        result["rule_id"]
+        == "uk_manual_frontier_savings_references_qualified_repeal_candidate"
+    )
+
+
 def test_classify_uk_manual_compile_frontier_marks_incorporation_of_enactments_out_of_scope() -> None:
     result = classify_uk_manual_compile_frontier(
         effect_type="",
