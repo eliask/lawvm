@@ -653,6 +653,56 @@ def _source_complete_chapter_heading_fixture() -> tuple[
     return rop, evidence, after_body
 
 
+def _source_complete_chapter_member_inventory_fixture(
+    *,
+    chapter: str,
+    section: str,
+    op_id: str,
+) -> ResolvedOp:
+    """Build one typed sibling used only for the flattened-source proof."""
+
+    path = (("chapter", chapter), ("section", section))
+    payload = _section(section, _content(f"section {section}"))
+    source = OperationSource(
+        statute_id="2099/411",
+        effective="2099-01-01",
+        raw_text=f"lisätään {chapter} luvun {section} §",
+    )
+    op = AmendmentOp(
+        op_id=op_id,
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section=section,
+        target_chapter=chapter,
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op_id,
+        sequence=10,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=path),
+        payload=payload,
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.chapter_member_inventory"),
+        witness_rule_id="fi.test.chapter_member_inventory",
+    )
+    return ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm=section,
+        target_chapter=chapter,
+        target_address=LegalAddress(path=path),
+        op_source=source,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("fi.test.chapter_member_inventory",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+    )
+
+
 def _section_insert_chapter_merge_fixture() -> tuple[
     ResolvedOp,
     AppliedGroupMemberEvidence,
@@ -1217,6 +1267,64 @@ def test_complete_chapter_carrier_accepts_source_children_not_live_yet() -> None
         row.witness_rule_id == FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID
         for row in rows
     )
+    assert any(
+        pathology.detail.get("reason_code")
+        == "timeline_export_address_identity_unsupported"
+        for pathology in pathologies
+    )
+
+
+def test_complete_chapter_carrier_accounts_flattened_cross_chapter_member_inventory() -> None:
+    """Typed sibling targets may prove a flattened source inventory only."""
+
+    rop, evidence, after_body = _source_complete_chapter_heading_fixture()
+    local_member = _source_complete_chapter_member_inventory_fixture(
+        chapter="7",
+        section="1",
+        op_id="insert-chapter-7-section-1",
+    )
+    foreign_member = _source_complete_chapter_member_inventory_fixture(
+        chapter="8",
+        section="2",
+        op_id="insert-chapter-8-section-2",
+    )
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=after_body),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=(("chapter", "7"),),
+                member_evidence=[evidence],
+            ),
+            amendment_id="2099/411",
+            source_title="Complete chapter",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 1, 1),
+            migration_ledger=None,
+            amendment_rops=(rop, local_member, foreign_member),
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=rows,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert not any(
+        pathology.detail.get("reason_code")
+        == "source_complete_chapter_omission_child_account_mismatch"
+        for pathology in pathologies
+    )
+    assert not any(
+        row.witness_rule_id == FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID
+        for row in rows
+    )
+    # The heading facet still has its separate address-identity residual; the
+    # sibling inventory only proves source accounting and never authorizes a
+    # heading or child mutation.
     assert any(
         pathology.detail.get("reason_code")
         == "timeline_export_address_identity_unsupported"

@@ -130,6 +130,9 @@ FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID = (
 FI_SOURCE_COMPLETE_CHAPTER_OMISSION_CHILD_ACCOUNT_RULE_ID = (
     "fi.timeline.source_complete_chapter_omission_child_account_comparable.v1"
 )
+FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID = (
+    "fi.timeline.source_complete_chapter_member_inventory_account.v1"
+)
 FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID = (
     "fi.body.chapter_declared_move_replace.v1"
 )
@@ -386,6 +389,75 @@ class _SourceCompleteChapterOmissionProof:
     source: OperationSource
     template: _LegalOperation
     apply_sequence: int
+    account_rule_id: str = FI_SOURCE_COMPLETE_CHAPTER_OMISSION_CHILD_ACCOUNT_RULE_ID
+
+
+def _source_complete_chapter_member_inventory_is_proved(
+    rop: ResolvedOp,
+    amendment_rops: tuple[ResolvedOp, ...],
+    *,
+    source_child_labels: set[str],
+    container_path: tuple[tuple[str, str], ...],
+) -> bool:
+    """Prove a flattened chapter carrier's children are group-owned.
+
+    A source-complete heading payload may contain section children from
+    several chapters because the source body is flattened before the
+    canonical FI operations are partitioned.  The only safe way to interpret
+    that inventory is through the already-typed sibling operations: every
+    source label must have a unique section-targeted sibling, and at least one
+    sibling must belong to this chapter while another belongs elsewhere.
+    This emits no child mutation; it only prevents an invented omission.
+    """
+
+    if not source_child_labels or not amendment_rops:
+        return False
+    parents_by_label: dict[str, set[tuple[tuple[str, str], ...]]] = {}
+    for member in amendment_rops:
+        if member is rop:
+            continue
+        address = member.resolved_target_address
+        payload = member.muutos_ir
+        section_steps = tuple(
+            (index, pair)
+            for index, pair in enumerate(address.path)
+            if pair[0] == "section"
+        ) if address is not None else ()
+        if (
+            address is None
+            or address.special is not None
+            or member.target_unit_kind != "section"
+            or not section_steps
+            or member.resolved_action_type not in {"INSERT", "REPLACE"}
+            or payload is None
+            or payload.kind is not IRNodeKind.SECTION
+            or not payload.label
+            or member.op.lo is None
+            or member.op.lo.parse_witness is None
+        ):
+            continue
+        section_index, (_section_kind, target_section_label) = section_steps[-1]
+        label = normalized_label_key(payload.label)
+        target_label = normalized_label_key(target_section_label)
+        if not label or label != target_label:
+            continue
+        parent = _normalize_receipt_path_for_comparison(
+            tuple(address.path[:section_index])
+        )
+        parents_by_label.setdefault(label, set()).add(parent)
+    if any(
+        len(parents_by_label.get(label, set())) != 1
+        for label in source_child_labels
+    ):
+        return False
+    if not source_child_labels.issubset(parents_by_label):
+        return False
+    parents = {
+        next(iter(parents_by_label[label])) for label in source_child_labels
+    }
+    return container_path in parents and any(
+        parent != container_path for parent in parents
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -7031,6 +7103,7 @@ def _source_complete_chapter_omission_proof(
     rop: ResolvedOp,
     evidence: AppliedGroupMemberEvidence,
     *,
+    amendment_rops: tuple[ResolvedOp, ...],
     source: OperationSource,
     amendment_id: str,
     path_hint: tuple[tuple[str, str], ...] | None,
@@ -7209,6 +7282,25 @@ def _source_complete_chapter_omission_proof(
     if before_children != after_children:
         return None, "source_complete_chapter_omission_heading_write_touched_children"
     before_child_labels = set(before_children)
+    if _source_complete_chapter_member_inventory_is_proved(
+        rop,
+        amendment_rops,
+        source_child_labels=source_child_labels,
+        container_path=container_path,
+    ):
+        return (
+            _SourceCompleteChapterOmissionProof(
+                container_path=container_path,
+                omitted_child_paths=(),
+                source=source,
+                template=template,
+                apply_sequence=evidence.apply_sequence,
+                account_rule_id=(
+                    FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID
+                ),
+            ),
+            None,
+        )
     # The source-complete witness can describe either the source-owned
     # replacement subset (old children omitted from the live chapter) or the
     # complete source container (new children not live yet).  Accept only the
@@ -7249,6 +7341,7 @@ def emit_source_complete_chapter_omission_timeline_ops(
     amendment_effective_date: dt.date | None,
     source_pathologies_out: list["SourcePathology"] | None = None,
     *,
+    amendment_rops: tuple[ResolvedOp, ...] = (),
     path_hint: tuple[tuple[str, str], ...] | None = None,
 ) -> None:
     """Emit exact child repeals proved by a source-complete chapter carrier."""
@@ -7303,6 +7396,7 @@ def emit_source_complete_chapter_omission_timeline_ops(
         proof, reason = _source_complete_chapter_omission_proof(
             rop,
             matching[0],
+            amendment_rops=amendment_rops or tuple(group_rops),
             source=source,
             amendment_id=amendment_id,
             path_hint=path_hint,
@@ -7348,7 +7442,7 @@ def emit_source_complete_chapter_omission_timeline_ops(
                             (
                                 *proof.template.provenance_tags,
                                 FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID,
-                                FI_SOURCE_COMPLETE_CHAPTER_OMISSION_CHILD_ACCOUNT_RULE_ID,
+                                proof.account_rule_id,
                                 FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID,
                             )
                         )

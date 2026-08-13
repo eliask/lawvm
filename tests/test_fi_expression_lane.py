@@ -4039,6 +4039,14 @@ def test_real_fi_sv_replay_accounts_sparse_merges_and_jolloin_scope() -> None:
             and pathology.detail.get("op_id") == "op_0"
             for pathology in pathologies
         )
+        assert not any(
+            pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and pathology.source_statute == "2004/543"
+            and pathology.detail.get("op_id") == "op_9"
+            and pathology.detail.get("reason_code")
+            == "source_complete_chapter_omission_child_account_mismatch"
+            for pathology in pathologies
+        )
     finally:
         store.close()
 
