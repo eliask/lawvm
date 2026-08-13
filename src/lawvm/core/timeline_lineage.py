@@ -12,6 +12,7 @@ from lawvm.core.provenance import MigrationEvent, migration_event_sort_key
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.timeline_addresses import (
     STRUCTURAL_RENUMBER_SNAPSHOT_ATTR,
+    _address_prefix_matches as _default_address_prefix_matches,
     _retarget_version_content,
     legal_address_sort_key,
 )
@@ -1515,6 +1516,38 @@ def rekey_timelines_with_migration_events(
     renumber_events_with_effective = tuple(
         event for event in renumber_events if event.effective
     )
+    renumber_events_by_source_path: dict[
+        tuple[str | None, TreePath], tuple[MigrationEvent, ...]
+    ] = {}
+    if address_prefix_matches is _default_address_prefix_matches:
+        grouped_renumber_events: dict[
+            tuple[str | None, TreePath], list[MigrationEvent]
+        ] = {}
+        for event in renumber_events:
+            grouped_renumber_events.setdefault(
+                (event.from_address.root, event.from_address.path),
+                [],
+            ).append(event)
+        renumber_events_by_source_path = {
+            key: tuple(events)
+            for key, events in grouped_renumber_events.items()
+        }
+
+    def _renumber_candidates_for_address(
+        address: LegalAddress,
+    ) -> tuple[MigrationEvent, ...]:
+        if not renumber_events_by_source_path:
+            return renumber_events
+        candidates: list[MigrationEvent] = []
+        for depth in range(len(address.path) + 1):
+            candidates.extend(
+                renumber_events_by_source_path.get(
+                    (address.root, address.path[:depth]),
+                    (),
+                )
+            )
+        return tuple(candidates)
+
     renumber_events_by_effective: dict[str, tuple[MigrationEvent, ...]] = {}
     renumber_events_before_effective: dict[str, tuple[MigrationEvent, ...]] = {}
     native_boundary_signatures: dict[str, tuple[PrefixMigrationEventSignature, ...]] = {}
@@ -1645,7 +1678,7 @@ def rekey_timelines_with_migration_events(
         timeline = ProvisionTimeline(address=address, versions=versions)
         matching_renumbers = [
             MigrationBoundary(event=event, effective=effective)
-            for event in renumber_events
+            for event in _renumber_candidates_for_address(address)
             if address_prefix_matches(address, event.from_address)
             and _address_identity_prefix_matches(address, event.from_address)
             and (effective := _migration_effective_from_timeline(event, timeline))
