@@ -347,6 +347,8 @@ def test_d5_idempotent_repeat_proof_closes_repeat_join_only() -> None:
         noop_code="FI.REPEAL.TARGET_ABSENT_IDEMPOTENT",
     )
     evidence = replace(evidence, idempotent_repeat_proofs=(repeat,))
+    assert repeat.to_dict()["target_path"] == [["section", "3"], ["subsection", "2"]]
+    assert repeat.to_dict()["replay_authorized"] is False
     comparison = _comparison(_section("old"), _section("new"), key="section:3")
     event = SemanticDiffEvent(
         kind="editorial_repeal_notice",
@@ -412,6 +414,8 @@ def test_d6_exact_match_proof_closes_cardinality_residual() -> None:
         postimage_hashes=(("section:1", "after"),),
         source_anchor_present=False,
     )
+    assert proof.to_dict()["matched_paths"] == [[ ["section", "1"] ]]
+    assert proof.to_dict()["replay_authorized"] is False
     evidence = replace(evidence, text_patch_match_proofs=(proof,))
     _, events = attribute_fi_fi_comparisons(
         "2006/395",
@@ -515,6 +519,8 @@ def test_first_transition_proof_requires_equal_pre_and_divergent_post_state() ->
         replay_after_state_root="state:replay-after",
         oracle_after_state_root="state:oracle-after",
     )
+    assert proof.to_dict()["event_ids"] == [initial_events[0].event_id]
+    assert proof.to_dict()["replay_authorized"] is False
     evidence = replace(evidence, first_transition_witnesses=(proof,))
     _, events = attribute_fi_fi_comparisons(
         "2006/395",
