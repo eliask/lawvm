@@ -164,9 +164,13 @@ class UKSourceTableColumnRecovery:
     live_column: int
 
     def __post_init__(self) -> None:
-        if isinstance(self.source_column, bool) or self.source_column < 1:
+        if type(self.source_column) is not int:
+            raise TypeError("source_column must be an integer")
+        if self.source_column < 1:
             raise ValueError("source_column must be a positive integer")
-        if isinstance(self.live_column, bool) or self.live_column < 1:
+        if type(self.live_column) is not int:
+            raise TypeError("live_column must be an integer")
+        if self.live_column < 1:
             raise ValueError("live_column must be a positive integer")
 
     def to_dict(self) -> dict[str, int]:
@@ -211,6 +215,27 @@ class UKEffectsFeedAcquisitionFailure:
     rule_id: str
     reason_code: str
     source_preview: str
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("statute_id", self.statute_id),
+            ("url", self.url),
+            ("rule_id", self.rule_id),
+            ("reason_code", self.reason_code),
+            ("source_preview", self.source_preview),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"effect-feed acquisition {field_name} must be text")
+        if not self.statute_id.strip():
+            raise ValueError("effect-feed acquisition requires statute_id")
+        if not self.url.strip():
+            raise ValueError("effect-feed acquisition requires url")
+        if not self.rule_id.strip() or not self.reason_code.strip():
+            raise ValueError("effect-feed acquisition requires rule and reason")
+        if type(self.page) is not int:
+            raise TypeError("effect-feed acquisition page must be an integer")
+        if self.page < 1:
+            raise ValueError("effect-feed acquisition page must be positive")
 
     def to_dict(self) -> dict[str, str | int]:
         return {

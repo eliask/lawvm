@@ -3884,3 +3884,20 @@ Evidence and gates:
   witnesses;
 - focused effect-feed-account suite: 22 passed;
 - targeted Ruff and Ty checks: green.
+
+### v407 UK legacy effect-acquisition carrier validation (2026-08-13)
+
+The legacy XML/feed acquisition seam retained typed exceptions, but direct
+construction of table-column recovery and feed-failure witnesses could still
+raise an untyped comparison error or carry serialized page/position values.
+``UKSourceTableColumnRecovery`` and
+``UKEffectsFeedAcquisitionFailure`` now validate exact positive positions,
+required source identity/rule text, and bounded textual failure fields at the
+source boundary.  This preserves the existing no-overwrite and parse-failure
+behavior without making a failure carrier an admission grant.
+
+Evidence and gates:
+
+- negative source-column and acquisition-page production-constructor witnesses;
+- focused legacy effects-acquisition suite: 19 passed;
+- targeted Ruff and Ty checks: green.
