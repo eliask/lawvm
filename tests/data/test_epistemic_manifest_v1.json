@@ -3071,6 +3071,156 @@
       "proposition": "sparse item insertion uses the typed effective target and materializes the missing item between its neighboring labels",
       "independence": "the resulting labels and payload ownership follow the resolved operation waist without raw-text or oracle fallback",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_heading_replace",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a section with a live heading receives a typed otsikko REPLACE payload",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading replacement updates only the section heading and preserves the section's content children",
+      "independence": "the heading result follows the typed special-target contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_heading_repeal",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a section with a live heading receives an otsikko REPEAL",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading repeal removes the addressed heading without deleting the section or its subsection",
+      "independence": "the remaining node kinds follow typed special-target granularity without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_heading_repeal_noops_without_heading",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an otsikko REPEAL is applied to a section with no heading and no pathology sink",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading repeal is an unchanged-state no-op when its addressed heading is absent",
+      "independence": "the no-mutation result follows typed target resolution without sibling deletion or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_heading_repeal_without_heading_witnesses_structure_absent",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an absent otsikko target is supplied with the production pathology sink",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "absent heading repeal emits ITEM_TARGET_STRUCTURE_ABSENT with its typed otsikko diagnostic reason",
+      "independence": "the residual witness follows typed conservation accounting and does not authorize a guessed heading mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_heading_repeal_with_heading_emits_no_structure_absent_witness",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a live heading is supplied with a pathology sink as the resolved-target negative control",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved heading repeal does not emit a spurious structure-absent pathology",
+      "independence": "the quiet-pathology result follows typed special-target resolution without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_section_johd_repeal_without_intro_witnesses_structure_absent",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a section-level johd REPEAL names a section with no live introduction and supplies a pathology sink",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "absent section introduction repeal is unchanged state with ITEM_TARGET_STRUCTURE_ABSENT and the named section-johd reason",
+      "independence": "the residual detail follows typed special-target accounting without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_section_johd_repeal_with_intro_emits_no_structure_absent_witness",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a live section introduction is supplied with a pathology sink for the resolved-target negative control",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved section johd repeal removes the introduction without emitting a structure-absent pathology",
+      "independence": "the quiet-pathology result follows typed section-level target semantics without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_subsection_johd_repeal_without_intro_witnesses_structure_absent",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection-level johd REPEAL names a subsection with items but no live introduction",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "absent subsection introduction repeal preserves the subsection and emits typed structure-absent evidence",
+      "independence": "the unchanged state and diagnostic reason follow typed subsection special-target semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_subsection_johd_repeal_with_intro_emits_no_structure_absent_witness",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a live subsection introduction is supplied with a pathology sink for the resolved-target negative control",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved subsection johd repeal removes only the introduction and emits no structure-absent pathology",
+      "independence": "the result follows typed subsection target semantics without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_subsection_johd_repeal_preserves_items",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection johd REPEAL is applied to a subsection with a live introduction and two numbered items",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "subsection johd repeal removes the introduction while preserving both item nodes and their content",
+      "independence": "the sibling preservation follows the typed lower-granularity mutation boundary without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_section_johd_repeal_preserves_subsections",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a section johd REPEAL is applied to a section with a live introduction and one subsection",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "section johd repeal removes the section introduction while retaining the subsection and its content",
+      "independence": "the preserved subsection follows typed special-target granularity without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_heading_insert_adds_heading_to_headingless_section",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an otsikko INSERT targets a headingless section carrying a number and subsection",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading insertion adds one heading in canonical order between the section number and its subsections",
+      "independence": "the placement and preserved children follow typed heading insertion without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_heading_insert_replaces_when_section_already_has_heading",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an otsikko INSERT targets a section that already contains a heading",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading insertion acts as a single-heading upsert and does not leave the old heading as a sibling",
+      "independence": "the one-heading result follows typed special-target ownership without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_heading_replace_adds_heading_when_none_exists",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an otsikko REPLACE targets a headingless section with a typed heading payload",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading replacement uses the declared upsert behavior to add the missing heading without rewriting section content",
+      "independence": "the result follows typed heading target semantics without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySpecialTargets::test_not_applicable_for_regular_op",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a regular paragraph-targeted REPLACE is passed to the special-target helper as a dispatch-boundary negative witness",
+      "source_or_reviewer": "E1 FI special-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "the special-target helper declines a regular operation instead of escalating or hijacking its granularity",
+      "independence": "the no-result expectation follows typed action/target dispatch without oracle text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
