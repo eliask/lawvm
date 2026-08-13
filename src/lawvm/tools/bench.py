@@ -4086,15 +4086,15 @@ def _save_bench_semantic_events_sidecar(
     *,
     run_path: Path,
     event_rows: Mapping[str, tuple[BenchSemanticDiffEventRow, ...]],
-) -> Path | None:
+) -> tuple[Path | None, int]:
     """Persist the producer's complete semantic-event projection for a run."""
 
     rows = tuple(row for sid in sorted(event_rows) for row in event_rows[sid])
     if not rows:
-        return None
+        return None, 0
     out_path = _bench_semantic_events_sidecar_path(run_path)
     row_count = write_bench_semantic_event_rows(out_path, rows)
-    return out_path if row_count else None
+    return (out_path if row_count else None), row_count
 
 
 def _bench_manifest_path(run_path: Path) -> Path:
@@ -6343,9 +6343,11 @@ def main(args) -> None:
             lock_path="uv.lock",
             dispositions=dispositions,
         )
-        semantic_events_sidecar_path = _save_bench_semantic_events_sidecar(
-            run_path=run_path,
-            event_rows=semantic_event_rows or {},
+        semantic_events_sidecar_path, semantic_event_row_count = (
+            _save_bench_semantic_events_sidecar(
+                run_path=run_path,
+                event_rows=semantic_event_rows or {},
+            )
         )
         if runtime_decision.gate_status == "pass":
             _append_history(timestamp, label, stats)
@@ -6377,9 +6379,7 @@ def main(args) -> None:
             manifest_path=manifest_path,
             dispositions=dispositions,
             semantic_event_sidecar_path=semantic_events_sidecar_path,
-            semantic_event_row_count=sum(
-                len(rows) for rows in (semantic_event_rows or {}).values()
-            ),
+            semantic_event_row_count=semantic_event_row_count,
         )
 
         diagnostics_sidecar_path = _save_bench_diagnostic_sidecar(

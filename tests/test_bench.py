@@ -1555,12 +1555,13 @@ def test_save_bench_semantic_events_sidecar_preserves_typed_event_identity(
         comparison_disposition="penalized",
     )
 
-    path = bench._save_bench_semantic_events_sidecar(
+    path, row_count = bench._save_bench_semantic_events_sidecar(
         run_path=run_path,
         event_rows={"2000/1": (row,)},
     )
 
     assert path is not None
+    assert row_count == 1
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["schema"] == "lawvm.semantic_bench_event.v2"
     assert payload["event_id"] == "e" * 64
@@ -1614,12 +1615,13 @@ def test_save_bench_semantic_events_sidecar_exports_candidate_witnesses(tmp_path
         ),
     )
 
-    path = bench._save_bench_semantic_events_sidecar(
+    path, row_count = bench._save_bench_semantic_events_sidecar(
         run_path=tmp_path / "candidate.csv",
         event_rows={"2009/1182": (row,)},
     )
 
     assert path is not None
+    assert row_count == 1
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["candidate_rule_ids"] == ["fi.sv.oracle_suspect_candidate.v1"]
     assert payload["candidate_witness_refs"] == [
@@ -1651,12 +1653,13 @@ def test_save_bench_semantic_events_sidecar_preserves_duplicate_identity(tmp_pat
         comparison_disposition="penalized",
     )
 
-    path = bench._save_bench_semantic_events_sidecar(
+    path, row_count = bench._save_bench_semantic_events_sidecar(
         run_path=tmp_path / "duplicate.csv",
         event_rows={"2000/1": (row, row)},
     )
 
     assert path is not None
+    assert row_count == 1
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["event_id"] == "d" * 64
     assert payload["event_multiplicity"] == 2
@@ -1689,12 +1692,13 @@ def test_save_bench_semantic_events_sidecar_marks_distinct_identity_collision(tm
     first = _row("right-a")
     second = _row("right-b")
 
-    path = bench._save_bench_semantic_events_sidecar(
+    path, row_count = bench._save_bench_semantic_events_sidecar(
         run_path=tmp_path / "collision.csv",
         event_rows={"2000/1": (first, second)},
     )
 
     assert path is not None
+    assert row_count == 2
     payloads = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     assert len(payloads) == 2
     assert {row["producer_event_id"] for row in payloads} == {"c" * 64}
