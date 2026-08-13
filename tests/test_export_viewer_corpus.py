@@ -77,6 +77,23 @@ def test_fixture_catalog_reports_missing_and_tampered_content_without_scanning(t
     assert missing.status is FixtureResolutionStatus.UNAVAILABLE
     assert missing.reason == "FIXTURE_ID_NOT_DECLARED"
 
+    unavailable_catalog = FixtureCatalog.from_entries(
+        tmp_path,
+        catalog_id="test.unavailable",
+        entries=(
+            FixtureSpec(
+                fixture_id="declared-but-missing",
+                purpose="negative",
+                relative_path="missing.json",
+                sha256=expected,
+                byte_length=4,
+            ),
+        ),
+    )
+    unavailable = unavailable_catalog.resolve("declared-but-missing")
+    assert unavailable.status is FixtureResolutionStatus.UNAVAILABLE
+    assert unavailable.reason == "FIXTURE_CONTENT_UNAVAILABLE"
+
 
 def test_fixture_catalog_rejects_duplicate_ids_and_accepts_entry_permutation(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[1]
