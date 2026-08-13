@@ -132,7 +132,6 @@ def test_repeal_table_effect_type_prefilter_admits_only_repeal_lane() -> None:
 
 
 def test_table_row_insert_surface_prefilter_only_routes_plausible_shapes() -> None:
-    """The hot-path guard routes candidates but never authorizes a row."""
     target = LegalAddress(path=(("section", "98"), ("subsection", "5")))
     assert not _uk_table_row_insert_surface_prefilter(
         target_ref="s. 98(5)",

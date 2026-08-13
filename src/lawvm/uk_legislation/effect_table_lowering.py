@@ -134,12 +134,12 @@ _NON_REPEAL_TABLE_EFFECT_TYPE_MARKERS = (
     "exclud",
 )
 
-# Routing prefilter only (§1.11): the canonical row selector below still owns
-# every table-row admission, rejection, and source witness. Most word-level
-# insertions have no table/entry/column/row construction marker and cannot
-# enter this lane; typed Block/InlineAmendment payloads remain admissible
-# because their table grammar may be carried outside the child text. A false
-# result only skips this optional probe; it never drops a generic operation.
+# This is a routing prefilter only (§1.11): the canonical row selector below
+# still owns every table-row admission, rejection, and source witness. Most
+# word-level insertions have no table/entry/column/row construction marker and
+# cannot enter this lane; preserve the structural amendment carrier as an
+# admissible route because a typed payload may carry the table grammar outside
+# the child text. The prefilter must never be used as replay authority.
 _TABLE_ROW_INSERT_PREFILTER_MARKERS = (
     "table",
     "entry",
@@ -160,9 +160,11 @@ def _uk_table_row_insert_surface_prefilter(
 ) -> bool:
     """Route plausible table-row shapes to the canonical selector only.
 
-    This is deliberately conservative and non-authorizing. It admits a
-    construction marker or a typed table payload, then leaves the existing
-    selector to prove the exact action, target, payload, and geometry.
+    This guard is deliberately conservative and non-authorizing. It admits
+    any target/source surface carrying a table-row construction marker and any
+    typed Block/InlineAmendment carrier, then leaves the existing selector to
+    prove the exact action, target, payload, and geometry. A false result may
+    only skip this optional probe; it does not emit or discard an operation.
     """
     surface = " ".join(
         (
