@@ -35,6 +35,11 @@ from lawvm.us_federal.amendatory import (
     RULE_SIBLING_SUBSECTION_EFFECTIVE_SCOPE,
     RULE_APPLICATION_BEGINNING_SCOPE,
     RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT,
+    RULE_CODIFICATION_TEXT_FROM_UNDERLYING_ACT,
+    CODIFICATION_TEXT_FROM_UNDERLYING_ACT_UNAVAILABLE_FINDING_RULE_ID,
+    USCodificationBodyPayload,
+    build_codification_body_payload,
+    extract_codification_text_references,
     LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
     CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
@@ -12495,6 +12500,104 @@ def test_effective_as_of_after_enactment_resolves_and_is_witnessed():
     assert not any(
         finding.rule_id == RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT
         for finding in ordinary.findings
+    )
+
+
+def test_codification_body_join_uses_exact_underlying_public_law_range() -> None:
+    source_body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/ch16">Chapter 16 of title 10, United States '
+        "Code</ref>, as added by subsection (a)(3), "
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="insert">inserting</amendingAction> after section 349 '
+        ', as transferred and redesignated by subsection (j), a new section 350 '
+        "consisting of—(A) a heading as follows: “§ 350. Inter-European Air Forces "
+        "Academy”; and (B) a text consisting of the text of subsections (a) through "
+        "(f) of section 1268 of the Carl Levin Act (Public Law 113–291; 128 Stat. "
+        '3585; 10 U.S.C. 9411 note).<quotedContent><section><num value="350">'
+        '“§ 350. Inter-European Air Forces Academy”</num></section></quotedContent>'
+        "</content></section>"
+    )
+    underlying_body = (
+        '<section identifier="/us/pl/113/291/s1268"><num value="1268">SEC. 1268. '
+        "</num>"
+        '<subsection><num value="a">(a) </num><content>Alpha body.</content></subsection>'
+        '<subsection><num value="b">(b) </num><content>Beta body.</content></subsection>'
+        '<subsection><num value="c">(c) </num><content>Gamma body.</content></subsection>'
+        '<subsection><num value="d">(d) </num><content>Delta body.</content></subsection>'
+        '<subsection><num value="e">(e) </num><content>Epsilon body.</content></subsection>'
+        '<subsection><num value="f">(f) </num><content>Zeta body.</content></subsection>'
+        '<subsection><num value="g">(g) </num><content>Not copied.</content></subsection>'
+        '</section>'
+    )
+    source = _synthetic_plaw(source_body)
+    references = extract_codification_text_references(source)
+    assert len(references) == 1
+    reference = references[0]
+    assert reference.source_instruction_id == "/us/pl/116/900/s1"
+    assert reference.new_section == "350"
+    assert reference.underlying_statute_id == "PL 113-291"
+    assert (reference.first_subsection, reference.last_subsection) == ("a", "f")
+
+    payload = build_codification_body_payload(
+        reference,
+        source_statute_id="PL 116-900",
+        underlying_data=_synthetic_plaw(underlying_body),
+    )
+    assert payload is not None
+    assert isinstance(payload, USCodificationBodyPayload)
+    assert payload.payload_section == "350"
+    assert [child.label for child in payload.payload.children[0].children] == [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+    ]
+    assert "Not copied." not in payload.payload.text
+
+    report = lower_plaw_amendatory(
+        source,
+        statute_id="PL 116-900",
+        proof_title="10",
+        codification_body_payloads={reference.source_instruction_id: payload},
+    )
+    instruction = report.instructions[0]
+    assert instruction.operation is not None
+    assert instruction.witness_rule_id == RULE_INSERT_NODE_AFTER_CONSISTING
+    operation = instruction.operation
+    assert operation.payload is not None
+    assert operation.payload.children[0].text == payload.payload.children[0].text
+    assert RULE_CODIFICATION_TEXT_FROM_UNDERLYING_ACT in operation.provenance_tags
+    assert instruction.finding is not None
+    assert instruction.finding.rule_id == RULE_CODIFICATION_TEXT_FROM_UNDERLYING_ACT
+
+
+def test_codification_body_join_without_exact_underlying_payload_stays_residual() -> None:
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/ch16">Chapter 16 of title 10, United States '
+        "Code</ref> is amended by <amendingAction type=\"insert\">inserting"
+        '</amendingAction> after section 349 a new section 350 consisting of—'
+        '(A) a heading as follows: “§ 350. Inter-European Air Forces Academy”; and '
+        '(B) a text consisting of the text of subsections (a) through (f) of section '
+        '1268 of the Carl Levin Act (Public Law 113–291; 128 Stat. 3585).</content>'
+        '</section>'
+    )
+    report = lower_plaw_amendatory(
+        _synthetic_plaw(body),
+        statute_id="PL 116-900",
+        proof_title="10",
+    )
+    instruction = report.instructions[0]
+    assert instruction.operation is None
+    assert instruction.witness_rule_id == (
+        CODIFICATION_TEXT_FROM_UNDERLYING_ACT_UNAVAILABLE_FINDING_RULE_ID
+    )
+    assert instruction.finding is not None
+    assert instruction.finding.rule_id == (
+        CODIFICATION_TEXT_FROM_UNDERLYING_ACT_UNAVAILABLE_FINDING_RULE_ID
     )
 
 

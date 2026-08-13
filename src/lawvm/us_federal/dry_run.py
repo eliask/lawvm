@@ -88,6 +88,7 @@ from lawvm.us_federal.amendatory import (
     RULE_INSERT_NODE_BEFORE,
     RULE_INSERT_NODE_BEFORE_PREFIX,
     RULE_INSERT_NODE_AFTER,
+    USCodificationBodyPayload,
     RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE,
     RULE_SENTENCE_PARENT_SCOPE,
     RULE_INSERT_PUNCT_WORD_ANCHOR,
@@ -107,6 +108,8 @@ from lawvm.us_federal.amendatory import (
     USAmendatoryReport,
     USAmendatoryTechnicalOverride,
     extract_cross_act_effective_date_references,
+    extract_codification_text_references,
+    build_codification_body_payload,
     extract_public_law_title_effective_date,
     lower_plaw_amendatory,
 )
@@ -10893,6 +10896,7 @@ def build_us_dry_run(
     write_receipts_out: list[WriteReceipt] | None = None,
     after_laws_enacted_through: str = "",
     cross_act_effective_dates: Mapping[tuple[str, str], str] | None = None,
+    codification_body_payloads: Mapping[str, USCodificationBodyPayload] | None = None,
 ) -> USDryRunReport:
     """Build the section-level dry-run report for one (before, after, PL) window.
 
@@ -11034,10 +11038,10 @@ def build_us_dry_run(
     lowering_findings: list[USAmendatoryFinding] = []
     technical_overrides: list[USAmendatoryTechnicalOverride] = []
     for statute_id, blob in plaw_blobs.items():
-        if cross_act_effective_dates is None:
+        if cross_act_effective_dates is None and codification_body_payloads is None:
             # Keep the minimal monkeypatch/test adapter contract used by older
-            # callers: the new optional temporal witness is only threaded when
-            # the acquisition layer actually supplied one.
+            # callers: optional acquisition witnesses are only threaded when the
+            # acquisition layer actually supplied them.
             report = lower_plaw_amendatory(
                 blob,
                 statute_id=statute_id,
@@ -11045,7 +11049,7 @@ def build_us_dry_run(
                 proof_title=str(title),
                 classification_index=classification_index,
             )
-        else:
+        elif cross_act_effective_dates is not None and codification_body_payloads is None:
             report = lower_plaw_amendatory(
                 blob,
                 statute_id=statute_id,
@@ -11053,6 +11057,27 @@ def build_us_dry_run(
                 proof_title=str(title),
                 classification_index=classification_index,
                 cross_act_effective_dates=cross_act_effective_dates,
+            )
+        elif cross_act_effective_dates is None and codification_body_payloads is not None:
+            report = lower_plaw_amendatory(
+                blob,
+                statute_id=statute_id,
+                enacted=enacted,
+                proof_title=str(title),
+                classification_index=classification_index,
+                codification_body_payloads=codification_body_payloads,
+            )
+        else:
+            assert cross_act_effective_dates is not None
+            assert codification_body_payloads is not None
+            report = lower_plaw_amendatory(
+                blob,
+                statute_id=statute_id,
+                enacted=enacted,
+                proof_title=str(title),
+                classification_index=classification_index,
+                cross_act_effective_dates=cross_act_effective_dates,
+                codification_body_payloads=codification_body_payloads,
             )
         report_enacted = report.enacted or statute_id
         lowered_reports.append((report_enacted, statute_id, blob, report))
@@ -13319,6 +13344,10 @@ def build_us_dry_run_partial_from_archive(
         archive,
         plaw_blobs,
     )
+    codification_body_payloads = _archive_codification_body_payloads(
+        archive,
+        plaw_blobs,
+    )
     report = build_us_dry_run(
         before_htm=before,
         after_htm=after,
@@ -13331,6 +13360,7 @@ def build_us_dry_run_partial_from_archive(
         classification_index=classification_index,
         after_laws_enacted_through=currency.get("laws_enacted_through", ""),
         cross_act_effective_dates=cross_act_effective_dates,
+        codification_body_payloads=codification_body_payloads,
     )
     return USDryRunArchiveAssembly(
         report=report,
@@ -13385,6 +13415,56 @@ def _archive_cross_act_effective_dates(
                 resolved.pop(key, None)
             elif key not in ambiguous:
                 resolved[key] = effective
+    return resolved
+
+
+def _archive_codification_body_payloads(
+    archive: UsArchiveReader,
+    plaw_blobs: Mapping[str, bytes],
+) -> dict[str, USCodificationBodyPayload]:
+    """Resolve exact codification body joins from cited Public Laws.
+
+    A source instruction may authorize a body splice only when its cited Act is
+    present and the named section/subsection range yields one complete typed
+    payload.  Missing, malformed, or conflicting joins remain absent so the
+    lowerer emits a conserved strict-rejectable finding instead of replaying a
+    catchline-only insert.
+    """
+    resolved: dict[str, USCodificationBodyPayload] = {}
+    ambiguous: set[str] = set()
+    cited_blobs: dict[str, bytes | None] = {}
+    for source_statute_id, blob in plaw_blobs.items():
+        for reference in extract_codification_text_references(blob):
+            instruction_id = reference.source_instruction_id
+            if instruction_id in ambiguous:
+                continue
+            match = _PUBLIC_LAW_ID_RE.fullmatch(reference.underlying_statute_id)
+            if match is None:
+                continue
+            if reference.underlying_statute_id not in cited_blobs:
+                cited_blobs[reference.underlying_statute_id] = read_plaw_locator(
+                    archive,
+                    plaw_locator(
+                        int(match.group("congress")),
+                        int(match.group("number")),
+                    ),
+                )
+            cited_blob = cited_blobs[reference.underlying_statute_id]
+            if cited_blob is None:
+                continue
+            payload = build_codification_body_payload(
+                reference,
+                source_statute_id=source_statute_id,
+                underlying_data=cited_blob,
+            )
+            if payload is None:
+                continue
+            prior = resolved.get(instruction_id)
+            if prior is not None and prior != payload:
+                ambiguous.add(instruction_id)
+                resolved.pop(instruction_id, None)
+            elif instruction_id not in ambiguous:
+                resolved[instruction_id] = payload
     return resolved
 
 
@@ -13452,6 +13532,10 @@ def build_us_dry_run_from_archive(
         archive,
         plaw_blobs,
     )
+    codification_body_payloads = _archive_codification_body_payloads(
+        archive,
+        plaw_blobs,
+    )
 
     return build_us_dry_run(
         before_htm=before,
@@ -13465,4 +13549,5 @@ def build_us_dry_run_from_archive(
         classification_index=classification_index,
         after_laws_enacted_through=currency.get("laws_enacted_through", ""),
         cross_act_effective_dates=cross_act_effective_dates,
+        codification_body_payloads=codification_body_payloads,
     )

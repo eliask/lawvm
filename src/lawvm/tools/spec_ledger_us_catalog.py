@@ -909,6 +909,16 @@ _US_RULE_SPECS: Dict[str, str] = {
         "from the cited Public Law/title witness; absent or conflicting witnesses keep "
         "the operation pending rather than defaulting to enactment."
     ),
+    "us_amend_codification_text_from_underlying_act": (
+        "A codification instruction's new section body is joined from the exact cited "
+        "underlying Public Law section and inclusive subsection range; the typed source "
+        "witness and payload remain attached to the insert operation."
+    ),
+    "us_amendatory_codification_body_source_unavailable": (
+        "A codification instruction names an underlying Public Law subsection range but "
+        "the exact source payload is absent or mismatched; the catchline-only insert is "
+        "held out as a conserved strict-rejectable residual."
+    ),
     "us_amendatory_target_non_us_code": (
         "An amendatory instruction whose target is not a positive-law US Code title "
         "(it amends another law / a non-Code provision): out of the section-replay "
@@ -2574,6 +2584,8 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_prior_sibling_target_ambiguous": US_CONFIDENCE_CERTAIN,
     "us_amend_cross_act_effective_date_resolved": US_CONFIDENCE_CERTAIN,
     "us_amendatory_cross_act_effective_date_resolved": US_CONFIDENCE_CERTAIN,
+    "us_amend_codification_text_from_underlying_act": US_CONFIDENCE_CERTAIN,
+    "us_amendatory_codification_body_source_unavailable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_heading_replace_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_named_act_target_unresolved": US_CONFIDENCE_CERTAIN,
     "us_amendatory_strike_insert_structural_unit_list_payload_unresolved": US_CONFIDENCE_CERTAIN,

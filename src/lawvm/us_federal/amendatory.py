@@ -551,6 +551,18 @@ RULE_INSERT_NODE_AFTER_SUCH = "us_amend_insert_node_after_such"
 # from the ``the following`` node-insert lane so the construction's explicit
 # ``consisting of`` identity proof remains auditable.
 RULE_INSERT_NODE_AFTER_CONSISTING = "us_amend_insert_node_after_consisting"
+# ``a new section N consisting of ... a text consisting of the text of
+# subsections (a) through (f) of section M ... (Public Law X-Y)`` is a
+# codification splice.  The enacted body lives in the cited underlying Act,
+# not in the amending Public Law's quoted payload.  Keep the source-to-source
+# body join explicit and strict-rejectable; a catchline-only candidate is not a
+# faithful section insert.
+RULE_CODIFICATION_TEXT_FROM_UNDERLYING_ACT = (
+    "us_amend_codification_text_from_underlying_act"
+)
+CODIFICATION_TEXT_FROM_UNDERLYING_ACT_UNAVAILABLE_FINDING_RULE_ID = (
+    "us_amendatory_codification_body_source_unavailable"
+)
 # A whole-title chapeau (``Title N, United States Code``) can own a typed
 # section-sibling insertion when the enacted clause names its predecessor
 # explicitly (``inserting after section M the following new section``).  The
@@ -1700,6 +1712,312 @@ _CROSS_ACT_CITATION_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.cross_act_citation",
 )
+
+# A codification clause may source a newly created USC section's body from a
+# range of subsections in an earlier Public Law.  These are routing predicates
+# only: the lowerer admits a payload only after the cited artifact, section, and
+# complete typed subsection range are supplied by the acquisition seam.
+_CODIFICATION_TEXT_RANGE_RE = compile_classifier_regex(
+    r"\btext\s+consisting\s+of\s+the\s+text\s+of\s+subsections?\s+"
+    r"\((?P<start>[A-Za-z0-9]{1,8})\)\s+through\s+"
+    r"\((?P<end>[A-Za-z0-9]{1,8})\)\s+of\s+section\s+"
+    r"(?P<section>[0-9A-Za-z-‐‑–]{1,40})\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.codification_text_range",
+)
+_CODIFICATION_TEXT_CITATION_RE = compile_classifier_regex(
+    r"\(\s*(?:Public\s+Law|Pub\.\s*L\.)\s*(?P<congress>\d+)\s*"
+    r"[\-\u2010\u2011\u2012\u2013\u2014]\s*(?P<number>\d+)\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.codification_text_citation",
+)
+_CODIFICATION_NEW_SECTION_RE = compile_classifier_regex(
+    r"\ba\s+new\s+section\s+(?P<section>[0-9A-Za-z-‐‑–]{1,40})\s+"
+    r"consisting\s+of\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.codification_new_section",
+)
+_CODIFICATION_HEADING_RE = compile_classifier_regex(
+    r"\bheading\s+as\s+follows\s*:\s*[\"\u201c][ \t]{0,8}"
+    r"(?P<heading>§{1,4}[ \t]{0,8}[0-9A-Za-z-‐‑–]{1,40}\."
+    r"[^\"\u201d]{0,240})[\"\u201d]",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.codification_new_section_heading",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class USCodificationTextReference:
+    """Typed source citation for a body copied from an underlying Public Law."""
+
+    source_instruction_id: str
+    source_text: str
+    new_section: str
+    underlying_statute_id: str
+    underlying_section: str
+    first_subsection: str
+    last_subsection: str
+    heading: str
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "source_instruction_id",
+            "source_text",
+            "new_section",
+            "underlying_statute_id",
+            "underlying_section",
+            "first_subsection",
+            "last_subsection",
+            "heading",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise TypeError(
+                    f"USCodificationTextReference.{field_name} must be a non-blank str"
+                )
+
+
+@dataclass(frozen=True, slots=True)
+class USCodificationBodyPayload:
+    """Source-proven typed payload for a codification body splice.
+
+    The payload is built from the cited Public Law's typed section tree.  The
+    carrier is evidence-bearing; it does not itself grant authority outside the
+    exact amending instruction identified by ``source_instruction_id``.
+    """
+
+    source_instruction_id: str
+    source_statute_id: str
+    underlying_statute_id: str
+    underlying_section: str
+    first_subsection: str
+    last_subsection: str
+    source_witness: str
+    underlying_source_witness: str
+    payload: IRNode
+    rule_id: str = RULE_CODIFICATION_TEXT_FROM_UNDERLYING_ACT
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "source_instruction_id",
+            "source_statute_id",
+            "underlying_statute_id",
+            "underlying_section",
+            "first_subsection",
+            "last_subsection",
+            "source_witness",
+            "underlying_source_witness",
+            "rule_id",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise TypeError(
+                    f"USCodificationBodyPayload.{field_name} must be a non-blank str"
+                )
+        if type(self.payload) is not IRNode or self.payload.kind is not IRNodeKind.CONTENT:
+            raise TypeError(
+                "USCodificationBodyPayload.payload must be a CONTENT IRNode"
+            )
+        if len(self.payload.children) != 1:
+            raise ValueError(
+                "USCodificationBodyPayload.payload must carry one SECTION child"
+            )
+        section = self.payload.children[0]
+        if section.kind is not IRNodeKind.SECTION or not section.label or not section.text:
+            raise ValueError(
+                "USCodificationBodyPayload.payload SECTION child must carry a label and body"
+            )
+        if section.label.casefold() != self.payload_section.casefold():
+            raise ValueError(
+                "USCodificationBodyPayload payload section does not match source witness"
+            )
+
+    @property
+    def payload_section(self) -> str:
+        """The created USC section label carried by the typed payload."""
+
+        return self.payload.children[0].label or ""
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "source_instruction_id": self.source_instruction_id,
+            "source_statute_id": self.source_statute_id,
+            "underlying_statute_id": self.underlying_statute_id,
+            "underlying_section": self.underlying_section,
+            "first_subsection": self.first_subsection,
+            "last_subsection": self.last_subsection,
+            "source_witness": self.source_witness,
+            "underlying_source_witness": self.underlying_source_witness,
+            "payload": self.payload.to_jsonable_dict(),
+            "rule_id": self.rule_id,
+            "replay_authorized": False,
+        }
+
+
+def _parse_codification_text_reference(
+    text: str,
+    *,
+    source_instruction_id: str,
+) -> USCodificationTextReference | None:
+    """Parse one bounded source-to-source codification production."""
+
+    range_match = _CODIFICATION_TEXT_RANGE_RE.search(text)
+    new_section_match = _CODIFICATION_NEW_SECTION_RE.search(text)
+    if range_match is None or new_section_match is None:
+        return None
+    citation = _CODIFICATION_TEXT_CITATION_RE.search(
+        text,
+        range_match.end(),
+        min(len(text), range_match.end() + 500),
+    )
+    heading_match = _CODIFICATION_HEADING_RE.search(
+        text,
+        new_section_match.start(),
+        min(len(text), new_section_match.end() + 500),
+    )
+    if citation is None or heading_match is None:
+        return None
+    heading = " ".join((heading_match.group("heading") or "").split())
+    heading_section = _SECTION_CATCHLINE_PREFIX_RE.match(heading)
+    new_section = new_section_match.group("section") or ""
+    if heading_section is None or heading_section.group("num").casefold() != new_section.casefold():
+        return None
+    return USCodificationTextReference(
+        source_instruction_id=source_instruction_id,
+        source_text=text,
+        new_section=new_section,
+        underlying_statute_id=(
+            f"PL {citation.group('congress')}-{citation.group('number')}"
+        ),
+        underlying_section=range_match.group("section") or "",
+        first_subsection=range_match.group("start") or "",
+        last_subsection=range_match.group("end") or "",
+        heading=heading,
+    )
+
+
+def extract_codification_text_references(
+    data: bytes,
+) -> tuple[USCodificationTextReference, ...]:
+    """Extract source-owned codification body references from one Public Law."""
+
+    root = _parse_uslm_xml(data)
+    main = root.find(".//u:main", _NS)
+    if main is None:
+        return ()
+    references: list[USCodificationTextReference] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    for section in main.iter():
+        if _localname(section.tag) != "section":
+            continue
+        for unit_id, unit, *_rest in _iter_instruction_units(section):
+            raw_text = _text_of(unit)
+            instruction_id = unit_id or unit.get("identifier") or unit.get("id") or ""
+            if not instruction_id:
+                continue
+            reference = _parse_codification_text_reference(
+                raw_text,
+                source_instruction_id=instruction_id,
+            )
+            if reference is None:
+                continue
+            key = (
+                instruction_id,
+                reference.new_section,
+                reference.underlying_statute_id,
+                reference.underlying_section,
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            references.append(reference)
+    return tuple(references)
+
+
+def build_codification_body_payload(
+    reference: USCodificationTextReference,
+    *,
+    source_statute_id: str,
+    underlying_data: bytes,
+) -> USCodificationBodyPayload | None:
+    """Build one exact typed payload from a cited underlying Act section."""
+
+    root = _parse_uslm_xml(underlying_data)
+    candidates: list[ET.Element] = []
+    for section in root.iter():
+        if _localname(section.tag) != "section":
+            continue
+        num = next(
+            (child for child in section if _localname(child.tag) == "num"),
+            None,
+        )
+        if num is not None and (num.get("value") or "").strip().casefold() == reference.underlying_section.casefold():
+            candidates.append(section)
+    if len(candidates) != 1:
+        return None
+    section = candidates[0]
+    direct_subsections = tuple(
+        child
+        for child in section
+        if _localname(child.tag) == "subsection"
+    )
+    label_elements: list[ET.Element] = []
+    for subsection in direct_subsections:
+        label = next(
+            (child for child in subsection if _localname(child.tag) == "num"),
+            None,
+        )
+        if label is None:
+            return None
+        label_elements.append(label)
+    label_values = tuple((label.get("value") or "").strip() for label in label_elements)
+    if any(not label for label in label_values):
+        return None
+    start = reference.first_subsection.casefold()
+    end = reference.last_subsection.casefold()
+    try:
+        start_index = next(i for i, label in enumerate(label_values) if label.casefold() == start)
+        end_index = next(i for i, label in enumerate(label_values) if label.casefold() == end)
+    except StopIteration:
+        return None
+    if start_index > end_index:
+        return None
+    selected_elements = direct_subsections[start_index : end_index + 1]
+    selected_nodes: list[IRNode] = []
+    for subsection in selected_elements:
+        node = _quoted_structural_payload_node(
+            subsection,
+            prune_unclassified_sidenotes=True,
+        )
+        if node is None or not node.label or not node.text:
+            return None
+        selected_nodes.append(node)
+    body_text = " ".join(node.text for node in selected_nodes).strip()
+    if not body_text:
+        return None
+    section_node = IRNode(
+        kind=IRNodeKind.SECTION,
+        label=reference.new_section,
+        text=body_text,
+        children=tuple(selected_nodes),
+    )
+    payload = IRNode(
+        kind=IRNodeKind.CONTENT,
+        text=f"{reference.heading} {body_text}",
+        children=(section_node,),
+    )
+    underlying_witness = " ".join("".join(section.itertext()).split())[:400]
+    return USCodificationBodyPayload(
+        source_instruction_id=reference.source_instruction_id,
+        source_statute_id=source_statute_id,
+        underlying_statute_id=reference.underlying_statute_id,
+        underlying_section=reference.underlying_section,
+        first_subsection=reference.first_subsection,
+        last_subsection=reference.last_subsection,
+        source_witness=reference.source_text,
+        underlying_source_witness=underlying_witness,
+        payload=payload,
+    )
 
 
 def _cross_act_effective_date_matches(
@@ -12629,6 +12947,7 @@ def _lower_instruction(
     table_redesignate_pairs: tuple[tuple[str, str], ...] = (),
     classification_index: Any = None,
     cross_act_effective_dates: Mapping[tuple[str, str], str] | None = None,
+    codification_body_payloads: Mapping[str, USCodificationBodyPayload] | None = None,
 ) -> USAmendmentInstruction:
     # The section-level applicability recognizer deliberately suppresses the
     # sibling heading from ``effective_text``.  Keep the ordinary leaf prose as
@@ -12755,6 +13074,40 @@ def _lower_instruction(
         else ()
     )
     family = _classify_action(actions, raw_text)
+    codification_reference = _parse_codification_text_reference(
+        raw_text,
+        source_instruction_id=instruction_id,
+    )
+    codification_payload = (
+        codification_body_payloads.get(instruction_id)
+        if codification_reference is not None and codification_body_payloads is not None
+        else None
+    )
+    codification_rule_active = False
+    if codification_reference is not None:
+        codification_matches = (
+            codification_payload is not None
+            and codification_payload.source_instruction_id == instruction_id
+            and codification_payload.source_statute_id == statute_id
+            and codification_payload.underlying_statute_id
+            == codification_reference.underlying_statute_id
+            and codification_payload.underlying_section.casefold()
+            == codification_reference.underlying_section.casefold()
+            and codification_payload.first_subsection.casefold()
+            == codification_reference.first_subsection.casefold()
+            and codification_payload.last_subsection.casefold()
+            == codification_reference.last_subsection.casefold()
+            and codification_payload.payload_section.casefold()
+            == codification_reference.new_section.casefold()
+            and codification_payload.rule_id
+            == RULE_CODIFICATION_TEXT_FROM_UNDERLYING_ACT
+        )
+        if codification_matches:
+            assert codification_payload is not None
+            payload_node = codification_payload.payload
+            codification_rule_active = True
+        else:
+            family = "codification_body_unavailable"
     flat_section_paragraph_scope = (
         _flat_section_paragraph_amend_to_read(source_unit)
         if source_unit is not None
@@ -12986,6 +13339,8 @@ def _lower_instruction(
             provenance.append(RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING)
         if cross_act_effective_date:
             provenance.append(RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED)
+        if codification_rule_active:
+            provenance.append(RULE_CODIFICATION_TEXT_FROM_UNDERLYING_ACT)
         if applicability_scope_applied:
             provenance.append(APPLICABILITY_AT_ENACTMENT_RULE_ID)
         if has_conditional_no_force_scope:
@@ -13036,7 +13391,15 @@ def _lower_instruction(
     inverted_tail_anchor_match = _INVERTED_TAIL_STRIKE_ANCHOR_RE.search(raw_text)
     inverted_tail = _parse_inverted_tail_strike_insert(inverted_tail_match, quoted)
 
-    if _HEADING_CAPITALIZATION_RE.search(raw_text) is not None:
+    if family == "codification_body_unavailable":
+        finding = _finding(
+            CODIFICATION_TEXT_FROM_UNDERLYING_ACT_UNAVAILABLE_FINDING_RULE_ID,
+            "codification clause names an underlying Public Law subsection range, "
+            "but the exact cited source payload was unavailable or mismatched; "
+            "held out rather than replaying a catchline-only insert; "
+            f"witness={raw_text[:400]!r}",
+        )
+    elif _HEADING_CAPITALIZATION_RE.search(raw_text) is not None:
         # ``the heading of section N ... is amended by capitalizing ...`` edits
         # the heading surface, which is outside the statutory body text owned by
         # this section-level dry-run. Preserve the source clause as a typed
@@ -17903,6 +18266,14 @@ def _lower_instruction(
         )
 
     if op is not None:
+        if codification_rule_active and finding is None:
+            assert codification_payload is not None
+            finding = _finding(
+                RULE_CODIFICATION_TEXT_FROM_UNDERLYING_ACT,
+                "new section body is sourced from the exact cited underlying "
+                "Public Law section/subsection range; typed source join retained; "
+                f"underlying_witness={codification_payload.underlying_source_witness[:400]!r}",
+            )
         if resolution_status in {"metadata_title", "metadata_bare_section_strike"}:
             finding = _finding(
                 TARGET_TITLE_FROM_PLAW_METADATA,
@@ -20034,6 +20405,7 @@ def lower_plaw_amendatory(
     data: bytes, *, statute_id: str = "", enacted: str = "", proof_title: str = "11",
     classification_index: Any = None,
     cross_act_effective_dates: Mapping[tuple[str, str], str] | None = None,
+    codification_body_payloads: Mapping[str, USCodificationBodyPayload] | None = None,
     _parsed_root: ET.Element | None = None,
 ) -> USAmendatoryReport:
     """Lower one Public Law's USLM amendatory text into candidate operations."""
@@ -20066,6 +20438,7 @@ def lower_plaw_amendatory(
             proof_title=proof_title,
             classification_index=classification_index,
             cross_act_effective_dates=cross_act_effective_dates,
+            codification_body_payloads=codification_body_payloads,
         )
     finally:
         _US_AMENDATORY_UNIT_CHILDREN_CACHE_CTX.reset(_unit_children_cache_token)
@@ -20082,6 +20455,7 @@ def _lower_plaw_amendatory_body(
     proof_title: str,
     classification_index: Any,
     cross_act_effective_dates: Mapping[tuple[str, str], str] | None,
+    codification_body_payloads: Mapping[str, USCodificationBodyPayload] | None,
 ) -> USAmendatoryReport:
     """Body of :func:`lower_plaw_amendatory`, run with the raw-source context set."""
     title_targets: set[str] = set()
@@ -20438,6 +20812,7 @@ def _lower_plaw_amendatory_body(
                     table_redesignate_pairs=table_redesignate_pairs,
                     classification_index=classification_index,
                     cross_act_effective_dates=cross_act_effective_dates,
+                    codification_body_payloads=codification_body_payloads,
                 )
                 if fanout_rule:
                     fanned = _stamp_instruction_provenance(fanned, fanout_rule)
@@ -20510,6 +20885,7 @@ def _lower_plaw_amendatory_body(
             table_redesignate_pairs=table_redesignate_pairs,
             classification_index=classification_index,
             cross_act_effective_dates=cross_act_effective_dates,
+            codification_body_payloads=codification_body_payloads,
         )
         # Whole-title each-place strike re-scope (#220, AIA §20(j) family): the
         # generic resolution above may have latched onto an incidental section

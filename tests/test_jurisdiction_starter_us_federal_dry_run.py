@@ -38,6 +38,7 @@ from lawvm.us_federal.amendatory import (
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     RULE_DEFINITION_BODY_ANCHOR_OCCURRENCE,
     RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT,
+    RULE_CODIFICATION_TEXT_FROM_UNDERLYING_ACT,
     RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE,
     RULE_APPLICATION_BEGINNING_SCOPE,
     RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE,
@@ -6407,6 +6408,44 @@ def test_real_title10_2282_effective_as_of_repeal_is_deferred() -> None:
         if item.instruction_id.endswith("/s1241/d/5")
     )
     assert finding.rule_id == RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="USC 2014/2016 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_350_codification_body_joins_cited_public_law() -> None:
+    """PL 114-328 §1241(k)(1) carries PL 113-291 §1268(a)-(f) into §350."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={"PL 114-328": plaw_locator(114, 328)},
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:350"]
+    # The source body is complete and source-faithful.  OLRC renders two quote
+    # marks and two spaces differently, so retain the comparison as oracle-suspect
+    # rather than mutating the enacted payload to match the projection.
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert len(row.materialized_text) > 1800
+    assert row.materialized_text.startswith("(a) Operation.—")
+    assert "(f) Funding.—" in row.materialized_text
+    assert "10:350" in report.claimed_sections
+    finding = next(
+        item
+        for item in report.lowering_findings
+        if item.instruction_id.endswith("/s1241/k/1")
+    )
+    assert finding.rule_id == RULE_CODIFICATION_TEXT_FROM_UNDERLYING_ACT
 
 
 @pytest.mark.skipif(
