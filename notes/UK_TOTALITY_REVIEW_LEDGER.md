@@ -3547,3 +3547,35 @@ Evidence and gates:
 This closes the W0A wrapper-identity/accounting seam only.  It does not align
 rooted schedules across compartments, delete exact structural differences, or
 turn the comparison/oracle surface into replay authority.
+
+### v390 UK collision-member conservation in the causal account (2026-08-13)
+
+Comparison-v2 correctly withholds duplicate rooted nodes instead of selecting
+the first traversal member, but its collision row intentionally carries no
+``replay``/``oracle`` surface.  The downstream causal account therefore counted
+only the non-colliding surfaces and silently omitted the physical members that
+the collision witness had already identified.  Collision rows now carry typed
+replay-side and oracle-side member cardinalities; the account projects those
+counts into both ``UKDivergenceRow`` and its replay/oracle universe totals.
+
+When both snapshots collide at one rooted key, the legacy collision witness
+retains the combined raw-EID evidence while the side counts remain separate.
+Address-level collision coalescing aggregates the same fields rather than
+truncating them to one representative row.  No member is selected for replay,
+and the cardinalities are evidence/projection data only.
+
+Evidence and gates:
+
+- duplicate schedule collision witness now reports two replay and two oracle
+  members while retaining empty selected surfaces;
+- causal-account production-shaped witness reports replay/oracle universes of
+  three (synthetic body root plus two collided schedules), with the counts
+  serialized into the account payload and certificate root;
+- focused rooted-comparison/divergence-account set: 36 passed;
+- full affected gate: 6,036 UK tests passed, 3 skipped; boundary 47 passed;
+  shard ownership, Ruff, Ty, and release hygiene green under the 16-GiB
+  systemd scope.
+
+This closes one collision-total accounting omission under W0A/W3.  It does not
+resolve the collision itself, align rooted schedules, or turn a collision
+witness into legal-state or oracle authority.

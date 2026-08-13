@@ -136,6 +136,12 @@ def test_duplicate_same_label_is_collision_not_traversal_order_winner() -> None:
     assert snapshot.collisions[0].raw_eids == ("schedule-a", "schedule-b")
     rows = compare_snapshots(snapshot, snapshot)
     assert comparison_counts(rows)[UKComparisonDisposition.COLLISION] == 1
+    collision_row = next(
+        row for row in rows if row.disposition is UKComparisonDisposition.COLLISION
+    )
+    assert collision_row.replay_collision_count == 2
+    assert collision_row.oracle_collision_count == 2
+    assert collision_row.replay is None and collision_row.oracle is None
 
 
 def test_comparison_address_display_keeps_sparse_duplicate_ordinal() -> None:

@@ -264,6 +264,12 @@ class UKDivergenceRow:
     finding_ids: tuple[str, ...] = ()
     reason: str = ""
     oracle_suspect_proof_validation: OracleSuspectProofValidation | None = None
+    # Collision rows intentionally carry no selected replay/oracle surface.
+    # Preserve their physical member cardinalities so the causal account's
+    # replay/oracle universes remain total rather than silently dropping the
+    # nodes correctly withheld by comparison-v2.
+    replay_collision_count: int = 0
+    oracle_collision_count: int = 0
 
     def __post_init__(self) -> None:
         if type(self.disposition) is not UKComparisonDisposition:
@@ -293,6 +299,16 @@ class UKDivergenceRow:
             raise TypeError(
                 "oracle_suspect_proof_validation must be an "
                 "OracleSuspectProofValidation"
+            )
+        if type(self.replay_collision_count) is not int or self.replay_collision_count < 0:
+            raise ValueError("replay_collision_count must be a non-negative integer")
+        if type(self.oracle_collision_count) is not int or self.oracle_collision_count < 0:
+            raise ValueError("oracle_collision_count must be a non-negative integer")
+        if self.disposition is not UKComparisonDisposition.COLLISION and (
+            self.replay_collision_count or self.oracle_collision_count
+        ):
+            raise ValueError(
+                "collision cardinalities are only valid on collision rows"
             )
 
 
@@ -416,6 +432,8 @@ class UKDivergenceAccount:
                     "apply_terminal_reason_codes": list(row.apply_terminal_reason_codes),
                     "finding_ids": list(row.finding_ids),
                     "reason": row.reason,
+                    "replay_collision_count": row.replay_collision_count,
+                    "oracle_collision_count": row.oracle_collision_count,
                     "oracle_suspect_proof_validation": (
                         row.oracle_suspect_proof_validation.to_dict()
                         if row.oracle_suspect_proof_validation is not None
@@ -909,6 +927,8 @@ def build_uk_divergence_account(
                 finding_ids=(evidence.finding_ids if evidence is not None else ()),
                 reason=reason,
                 oracle_suspect_proof_validation=proof_validation,
+                replay_collision_count=row.replay_collision_count,
+                oracle_collision_count=row.oracle_collision_count,
             )
         )
 
@@ -947,8 +967,14 @@ def build_uk_divergence_account(
     conservation = UKDivergenceConservation(
         input_row_count=len(row_tuple),
         accounted_row_count=len(entries),
-        replay_universe_count=sum(row.replay is not None for row in row_tuple),
-        oracle_universe_count=sum(row.oracle is not None for row in row_tuple),
+        replay_universe_count=sum(
+            (1 if row.replay is not None else 0) + row.replay_collision_count
+            for row in row_tuple
+        ),
+        oracle_universe_count=sum(
+            (1 if row.oracle is not None else 0) + row.oracle_collision_count
+            for row in row_tuple
+        ),
         disposition_counts=_count_rows(disposition_values),
         terminal_counts=_count_rows(terminal_values),
         duplicate_row_keys=duplicate_rows,
@@ -1009,6 +1035,8 @@ def build_uk_divergence_account(
                 "apply_terminal_reason_codes": list(row.apply_terminal_reason_codes),
                 "finding_ids": list(row.finding_ids),
                 "reason": row.reason,
+                "replay_collision_count": row.replay_collision_count,
+                "oracle_collision_count": row.oracle_collision_count,
                 "oracle_suspect_proof_validation": (
                     row.oracle_suspect_proof_validation.to_dict()
                     if row.oracle_suspect_proof_validation is not None

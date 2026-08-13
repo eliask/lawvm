@@ -204,6 +204,25 @@ class UKComparisonRow:
     oracle: UKNodeSurface | None
     collision: UKComparisonCollision | None = None
     profile: UKComparisonProfile = UKComparisonProfile.EXACT
+    # Collision rows retain the number of physical members on each side.
+    # ``replay``/``oracle`` are intentionally empty for a collision: selecting
+    # one member would violate the collision-total contract.  These typed
+    # cardinalities keep the omitted members in the downstream universe
+    # account without turning a collision representative into legal identity.
+    replay_collision_count: int = 0
+    oracle_collision_count: int = 0
+
+    def __post_init__(self) -> None:
+        if type(self.replay_collision_count) is not int or self.replay_collision_count < 0:
+            raise ValueError("replay_collision_count must be a non-negative integer")
+        if type(self.oracle_collision_count) is not int or self.oracle_collision_count < 0:
+            raise ValueError("oracle_collision_count must be a non-negative integer")
+        if self.disposition is not UKComparisonDisposition.COLLISION and (
+            self.replay_collision_count or self.oracle_collision_count
+        ):
+            raise ValueError(
+                "collision cardinalities are only valid on collision rows"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -688,7 +707,22 @@ def compare_snapshots(
         collision_keys,
         key=lambda item: _comparison_address_sort_key(item.address),
     ):
-        collision = replay_collisions.get(key) or oracle_collisions.get(key)
+        replay_collision = replay_collisions.get(key)
+        oracle_collision = oracle_collisions.get(key)
+        collision = replay_collision or oracle_collision
+        if replay_collision is not None and oracle_collision is not None:
+            # Keep the legacy single witness field useful for callers while
+            # retaining exact per-side cardinalities on the row.  The two
+            # snapshots may have different collision members; concatenating
+            # the raw witnesses makes that disagreement visible without
+            # selecting a winner.
+            collision = UKComparisonCollision(
+                key=key,
+                raw_eids=(*replay_collision.raw_eids, *oracle_collision.raw_eids),
+                node_count=(
+                    replay_collision.node_count + oracle_collision.node_count
+                ),
+            )
         rows.append(
             UKComparisonRow(
                 key=key,
@@ -697,6 +731,12 @@ def compare_snapshots(
                 oracle=oracle_map.get(key),
                 collision=collision,
                 profile=profile,
+                replay_collision_count=(
+                    replay_collision.node_count if replay_collision is not None else 0
+                ),
+                oracle_collision_count=(
+                    oracle_collision.node_count if oracle_collision is not None else 0
+                ),
             )
         )
 
@@ -810,12 +850,26 @@ def compare_snapshots(
             total_rows.append(address_rows[0])
             continue
         raw_eids = [
-            surface.raw_eid
+            raw_eid
             for row in address_rows
-            for surface in (row.replay, row.oracle)
-            if surface is not None
+            for raw_eid in (
+                row.collision.raw_eids
+                if row.collision is not None
+                else tuple(
+                    surface.raw_eid
+                    for surface in (row.replay, row.oracle)
+                    if surface is not None
+                )
+            )
         ]
-        raw_eids = (raw_eids + [""] * len(address_rows))[: len(address_rows)]
+        replay_collision_count = sum(
+            row.replay_collision_count for row in address_rows
+        ) + sum(1 for row in address_rows if row.replay is not None)
+        oracle_collision_count = sum(
+            row.oracle_collision_count for row in address_rows
+        ) + sum(1 for row in address_rows if row.oracle is not None)
+        total_collision_count = replay_collision_count + oracle_collision_count
+        raw_eids = (raw_eids + [""] * total_collision_count)[:total_collision_count]
         total_rows.append(
             UKComparisonRow(
                 key=address_rows[0].key,
@@ -825,9 +879,11 @@ def compare_snapshots(
                 collision=UKComparisonCollision(
                     key=address_rows[0].key,
                     raw_eids=tuple(raw_eids),
-                    node_count=len(address_rows),
+                    node_count=total_collision_count,
                 ),
                 profile=profile,
+                replay_collision_count=replay_collision_count,
+                oracle_collision_count=oracle_collision_count,
             )
         )
     return tuple(

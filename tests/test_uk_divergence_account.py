@@ -739,3 +739,10 @@ def test_collision_is_not_resolved_by_first_node() -> None:
         path=(("schedule", "1"),),
         root="supplements",
     )
+    assert collision_row.replay_collision_count == 2
+    assert collision_row.oracle_collision_count == 2
+    assert account.conservation.replay_universe_count == 3
+    assert account.conservation.oracle_universe_count == 3
+    payload = account.to_dict()
+    conservation = cast(dict[str, object], payload["conservation"])
+    assert conservation["replay_universe_count"] == 3
