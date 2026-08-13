@@ -5,10 +5,11 @@ from __future__ import annotations
 import datetime as dt
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, FrozenSet, List, Literal, Mapping, Optional, Sequence, Tuple, override
+from typing import Any, Dict, FrozenSet, List, Literal, Mapping, Optional, Sequence, Tuple, cast, override
 
 from typing import TYPE_CHECKING
 
+from lawvm.contracts import WireValue
 from lawvm.core.frozen_values import FrozenDict, _freeze_value, _jsonable_value
 from lawvm.core.provenance import OperationSource
 from lawvm.core.scope_confidence import ScopeConfidence, coerce_scope_confidence
@@ -761,12 +762,12 @@ class IRNode:
         )
         object.__setattr__(self, "children", tuple(self.children))
 
-    def to_jsonable_dict(self) -> Dict[str, Any]:
+    def to_jsonable_dict(self) -> dict[str, WireValue]:
         return {
             "kind": str(self.kind),
             "label": self.label,
             "text": self.text,
-            "attrs": _jsonable_value(self.attrs, path="IRNode.attrs"),
+            "attrs": cast(WireValue, _jsonable_value(self.attrs, path="IRNode.attrs")),
             "children": [child.to_jsonable_dict() for child in self.children],
         }
 
@@ -800,11 +801,11 @@ class IRStatute:
             FrozenDict({key: _freeze_value(value) for key, value in dict(metadata or {}).items()}),
         )
 
-    def to_jsonable_dict(self) -> Dict[str, Any]:
+    def to_jsonable_dict(self) -> dict[str, WireValue]:
         return {
             "statute_id": self.statute_id,
             "title": self.title,
             "body": self.body.to_jsonable_dict(),
             "supplements": [s.to_jsonable_dict() for s in self.supplements],
-            "metadata": _jsonable_value(self.metadata, path="IRStatute.metadata"),
+            "metadata": cast(WireValue, _jsonable_value(self.metadata, path="IRStatute.metadata")),
         }
