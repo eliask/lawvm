@@ -11,6 +11,7 @@ from typing import Literal, Mapping
 
 TargetUnitKind = Literal["section", "chapter", "part"]
 NeutralTargetUnitKind = Literal["", "section", "chapter", "part"]
+TargetUnitKindInput = str | None
 
 
 def _scope_text(value: object) -> str:
@@ -40,7 +41,9 @@ class ResolvedTargetScope:
                 raise TypeError(f"ResolvedTargetScope.{field_name} must be a string")
 
 
-def normalize_target_unit_kind(value: object) -> NeutralTargetUnitKind:
+def normalize_target_unit_kind(value: TargetUnitKindInput) -> NeutralTargetUnitKind:
+    if value is not None and not isinstance(value, str):
+        raise TypeError("normalize_target_unit_kind value must be a string or None")
     normalized = _scope_text(value).lower()
     value_to_kind: dict[str, NeutralTargetUnitKind] = {
         "section": "section",
@@ -90,7 +93,9 @@ def _infer_target_unit_kind_from_scope(scope: ResolvedTargetScope) -> NeutralTar
 
 def resolve_internal_target_scope(mapping: Mapping[str, object]) -> ResolvedTargetScope:
     """Resolve strict-neutral scope from internal reporting inputs."""
-    target_unit_kind = normalize_target_unit_kind(mapping.get("target_unit_kind"))
+    target_unit_kind = normalize_target_unit_kind(
+        _target_unit_kind_input(mapping.get("target_unit_kind"))
+    )
     target_norm = _scope_text(mapping.get("target_norm"))
     target_chapter = _scope_text(mapping.get("target_chapter"))
     target_part = _scope_text(mapping.get("target_part"))
@@ -117,6 +122,16 @@ def resolve_internal_target_scope(mapping: Mapping[str, object]) -> ResolvedTarg
         target_part=resolved_scope.target_part,
         target_section=resolved_scope.target_section,
     )
+
+
+def _target_unit_kind_input(value: object) -> TargetUnitKindInput:
+    """Validate dynamic mapping ingress before neutral target normalization."""
+
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise TypeError("target_unit_kind must be a string or None")
+    return value
 
 
 def section_scope_parts(section_label: str) -> dict[str, str]:
