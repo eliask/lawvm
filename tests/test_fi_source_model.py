@@ -257,6 +257,31 @@ def test_source_model_payload_ir_cache_reuses_only_detached_content_projection()
     assert cached_entries
 
 
+def test_source_model_metadata_surface_cache_is_content_addressed() -> None:
+    source_model_module.clear_source_model_detached_caches()
+    raw = etree.tostring(_tree())
+    first = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="same-name/metadata",
+        source_bytes=raw,
+    )
+    second = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="same-name/metadata",
+        source_bytes=raw,
+    )
+
+    assert first.metadata_surface() is second.metadata_surface()
+
+    different_source = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="different-name/metadata",
+        source_bytes=raw,
+    )
+    assert different_source.metadata_surface() is not first.metadata_surface()
+    source_model_module.clear_source_model_detached_caches()
+
+
 def test_source_model_detects_eid_free_body_sections() -> None:
     no_eid = AmendmentSourceModel.from_tree(
         etree.fromstring(

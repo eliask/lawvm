@@ -799,6 +799,14 @@ class _SourcePayloadIrEntryCacheKey:
     entry_ordinal: int
 
 
+@dataclass(frozen=True, slots=True)
+class _SourceMetadataSurfaceCacheKey:
+    """Content/source identity for one unseeded metadata surface."""
+
+    source_ref: str
+    source_sha256: str
+
+
 # Resolved payload IR is immutable and detached from lxml roots, so repeated
 # source models for the same exact artifact can share it safely.  The cache is
 # replay-local and bounded because a single replay may touch many artifacts.
@@ -809,6 +817,11 @@ _source_payload_ir_entry_cache: OrderedDict[
 ] = OrderedDict()
 _SOURCE_PAYLOAD_IR_DIGEST_SEEN_MAX = 4096
 _source_payload_ir_digest_seen: OrderedDict[tuple[str, bool], int] = OrderedDict()
+_SOURCE_METADATA_SURFACE_CACHE_MAX = 256
+_source_metadata_surface_cache: OrderedDict[
+    _SourceMetadataSurfaceCacheKey,
+    SourceMetadataSurface,
+] = OrderedDict()
 
 
 def clear_source_model_detached_caches() -> None:
@@ -816,6 +829,7 @@ def clear_source_model_detached_caches() -> None:
 
     _source_payload_ir_entry_cache.clear()
     _source_payload_ir_digest_seen.clear()
+    _source_metadata_surface_cache.clear()
 
 
 def _xml_localname(el: etree._Element) -> str:
@@ -6912,6 +6926,22 @@ class AmendmentSourceModel:
 
     def metadata_surface(self) -> SourceMetadataSurface:
         """Return cached source metadata facts used by compile and temporal phases."""
+        # Rule id: perf.fi.source_model.metadata_surface_digest_cache.v1.  A
+        # seeded model must reverify its seed against its own XML and therefore
+        # never consumes this detached cache.  Unseeded surfaces depend only on
+        # the exact source bytes and reference; the cached carrier is immutable
+        # and contains no XML root.
+        metadata_cache_key: _SourceMetadataSurfaceCacheKey | None = None
+        if self.metadata_seed is None and self.source_digest is not None:
+            metadata_cache_key = _SourceMetadataSurfaceCacheKey(
+                source_ref=self.source_ref,
+                source_sha256=self.source_digest.digest,
+            )
+            cached_surface = _source_metadata_surface_cache.get(metadata_cache_key)
+            if cached_surface is not None:
+                _source_metadata_surface_cache.move_to_end(metadata_cache_key)
+                self._metadata_surface_cache = cached_surface
+                return cached_surface
         if self._metadata_surface_cache is None:
             from lawvm.finland.frontend_compile import _tree_title
             from lawvm.finland.metadata import (
@@ -7038,6 +7068,13 @@ class AmendmentSourceModel:
                 ),
                 effective_date_qualification=effective_date_qualification,
             )
+            if metadata_cache_key is not None:
+                _source_metadata_surface_cache[metadata_cache_key] = (
+                    self._metadata_surface_cache
+                )
+                _source_metadata_surface_cache.move_to_end(metadata_cache_key)
+                while len(_source_metadata_surface_cache) > _SOURCE_METADATA_SURFACE_CACHE_MAX:
+                    _source_metadata_surface_cache.popitem(last=False)
         return self._metadata_surface_cache
 
     def amendment_tree_metadata(
