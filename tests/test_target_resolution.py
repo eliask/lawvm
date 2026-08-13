@@ -284,7 +284,11 @@ def test_target_resolution_coverage_normalizes_candidates_and_detail() -> None:
     assert certificate.candidates == (candidate,)
     assert isinstance(candidate.detail, FrozenDict)
     assert candidate.detail["nested"]["labels"] == ("5",)
-    assert certificate.to_diagnostic_detail()["target_candidates"][0]["nested"]["labels"] == (
+    diagnostic_detail = cast(dict[str, Any], certificate.to_diagnostic_detail())
+    candidates_detail = cast(
+        tuple[dict[str, Any], ...], diagnostic_detail["target_candidates"]
+    )
+    assert candidates_detail[0]["nested"]["labels"] == (
         "5",
     )
 
