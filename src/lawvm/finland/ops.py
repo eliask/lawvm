@@ -1912,11 +1912,14 @@ class AmendmentOp:
                 target=target,
                 **{path_key: sec},
             )
-            # The path-update helper already returns the original immutable
-            # carrier for the common single-section/no-op path.  Reuse it when
-            # its source id is already the canonical emitted id; range
-            # expansion, generated ids, and changed paths retain the existing
-            # replacement boundary below.
+            # ``_lo_with_path_update`` already returns the original typed
+            # carrier for the common single-section/no-op path.  Preserve it
+            # when its canonical id is already correct; re-entering
+            # ``dataclasses.replace`` here would rebuild the entire nested
+            # LegalOperation merely to write the same id.  Range expansion or
+            # an op whose source id is absent still takes the canonical
+            # replacement path below, so operation ids and target witnesses
+            # remain unchanged.
             operation_lo = (
                 updated_lo
                 if updated_lo.op_id == canonical_op_id
