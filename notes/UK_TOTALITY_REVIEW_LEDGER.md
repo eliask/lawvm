@@ -3198,3 +3198,41 @@ Evidence and gates:
 This closes the deterministic counterfactual application-formula classification
 family; it does not make application/extent overlays replay mutations or infer
 an extent-scoped text state.
+
+### v379 UK rule-reference extraction and Interpretation Act procedural overlays (2026-08-13)
+
+Two remaining source-text residuals in the archived `ukpga/1978/30` account were
+the same non-textual family at different seams.  Faculty Rules rows identify
+their source as `rule 2(2)`, while the official CLML XML stores that provision as
+`article-2-2` beneath the generic `P1`/`P2` tree.  The provision extractor now
+owns a typed `rule` vocabulary alias and tries only the declared `rule`→`article`
+eId sequence alias; it never widens an unresolved rule target to a live-unique
+numbered node.  A synthetic XML witness and the two archive-backed Faculty Rules
+rows pin the exact source identity.
+
+The same rows, and section 122(11) of the Police Reform and Social Responsibility
+Act 2011 source chain, carry Interpretation Act application language rather than
+printed-text amendments.  The canonical application-formula recognizer now
+owns two bounded productions: `The Interpretation Act 1978 shall apply for the
+interpretation of ...` and the procedural exception `may (in spite of section 14
+of the Interpretation Act 1978) be subject to a different procedure`.  The
+second production deliberately permits contextual `revokes`, `amends`, and
+`re-enacts` because the typed procedural witness—not those surface verbs—proves
+that no affected-statute text is being rewritten.  Explicit substitution or
+other textual action in a mixed clause remains on the action/residual lane.
+Both productions lower only to the existing non-blocking application observation;
+neither grants overlay replay authority.
+
+Evidence and gates:
+
+- application-formula synthetic/compiler suite: 21 passed;
+- provision-extractor/cache synthetic suite: 25 passed;
+- archive-backed Faculty Rules and procedural-exception regressions: passed;
+- source-adjudication formula gate: 5 passed;
+- full source-text-only `ukpga/1978/30` accounting: 122 operations; the two
+  Faculty Rules rows and the procedural-exception row emit non-blocking formula
+  observations; no new structural operations are synthesized.
+
+This closes the deterministic UK `rule` eId/application-procedure family; it
+does not resolve the independent missing `anaw/2019/4` source acquisition or
+promote application/extent overlays into text-state mutations.

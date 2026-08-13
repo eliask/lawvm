@@ -1231,6 +1231,49 @@ def test_classify_uk_effect_source_pathology_marks_in_relation_application_formu
     assert is_core_uk_effect_source_candidate(pathology) is False
 
 
+def test_classify_uk_effect_source_pathology_marks_interpretation_application_formula_out_of_scope() -> None:
+    pathology = classify_uk_effect_source_pathology(
+        extracted_tag="P2",
+        extracted_text=(
+            "The Interpretation Act 1978 shall apply for the interpretation "
+            "of these Rules as it applies to Measures passed by the General Synod."
+        ),
+        op_actions=[],
+        payload_kinds=[],
+        payload_texts=[],
+        lowering_rule_ids=[
+            "uk_effect_application_overlay_no_textual_action_observed"
+        ],
+        effect_type="",
+        is_structural=True,
+    )
+
+    assert pathology == "application_by_reference_effect_out_of_scope"
+    assert is_core_uk_effect_source_candidate(pathology) is False
+
+
+def test_classify_uk_effect_source_pathology_marks_procedural_exception_out_of_scope() -> None:
+    pathology = classify_uk_effect_source_pathology(
+        extracted_tag="P2",
+        extracted_text=(
+            "An instrument containing an order which revokes, amends or re-enacts "
+            "an order may (in spite of section 14 of the Interpretation Act 1978) "
+            "be subject to a different procedure under that subsection."
+        ),
+        op_actions=[],
+        payload_kinds=[],
+        payload_texts=[],
+        lowering_rule_ids=[
+            "uk_effect_application_overlay_no_textual_action_observed"
+        ],
+        effect_type="",
+        is_structural=True,
+    )
+
+    assert pathology == "application_by_reference_effect_out_of_scope"
+    assert is_core_uk_effect_source_candidate(pathology) is False
+
+
 def test_classify_uk_manual_compile_frontier_marks_heading_facets_manual() -> None:
     result = classify_uk_manual_compile_frontier(
         effect_type="words substituted",

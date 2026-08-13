@@ -54,6 +54,19 @@ _APPLICATION_FORMULA_AS_IF_REPEAL_RE = compile_classifier_regex(
     flags=re.I,
     classifier_id="uk.application_formula.as_if_repeal",
 )
+_APPLICATION_FORMULA_INTERPRETATION_ACT_RE = compile_classifier_regex(
+    r"\bthe\s+interpretation\s+act\s+1978\b[^.;]{0,220}"
+    r"\bshall\s+apply\s+for\s+the\s+interpretation\s+of\b",
+    flags=re.I,
+    classifier_id="uk.application_formula.interpretation_act_for_interpretation",
+)
+_APPLICATION_FORMULA_PROCEDURE_DESPITE_INTERPRETATION_ACT_RE = compile_classifier_regex(
+    r"\bmay\s+\(in\s+spite\s+of\s+section\s+"
+    r"[0-9A-Za-z]+\s+of\s+the\s+interpretation\s+act\s+1978\)\s+"
+    r"be\s+subject\s+to\s+a\s+different\s+procedure\b",
+    flags=re.I,
+    classifier_id="uk.application_formula.procedure_despite_interpretation_act",
+)
 _APPLICATION_FORMULA_TEXTUAL_ACTION_RE = compile_classifier_regex(
     r"\b(?:insert\w*|substitut\w*|replac\w*|repeal\w*|omit\w*|"
     r"renumber\w*)\b",
@@ -95,6 +108,38 @@ def application_formula_source_evidence(
         return UKApplicationFormulaEvidence(
             production="uk_application_formula:as_if_repeal",
             relation="as_if_repeal",
+            source_text=normalized[:400],
+        )
+    match = _APPLICATION_FORMULA_INTERPRETATION_ACT_RE.search(normalized)
+    if match is not None:
+        # The application production itself contains no textual action word.
+        # If an explicit amendment appears anywhere in the same extracted
+        # clause, keep the clause on the canonical action/residual lane rather
+        # than allowing an application observation to mask that instruction.
+        if _APPLICATION_FORMULA_TEXTUAL_ACTION_RE.search(normalized) is not None:
+            return None
+        return UKApplicationFormulaEvidence(
+            production="uk_application_formula:interpretation_act_for_interpretation",
+            relation="interpretation_act_for_interpretation",
+            source_text=normalized[:400],
+        )
+    match = _APPLICATION_FORMULA_PROCEDURE_DESPITE_INTERPRETATION_ACT_RE.search(
+        normalized
+    )
+    if match is not None:
+        # This production deliberately permits contextual ``revokes``,
+        # ``amends`` and ``re-enacts`` language: the typed witness is the
+        # procedural exception (different procedure despite Interpretation Act
+        # s. 14), not a printed-text instruction for the affected provision.
+        # The explicit amendment guard still prevents a mixed clause from being
+        # hidden behind the application observation.
+        if _APPLICATION_FORMULA_TEXTUAL_ACTION_RE.search(normalized) is not None:
+            return None
+        return UKApplicationFormulaEvidence(
+            production=(
+                "uk_application_formula:procedure_despite_interpretation_act"
+            ),
+            relation="procedure_despite_interpretation_act",
             source_text=normalized[:400],
         )
     if _APPLICATION_FORMULA_TEXTUAL_ACTION_RE.search(normalized) is not None:

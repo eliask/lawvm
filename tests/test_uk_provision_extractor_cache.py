@@ -19,6 +19,7 @@ from lxml import etree as ET
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
     _build_extraction_context,
+    extract_provision_element_from_bytes,
 )
 
 
@@ -229,3 +230,22 @@ def test_extraction_context_preserves_direct_parent_and_first_wins_indexes() -> 
         ]
         is first_subsection
     )
+
+
+def test_rule_reference_resolves_article_eid_fixture() -> None:
+    """UK ``rule 2(2)`` references resolve the XML ``article-2-2`` eId."""
+    xml = b"""
+    <Body xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+      <P1 id="article-2">
+        <Pnumber>2</Pnumber>
+        <P1para>
+          <P2 id="article-2-1"><Pnumber>1</Pnumber><P2para>first</P2para></P2>
+          <P2 id="article-2-2"><Pnumber>2</Pnumber><P2para>target</P2para></P2>
+        </P1para>
+      </P1>
+    </Body>
+    """
+    element = extract_provision_element_from_bytes(xml, "rule 2(2)")
+    assert element is not None
+    assert element.get("id") == "article-2-2"
+    assert "target" in " ".join(str(part) for part in element.itertext())

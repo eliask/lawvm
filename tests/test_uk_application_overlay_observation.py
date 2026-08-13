@@ -205,6 +205,45 @@ class TestApplicationFormulaRecognizer:
         assert evidence.production == "uk_application_formula:as_if_repeal"
         assert evidence.relation == "as_if_repeal"
 
+    def test_recognizes_interpretation_act_application_formula(self) -> None:
+        evidence = application_formula_source_evidence(
+            "The Interpretation Act 1978 shall apply for the interpretation "
+            "of these Rules as it applies to Measures passed by the General Synod."
+        )
+        assert evidence is not None
+        assert evidence.production == (
+            "uk_application_formula:interpretation_act_for_interpretation"
+        )
+        assert evidence.relation == "interpretation_act_for_interpretation"
+
+    def test_interpretation_formula_with_textual_action_stays_on_action_lane(self) -> None:
+        source = (
+            "The Interpretation Act 1978 shall apply for the interpretation "
+            "of these Rules; in section 1, substitute the following."
+        )
+        assert application_formula_source_evidence(source) is None
+
+    def test_recognizes_procedural_exception_despite_interpretation_act(self) -> None:
+        evidence = application_formula_source_evidence(
+            "An instrument containing an order which revokes, amends or re-enacts "
+            "an earlier order may (in spite of section 14 of the Interpretation "
+            "Act 1978) be subject to a different procedure under that subsection."
+        )
+        assert evidence is not None
+        assert evidence.production == (
+            "uk_application_formula:procedure_despite_interpretation_act"
+        )
+        assert evidence.relation == "procedure_despite_interpretation_act"
+
+    def test_procedural_formula_with_explicit_text_substitution_stays_on_action_lane(
+        self,
+    ) -> None:
+        source = (
+            "An instrument may (in spite of section 14 of the Interpretation Act "
+            "1978) be subject to a different procedure; substitute section 1."
+        )
+        assert application_formula_source_evidence(source) is None
+
     def test_textual_amendment_quote_is_not_application_formula(self) -> None:
         source = (
             'In section 1, for "old" substitute "has effect instead of".'
@@ -309,6 +348,61 @@ class TestCompileEndToEnd:
             row["rule_id"] == "uk_effect_application_overlay_no_textual_action_observed"
             and row["reason_code"] == "application_formula_no_textual_action"
             and row["source_formula_production"] == "uk_application_formula:as_if_repeal"
+            and is_blocking_compile_record(row) is False
+            for row in rejections
+        )
+        assert not any(
+            row["rule_id"] == "uk_effect_source_action_inference_unresolved_rejected"
+            for row in rejections
+        )
+
+    def test_interpretation_act_formula_compiles_to_no_ops_nonblocking(self) -> None:
+        el = ET.fromstring(
+            f'<P2 xmlns="{_LEG_NS}"><Text>The Interpretation Act 1978 '
+            f"shall apply for the interpretation of these Rules as it applies "
+            f"to Measures passed by the General Synod.</Text></P2>"
+        )
+        rejections: list[dict] = []
+        ops = compile_effect_to_ir_ops(
+            _overlay_effect(""),
+            el,
+            lowering_rejections_out=rejections,
+        )
+        assert ops == []
+        assert any(
+            row["rule_id"] == "uk_effect_application_overlay_no_textual_action_observed"
+            and row["reason_code"] == "application_formula_no_textual_action"
+            and row["source_formula_production"]
+            == "uk_application_formula:interpretation_act_for_interpretation"
+            and is_blocking_compile_record(row) is False
+            for row in rejections
+        )
+        assert not any(
+            row["rule_id"] == "uk_effect_source_action_inference_unresolved_rejected"
+            for row in rejections
+        )
+
+    def test_procedural_exception_formula_compiles_to_no_ops_nonblocking(self) -> None:
+        el = ET.fromstring(
+            f'<P2 xmlns="{_LEG_NS}"><Text>An instrument containing an order '
+            f"under any of the provisions mentioned in subsection (10) which "
+            f"revokes, amends or re-enacts an order under any of the provisions "
+            f"mentioned in that subsection may (in spite of section 14 of the "
+            f"Interpretation Act 1978) be subject to a different procedure under "
+            f"that subsection.</Text></P2>"
+        )
+        rejections: list[dict] = []
+        ops = compile_effect_to_ir_ops(
+            _overlay_effect(""),
+            el,
+            lowering_rejections_out=rejections,
+        )
+        assert ops == []
+        assert any(
+            row["rule_id"] == "uk_effect_application_overlay_no_textual_action_observed"
+            and row["reason_code"] == "application_formula_no_textual_action"
+            and row["source_formula_production"]
+            == "uk_application_formula:procedure_despite_interpretation_act"
             and is_blocking_compile_record(row) is False
             for row in rejections
         )
