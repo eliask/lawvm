@@ -3334,7 +3334,8 @@ Evidence and gates:
 - synthetic and archive-backed case-normalization regression: 11 passed;
 - bounded 1970/9 paragraph-insert rescan: seven former scope-mismatch rows
   resolved, 15 independent blocking residuals retained;
-- targeted Ruff/Ty/byte-compile gates: pending final tranche run.
+- targeted Ruff/Ty/byte-compile gates: green; the subsequent full affected UK
+  gate passed (6,022 tests, 3 skipped).
 
 This closes the deterministic case-only carrier spelling family; it does not
 authorize a different target, root, or structural scope and does not claim the
@@ -3359,7 +3360,8 @@ Evidence and gates:
   production empty-type compile regressions: 4 passed;
 - compound parser/schedule shard, including negative target and nested-payload
   variants: 4 passed;
-- targeted Ruff/Ty/byte-compile gate: pending final tranche run.
+- targeted Ruff/Ty/byte-compile gate: green; the subsequent full affected UK
+  gate passed (6,022 tests, 3 skipped).
 
 This closes the deterministic compound-fragment overlap; it does not broaden
 quoted text patches or infer a target when the source's lettered scope is not
@@ -3382,7 +3384,8 @@ Evidence and gates:
 
 - ordinal occurrence, named-definition block insertion, and definition anchor
   comma/substitution regressions: 3 passed;
-- targeted parser/lowering ownership gates: pending final tranche run.
+- targeted parser/lowering ownership gates: green; the subsequent full affected
+  UK gate passed (6,022 tests, 3 skipped).
 
 This closes the deterministic occurrence-scope ownership gap; it does not
 broaden definition targets or infer an occurrence where the source does not
