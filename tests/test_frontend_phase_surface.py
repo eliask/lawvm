@@ -133,10 +133,13 @@ def test_frontend_phase_surface_mapping_projection_keeps_wire_lists() -> None:
                 }
             ],
         }
-    ).to_dict()
+    )
+    report_data = cast(dict[str, Any], report.to_dict())
 
-    assert report["summary"]["authority_path"] == ["source_text", "ClauseAST"]
-    assert report["rows"][0]["input_artifacts"] == ["source_text"]
+    summary = cast(dict[str, Any], report_data["summary"])
+    rows = cast(list[dict[str, Any]], report_data["rows"])
+    assert summary["authority_path"] == ["source_text", "ClauseAST"]
+    assert rows[0]["input_artifacts"] == ["source_text"]
 
 
 def test_frontend_phase_surface_projection_rejects_malformed_rows() -> None:
