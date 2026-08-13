@@ -7746,18 +7746,6 @@ def _enrich_ops_from_amendment_tree(
                 source_model=source_model,
                 live_master_has_any_chapter=live_master_has_any_chapter,
             )
-            stripped_op = (
-                source_part_rewrite
-                if source_part_rewrite is not None
-                else _strip_impossible_chapter_scope_for_bare_body_section_op(
-                    op=scoped_op,
-                    sibling_ops=ops,
-                    muutos_tree=muutos_tree,
-                    master=master,
-                    johto=johto,
-                    source_model=source_model,
-                )
-            )
             if stripped_op is not None:
                 scoped_op = stripped_op
             scope_witness = projection_scope_confidence(
