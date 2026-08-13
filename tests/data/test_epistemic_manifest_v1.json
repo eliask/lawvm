@@ -1651,6 +1651,56 @@
       "proposition": "a provenance/history clause cannot swallow the following INSERT span or inject a phantom target from prior-law text",
       "independence": "the expected two operation targets follow the typed span recognizer contract without a second parser or oracle",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestChapterScopedWrapperLowering::test_sole_action_lowers_repeated_labels_to_distinct_chapter_addresses",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic chapter-nested wrapper sections repeat one section label under distinct structural chapters",
+      "source_or_reviewer": "E1 FI chapter-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "a sole action preserves each chapter-qualified section identity instead of collapsing repeated labels",
+      "independence": "the expected address set follows the structural chapter-address contract and does not use replay text or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestChapterScopedWrapperLowering::test_mixed_actions_lower_unique_labels_with_structural_chapter_scope",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic mixed-action chapter wrappers give each unique target a structural chapter owner",
+      "source_or_reviewer": "E1 FI chapter-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "mixed REPLACE and INSERT actions retain the chapter qualified by wrapper structure for each unique target",
+      "independence": "the expected action/address pairs follow the typed scope-binding contract without a second implementation or oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestChapterScopedWrapperLowering::test_mixed_actions_bind_repeated_label_by_explicit_chapter",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "the candidate proposal-lowering lane is given repeated labels with explicit chapter scope for each action",
+      "source_or_reviewer": "E1 FI chapter-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "explicit chapter scope binds repeated labels to the intended REPLACE and INSERT targets without live-unique fallback",
+      "independence": "the expected bindings are asserted from the typed proposal scope contract; candidate evidence is not treated as replay authority",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestChapterScopedWrapperLowering::test_mixed_actions_refuse_repeated_bare_label_across_chapters",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic mixed-action wrappers repeat a bare section label across chapters without explicit source scope",
+      "source_or_reviewer": "E1 FI chapter-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "ambiguous repeated bare labels remain chapter_scope_required residuals while an independently resolvable target is retained",
+      "independence": "the residual partition follows the no-broadening target-resolution contract and does not use collection order or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestChapterScopedWrapperLowering::test_unreadable_chapter_num_is_typed_not_erased",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic chapter header with unreadable text exercises typed preservation of unresolved structural scope",
+      "source_or_reviewer": "E1 FI chapter-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unparsable chapter header emits unparsable_chapter_header and prevents a bare-address operation",
+      "independence": "the fail-closed residual follows the explicit structural-address contract and is not derived from replay or an oracle",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
