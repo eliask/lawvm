@@ -180,6 +180,18 @@ class UKApplyTerminalAccount:
     terminals: tuple[UKApplyTerminal, ...]
     violations: tuple[str, ...] = ()
 
+    def __post_init__(self) -> None:
+        if type(self.input_count) is not int or self.input_count < 0:
+            raise ValueError("input_count must be a non-negative int")
+        if type(self.terminals) is not tuple:
+            raise TypeError("terminals must be a tuple")
+        if any(type(terminal) is not UKApplyTerminal for terminal in self.terminals):
+            raise TypeError("terminals must contain exact UKApplyTerminal values")
+        if type(self.violations) is not tuple:
+            raise TypeError("violations must be a tuple")
+        if any(type(code) is not str or not code.strip() for code in self.violations):
+            raise TypeError("violations must contain non-empty strings")
+
     @property
     def complete(self) -> bool:
         return self.input_count == len(self.terminals) and not self.violations

@@ -761,3 +761,14 @@ def test_terminal_account_rejects_duplicate_and_missing_positions() -> None:
     )
     assert not missing_account.complete
     assert "uk_apply_terminal_account_cardinality_mismatch" in missing_account.violations
+
+
+def test_terminal_account_carrier_rejects_untyped_lanes() -> None:
+    ops = (_text_op("carrier", "1", "old", "new"),)
+    terminals: list = []
+    replay_uk_ops(_statute(), ops, apply_terminals_out=terminals)
+    account = build_uk_apply_terminal_account(input_ops=ops, terminals=terminals)
+    with pytest.raises(TypeError, match="terminals must be a tuple"):
+        replace(account, terminals=[])
+    with pytest.raises(TypeError, match="violations must be a tuple"):
+        replace(account, violations=[])

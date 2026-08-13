@@ -4095,3 +4095,20 @@ Evidence and gates:
 - negative untyped violation/binding-lane witnesses;
 - focused UK effect-accounting suite: 3 passed;
 - targeted Ruff and Ty checks: green.
+
+### v419 UK apply-terminal account carrier validation (2026-08-13)
+
+The operation-account builder already diagnosed duplicate/missing terminal
+positions, but its final ``UKApplyTerminalAccount`` carrier still accepted
+list-shaped terminal/violation lanes or foreign nested terminal values.  The
+carrier now validates exact tuple/member types and non-negative input counts
+while deliberately retaining duplicate positions as an inspectable account
+violation (the builder owns that cross-row check).  This is apply evidence only
+and cannot authorize a write.
+
+Evidence and gates:
+
+- negative untyped terminal/violation-lane witnesses;
+- production duplicate-position account regression remains conserved;
+- focused operation-account suite: 21 passed;
+- targeted Ruff and Ty checks: green.
