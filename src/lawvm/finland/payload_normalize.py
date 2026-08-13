@@ -39,6 +39,7 @@ from lawvm.core.payload_elaboration import (
 )
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops as _tops
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.finland.helpers import _norm_num_token, _norm_row_anchor_text
 from lawvm.finland.labels import leaf_label_identity_key
@@ -95,7 +96,11 @@ _CONTINUATION_ROW_PREFIX_RE = re.compile(r"^(\d+)\.\s+")
 # text (``2 a) ...``).  Keep this one lexer-shaped predicate shared by item
 # slot matching and the later prefix-routing pass; it is not an operation
 # recognizer and therefore cannot authorize replay by itself.
-_FLAT_ITEM_PREFIX_RE = re.compile(r"^(\d+\s*[a-zA-Z]*)\)")
+_FLAT_ITEM_PREFIX_RE = compile_classifier_regex(
+    r"^(\d+\s*[a-zA-Z]*)\)",
+    classifier_id="finland.payload_normalize.flat_item_prefix",
+    enable_prefilter=False,
+)
 
 _SPARSE_COMPLETENESS_OBSERVATION_KINDS = frozenset(
     {
