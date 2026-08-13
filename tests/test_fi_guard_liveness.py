@@ -1519,7 +1519,7 @@ def drill_effect_lifecycle_target_unresolved_apply_lane() -> None:
     )
     from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
 
-    _source_effects, _relations, lifecycle_events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="1990/1",
         canonical_ops=(),
         temporal_events=(),
@@ -1533,6 +1533,7 @@ def drill_effect_lifecycle_target_unresolved_apply_lane() -> None:
             ),
         ),
     )
+    lifecycle_events = lifecycle_projection.lifecycle_events
     assert any(e.kind == "unresolved_effect_target" for e in lifecycle_events), (
         "the lifecycle builder did not produce an unresolved-effect-target event"
     )

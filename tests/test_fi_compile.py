@@ -1495,11 +1495,13 @@ def test_compile_fi_facade_rejects_conflicting_duplicate_lifecycle_events(monkey
         source=OperationSource(statute_id="2020/1", expires="2025-01-01"),
         group_id="g:2020/1:expiry",
     )
-    source_effects, _relations, derived_lifecycle_events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="2009/953",
         canonical_ops=(),
         temporal_events=(temporal,),
     )
+    source_effects = lifecycle_projection.source_effects
+    derived_lifecycle_events = lifecycle_projection.lifecycle_events
     derived_lifecycle = derived_lifecycle_events[0]
     conflicting_lifecycle = EffectLifecycleEvent(
         lifecycle_event_id=derived_lifecycle.lifecycle_event_id,
@@ -1548,7 +1550,7 @@ def test_compile_fi_facade_uses_resolved_temporal_lifecycle_over_stale_product_p
         fake_compile_artifacts_from_replay,
     )
     address = LegalAddress(path=(("chapter", "12"), ("section", "127a")))
-    op_effects, _relations, _events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="2003/393",
         canonical_ops=(
             LegalOperation(
@@ -1567,6 +1569,7 @@ def test_compile_fi_facade_uses_resolved_temporal_lifecycle_over_stale_product_p
         ),
         temporal_events=(),
     )
+    op_effects = lifecycle_projection.source_effects
     stale_temporal = TemporalEvent(
         event_id="fi-temporary:2008/119:op_0:expire",
         kind="expire",
@@ -1580,12 +1583,13 @@ def test_compile_fi_facade_uses_resolved_temporal_lifecycle_over_stale_product_p
         expires="2012-07-01",
         source=OperationSource(statute_id="2008/119", expires="2012-07-01"),
     )
-    _source_effects, _relations, stale_lifecycle_events = build_finland_effect_lifecycle(
+    stale_projection = build_finland_effect_lifecycle(
         target_statute="2003/393",
         canonical_ops=(),
         temporal_events=(stale_temporal,),
         known_source_effects=op_effects,
     )
+    stale_lifecycle_events = stale_projection.lifecycle_events
 
     facade = compile_fi_facade_from_replay(
         parent_id="2003/393",
@@ -1627,7 +1631,7 @@ def test_compile_fi_facade_reuses_product_source_effects_for_temporal_lifecycle(
         fake_compile_artifacts_from_replay,
     )
     address = LegalAddress(path=(("section", "4a"),))
-    op_effects, _relations, _events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="1995/903",
         canonical_ops=(
             LegalOperation(
@@ -1641,6 +1645,7 @@ def test_compile_fi_facade_reuses_product_source_effects_for_temporal_lifecycle(
         ),
         temporal_events=(),
     )
+    op_effects = lifecycle_projection.source_effects
     temporal = TemporalEvent(
         event_id="fi-temporary:2021/538:op_0:expire",
         kind="expire",
@@ -1652,12 +1657,13 @@ def test_compile_fi_facade_reuses_product_source_effects_for_temporal_lifecycle(
         source=OperationSource(statute_id="2021/538", expires="2025-01-01"),
         group_id="2021/538",
     )
-    _source_effects, _relations, lifecycle_events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="1995/903",
         canonical_ops=(),
         temporal_events=(temporal,),
         known_source_effects=op_effects,
     )
+    lifecycle_events = lifecycle_projection.lifecycle_events
 
     facade = compile_fi_facade_from_replay(
         parent_id="1995/903",

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from typing import Sequence
 
@@ -55,26 +54,14 @@ from lawvm.finland._receipt_path_norm import (
 class FinlandEffectLifecycleProjection:
     """Named result of the FI effect-lifecycle evidence projection.
 
-    The three lanes are kept explicit at the phase boundary.  ``__iter__``
-    and integer ``__getitem__`` retain the historical unpacking/indexing
-    compatibility while callers migrate to the named fields.
+    The three lanes are kept explicit at the phase boundary.  Consumers must
+    use the named fields; the former positional triple is not a semantic
+    carrier and is intentionally not retained as a compatibility protocol.
     """
 
     source_effects: tuple[EffectRef, ...]
     relations: tuple[EffectRelation, ...]
     lifecycle_events: tuple[EffectLifecycleEvent, ...]
-
-    def __iter__(self) -> Iterator[object]:
-        yield self.source_effects
-        yield self.relations
-        yield self.lifecycle_events
-
-    def __len__(self) -> int:
-        return 3
-
-    def __getitem__(self, index: int) -> object:
-        values = (self.source_effects, self.relations, self.lifecycle_events)
-        return values[index]
 
 
 def _typed_override_rows(
