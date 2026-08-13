@@ -2703,7 +2703,7 @@ _ProvisionTopology = tuple[
 
 @dataclass(frozen=True, slots=True)
 class _CitedSourceBodyChapterFact:
-    """One detached, source-only unique chapter fact for a body section.
+    """One detached, source-only unique chapter/part fact for a body section.
 
     The fact is deliberately smaller than ``AmendmentSourceModel``: it carries
     no XML element, parsed root, operation, or target authority.  A cited
@@ -2715,6 +2715,11 @@ class _CitedSourceBodyChapterFact:
 
     section: str
     chapter: str
+    # The nearest source wrapper may also own a unique part.  Keep it as an
+    # optional detached discriminator so scope queries for renumber
+    # destinations can validate the complete source-body path without
+    # retaining the XML root or source model.
+    part: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -3976,18 +3981,189 @@ def _cached_cited_source_body_chapter_facts(
         source_bytes=source_bytes,
     )
     wrapper_index = cited_source_model._body_section_wrapper_index()
-    facts = tuple(
-        _CitedSourceBodyChapterFact(section=section, chapter=next(iter(chapters)))
-        for section, chapters in sorted(
-            wrapper_index.section_chapters_by_label.items()
+    facts_list: list[_CitedSourceBodyChapterFact] = []
+    for section, chapters in sorted(wrapper_index.section_chapters_by_label.items()):
+        if len(chapters) != 1:
+            continue
+        section_norm = _norm_num_token(section)
+        if not section_norm:
+            continue
+        chapter = _norm_num_token(next(iter(chapters)))
+        if not chapter:
+            continue
+        scopes = wrapper_index.section_scopes_by_label.get(section, frozenset())
+        part: str | None = None
+        if len(scopes) == 1:
+            candidate_part, candidate_chapter = next(iter(scopes))
+            if (
+                candidate_chapter is not None
+                and _norm_num_token(candidate_chapter) == chapter
+            ):
+                part = _norm_num_token(candidate_part) if candidate_part else None
+        facts_list.append(
+            _CitedSourceBodyChapterFact(
+                section=section_norm,
+                chapter=chapter,
+                part=part,
+            )
         )
-        if len(chapters) == 1 and next(iter(chapters))
-    )
+    facts = tuple(facts_list)
     _cited_source_body_chapter_cache[key] = facts
     _cited_source_body_chapter_cache.move_to_end(key)
     while len(_cited_source_body_chapter_cache) > _CITED_SCOPE_CACHE_MAX:
         _cited_source_body_chapter_cache.popitem(last=False)
     return facts
+
+
+def _renumber_destination_cited_section_scopes(
+    *,
+    cited_id: str,
+    source_bytes: bytes,
+    legal_ops: Sequence[LegalOperation],
+    master: "ReplayState",
+    required_sections: Sequence[str] | None,
+) -> dict[str, tuple[str | None, str | None]] | None:
+    """Project exact section-renumber destinations from detached body facts.
+
+    A cited amendment may contain a broad container migration that makes the
+    complete cited compiler expensive, while a parent query asks only for a
+    section label introduced by one typed ``RENUMBER`` destination.  When the
+    destination is a bare section, the source target owns one complete
+    part/chapter parent, the detached amendment body independently places the
+    destination under one unique part/chapter, and the current live topology
+    confirms that exact path, the scope question is closed without replaying
+    every sibling operation.  This is a projection/evidence lane only: it
+    returns no executable operation and never changes the cited replay.
+
+    Any malformed, duplicate, part-only, or topology-ambiguous shape declines
+    to the incumbent compiler.  The source-body fact is detached and bounded
+    by ``_cached_cited_source_body_chapter_facts``; it carries no XML root,
+    source model, or live-state authority.
+    """
+
+    if not required_sections:
+        return None
+    required = {_norm_num_token(section) for section in required_sections}
+    if not required or any(not section for section in required):
+        return None
+
+    destination_parents: dict[str, tuple[str, str]] = {}
+    blocked: set[str] = set()
+    for operation in legal_ops:
+        if operation.action is not StructuralAction.RENUMBER or operation.destination is None:
+            continue
+        target_kinds = tuple(kind for kind, _label in operation.target.path)
+        destination_kinds = tuple(kind for kind, _label in operation.destination.path)
+        if destination_kinds != ("section",):
+            continue
+        destination_section = _norm_num_token(operation.destination.path[0][1])
+        if destination_section not in required:
+            continue
+        if target_kinds != ("part", "chapter", "section"):
+            blocked.add(destination_section)
+            continue
+        target_by_kind = {kind: label for kind, label in operation.target.path}
+        part = _norm_num_token(target_by_kind.get("part"))
+        chapter = _norm_num_token(target_by_kind.get("chapter"))
+        source_section = _norm_num_token(target_by_kind.get("section"))
+        if not part or not chapter or not source_section or source_section == destination_section:
+            blocked.add(destination_section)
+            continue
+        scope = (part, chapter)
+        previous = destination_parents.get(destination_section)
+        if previous is not None and previous != scope:
+            blocked.add(destination_section)
+            continue
+        destination_parents[destination_section] = scope
+
+    if not destination_parents:
+        return None
+    body_facts = {
+        fact.section: fact
+        for fact in _cached_cited_source_body_chapter_facts(
+            cited_id=cited_id,
+            source_bytes=source_bytes,
+        )
+    }
+
+    def _has_parent_migration_witness(
+        *,
+        target_part: str,
+        target_chapter: str,
+        body_part: str,
+        body_chapter: str,
+    ) -> bool:
+        if target_part == body_part and target_chapter == body_chapter:
+            return True
+        part_witness = target_part == body_part
+        chapter_witness = target_chapter == body_chapter
+        for operation in legal_ops:
+            if operation.action is not StructuralAction.RENUMBER or operation.destination is None:
+                continue
+            target_kinds = tuple(kind for kind, _label in operation.target.path)
+            destination_kinds = tuple(kind for kind, _label in operation.destination.path)
+            target_values = {kind: _norm_num_token(label) for kind, label in operation.target.path}
+            destination_values = {
+                kind: _norm_num_token(label)
+                for kind, label in operation.destination.path
+            }
+            if target_kinds == ("part",) and destination_kinds == ("part",):
+                part_witness = part_witness or (
+                    target_values.get("part") == target_part
+                    and destination_values.get("part") == body_part
+                )
+            elif target_kinds == ("part", "chapter") and destination_kinds in {
+                ("chapter",),
+                ("part", "chapter"),
+            }:
+                chapter_witness = chapter_witness or (
+                    target_values.get("part") == target_part
+                    and target_values.get("chapter") == target_chapter
+                    and destination_values.get("chapter") == body_chapter
+                    and (
+                        destination_values.get("part") in {None, body_part}
+                    )
+                )
+        return part_witness and chapter_witness
+
+    projected: dict[str, tuple[str | None, str | None]] = {}
+    for section in sorted(destination_parents):
+        if section in blocked:
+            continue
+        fact = body_facts.get(section)
+        if fact is None or fact.part is None or not fact.chapter:
+            continue
+        target_part, target_chapter = destination_parents[section]
+        if not _has_parent_migration_witness(
+            target_part=target_part,
+            target_chapter=target_chapter,
+            body_part=fact.part,
+            body_chapter=fact.chapter,
+        ):
+            continue
+        paths = section_paths_for_label(
+            master.provision_index,
+            section,
+            target_part=fact.part,
+        )
+        paths = tuple(
+            path
+            for path in paths
+            if sum(1 for kind, _label in path if kind == "chapter") == 1
+            and any(
+                kind == "chapter" and _norm_num_token(label) == fact.chapter
+                for kind, label in path
+            )
+        )
+        if len(paths) != 1:
+            continue
+        projected[section] = (fact.part, fact.chapter)
+    # Preserve the exact-subject receipt contract: a partial destination map
+    # may not masquerade as a complete answer for a larger parent request.
+    # Any missing requested label stays on the incumbent recursive compiler.
+    if set(projected) != required:
+        return None
+    return projected
 
 
 def _cited_scope_artifact_projection(
@@ -4483,6 +4659,27 @@ def _compiled_cited_section_scopes(
     if artifact_scopes is not None:
         _store_cited_scope_cache(cache_key, artifact_scopes)
         return artifact_scopes
+
+    # Rule id: perf.fi.cited_scope.renumber_destination_body_projection.v1.
+    # A broad cited amendment can make the recursive compiler costly even
+    # when the parent asks only for a destination label whose typed renumber
+    # and detached source-body path already prove the chapter/part.  Keep this
+    # projection after the existing artifact lane so every unsupported or
+    # ambiguous shape still reaches the incumbent compiler unchanged.
+    destination_scopes = _renumber_destination_cited_section_scopes(
+        cited_id=cited_id,
+        source_bytes=xml_bytes,
+        legal_ops=(
+            typed_legal_product.operations
+            if typed_legal_product is not None
+            else ()
+        ),
+        master=master,
+        required_sections=required_sections,
+    )
+    if destination_scopes is not None:
+        _store_cited_scope_cache(cache_key, destination_scopes)
+        return destination_scopes
 
     # Direct and detached-artifact projections above either own the answer or
     # decline without consulting the live topology cache.  Only the recursive
