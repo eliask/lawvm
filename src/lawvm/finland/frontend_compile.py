@@ -3780,78 +3780,7 @@ def _cited_scope_artifact_projection(
         provision_index=master.provision_index,
         topology_digest=topology_digest,
     )
-
-    def _capture_query_product(
-        query_batch: CitedScopeQueryBatch,
-    ) -> None:
-        products_out = _CITED_SCOPE_QUERY_PRODUCTS.get()
-        product_cache = _CITED_SCOPE_QUERY_PRODUCT_CACHE.get()
-        if products_out is None and product_cache is None:
-            return
-        product = CitedScopeQueryProduct(
-            artifact=artifact,
-            projection=projection,
-            query_batch=query_batch,
-            source_account=source_account,
-            source_account_residual=source_account_residual,
-        )
-        if products_out is not None:
-            products_out.append(product)
-        cache_eligible = (
-            product_cache is not None
-            and source_account is not None
-            and source_account.complete
-            and projection.status == "complete"
-            and query_batch.all_resolved
-        )
-        if cache_eligible and required_sections is not None:
-            # ``put`` is intentionally fail-closed for incomplete source
-            # accounts/residuals.  Do not turn a qualification-only product
-            # into a serving entry; the capture list above still preserves it
-            # for the evidence lane.
-            product_cache.put(
-                parent_id=parent_id,
-                parse_totality_policy_key=parse_totality_policy_key,
-                required_sections=tuple(
-                    _norm_num_token(section) for section in required_sections
-                ),
-                product=product,
-            )
-        elif cache_eligible:
-            product_cache.put(
-                parent_id=parent_id,
-                parse_totality_policy_key=parse_totality_policy_key,
-                required_sections=None,
-                product=product,
-            )
-
     if projection.status == "declined":
-        # A declined projection normally has no admission path.  The opt-in
-        # shadow still gets a complete subject receipt when the caller supplied
-        # exact subjects (or the artifact itself retained facts/residuals), so
-        # the residual lane is not invisible merely because no map was returned.
-        products_out = _CITED_SCOPE_QUERY_PRODUCTS.get()
-        if products_out is not None:
-            requested_for_capture = (
-                tuple(required_sections)
-                if required_sections is not None
-                else tuple(
-                    sorted(
-                        {
-                            fact.section
-                            for fact in artifact.facts
-                        }.union(projection.unresolved_sections)
-                    )
-                )
-            )
-            if requested_for_capture:
-                _capture_query_product(
-                    CitedScopeQueryBatch.from_projection(
-                        artifact,
-                        projection,
-                        requested_for_capture,
-                    )
-                )
         return None
     # Rule id: perf.fi.cited_scope.complete_query_receipt.v1.  A complete
     # source artifact is not automatically a proof for every subject a
@@ -3866,7 +3795,6 @@ def _cited_scope_artifact_projection(
                 projection,
                 tuple(sorted(projection.scope_map)),
             )
-            _capture_query_product(complete_batch)
             if not complete_batch.all_resolved:
                 return None
             return projection.scope_map
@@ -3875,7 +3803,6 @@ def _cited_scope_artifact_projection(
             projection,
             required_sections,
         )
-        _capture_query_product(complete_query_batch)
         if not complete_query_batch.all_resolved:
             return None
         return projection.scope_map
