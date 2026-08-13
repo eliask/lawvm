@@ -540,7 +540,7 @@ def test_source_lane_predicate_caches_evict_with_source_root() -> None:
 def test_extraction_context_cache_evicts_with_source_root() -> None:
     """_EXTRACTION_CONTEXT_CACHE (root-keyed) is removed by evict_source_root_caches.
 
-    Holds the source root through UKExtractionContext's parent-map view. Without
+    Holds the source root through UKExtractionContext's parent-map view.  Without
     eviction, every parsed affecting-act root accumulated for the whole compile
     run (§1.12 / §2.7 source-root cache lifecycle).
     """

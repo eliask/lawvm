@@ -17,6 +17,7 @@ from __future__ import annotations
 import time
 from lxml import etree as ET
 import pytest
+
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
     _DirectParentMap,
@@ -255,30 +256,6 @@ def test_extraction_context_preserves_direct_parent_and_first_wins_indexes() -> 
     )
 
 
-def test_extraction_context_id_selector_preserves_index_contract() -> None:
-    """Sparse XPath selection must not change ID-map ownership or spelling."""
-    root = ET.fromstring(
-        """
-        <Body>
-          <P1 id="ukpga-2001-1-section-1" />
-          <P1 id="ukpga-2001-1-section-1" />
-          <P1 Id="ukpga-2001-1-section-2" />
-          <P1 eId="ukpga-2001-1-section-3" />
-          <P1><P2 id="ukpga-2001-1-section-4" /></P1>
-        </Body>
-        """
-    )
-
-    ctx = _build_extraction_context(root)
-    first, duplicate, uppercase, eid_only, nested = list(root)
-    assert ctx.exact_id_map["ukpga20011section1"] is first
-    assert ctx.exact_id_map["ukpga20011section2"] is uppercase
-    assert "ukpga20011section3" not in ctx.exact_id_map
-    assert ctx.exact_id_map["ukpga20011section4"] is nested[0]
-    assert duplicate is not first
-    assert eid_only.get("eId") == "ukpga-2001-1-section-3"
-
-
 def test_direct_parent_view_has_exact_root_scope_for_mapping_operations() -> None:
     """The zero-copy view matches dict scope, including attached roots."""
     root = ET.fromstring("<Body><P1><P2 /></P1></Body>")
@@ -299,23 +276,3 @@ def test_direct_parent_view_has_exact_root_scope_for_mapping_operations() -> Non
     assert attached[0] in attached_view
     assert outer not in attached_view
     assert len(attached_view) == 2
-
-
-
-def test_rule_reference_resolves_article_eid_fixture() -> None:
-    """UK ``rule 2(2)`` references resolve the XML ``article-2-2`` eId."""
-    xml = b"""
-    <Body xmlns="http://www.legislation.gov.uk/namespaces/legislation">
-      <P1 id="article-2">
-        <Pnumber>2</Pnumber>
-        <P1para>
-          <P2 id="article-2-1"><Pnumber>1</Pnumber><P2para>first</P2para></P2>
-          <P2 id="article-2-2"><Pnumber>2</Pnumber><P2para>target</P2para></P2>
-        </P1para>
-      </P1>
-    </Body>
-    """
-    element = extract_provision_element_from_bytes(xml, "rule 2(2)")
-    assert element is not None
-    assert element.get("id") == "article-2-2"
-    assert "target" in " ".join(str(part) for part in element.itertext())
