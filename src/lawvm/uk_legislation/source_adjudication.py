@@ -107,6 +107,7 @@ UK_EFFECT_SOURCE_PATHOLOGY_CLASSES = frozenset(
     {
         "missing_extracted_source",
         "unhandled_instruction_text",
+        "definition_article_source_without_action",
         "reference_only_source_fragment",
         "fragment_context_missing",
         "payload_fragment_without_action_formula",
@@ -284,6 +285,11 @@ _UK_MANUAL_FRONTIER_SOURCE_INSUFFICIENT_PATHOLOGY_RESULTS: dict[
         UKManualFrontierStatus.SOURCE_INSUFFICIENT,
         "uk_manual_frontier_misselected_target_context_source_insufficient",
         "The extracted source text appears to describe a different target context from the effect-feed target; source/target reconciliation must happen before treating any preimage miss as replay evidence.",
+    ),
+    "definition_article_source_without_action": _ManualFrontierClassification(
+        UKManualFrontierStatus.SOURCE_INSUFFICIENT,
+        "uk_manual_frontier_definition_article_source_insufficient",
+        "The extracted source is a definitions article for an Order/Rules instrument, but no canonical amendment or application formula owns a mutation of the affected Act; retain the row until the effect target/source relationship is reconciled.",
     ),
 }
 _UK_MANUAL_FRONTIER_OUT_OF_SCOPE_PATHOLOGIES = frozenset(
@@ -2251,6 +2257,27 @@ def _looks_like_reference_only_source(text: str) -> bool:
     return False
 
 
+def _looks_like_definition_article_source_without_action(text: str) -> bool:
+    """Recognize a definitions article that carries no mutation instruction.
+
+    Some effect-feed rows point at an Order/Rules definitions article while
+    claiming an affected Act-wide target.  The source text is real, but it does
+    not prove an amendment or application relation.  Classify that mismatch as
+    source-insufficient evidence; this helper never authorizes replay.
+    """
+    norm = " ".join((text or "").split()).strip().lower()
+    if not norm or "unless the contrary intention appears" not in norm:
+        return False
+    if not re.search(r"\bin\s+this\s+(?:order|rules?|regulations?)\b", norm):
+        return False
+    if not re.search(r"\bmeans\b", norm):
+        return False
+    return not re.search(
+        r"\b(?:insert\w*|substitut\w*|replac\w*|repeal\w*|omit\w*|renumber\w*)\b",
+        norm,
+    )
+
+
 def _looks_like_commencement_effect_source(text: str) -> bool:
     norm = " ".join((text or "").split()).strip().lower()
     if not norm:
@@ -2852,6 +2879,11 @@ def classify_uk_effect_source_pathology(
             return "application_by_reference_effect_out_of_scope"
         if _looks_like_commencement_effect_source(norm_text):
             return "commencement_effect_out_of_scope"
+        if (
+            (extracted_tag or "").lower() in {"p1", "article", "rule"}
+            and _looks_like_definition_article_source_without_action(norm_text)
+        ):
+            return "definition_article_source_without_action"
         if (
             (extracted_tag or "") == "BlockAmendment"
             and (

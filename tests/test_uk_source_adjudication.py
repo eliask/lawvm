@@ -1296,6 +1296,52 @@ def test_classify_uk_effect_source_pathology_marks_interpretation_act_section_ap
     assert is_core_uk_effect_source_candidate(pathology) is False
 
 
+def test_classify_uk_effect_source_pathology_marks_definitions_article_without_action() -> None:
+    pathology = classify_uk_effect_source_pathology(
+        extracted_tag="P1",
+        extracted_text=(
+            "2 In this Order, unless the contrary intention appears:— "
+            "“the Court” means the Court constituted by this Order; "
+            "“the Governor” means the Governor of the Islands."
+        ),
+        op_actions=[],
+        payload_kinds=[],
+        payload_texts=[],
+        lowering_rule_ids=["uk_effect_lowering_no_supported_action_rejected"],
+        effect_type="",
+        is_structural=True,
+    )
+
+    assert pathology == "definition_article_source_without_action"
+    assert is_core_uk_effect_source_candidate(pathology) is False
+
+
+def test_classify_uk_manual_compile_frontier_marks_definitions_article_source_insufficient() -> None:
+    result = classify_uk_manual_compile_frontier(
+        effect_type="",
+        source_pathology="definition_article_source_without_action",
+        extracted_tag="P1",
+        extracted_text=(
+            "2 In this Order, unless the contrary intention appears:— "
+            "“the Court” means the Court constituted by this Order."
+        ),
+        lowering_rejections=(
+            {
+                "rule_id": "uk_effect_lowering_no_supported_action_rejected",
+                "blocking": True,
+            },
+        ),
+        compiled_op_count=0,
+        replay_applicable=True,
+        structural_for_replay=True,
+    )
+
+    assert result["manual_frontier_status"] == "source_insufficient"
+    assert result["rule_id"] == (
+        "uk_manual_frontier_definition_article_source_insufficient"
+    )
+
+
 def test_classify_uk_manual_compile_frontier_marks_heading_facets_manual() -> None:
     result = classify_uk_manual_compile_frontier(
         effect_type="words substituted",

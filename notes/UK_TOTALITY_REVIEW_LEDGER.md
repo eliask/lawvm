@@ -3271,3 +3271,32 @@ Evidence and gates:
 This closes the deterministic section-7 application family; it does not infer
 authority from a generic definitions article or broaden applicability overlays
 into text-state mutations.
+
+### v381 UK definitions-article/source-target residual ownership (2026-08-13)
+
+The final blocking row in the refreshed ukpga/1978/30 source-first account is
+key-8c7fedf221d844e23abe1d2490000065 (uksi/2000/1341, art. 2, affected Act).
+Its official source is a real Order definitions article beginning
+"In this Order, unless the contrary intention appears" and containing only
+means definitions; it has no typed amendment or application formula. The
+effect feed nevertheless claims an Act-wide affected target. This is not
+authority to mutate the Interpretation Act and is not a missing replay regex.
+
+The source-adjudication layer now classifies this narrow P1/article/rule shape
+as definition_article_source_without_action and maps it to the explicit
+source-insufficient frontier rule
+uk_manual_frontier_definition_article_source_insufficient. The blocking
+uk_effect_lowering_no_supported_action_rejected remains conserved; only the
+residual ownership is refined, so strict mode still prevents replay until the
+effect/source relationship is reconciled.
+
+Evidence and gates:
+
+- synthetic pathology and manual-frontier witnesses: 2 passed;
+- all prior v380 application, archive, regex, Ruff, Ty, and byte-compile gates
+  remain green;
+- refreshed full source-text-only account: 122 operations, one blocking row,
+  now named as the definitions-article/source-target residual.
+
+This closes the deterministic classification for the remaining canary residual;
+it does not invent an Act-wide mutation from an unrelated definitions article.
