@@ -1119,6 +1119,152 @@ def test_production_cited_scope_lane_keeps_safe_fact_around_unsupported_section(
     assert result == {"9": (None, "2")}
 
 
+def test_production_cited_scope_lane_keeps_safe_fact_around_topology_residual(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing cited subject does not poison a proven sibling subject."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_ops = (
+        LegalOperation(
+            op_id="replace-9",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "9"),)),
+        ),
+        LegalOperation(
+            op_id="replace-10",
+            sequence=2,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "10"),)),
+        ),
+    )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return b"<body><section><num>10</num></section></body>"
+
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda _result, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result, diagnostics_out=None: legal_ops,
+    )
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "normalize_and_compile_ops",
+        lambda *_args, **_kwargs: pytest.fail(
+            "a topology-safe requested section must not enter the residual compiler"
+        ),
+    )
+    frontend_compile.clear_cited_scope_caches()
+    frontend_compile._cited_scope_source_artifact_cache.clear()
+    try:
+        result = frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=_master(section="9"),
+            required_sections=("9",),
+        )
+    finally:
+        frontend_compile.clear_cited_scope_caches()
+        frontend_compile._cited_scope_source_artifact_cache.clear()
+
+    assert result == {"9": (None, "2")}
+
+
+def test_cited_scope_topology_residual_rejects_mixed_dependence_envelope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mixed source/body and live facts stay on the recursive authority lane."""
+    from lawvm.finland import frontend_compile
+
+    artifact = CitedVersionScopeArtifact(
+        cited_id="2018/575",
+        source_sha256="sha256:source",
+        facts=(
+            CitedScopeFact(
+                section="9",
+                part=None,
+                chapter=None,
+                operation="replace",
+                dependence="state_bound_live_unique",
+            ),
+            CitedScopeFact(
+                section="10",
+                part=None,
+                chapter="2",
+                operation="insert",
+                dependence="source_body_unique",
+            ),
+            CitedScopeFact(
+                section="11",
+                part=None,
+                chapter=None,
+                operation="replace",
+                dependence="state_bound_live_unique",
+            ),
+        ),
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="2",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="9", children=()),
+                        IRNode(kind=IRNodeKind.SECTION, label="10", children=()),
+                    ),
+                ),
+            ),
+        )
+    )
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    monkeypatch.setattr(
+        frontend_compile.CitedVersionScopeArtifact,
+        "from_legal_operations",
+        classmethod(lambda cls, **_kwargs: artifact),
+    )
+    frontend_compile._cited_scope_source_artifact_cache.clear()
+    try:
+        result = frontend_compile._cited_scope_artifact_projection(
+            cited_id="2018/575",
+            source_bytes=b"source",
+            parse_result=cast(ClauseParseResult, parse_result),
+            master=master,
+            legal_ops=(),
+            parent_id="1968/360",
+            parse_totality_policy_key="off",
+            required_sections=("9",),
+        )
+    finally:
+        frontend_compile._cited_scope_source_artifact_cache.clear()
+
+    assert result is None
+
+
 def test_detached_cited_scope_artifact_reused_across_live_state_snapshots(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -1335,15 +1335,27 @@ class CitedScopeQueryBatch:
                 )
                 continue
             if section in projection.unresolved_sections:
+                unresolved_reason = (
+                    artifact.declined_reason
+                    or projection.reason
+                    or "cited scope query is unresolved"
+                )
+                lowered_reason = unresolved_reason.lower()
+                if "conflict" in lowered_reason or "conflicts" in lowered_reason:
+                    unresolved_status: ScopeQueryStatus = "conflicting"
+                elif (
+                    "missing" in lowered_reason
+                    or "ambiguous" in lowered_reason
+                    or "chapter path" in lowered_reason
+                ):
+                    unresolved_status = "ambiguous"
+                else:
+                    unresolved_status = "blocked"
                 rows.append(
                     CitedScopeQueryRow(
                         section=section,
-                        status="blocked",
-                        reason=(
-                            artifact.declined_reason
-                            or projection.reason
-                            or "cited scope query is unresolved"
-                        ),
+                        status=unresolved_status,
+                        reason=unresolved_reason,
                     )
                 )
                 continue

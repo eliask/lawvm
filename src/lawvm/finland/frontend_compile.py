@@ -4207,6 +4207,15 @@ def _cited_scope_artifact_projection(
     # this prevents an incomplete map from silently becoming a negative fact.
     if required_sections is None:
         return None
+    # Rule id: perf.fi.cited_scope.partial_topology_homogeneous.v1.  A topology
+    # residual on a source-complete artifact is admissible only
+    # when every fact has one dependence class.  Mixed source-body and
+    # state-bound facts can carry a second normalization (for example, a
+    # parent part inferred by the recursive compiler) even when each surviving
+    # section has one live path.  Keep that mixed envelope on the reference
+    # compiler; this named proof boundary is deliberately conservative.
+    if artifact.complete and len({fact.dependence for fact in artifact.facts}) > 1:
+        return None
     query_batch = CitedScopeQueryBatch.from_projection(
         artifact,
         projection,
