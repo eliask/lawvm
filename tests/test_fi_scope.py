@@ -8,6 +8,7 @@ from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.scope import (
+    _chapter_chunk_mentions_lo,
     _johtolause_explicitly_binds_chapter_section,
     _johtolause_explicitly_mentions_chaptered_section_target,
     assign_chapter_scope_from_johtolause,
@@ -75,6 +76,23 @@ def test_scope_confidence_path_scan_preserves_last_duplicate_chapter() -> None:
     normalized = lo_with_scope_confidence(operation, witness)
     assert normalized.scope_confidence is not None
     assert normalized.scope_confidence.resolved_chapter == "3"
+
+
+def test_chapter_chunk_mentions_lo_preserves_last_duplicate_path_labels() -> None:
+    operation = LegalOperation(
+        op_id="duplicate-scope-path",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("section", "3"),
+                ("section", "4"),
+            )
+        ),
+    )
+
+    assert _chapter_chunk_mentions_lo("muutetaan 4 §", operation)
+    assert not _chapter_chunk_mentions_lo("muutetaan 3 §", operation)
 
 
 def test_base_section_chapter_cache_preserves_duplicate_and_part_scope(

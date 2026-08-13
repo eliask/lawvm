@@ -1232,11 +1232,20 @@ def _chapter_chunk_mentions_section_label(chunk: str, section_label: str) -> boo
 
 
 def _chapter_chunk_mentions_lo(chunk: str, lo: _LegalOperation) -> bool:
-    pd = _lo_path_dict(lo)
-    sec_label = str(pd.get("section", ""))
+    # This hot predicate needs only four path labels.  Preserve the incumbent
+    # dictionary projection's last-value behavior for malformed duplicate kinds
+    # while avoiding a temporary mapping on every chapter-chunk probe.
+    sec_label = ""
+    subsec: str | None = None
+    item: str | None = None
+    for kind, label in lo.target.path:
+        if kind == "section":
+            sec_label = label
+        elif kind == "subsection":
+            subsec = label
+        elif kind == "item":
+            item = label
     sec = re.escape(sec_label)
-    subsec = pd.get("subsection")
-    item = pd.get("item")
     special = lo.target.special
 
     def _moment_in_chunk(target: int) -> bool:
@@ -2369,13 +2378,34 @@ def assign_chapter_scope_from_johtolause(
     last_section_norm: Optional[str] = None
     last_section_chapter: Optional[str] = None
     for i, lo in enumerate(los):
-        pd = _lo_path_dict(lo)
-        if "section" not in pd or pd.get("chapter"):
+        section_seen = False
+        section_label: str | None = None
+        chapter_label: str | None = None
+        part_value: str | None = None
+        subsection_value: str | None = None
+        item_value: str | None = None
+        paragraph_value: str | None = None
+        for kind, label in lo.target.path:
+            if kind == "section":
+                section_seen = True
+                section_label = label
+            elif kind == "chapter":
+                chapter_label = label
+            elif kind == "part":
+                part_value = label
+            elif kind == "subsection":
+                subsection_value = label
+            elif kind == "item":
+                item_value = label
+            elif kind == "paragraph":
+                paragraph_value = label
+        if not section_seen or chapter_label:
             continue
 
-        section_label = str(pd["section"])
+        assert section_label is not None
+        section_label = str(section_label)
         section_norm = _norm_num_token(section_label)
-        part_label = str(pd["part"]) if pd.get("part") else None
+        part_label = str(part_value) if part_value else None
         section_index = next(
             (
                 index
@@ -2437,9 +2467,9 @@ def assign_chapter_scope_from_johtolause(
                 chapter_label, chunk = chunks[idx]
                 if _chapter_chunk_mentions_lo(chunk, lo):
                     if lo.action is StructuralAction.INSERT and (
-                        pd.get("subsection")
-                        or pd.get("item")
-                        or pd.get("paragraph")
+                        subsection_value
+                        or item_value
+                        or paragraph_value
                         or facet in {"intro", "heading"}
                     ):
                         find_section_path = getattr(master, "find_section_path", None)
@@ -2472,9 +2502,9 @@ def assign_chapter_scope_from_johtolause(
                     if (
                         lo.action is StructuralAction.INSERT
                         and not (
-                            pd.get("subsection")
-                            or pd.get("item")
-                            or pd.get("paragraph")
+                            subsection_value
+                            or item_value
+                            or paragraph_value
                             or facet in {"intro", "heading"}
                         )
                         and insert_live_stem_wrapper is not None
@@ -2734,10 +2764,16 @@ def assign_scope_from_renumber_destinations(
     pending_section_destination: tuple[str, Optional[str], Optional[str]] | None = None
 
     for i, lo in enumerate(los):
-        pd = _lo_path_dict(lo)
-        section = pd.get("section")
-        chapter = pd.get("chapter")
-        part = pd.get("part")
+        section: str | None = None
+        chapter: str | None = None
+        part: str | None = None
+        for kind, label in lo.target.path:
+            if kind == "section":
+                section = label
+            elif kind == "chapter":
+                chapter = label
+            elif kind == "part":
+                part = label
 
         if section and lo.action is not StructuralAction.RENUMBER and pending_section_destination is not None:
             pending_section, carried_chapter, carried_part = pending_section_destination
