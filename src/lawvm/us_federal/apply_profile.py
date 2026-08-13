@@ -44,14 +44,13 @@ deterministic; an unlocatable target surfaces a finding, never a silent pass.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, cast
+from typing import Optional
 
 from lawvm.core.apply_seam import (
     ApplyProfile,
     AppliedOp,
     MaterializeResult,
     NoOpRecord,
-    RegionMetric,
     apply_op,
     default_phase_local_admission,
 )
@@ -345,17 +344,10 @@ def us_apply_profile(
     :func:`us_coverage_claim_for_op` + ``assert_coverage_totality`` (the additive
     coverage lane), so the profile's per-op coverage is disabled too.
     """
-    # ``ApplyProfile`` predates the state-specific char-span input narrowing
-    # and stores its metric through the legacy object-input protocol.  The
-    # profile's materializer fixes the state to ``CharSpanState`` and the
-    # apply seam performs the corresponding runtime metric/state check, so this
-    # local cast records that exact boundary without widening the core metric
-    # back to ``object``.
-    char_span_metric: RegionMetric = cast(RegionMetric, CHAR_SPAN_METRIC)
     return ApplyProfile(
         jurisdiction="us",
         materializer=_us_materializer_factory(before_section),
-        region_metric=char_span_metric,
+        region_metric=CHAR_SPAN_METRIC,
         boundary_mode="off",  # US projects disposition from the retained verdict
         emit_receipts=False,
         emit_coverage=False,
