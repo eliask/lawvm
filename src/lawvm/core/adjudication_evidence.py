@@ -410,7 +410,18 @@ def _adjudication_finding_id(
     as_of: str,
     record: AdjudicationEvidenceInput,
 ) -> str:
-    suffix = record.op_id or f"adjudication-{_adjudication_identity_digest(record)}"
+    identity_digest = _adjudication_identity_digest(record)
+    # An operation may emit multiple distinct findings (for example, one
+    # recovery observation per physical carrier) while retaining its stable
+    # descriptive ``op_id``.  The op id is therefore a subject component, not
+    # a complete finding identity.  Keep the semantic digest beside it so
+    # those findings remain separately addressable; genuinely repeated,
+    # byte-for-byte-equivalent records still collide and fail loudly below.
+    suffix = (
+        f"{record.op_id}:{identity_digest}"
+        if record.op_id
+        else f"adjudication-{identity_digest}"
+    )
     return f"{frontend_id}:{base_id}:{as_of}:{record.kind}:{suffix}"
 
 

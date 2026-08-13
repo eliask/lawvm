@@ -1,7 +1,7 @@
 """Coverage guard for the UK effect-diagnostic / lowering catalog supplement.
 
 Asserts that ``_UK_RULE_SPECS_SUPPLEMENT`` carries a non-empty, prose
-``believed_spec`` for each of the 75 ``uk_effect_*`` / ``uk_affecting_act_*``
+``believed_spec`` for each of the 76 ``uk_effect_*`` / ``uk_affecting_act_*``
 rule_ids that were the catalog gap (68 original + 6 observed firing
 uncataloged in the 40-statute corpus-bench ledger run), and (best-effort)
 that each keyed id still
@@ -15,7 +15,7 @@ from pathlib import Path
 
 from lawvm.tools.spec_ledger_uk_catalog_supplement import _UK_RULE_SPECS_SUPPLEMENT
 
-# Hardcoded copy of the gap list (the 75 ids that had no believed_spec). Kept
+# Hardcoded copy of the gap list (the 76 ids that had no believed_spec). Kept
 # inline so the guard does not depend on a /tmp file.
 _GAP_RULE_IDS = (
     "uk_effect_source_pathology_classified",
@@ -77,6 +77,7 @@ _GAP_RULE_IDS = (
     "uk_effect_source_payload_sibling_range_expanded",
     "uk_effect_empty_type_as_if_words_omitted_rejected",
     "uk_effect_source_action_inference_unresolved_rejected",
+    "uk_effect_source_parent_definition_action_inferred",
     "uk_effect_repeal_table_mixed_structural_word_repeal_split",
     "uk_effect_structural_sibling_insert_rejected",
     "uk_effect_source_parent_definition_after_quoted_anchor_insert_text_patch",
@@ -112,9 +113,9 @@ _SEARCH_ROOTS = (
 )
 
 
-def test_gap_list_has_exactly_75_ids() -> None:
-    assert len(_GAP_RULE_IDS) == 75
-    assert len(set(_GAP_RULE_IDS)) == 75, "duplicate id in the gap list"
+def test_gap_list_has_exactly_76_ids() -> None:
+    assert len(_GAP_RULE_IDS) == 76
+    assert len(set(_GAP_RULE_IDS)) == 76, "duplicate id in the gap list"
 
 
 def test_every_gap_id_has_nonempty_prose_spec() -> None:

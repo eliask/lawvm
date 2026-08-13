@@ -85,6 +85,7 @@ from lawvm.uk_legislation.oracle_suspect_claim import (
     validated_oracle_suspect_eids as _validated_oracle_suspect_eids,
     ORACLE_SUSPECT_CLAIM_KIND as _ORACLE_SUSPECT_CLAIM_KIND,
     ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID as _ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID,
+    legacy_oracle_suspect_profile_diagnostic as _legacy_oracle_suspect_profile_diagnostic,
     OracleSuspectClaim as _OracleSuspectClaim,
 )
 from lawvm.core.semantic_types import StructuralAction as _StructuralAction
@@ -313,7 +314,15 @@ def _resolve_oracle_suspect_eids(
                 )
             continue
         try:
-            claims.append(_oracle_suspect_claim_from_dict(row_mapping))
+            claim = _oracle_suspect_claim_from_dict(row_mapping)
+            claims.append(claim)
+            if validations_out is not None:
+                # Keep the old profile usable only for its comparison-only
+                # presence projection, while recording the explicit refusal
+                # to treat a bare-EID row as an exact proof claim.
+                validations_out.append(
+                    _legacy_oracle_suspect_profile_diagnostic(claim)
+                )
         except (KeyError, TypeError, ValueError) as exc:
             if validations_out is not None:
                 validations_out.append(

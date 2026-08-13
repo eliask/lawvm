@@ -17,6 +17,7 @@ from typing import Any, Mapping, Optional, Sequence
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _action_name
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.repeal_semantics_witnesses import (
@@ -172,7 +173,7 @@ def _append_no_double_entry_rejection(
             effect_id=str(rejected.op_id or ""),
             kept_effect_id=str(kept.op_id or ""),
             action=_action_name(rejected.action),
-            target=str(rejected.target),
+            target=legal_address_identity_token(rejected.target),
             affecting_act_id=group.affecting_act_id,
             affected_provisions=group.affected_provisions,
             related_effect_ids=list(group.related_effect_ids),

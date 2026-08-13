@@ -8,15 +8,23 @@ from pathlib import Path
 
 from lxml import etree as ET
 
+from farchive import Farchive
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.uk_legislation.effect_compiler import compile_effect_to_ir_ops
-from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+from lawvm.uk_legislation.effects import (
+    UKEffectRecord,
+    load_effects_for_statute_from_archive,
+)
 from lawvm.uk_legislation.provenance_notes import NOTE_TABLE_CELL_SELECTOR
 from lawvm.uk_legislation.table_sources import (
     _uk_table_driven_repeal_table_quoted_words_text_repeal,
 )
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
+from lawvm.uk_legislation.source_adjudication import classify_uk_manual_compile_frontier
+from lawvm.uk_legislation.source_context import evict_source_root_caches
+from lawvm.tools.uk_effect import uk_effect_report_jsonable
 
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
@@ -225,6 +233,77 @@ def test_source_entry_claim_is_not_invented_for_a_savings_note() -> None:
     assert result.recognized is True
     assert result.original is None
     assert result.reason_code == "no_unique_matching_repeal_table_row"
+
+
+def test_archive_savings_note_table_row_stays_conserved_manual_frontier() -> None:
+    """The production feed note must not borrow its parent repeal-table row."""
+    effect_id = "key-e735896d09388e44fac75ee92a98deb5"
+    with Farchive("data/uk_legislation.farchive", readonly=True) as archive:
+        effect = next(
+            effect
+            for effect in load_effects_for_statute_from_archive("ukpga/1970/9", archive)
+            if effect.effect_id == effect_id
+        )
+        diagnostics: list[dict[str, object]] = []
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=diagnostics,
+        )
+        root = selection.source_context.root
+        try:
+            assert selection.extracted_el is not None
+            lowering: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=root,
+                lowering_rejections_out=lowering,
+            )
+            assert ops == []
+            unresolved = next(
+                row
+                for row in lowering
+                if row.get("rule_id")
+                == "uk_effect_repeal_table_quoted_words_text_repeal_unresolved"
+            )
+            frontier = classify_uk_manual_compile_frontier(
+                effect_type=effect.effect_type or "",
+                affecting_provisions=effect.affecting_provisions or "",
+                source_pathology="unhandled_instruction_text",
+                extracted_tag="Schedule",
+                extracted_text=" ".join(
+                    str(part) for part in selection.extracted_el.itertext()
+                ),
+                lowering_rejections=(unresolved,),
+                compiled_op_count=0,
+                replay_applicable=True,
+                structural_for_replay=True,
+            )
+            assert (
+                frontier["rule_id"]
+                == "uk_manual_frontier_savings_references_qualified_repeal_candidate"
+            )
+            report = uk_effect_report_jsonable(
+                statute_id="ukpga/1970/9",
+                effect=effect,
+                source_pathology="unhandled_instruction_text",
+                extracted=selection.extracted_el,
+                lowering_rejections=[dict(unresolved)],
+                compare_shape="",
+                candidate=False,
+                op_rows=[],
+            )
+            assert report["summary"]["manual_compile_rule_id"] == (
+                "uk_manual_frontier_savings_references_qualified_repeal_candidate"
+            )
+            assert report["summary"]["executable"] is False
+        finally:
+            if root is not None:
+                evict_source_root_caches(root)
 
 
 def test_source_entry_roman_child_label_preserves_xml_identity() -> None:

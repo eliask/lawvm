@@ -121,7 +121,8 @@ _DEFINITION_ENTRY_PAYLOAD_RE = re.compile(
     re.I | re.S,
 )
 _COMPOUND_LETTERED_TEXT_PATCH_SOURCE_RE = re.compile(
-    r"[—-]\s*[a-z]\s+(?:\bfor\b|\bafter\b).+?\band\s+[a-z]\s+\bafter\b",
+    r"[—-]\s*[a-z]\s+(?:\bfor\b|\bafter\b).+?\band\s+[a-z]\s+"
+    r"(?:\bafter\b|\bat\s+the\s+end\b|\bbefore\b)",
     re.I,
 )
 # Character class for "any char except a quote", used to bound the
@@ -713,6 +714,21 @@ _AFTER_QUOTED_ANCHOR_DANGLING_INSERT_QUOTE_RE = re.compile(
     r"(?P<insert_separator>\s*,?\s+)(?:insert|there\s+(?:is|are|shall\s+be)\s+inserted)"
     rf"(?:\s+(?:the\s+)?words?)?\s+[“\"'‘](?P<inserted>{_NON_QUOTE}{{1,700}})\s*$",
     re.I,
+)
+_AFTER_QUOTED_ANCHOR_NESTED_PAYLOAD_INSERT_RE = re.compile(
+    rf"\bafter\s+(?:(?:the\s+)?words?\s+)?"
+    rf"[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}})[”\"'’]\s+"
+    r"(?:there\s+is\s+inserted|there\s+are\s+inserted|there\s+shall\s+be\s+inserted|insert)"
+    r"\s*(?:[—–-]\s*)?[“\"'‘](?P<inserted>.{1,900})[”\"'’]"
+    r"\s*(?:,\s*(?:and|or))?\s*[.;]?\s*$",
+    re.I | re.S,
+)
+_AFTER_QUOTED_ANCHOR_PUNCTUATED_PAYLOAD_INSERT_RE = re.compile(
+    rf"\bafter\s+(?:(?:the\s+)?words?\s+)?"
+    rf"[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}})[”\"'’]\s+"
+    r"(?:there\s+is\s+inserted|there\s+are\s+inserted|there\s+shall\s+be\s+inserted|insert)"
+    r"\s*(?P<inserted>[;,]\s*[^\"'“”‘’]{1,900}?)\s*\.\s*$",
+    re.I | re.S,
 )
 _FROM_BEGINNING_ACTIVE_COMMA_SUBSTITUTED_RE = re.compile(
     r"(?:for|from)\s+(?:the\s+)?words?\s+from\s+the\s+beginning"
@@ -2988,10 +3004,11 @@ def _parse_leading_substitutions(text: str, subs: list[FragmentSubstitutionDict]
         re.I | re.S,
     )
     for m in matches_mixed_body_heading_all_occurrences_substituted:
-        # Archived drafting uses both ``in the heading`` and
+        # The archived drafting family uses both ``in the heading`` and
         # ``including the heading`` (often after ``in each place it appears``).
-        # They carry the same typed mixed body/heading scope.  An explicit
-        # exclusion remains outside that family.
+        # They carry the same typed mixed body/heading scope; treating the
+        # latter as an unrelated parenthetical all-occurrences patch leaves a
+        # deterministic source instruction unlowered.
         heading_scope = r"\bin\s+(?:the\s+)?(?:italic\s+)?heading\b"
         including_heading_scope = (
             r"\bincluding\s+(?:in\s+)?(?:the\s+)?(?:italic\s+)?heading\b"
@@ -3001,6 +3018,8 @@ def _parse_leading_substitutions(text: str, subs: list[FragmentSubstitutionDict]
         )
         scope_text = m.group("scope")
         if re.search(excluded_heading_scope, scope_text, re.I):
+            # ``except in the heading`` is an exclusion, not evidence that the
+            # same replacement owns the heading facet.
             continue
         if not (
             re.search(heading_scope, scope_text, re.I)
@@ -3408,6 +3427,72 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
                     "rule_id": "uk_effect_after_quoted_anchor_definition_entry_block_insert_text_patch",
                 }
             )
+
+    # Some archived P3 rows put a nested quoted expression inside the payload
+    # quote (for example ``“ Member (in the expression “member State”); ”``).
+    # The ordinary quoted-payload recognizer intentionally stops at the inner
+    # quote, and the block recognizer rejects a quoted payload.  This bounded,
+    # whole-row production owns that source shape instead of letting a later
+    # source-carried fallback treat the row label/instruction as payload.
+    for m in _AFTER_QUOTED_ANCHOR_NESTED_PAYLOAD_INSERT_RE.finditer(text):
+        original = m.group("original").strip()
+        inserted = m.group("inserted").strip()
+        if _compound_lettered_text_patch_source(text) and re.search(
+            r"[;,]\s*(?:and\s+)?[a-z]\s+(?:after\b|at\s+the\s+end\b|before\b)",
+            inserted,
+            flags=re.I,
+        ):
+            # The nested-payload recognizer is intentionally broad so it can
+            # retain quoted expressions inside one payload.  In a compound
+            # lettered instruction it can also consume the next sibling's
+            # ``and b after ...`` clause; that overlap is not a payload and
+            # must remain owned by the two lettered fragment matches above.
+            continue
+        nested_quote_pair = (
+            ("“" in inserted and "”" in inserted)
+            or ("‘" in inserted and "’" in inserted)
+            or inserted.count('"') >= 2
+            or inserted.count("'") >= 2
+        )
+        if not original or not inserted or not nested_quote_pair:
+            continue
+        joiner = "" if inserted.startswith((" ", ",", ".", ";", ":", ")")) else " "
+        definition_prefix = re.search(
+            r"in\s+the\s+definition\s+of\s+[“\"'‘](?P<term>[^”\"'’]{1,300})[”\"'’]"
+            r"\s*,?\s*$",
+            text[: m.start()],
+            flags=re.I | re.S,
+        )
+        if definition_prefix is not None:
+            term = definition_prefix.group("term").strip()
+            original = f"TEXT_IN_DEFINITION_{term}{US}AFTER{US}{original}"
+            rule_id = "uk_effect_in_definition_after_anchor_insert_text_patch"
+        else:
+            rule_id = "uk_effect_after_quoted_anchor_insert_text_patch"
+        subs.append(
+            {
+                "original": original,
+                "replacement": f"{m.group('original').strip()}{joiner}{inserted}",
+                "rule_id": rule_id,
+            }
+        )
+
+    # A smaller archived variant starts the inserted payload with punctuation
+    # rather than an em dash (``insert ; The Treaties ... .``).  Keep that
+    # punctuation in the payload; it is legal text, not a separator to discard.
+    for m in _AFTER_QUOTED_ANCHOR_PUNCTUATED_PAYLOAD_INSERT_RE.finditer(text):
+        original = m.group("original").strip()
+        inserted = m.group("inserted").strip()
+        if not original or not inserted:
+            continue
+        joiner = "" if inserted.startswith((" ", ",", ".", ";", ":", ")")) else " "
+        subs.append(
+            {
+                "original": original,
+                "replacement": f"{original}{joiner}{inserted}",
+                "rule_id": "uk_effect_after_quoted_anchor_insert_text_patch",
+            }
+        )
 
     for m in _AFTER_QUOTED_ANCHOR_ORDINAL_BLOCK_INSERT_RE.finditer(text):
         original = m.group("original").strip()

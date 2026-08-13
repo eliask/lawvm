@@ -74,6 +74,41 @@ _UK_REPLAY_TEXT_MISS_SOURCE_SHAPE_BY_KIND = {
     "uk_replay_text_match_citation_connector_surface_gap": "citation_connector_surface_gap",
 }
 
+_UK_DEFINITION_TEXT_SELECTOR_PREFIXES = (
+    "TEXT_IN_DEFINITION_",
+    "TEXT_BEFORE_DEFINITION_",
+    "TEXT_AFTER_DEFINITION_",
+)
+
+
+def _definition_selector_source_shape(
+    selector: str,
+    node: IRNode,
+) -> str:
+    """Classify a failed definition selector without granting replay authority.
+
+    The lowered selector names a definition term, but the enacted manifestation
+    may predate that term entirely.  Distinguish that chronology/source
+    preimage frontier from a live term whose prose shape is not modelled by the
+    canonical rewrite recognizer.  This is evidence only: the caller still
+    emits the blocking synthetic-selector finding and does not mutate state.
+    """
+
+    prefix = next(
+        (
+            candidate
+            for candidate in _UK_DEFINITION_TEXT_SELECTOR_PREFIXES
+            if selector.startswith(candidate)
+        ),
+        None,
+    )
+    if prefix is None:
+        return ""
+    term = selector[len(prefix) :].split("\x1f", 1)[0].strip()
+    if term and _subtree_contains_text(node, term):
+        return "definition_entry_selector_unresolved"
+    return "definition_entry_preimage_absent"
+
 
 @dataclass(frozen=True)
 class UKReplayTextMissClassification:
@@ -262,9 +297,15 @@ def classify_uk_replay_text_miss(
     else:
         kind = "uk_replay_text_match_missing"
         message = "UK replay skipped text-based op: text_match not found in target subtree."
+    source_shape = uk_replay_text_miss_source_shape(kind)
+    if kind == "uk_replay_text_match_synthetic_selector_gap":
+        source_shape = _definition_selector_source_shape(
+            text_patch.selector.match_text,
+            node,
+        ) or source_shape
     return UKReplayTextMissClassification(
         kind=kind,
         message=message,
-        source_shape=uk_replay_text_miss_source_shape(kind),
+        source_shape=source_shape,
         blocking=kind in UK_REPLAY_BLOCKING_TEXT_MISS_KINDS,
     )

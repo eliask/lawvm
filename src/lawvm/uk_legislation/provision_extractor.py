@@ -244,6 +244,11 @@ _PROVISION_KIND_SYNONYMS = {
     "paragraph": ("p3", "p2", "p1", "paragraph", "para", "p", "listitem"),
     "section": ("section", "p1", "p1group"),
     "regulation": ("regulation", "p1", "p1group"),
+    # UK statutory instruments often call numbered provisions ``rules`` while
+    # the legislation.gov.uk XML uses the generic ``P1``/``P2`` shape and an
+    # ``article-*`` eId.  Keep this alias explicit and typed; do not broaden a
+    # failed rule target to an arbitrary numbered paragraph.
+    "rule": ("rule", "article", "p1", "p1group"),
     "part": ("part",),
     "chapter": ("pblock", "chapter"),
 }
@@ -323,9 +328,13 @@ def _build_extraction_context(
     parent_map: Mapping[ET._Element, ET._Element] = _DirectParentMap(root)
     exact_id_map: dict[str, ET._Element] = {}
     sequence_map: dict[tuple[str, ...], ET._Element] = {}
-    # Keep XPath's typed ID-bearing selection for the two indexes; the direct
-    # parent view above preserves the complete source-tree mapping without a
-    # second Python parent-map allocation.
+    # ID-bearing elements are a sparse subset of a source tree.  Keep the
+    # direct-parent view's complete mapping contract (including comments/PIs),
+    # but let libxml2's XPath engine select only elements that can populate the
+    # two semantic indexes.  This is a traversal optimization only: document
+    # order and first-wins insertion semantics remain unchanged, and ``eId`` is
+    # deliberately excluded because the extraction maps historically accept
+    # only the ``id``/``Id`` spellings.
     indexed_elements = cast(
         list[ET._Element],
         root.xpath("descendant-or-self::*[@id or @Id]"),
@@ -679,6 +688,13 @@ def _extract_provision_element_from_root(
         return _select_extracted_match(exact_match, parent_map)
     if target_sequence:
         seq_match = sequence_map.get(target_sequence)
+        # ``rule`` is a UK drafting label, but the official XML vocabulary
+        # commonly records the same provision under ``article-*`` eIds.  Try
+        # that one declared vocabulary alias only; a missing rule remains an
+        # extraction residual rather than a live-unique fallback.
+        if seq_match is None and path and path[0][0] == "rule":
+            article_path = (("article", path[0][1]), *path[1:])
+            seq_match = sequence_map.get(_get_ref_sequence(article_path))
         if seq_match is not None:
             return _select_extracted_match(seq_match, parent_map)
 

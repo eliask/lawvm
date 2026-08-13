@@ -10,6 +10,7 @@ from typing import Any, Optional, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource, TextPatchSpec, TextSelector
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_container, _addr_field, _addr_leaf_kind, _addr_leaf_label
 from lawvm.uk_legislation.effects import (
     UKEffectRecord,
@@ -127,7 +128,7 @@ def lower_source_range_definition_list_end_schedule_entries(
             "anchor_text": "",
             "inserted_text": inserted_text,
             "target_ref": t_str,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "placement_family": "definition_list_end_from_source_range",
             "source_row_id": str(entry.get("source_row_id") or ""),
             "source_inserted_definition_terms": tuple(
@@ -304,7 +305,7 @@ def try_lower_direct_definition_list_end_schedule_entry(
         "anchor_text": "",
         "inserted_text": inserted_text,
         "target_ref": t_str,
-        "target": str(target),
+        "target": legal_address_identity_token(target),
         "placement_family": _UK_DIRECT_DEFINITION_LIST_END_PLACEMENT_FAMILY,
         "source_row_id": source_row_id,
         "source_inserted_definition_terms": tuple(
@@ -462,7 +463,7 @@ def _try_lower_schedule_words_before_table_substitution(
                 extracted_text=extracted_text,
                 detail={
                     "target_ref": t_str,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "schedule_label": schedule_label,
                     "target_label": target_label,
                     "ordered_labels": list(ordered_labels),
@@ -492,7 +493,7 @@ def _try_lower_schedule_words_before_table_substitution(
             extracted_text=extracted_text,
             detail={
                 "target_ref": t_str,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "schedule_label": schedule_label,
                 "deferred_sibling_label": target_label,
                 "base_target_label": base_label,
@@ -565,7 +566,7 @@ def _try_lower_schedule_words_before_table_substitution(
                 {
                     "rule_id": _UK_SCHEDULE_WORDS_BEFORE_TABLE_SUBSTITUTION_RULE_ID,
                     "target_ref": t_str,
-                    "target": str(target),
+                    "target": legal_address_identity_token(target),
                     "schedule_root": schedule_root,
                     "replaced_paragraph": target_label,
                 },
@@ -667,7 +668,7 @@ def _try_lower_schedule_words_before_table_substitution(
         extracted_text=extracted_text,
         detail={
             "target_ref": t_str,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "schedule_root": schedule_root,
             "replaced_paragraph": target_label,
             "inserted_labels": list(ordered_labels[1:]),
@@ -988,7 +989,7 @@ def try_lower_schedule_list_entry_mutation(
                     schedule_list_entry_selector.get("rule_id") or ""
                 ),
                 "entry_carrier_family": "non_schedule_local_list",
-                "target": str(target),
+                "target": legal_address_identity_token(target),
             },
         )
         schedule_list_entry_selector = None

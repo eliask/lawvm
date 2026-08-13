@@ -4077,3 +4077,87 @@ prefix negative all pass. The full schedule compiler and UK effect/miss/source
 adjudication set remain green; the direct effect report now carries one typed
 operation, zero blocking lowering rejections, and deterministic execution
 authorization for this source row.
+
+### v296 appropriate-place table-row target carrier (2026-08-12)
+
+Validated appropriate-place table-row claims now carry a lossless typed
+``LegalAddress`` for the containing provision.  The persisted carrier retains
+path, root, and sparse duplicate-occurrence ordinals; ``target_list_eid`` is
+only a bounded display/source witness.  Validation proves the terminal typed
+coordinate agrees with that witness and rejects missing, special, wrong-root,
+or mismatched carriers.  The gate repeats the check for callers that bypass
+validation, and emitted table-row operations use the typed address verbatim.
+
+The checked-in s.276 and s.379 claims now carry explicit body-root addresses;
+schedule-root, parent/ordinal, missing-carrier, and mismatch witnesses cover
+the production seam.  Generic list/entry claims remain evidence-only.  This
+is a source/evidence → legal-state identity closure; it does not infer the
+editorial appropriate-place slot or widen table selection.
+
+### v297 trailing replacement-repeal target carrier (2026-08-12)
+
+Replacement source elaboration can carry a bounded tail of sibling repeals in
+addition to the primary replacement.  That tail is now admitted only through
+the canonical affected-target carrier: each display reference is parsed once
+at the target-prelude waist, matched to one unique shared parent path/root
+frame, and extended with the source-owned sibling leaf while retaining all
+surviving parent occurrence ordinals.  The lowering tail receives those typed
+``LegalAddress`` values verbatim; its reference strings remain expansion and
+diagnostic witnesses only.  Ordering checks for label-changing substitutions
+also consume the typed leaf labels rather than reparsing the display refs.
+
+Missing or non-unique target frames are blocking, conserved residuals
+(``uk_effect_trailing_repeal_typed_target_carrier_missing`` or
+``..._mismatch``), and withhold the combined effect before generic lowering can
+smuggle a path-only repeal into replay.  An omitted root is compatible only
+with the explicit body compartment; supplements or any other explicit root
+must match exactly.  This closes a source-elaboration → legal-state identity
+seam without widening sibling ranges or inferring placement from live order.
+
+### v298 UK address-inventory identity ratchet (2026-08-12)
+
+The UK ``LegalAddress`` inventory now keys each audit site by normalized AST
+shape, owning function, and site kind, using an occurrence discriminator only
+for identical expressions in one owner.  The former file-global source
+ordinal made an unrelated typed-carrier insertion look like a reclassification
+of every following site.  The v3 catalog records 113 current constructor,
+replacement, and projection seams; its schema is checked before the CI
+ratchet reads it.
+
+This is an evidence/projection audit improvement only.  It preserves the
+distinction between a typed coordinate replacement, an intentional source
+witness, a forbidden root/ordinal-dropping rebuild, and a non-authoritative
+string/JSON projection.  Site ids never enter ``LegalAddress``, operation
+identity, target lookup, or replay authorization.  The insertion-stability
+regression is the guard against reintroducing positional audit identity.
+
+### v299 UK source-first causal baseline manifest (2026-08-12)
+
+The source-first v2 structural-review seam now has a typed run-manifest
+producer.  ``UKReplayRegime`` names the strict source-first lane separately
+from the legacy mixed/oracle-assisted diagnostic lane; ``UKCausalBaselineRun``
+records the exact comparison profile, archive resource witness, requested
+statutes, full rooted ``UKDivergenceAccount`` rows, and stable run root.  A
+missing coordinate or effect-dimension owner remains an assurance blocker, so
+the first canary can be measured without accidentally becoming an oracle or a
+``current``-date claim.  The manifest is evidence/projection only: it grants
+no replay authority and contains no score-based admission path.
+
+### v300 UK explicit-date whole-law fixed-term expiry (2026-08-12)
+
+The UK temporal owner now recognizes the narrow explicit-date whole-law
+grammar in ``lawvm.uk_legislation.fixed_term_expiry``.  It consumes
+materialized provision timelines, requires a whole-law subject and an owned
+expiry marker, parses exactly one valid calendar date, and emits a
+``StatuteValidityBound`` with source address, version id, content hash, clause
+witness, and rule id.  The provision-state seam selects this extractor only
+for ``jurisdiction=uk`` and projects the inclusive ``valid_until`` date and
+exclusive ``expires_on`` cutoff without mutating replay state.
+
+The parser/overlay boundary is deliberately typed: scoped, duration,
+event-relative, bare ``expires on``, invalid, and conflicting forms emit
+bounded UK diagnostics; no raw-text fallback computes a date or widens a
+scope.  A governing residual yields ``expiry_unverified`` with its diagnostic,
+while an unexpired bound leaves the ordinary selected version unchanged.
+The UK believed-spec catalog and assumption register name the rule and its
+remaining grammar frontier; FI extraction remains isolated to non-UK lanes.

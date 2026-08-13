@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -10,6 +11,8 @@ from lawvm.uk_legislation import effects
 from lawvm.uk_legislation.effects import (
     UKXmlAcquisitionError,
     UKEffectsFeedAcquisitionError,
+    UKEffectsFeedAcquisitionFailure,
+    UKSourceTableColumnRecovery,
     fetch_effects_for_statute,
     fetch_metadata_for_statute,
     load_effects_for_statute,
@@ -44,6 +47,20 @@ def _effect_feed(effect_id: str) -> bytes:
         f"<entry><ukm:Effect EffectId=\"{effect_id}\" Type=\"inserted\" "
         'Applied="true"/></entry></feed>'
     ).encode()
+
+
+def test_source_effect_acquisition_carriers_reject_untyped_positions() -> None:
+    with pytest.raises(TypeError, match="source_column must be an integer"):
+        UKSourceTableColumnRecovery(source_column=cast(Any, "1"), live_column=1)
+    with pytest.raises(TypeError, match="page must be an integer"):
+        UKEffectsFeedAcquisitionFailure(
+            statute_id="ukpga/2020/17",
+            page=cast(Any, "1"),
+            url="https://example.test/data.feed",
+            rule_id="uk_effect_feed_failure",
+            reason_code="malformed",
+            source_preview="<feed/>",
+        )
 
 
 def test_fetch_metadata_for_statute_writes_only_gate_admitted_xml(

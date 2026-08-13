@@ -120,9 +120,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ee_source_anchor.py",
         "test_ee_tool_promotions.py",
         "test_ee_op_provenance_totality.py",
-        # Fail-loud witnesses for the same Estonia source/tool boundaries;
-        # keep them beside the owning EE acquisition/frontier packet rather
-        # than letting a new diagnostic surface fall into ``misc``.
+        # Fail-loud production-path witnesses for Estonia's acquisition,
+        # benchmark, frontier, and self-consistency tooling.
         "test_ee_anchor_manifest_fail_loud.py",
         "test_ee_bench_fail_loud.py",
         "test_ee_corpus_fail_loud.py",
@@ -369,15 +368,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # remain evidence while the durable source-account/universe owner is
         # explicitly blocked.
         "test_fi_source_history_qualification.py",
-        # R3 S2 member/slot/scope total-account and residual-bearing group
-        # qualification; keep this evidence-plane packet with FI sources.
-        "test_fi_s2_member_account.py",
         # Anchored FI historical-source bundle adapter: source/evidence-plane
         # crosswalk qualification belongs with the existing source-history
         # owner rather than falling into the unassigned-test residual.
         "test_fi_source_history_adapter.py",
-        # R4a finite-selection and R6b archive-history witnesses are source /
-        # evidence-plane qualification, not replay-product tests.
         "test_fi_r4a_selection_owner_audit.py",
         "test_fi_r6b_archive_history_census.py",
         # A3a banked ordinary-candidate population scaffold; evidence-only and
@@ -393,20 +387,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_branch_conflicts.py",
         # `lawvm fi-he-branch`: farchive HE PDF → conditional branches (+ materialize).
         "test_fi_he_branch_cli.py",
-        
-        # Pro step 4: LawVM's own independent R0/R1 receiver validation of a
-        
-        # existing internal_lawvm_handoff/v0 payload+account consumer above.
-        # Pro step 5: derive a separately rooted, non-authorizing operation proposal
-        # set from the validated documentary package, with exact fact grounding.
-        # Consumer-operational census over the real emitter/receiver/proposal seam;
-        # remains nonauthorizing and keeps proposal refusals typed.
-        
-        # SourceValidationProjectionV2 (content + four structural dimensions) — the
-        # XML→DF projection→policy→issued authorization envelope→content+structure
-        # lowering→replay closer, run against the frozen cross-repo golden + mutations.
-        # Production operator path for both official-HE source-use policies. The
-        # command recomputes manifestation identity and can never authorize replay.
+        "test_fi_he_branch_fail_loud.py",
+        "test_fi_he_payload_adjudicate_fail_loud.py",
+        "test_fi_he_rx_audit_packet_fail_loud.py",
         # Integration-M1 producer: HE PDF↔XML proposed-op disposition adapter emits a
         
         "test_he_disposition_adapter.py",
@@ -662,6 +645,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_apply_guard_envelope.py",
         "test_fi_apply_guard_mutation_witness.py",
         "test_fi_apply_guard_mutation_runner.py",
+        "test_fi_s2_member_account.py",
         "test_filter_conservation_ratchet.py",
         "test_scope_source_ratchet.py",
         "test_fi_post_process_repeal_consolidation.py",
@@ -827,6 +811,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_evidence_kernel.py",
         # build-consumption recorder + retraction-taint projection
         "test_fi_build_consumption.py",
+        "test_r7a_public_claim_decision.py",
     ),
     "evidence_core": (
         "test_adjudication_evidence.py",
@@ -843,6 +828,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Drift witness projection consumes typed source evidence and belongs
         # with the evidence-plane drift contract, not an unowned misc lane.
         "test_drift_oracle_witness.py",
+        "test_drift_fail_loud.py",
         "test_ev_residual_ledger_and_self_evidencing.py",
         # Declared non-guarantees as root-committed evidence-plane objects.
         "test_assumption_register.py",
@@ -1375,6 +1361,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # tests remain in the property/accounting lane until broader family
         # qualification is complete.
         "test_operation_observation_capture.py",
+        "test_state_head.py",
     ),
     "core_compile_projection": (
         "test_canonical_intent_projection.py",
@@ -1594,16 +1581,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "tools_cli_debug": (
         "test_check_consistency.py",
-        # General CLI/tool boundary witnesses for the corresponding
-        # ``lawvm.tools`` modules. They are intentionally kept together so
-        # fail-loud diagnostics are exercised by the same production-shaped
-        # tooling shard as their normal command contracts.
-        "test_bilingual.py",
         "test_bisect_support_fail_loud.py",
         "test_coverage_totality_report.py",
-        "test_disagreement_fail_loud.py",
-        "test_drift_fail_loud.py",
-        "test_sql_query_fail_loud.py",
         # T4a LS-05 scope-confidence totality-gap census: additive provenance
         # derivation + deterministic pure grouping (hermetic, no corpus).
         "test_fi_scope_gap_census.py",
@@ -1683,6 +1662,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_replay_all_fail_loud.py",
         "test_verify_facade_execution.py",
         "test_verify_observations.py",
+        "test_fi_reconcile_sweep_fail_loud.py",
+        "test_fi_replay_all_fail_loud.py",
     ),
     "tools_ctsf_gate": (
         # CTSF residual-set-diff gate surface. Split out of tools_cli_debug so
@@ -1704,6 +1685,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "tools_runtime_io": (
         "test_corpus_store_path_validation.py",
+        "test_corpus_sweep.py",
         "test_corpus_xml_parser_ratchet.py",
         "test_xml_parse_hardened.py",
         "test_fi_acquisition.py",
@@ -1716,8 +1698,16 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_certificate_stage_roots.py",
         "test_fi_export_sql.py",
         "test_fi_export_transition_graph.py",
+        "test_export_fi_actors_fail_loud.py",
+        "test_export_fi_pools_fail_loud.py",
+        "test_export_fi_sections_text_fail_loud.py",
+        "test_export_fi_he_branch_ops_fail_loud.py",
         "test_export_viewer_corpus.py",
         "test_parallel_lint.py",
+        "test_parallel_lint_fail_loud.py",
+        "test_projection_freshness_fail_loud.py",
+        "test_bilingual.py",
+        "test_sql_query_fail_loud.py",
         "test_statute_family.py",
         "test_script_ir_section_collectors.py",
         "test_export_regime_history.py",
@@ -1814,6 +1804,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # WER / word-coverage scorers + per-page union combo, typed-failure
         # discipline, token attribution (scripted fake producers, hermetic).
         "test_fi_producer_compare.py",
+        "test_fi_producer_compare_fail_loud.py",
         # Phase-3 vision witness layer: holistic sanity screen (garble/gestalt,
         # never graduates) + false-graduation canary ratchet (frozen mutant gold) +
         # the end-to-end vision-lane wiring proof (build_statute_report + derived-IR
@@ -1846,9 +1837,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_export_fi_he_branch_ops_fail_loud.py",
         "test_export_fi_pools_fail_loud.py",
         "test_export_fi_sections_text_fail_loud.py",
-        "test_fi_he_branch_fail_loud.py",
-        "test_fi_he_payload_adjudicate_fail_loud.py",
-        "test_fi_he_rx_audit_packet_fail_loud.py",
         "test_fi_producer_compare_fail_loud.py",
         "test_parallel_lint_fail_loud.py",
         "test_projection_freshness_fail_loud.py",
@@ -1862,6 +1850,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "tools_audit_release": (
         "test_fi_audit.py",
         "test_audit_staleness_fail_loud.py",
+        "test_disagreement_fail_loud.py",
         "test_fi_annotation_witness.py",
         "test_fi_audit_channels.py",
         "test_tool_fail_loud_carriers.py",
@@ -1884,6 +1873,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "tools_bench_inventory": (
         "test_bench_report.py",
+        "test_bench_failures.py",
         "test_bench_triage.py",
         "test_bench.py",
         "test_bench_failures.py",
@@ -2141,6 +2131,18 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # consumer test. Keep both direct owners in the affected closure so a
     # JSON/report-waist change cannot bypass either production lane.
     "scripts/uk_broad_baseline.py": ("finland_replay_rules", "uk"),
+    # The UK LegalAddress inventory is a static audit owner for the
+    # constructor/ordinal ratchet; route edits through the production UK shard
+    # so the catalog cannot be changed without exercising its consumers.
+    "scripts/inventory_uk_legal_addresses.py": ("uk",),
+    # The manual-claim carrier inventory is the typed authority-boundary
+    # ratchet; route edits through the UK shard so catalog changes exercise the
+    # production claim store consumers.
+    "scripts/inventory_uk_manual_claim_carriers.py": ("uk",),
+    # The source-first causal baseline is a typed UK evidence producer; route
+    # edits through the UK shard so its production review seam remains live.
+    "scripts/uk_source_first_causal_baseline.py": ("uk",),
+    "src/lawvm/tools/uk_causal_baseline.py": ("uk",),
     # The legacy manual effects fetcher writes the same UK source surface as
     # the archive-backed acquisition path; route its production changes through
     # the UK shard instead of leaving ``--affected`` unable to classify them.
@@ -2450,6 +2452,17 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/export_statute_family.py",
         "src/lawvm/tools/export_regime_history.py",
         "src/lawvm/tools/rebuild_indexes.py",
+    ),
+    # These typed UK comparison/account producers are exercised by the UK
+    # structural/accounting shard directly; keep their affected closure
+    # bounded to that owner rather than selecting the unrelated CLI catalog
+    # shard (which contains broad cross-jurisdiction catalog tests).
+    ("uk",): (
+        "src/lawvm/tools/uk_accepted_subset_audit.py",
+        "src/lawvm/tools/uk_structural_comparison_v2.py",
+        "src/lawvm/tools/uk_divergence_account.py",
+        "src/lawvm/tools/uk_causal_baseline.py",
+        "src/lawvm/tools/uk_coordinate_manifest.py",
     ),
     ("uk", "tools_cli_debug"): (
         "src/lawvm/tools/uk_acquire.py",

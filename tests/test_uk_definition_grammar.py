@@ -21,7 +21,9 @@ class TestPredicateAlternation:
             "\n|has\\s+the\\s+meaning"
             "\n|are\\s+to\\s+be\\s+construed"
             "\n|is\\s+to\\s+be\\s+construed"
+            "\n|is\\s+to\\s+be\\s+read"
             "\n|shall\\s+be\\s+construed"
+            "\n|does\\s+not\\s+include"
             "\n|includes\n"
         )
 
@@ -37,6 +39,8 @@ class TestPredicateAlternation:
             "\n|has\\s+the\\s+meaning"
             "\n|are\\s+to\\s+be\\s+construed"
             "\n|is\\s+to\\s+be\\s+construed"
+            "\n|is\\s+to\\s+be\\s+read"
+            "\n|does\\s+not\\s+include"
             "\n|includes\n"
         )
 
@@ -54,7 +58,8 @@ class TestPredicateSubstringRegex:
         assert predicate_substring_regex(with_includes=True) == (
             r"means|have\s+the\s+same\s+meaning|has\s+the\s+same\s+meaning"
             r"|have\s+the\s+meaning|has\s+the\s+meaning|are\s+to\s+be\s+construed"
-            r"|is\s+to\s+be\s+construed|shall\s+be\s+construed|includes"
+            r"|is\s+to\s+be\s+construed|is\s+to\s+be\s+read"
+            r"|shall\s+be\s+construed|does\s+not\s+include|includes"
         )
 
     def test_default_omits_includes(self) -> None:

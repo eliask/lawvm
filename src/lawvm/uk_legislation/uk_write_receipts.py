@@ -30,6 +30,7 @@ from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import (
     TreePath,
     TreePaths,
+    paths_related,
 )
 from lawvm.core.statute_tree_paths import (
     diff_ir_statute_paths_identity_pruned,
@@ -52,6 +53,15 @@ from lawvm.uk_legislation.table_selectors import UK_TABLE_ENTRY_ROW_INSERT_RULE_
 #: ``tools/spec_ledger_uk_catalog.py`` so the divergence audits as ``qualified``
 #: (named-rule-explained), not a ``violation``.
 UK_SECTION_RENUMBER_RELABEL_RULE_ID = "uk_section_renumber_relabel"
+
+# A top-level insertion is represented by a copy-on-write replacement of its
+# containing body/supplements root in the IR diff.  The semantic receipt still
+# binds the newly-created legal address; this named evidence rule explains the
+# related physical-parent footprint so the independent audit can qualify the
+# write without treating storage granularity as a sibling mutation.
+UK_INSERT_COPY_ON_WRITE_PARENT_RULE_ID = (
+    "uk_write_receipt.insert_copy_on_write_parent"
+)
 
 
 def _uk_legal_path_to_tree_path(addr: LegalAddress) -> TreePath:
@@ -154,6 +164,12 @@ def emit_uk_op_receipt(
         else:
             landed_primary_path = bound_target_path or None
             created_paths = (bound_target_path,) if bound_target_path else ()
+            if (
+                bound_target_path
+                and any(path != bound_target_path for path in changed)
+                and all(paths_related(path, bound_target_path) for path in changed)
+            ):
+                recovery_rule_ids = (UK_INSERT_COPY_ON_WRITE_PARENT_RULE_ID,)
     elif action_value in {"repeal", "text_repeal"}:
         landed_primary_path = bound_target_path or None
         removed_paths = (bound_target_path,) if bound_target_path else ()

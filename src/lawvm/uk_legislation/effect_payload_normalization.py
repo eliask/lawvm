@@ -9,6 +9,7 @@ from typing import Any, Callable, Optional
 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.core.tree_ops import _NESTING_ORDER
 from lawvm.uk_legislation.addressing import (
     _addr_container,
@@ -238,7 +239,7 @@ def _normalize_inserted_schedule_part_p1group_wrapping(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "wrapped_run_count": wrapped_run_count,
             "action": curr_action,
             "strict_disposition": "record",
@@ -305,7 +306,7 @@ def _normalize_inserted_schedule_part_direct_child_p1group_wrapping(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "child_kind": child_kind,
             "action": curr_action,
             "strict_disposition": "record",
@@ -491,7 +492,7 @@ def _normalize_schedule_subparagraph_definition_schedule_entries(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "promoted_count": promoted_count,
             "action": curr_action,
             "strict_disposition": "record",
@@ -580,7 +581,7 @@ def _normalize_whole_schedule_direct_p_entries(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "promoted_count": promoted_count,
             "action": curr_action,
             "source_tag": "P",
@@ -610,6 +611,29 @@ class UKStructuralPayloadExtraction:
 class UKPayloadNodePreparation:
     payload_node: Optional[IRNode]
     skip_effect: bool = False
+
+
+_UK_TYPED_DEFINITION_ENTRY_TEXT_PATCH_RULE_IDS = frozenset(
+    {
+        "uk_effect_source_carried_definition_entry_substitution_text_patch",
+        "uk_effect_source_carried_definition_entry_insert_text_patch",
+        "uk_effect_appropriate_place_definition_entry_insert_text_patch",
+    }
+)
+
+
+def _has_typed_definition_entry_text_patch(
+    fragment_subs: Optional[list[dict[str, Any]]],
+) -> bool:
+    """Return whether source parsing already owns a definition-entry text patch."""
+    for fragment in fragment_subs or ():
+        rule_id = str(fragment.get("rule_id") or "")
+        original = str(fragment.get("original") or "")
+        if rule_id in _UK_TYPED_DEFINITION_ENTRY_TEXT_PATCH_RULE_IDS:
+            return True
+        if original.startswith(("TEXT_DEFINITION_ENTRY_", "TEXT_APPROPRIATE_DEFINITION_ENTRY_")):
+            return True
+    return False
 
 
 def _uk_core_kind_alias_value(kind: str) -> str:
@@ -771,7 +795,7 @@ def _maybe_lower_inserted_schedule_p1group_crossheading_wrapper(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "schedule_root": schedule_root,
             "wrapper_eid": wrapper_eid,
             "heading_text_preview": heading_text[:200],
@@ -879,7 +903,7 @@ def prepend_inserted_p1group_heading_carrier(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "source_tag": "P1group",
             "heading_text_preview": inserted_heading_text[:200],
         },
@@ -1056,6 +1080,7 @@ def prepare_uk_operation_payload_node(
     extracted_text: Optional[str],
     allow_payload_identity_synthesis: bool,
     lowering_rejections_out: Optional[list[dict[str, Any]]],
+    fragment_subs: Optional[list[dict[str, Any]]] = None,
 ) -> UKPayloadNodePreparation:
     """Prepare the structural payload node and enforce payload safety gates."""
     payload_node_mut: Optional[IRNode] = _to_mutable_node(content_ir) if content_ir else None
@@ -1263,7 +1288,7 @@ def prepare_uk_operation_payload_node(
             extracted_text=extracted_text,
             detail={
                 "target_ref": target_ref,
-                "target": str(target),
+                "target": legal_address_identity_token(target),
                 "action": curr_action,
                 "dropped_payload_kind": dropped_kind,
                 "dropped_payload_label": dropped_label,
@@ -1283,18 +1308,19 @@ def prepare_uk_operation_payload_node(
         lowering_rejections_out=lowering_rejections_out,
     ):
         return UKPayloadNodePreparation(payload_node=None, skip_effect=True)
-    if reject_broad_schedule_flat_replace_payload(
-        effect=effect,
-        curr_action=curr_action,
-        t_str=target_ref,
-        target=target,
-        payload_node_mut=payload_node_mut,
-        actual_el=actual_el,
-        extracted_el=extracted_el,
-        extracted_text=extracted_text,
-        lowering_rejections_out=lowering_rejections_out,
-    ):
-        return UKPayloadNodePreparation(payload_node=None, skip_effect=True)
+    if not _has_typed_definition_entry_text_patch(fragment_subs):
+        if reject_broad_schedule_flat_replace_payload(
+            effect=effect,
+            curr_action=curr_action,
+            t_str=target_ref,
+            target=target,
+            payload_node_mut=payload_node_mut,
+            actual_el=actual_el,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            lowering_rejections_out=lowering_rejections_out,
+        ):
+            return UKPayloadNodePreparation(payload_node=None, skip_effect=True)
     if reject_body_section_replace_with_unmatched_schedule_payload(
         effect=effect,
         curr_action=curr_action,

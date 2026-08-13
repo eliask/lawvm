@@ -20,28 +20,38 @@ def test_broad_container_rule_id_is_stable() -> None:
 def test_target_is_descendant_of_broad_container() -> None:
     assert _uk_target_is_descendant_of_broad_container(
         LegalAddress(path=(("schedule", "7"), ("paragraph", "32"))),
-        "schedule:7",
+        LegalAddress(path=(("schedule", "7"),)),
     )
 
 
 def test_target_is_exactly_broad_container() -> None:
     assert _uk_target_is_descendant_of_broad_container(
         LegalAddress(path=(("schedule", "7"),)),
-        "schedule:7",
+        LegalAddress(path=(("schedule", "7"),)),
     )
 
 
 def test_target_is_not_descendant_of_broad_container() -> None:
     assert not _uk_target_is_descendant_of_broad_container(
         LegalAddress(path=(("schedule", "6"), ("paragraph", "32"))),
-        "schedule:7",
+        LegalAddress(path=(("schedule", "7"),)),
     )
 
 
-def test_empty_broad_container_is_false() -> None:
+def test_different_root_is_not_a_descendant() -> None:
     assert not _uk_target_is_descendant_of_broad_container(
-        LegalAddress(path=(("section", "1"), ("subsection", "2"))),
-        "",
+        LegalAddress(path=(("schedule", "7"), ("paragraph", "32")), root="body"),
+        LegalAddress(path=(("schedule", "7"),), root="supplements"),
+    )
+
+
+def test_duplicate_occurrence_is_not_a_descendant_of_unqualified_container() -> None:
+    assert not _uk_target_is_descendant_of_broad_container(
+        LegalAddress(
+            path=(("schedule", "7"), ("paragraph", "32")),
+            ordinals=((0, 2),),
+        ),
+        LegalAddress(path=(("schedule", "7"),)),
     )
 
 

@@ -1,9 +1,23 @@
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+
 from lawvm.uk_legislation.source_state import (
     UKStatuteXmlAcquisitionStatus,
     UKStatuteXmlContentStatus,
+    UKStatuteLegalTreeStatus,
     UKSourceStatus,
+    UKSourceQualityTier,
+    UKSourceRootCounts,
+    UKSourceState,
+    UKMultipleChoiceCandidate,
+    UKStatuteXmlAcquisitionState,
+    UKStatuteXmlContentState,
+    assess_uk_source_manifestation,
     classify_uk_statute_xml_acquisition,
     classify_uk_statute_xml_content,
     classify_uk_source_blob,
@@ -43,6 +57,57 @@ def test_uk_source_state_classifies_absent_too_small_and_available() -> None:
     assert available.size == 100
     assert available.available is True
     assert available.missing is False
+
+
+def test_source_root_counts_reject_untyped_or_negative_values() -> None:
+    with pytest.raises(TypeError, match="must be integers"):
+        UKSourceRootCounts(body_structural=cast(Any, "1"))
+    with pytest.raises(ValueError, match="non-negative"):
+        UKSourceRootCounts(body_live=-1)
+
+
+def test_source_manifestation_finding_rejects_untyped_blocking_flag() -> None:
+    from lawvm.uk_legislation.source_state import UKSourceManifestationFinding
+
+    with pytest.raises(TypeError, match="blocking must be bool"):
+        UKSourceManifestationFinding(rule_id="finding", blocking=cast(Any, "true"))
+
+
+def test_source_state_carriers_reject_untyped_scalars_and_candidates() -> None:
+    with pytest.raises(TypeError, match="source state status"):
+        UKSourceState(source_state_status=cast(Any, "available"), size=1)
+    with pytest.raises(ValueError, match="size must be non-negative"):
+        UKSourceState(source_state_status=UKSourceStatus.ABSENT, size=-1)
+    with pytest.raises(TypeError, match="candidate fields must be text"):
+        UKMultipleChoiceCandidate(href=cast(Any, "/ukpga/1"), title=cast(Any, 1))
+
+    with pytest.raises(TypeError, match="candidates must be typed tuple"):
+        UKStatuteXmlContentState(
+            xml_content_status=UKStatuteXmlContentStatus.AVAILABLE,
+            size=1,
+            number_of_provisions="1",
+            has_body=True,
+            has_schedules=False,
+            multiple_choice_candidates=cast(Any, [UKMultipleChoiceCandidate("/x", "X")]),
+        )
+
+
+def test_source_acquisition_carrier_rejects_untyped_status_and_parse_error() -> None:
+    with pytest.raises(TypeError, match="acquisition status"):
+        UKStatuteXmlAcquisitionState(
+            acquisition_status=cast(Any, UKStatuteXmlAcquisitionStatus.AVAILABLE.value),
+            source_status=UKSourceStatus.AVAILABLE,
+            content_status=UKStatuteXmlContentStatus.AVAILABLE,
+            size=1,
+        )
+    with pytest.raises(TypeError, match="parse_error must be text"):
+        UKStatuteXmlAcquisitionState(
+            acquisition_status=UKStatuteXmlAcquisitionStatus.AVAILABLE,
+            source_status=UKSourceStatus.AVAILABLE,
+            content_status=UKStatuteXmlContentStatus.AVAILABLE,
+            size=1,
+            parse_error=cast(Any, None),
+        )
 
 
 def test_uk_source_state_legacy_tuple_preserves_cli_wire_values() -> None:
@@ -153,19 +218,189 @@ def test_uk_statute_xml_content_classifies_metadata_only_enacted_envelope() -> N
     assert state.to_dict()["xml_content_status"] == "metadata_only"
 
 
-def test_uk_statute_xml_content_marks_schedule_without_body_as_available() -> None:
+def test_source_manifestation_assessment_is_complete_and_non_authoritative() -> None:
     blob = b"""<?xml version="1.0"?>
 <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
     NumberOfProvisions="0">
-  <Schedules><Schedule id="schedule-1"/></Schedules>
+  <ukm:Metadata xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata"/>
 </Legislation>"""
 
-    state = classify_uk_statute_xml_content(blob)
+    assessment = assess_uk_source_manifestation(
+        work_id="ukpga/1907/51",
+        requested_manifestation="enacted",
+        source_locator="https://example.test/1907/51/enacted/data.xml",
+        blob=blob,
+        retrieved_at="2026-08-11T00:00:00Z",
+    )
 
-    assert state.xml_content_status is UKStatuteXmlContentStatus.AVAILABLE
-    assert state.has_body is False
-    assert state.has_schedules is True
-    assert state.usable_as_replay_base is True
+    assert assessment.source_quality_tier is UKSourceQualityTier.METADATA_ONLY
+    assert assessment.legal_tree_status is UKStatuteLegalTreeStatus.METADATA_ONLY
+    assert assessment.replay_base_admissible is False
+    assert assessment.body_sha256
+    assert assessment.schema_identity.endswith("#Legislation")
+    assert assessment.root_counts == UKSourceRootCounts()
+    assert assessment.findings[0].blocking is True
+    assert assessment.replay_base_block_reason(require_nonempty=True) == (
+        "enacted_base_not_replayable:metadata_only"
+    )
+    assert assessment.replay_base_block_reason(require_nonempty=False) == (
+        "oracle_manifestation_not_legal_tree:metadata_only"
+    )
+    assert assessment.to_dict()["source_locator"].endswith("data.xml")
+
+
+def test_source_manifestation_assessment_rejects_untyped_findings() -> None:
+    assessment = assess_uk_source_manifestation(
+        work_id="ukpga/1907/51",
+        requested_manifestation="enacted",
+        source_locator="https://example.test/1907/51/enacted/data.xml",
+        blob=b"<Legislation xmlns='http://www.legislation.gov.uk/namespaces/legislation'><Body><P1 id='section-1'/></Body></Legislation>",
+    )
+    with pytest.raises(TypeError, match="findings must be typed tuple"):
+        from lawvm.uk_legislation.source_state import UKSourceManifestationFinding
+
+        replace(
+            assessment,
+            findings=cast(Any, [UKSourceManifestationFinding(rule_id="finding", blocking=False)]),
+        )
+
+
+def test_source_manifestation_assessment_preserves_typed_empty_state() -> None:
+    blob = b"""<?xml version="1.0"?>
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
+    RestrictStartDate="2017-12-01">
+  <Body Status="Repealed"><P1 id="section-1" Status="Repealed"/></Body>
+</Legislation>"""
+
+    assessment = assess_uk_source_manifestation(
+        work_id="ukpga/1985/66",
+        requested_manifestation="latest_revised",
+        source_locator="https://example.test/1985/66/data.xml",
+        blob=blob,
+    )
+
+    assert assessment.source_quality_tier is UKSourceQualityTier.STRUCTURED_XML
+    assert (
+        assessment.legal_tree_status
+        is UKStatuteLegalTreeStatus.PARSED_EMPTY_TYPED_LEGAL_STATE
+    )
+    assert assessment.replay_base_admissible is False
+    assert assessment.findings[0].rule_id.endswith("typed_empty_legal_state")
+
+
+def test_source_manifestation_assessment_types_malformed_xml() -> None:
+    assessment = assess_uk_source_manifestation(
+        work_id="ukpga/1907/51",
+        requested_manifestation="enacted",
+        source_locator="https://example.test/malformed.xml",
+        blob=b"<Legislation>" + b"x" * 100,
+    )
+
+    assert assessment.source_quality_tier is UKSourceQualityTier.MALFORMED
+    assert assessment.legal_tree_status is UKStatuteLegalTreeStatus.MALFORMED
+    assert assessment.replay_base_admissible is False
+    assert assessment.findings[0].blocking is True
+
+
+def test_source_manifestation_rejects_locator_for_wrong_requested_manifestation() -> None:
+    body = b"""<?xml version=\"1.0\"?>
+<Legislation xmlns=\"http://www.legislation.gov.uk/namespaces/legislation\"
+    NumberOfProvisions=\"1\">
+  <Body><P1 id=\"section-1\"><Pnumber>1</Pnumber><P1para>Text.</P1para></P1></Body>
+</Legislation>"""
+
+    latest_at_enacted_path = assess_uk_source_manifestation(
+        work_id="ukpga/test",
+        requested_manifestation="latest_revised",
+        source_locator="https://example.test/ukpga/test/enacted/data.xml",
+        blob=body,
+    )
+    assert (
+        latest_at_enacted_path.legal_tree_status
+        is UKStatuteLegalTreeStatus.WRONG_MANIFESTATION
+    )
+    assert latest_at_enacted_path.source_quality_tier is UKSourceQualityTier.WRONG_MANIFESTATION
+    assert latest_at_enacted_path.replay_base_admissible is False
+    assert latest_at_enacted_path.findings[0].rule_id == (
+        "uk_source_manifestation.wrong_manifestation"
+    )
+    assert latest_at_enacted_path.replay_base_block_reason(require_nonempty=False) == (
+        "oracle_manifestation_not_legal_tree:wrong_manifestation"
+    )
+
+    pit_at_latest_path = assess_uk_source_manifestation(
+        work_id="ukpga/test",
+        requested_manifestation="point_in_time:2009-12-02",
+        source_locator="https://example.test/ukpga/test/data.xml",
+        blob=body,
+    )
+    assert pit_at_latest_path.legal_tree_status is UKStatuteLegalTreeStatus.WRONG_MANIFESTATION
+
+
+def test_source_manifestation_accepts_matching_enacted_latest_and_pit_paths() -> None:
+    body = b"""<?xml version=\"1.0\"?>
+<Legislation xmlns=\"http://www.legislation.gov.uk/namespaces/legislation\"
+    NumberOfProvisions=\"1\">
+  <Body><P1 id=\"section-1\"><Pnumber>1</Pnumber><P1para>Text.</P1para></P1></Body>
+</Legislation>"""
+
+    for requested, locator in (
+        ("enacted", "https://example.test/ukpga/test/enacted/data.xml"),
+        ("latest_revised", "https://example.test/ukpga/test/data.xml"),
+        (
+            "point_in_time:2009-12-02",
+            "https://example.test/ukpga/test/2009-12-02/data.xml",
+        ),
+    ):
+        assessment = assess_uk_source_manifestation(
+            work_id="ukpga/test",
+            requested_manifestation=requested,
+            source_locator=locator,
+            blob=body,
+        )
+        assert assessment.legal_tree_status is UKStatuteLegalTreeStatus.PARSED_NONEMPTY
+        assert assessment.source_quality_tier is UKSourceQualityTier.STRUCTURED_XML
+        assert assessment.replay_base_admissible is True
+
+
+_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+
+
+def test_real_archive_source_manifestation_canaries() -> None:
+    """The archived PDF-only Acts are typed metadata frontiers in production."""
+
+    if not _DB_PATH.exists():
+        import pytest
+
+        pytest.skip("UK farchive is not available")
+    from farchive import Farchive
+
+    from lawvm.uk_legislation.source_state import UKSourceQualityTier
+
+    with Farchive(str(_DB_PATH), readonly=True) as archive:
+        for statute_id in ("ukpga/1907/51", "ukpga/1972/70", "ukpga/1984/27"):
+            locator = f"https://www.legislation.gov.uk/{statute_id}/enacted/data.xml"
+            blob = archive.get(locator)
+            assessment = assess_uk_source_manifestation(
+                work_id=statute_id,
+                requested_manifestation="enacted",
+                source_locator=locator,
+                blob=blob,
+            )
+            assert assessment.source_quality_tier is UKSourceQualityTier.METADATA_ONLY
+            assert assessment.replay_base_admissible is False
+
+        modern_id = "ukpga/1985/66"
+        locator = f"https://www.legislation.gov.uk/{modern_id}/enacted/data.xml"
+        assessment = assess_uk_source_manifestation(
+            work_id=modern_id,
+            requested_manifestation="enacted",
+            source_locator=locator,
+            blob=archive.get(locator),
+        )
+        assert assessment.source_quality_tier is UKSourceQualityTier.STRUCTURED_XML
+        assert assessment.replay_base_admissible is True
+        assert assessment.root_counts.structural > 0
 
 
 def test_uk_enacted_blob_replay_base_usability_rejects_metadata_only() -> None:
@@ -236,6 +471,44 @@ def test_uk_statute_xml_content_available_when_body_present() -> None:
     assert state.number_of_provisions == "1"
     assert state.has_body is True
     assert state.usable_as_replay_base is True
+    assert state.legal_tree_status is UKStatuteLegalTreeStatus.PARSED_NONEMPTY
+    assert state.structural_node_count == 1
+    assert state.live_structural_node_count == 1
+
+
+def test_uk_statute_xml_content_distinguishes_typed_empty_current_state() -> None:
+    """A repealed current manifestation is not a parser-empty base."""
+
+    blob = b"""<?xml version="1.0"?>
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
+    RestrictStartDate="2017-12-01">
+  <Body Status="Repealed" Match="false">
+    <P1 id="section-1" Status="Repealed"><Pnumber>1</Pnumber><P1para>Old text.</P1para></P1>
+  </Body>
+  <Schedules Status="Repealed" Match="false">
+    <Schedule id="schedule-1" Status="Repealed" />
+  </Schedules>
+</Legislation>"""
+
+    state = classify_uk_statute_xml_content(blob)
+
+    assert state.xml_content_status is UKStatuteXmlContentStatus.AVAILABLE
+    assert state.legal_tree_status is UKStatuteLegalTreeStatus.PARSED_EMPTY_TYPED_LEGAL_STATE
+    assert state.structural_node_count == 2
+    assert state.live_structural_node_count == 0
+    assert state.usable_as_replay_base is False
+
+
+def test_uk_statute_xml_content_does_not_call_unmarked_empty_tree_typed() -> None:
+    blob = b"""<?xml version="1.0"?>
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+  <Body><P1><Pnumber>1</Pnumber></P1></Body>
+</Legislation>"""
+
+    state = classify_uk_statute_xml_content(blob)
+
+    assert state.legal_tree_status is UKStatuteLegalTreeStatus.SCHEMA_UNSUPPORTED
+    assert state.usable_as_replay_base is False
 
 
 def test_uk_statute_xml_content_ignores_comments_when_scanning_shape() -> None:

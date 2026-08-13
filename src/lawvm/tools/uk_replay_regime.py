@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from enum import StrEnum
 import sys
 from typing import Any
 
@@ -16,6 +17,20 @@ UK_APPLICABILITY_MODE_CHOICES = (
 UK_AUTHORITY_MODE_CHOICES = ("current_mixed", "source_text_only")
 
 
+class UKReplayLane(StrEnum):
+    """Named semantic lane carried by a normalized UK replay regime.
+
+    The booleans remain the execution controls for backwards compatibility,
+    but a named lane prevents a caller from presenting a mixed/oracle-assisted
+    diagnostic as source-first assurance.  ``CUSTOM`` is deliberately visible
+    for bespoke experiments and is never assurance-eligible.
+    """
+
+    SOURCE_FIRST = "source_first"
+    LEGACY_DIAGNOSTIC_V1 = "legacy_diagnostic_v1"
+    CUSTOM = "custom"
+
+
 @dataclass(frozen=True)
 class UKReplayRegime:
     allow_metadata_backfill: bool = True
@@ -23,6 +38,57 @@ class UKReplayRegime:
     applicability_mode: str = "effective_date_plus_feed_applied"
     authority_mode: str = "current_mixed"
     allow_metadata_only_effects: bool = True
+
+    @classmethod
+    def source_first(cls) -> "UKReplayRegime":
+        """Return the strict source-first candidate regime."""
+
+        return cls(
+            allow_metadata_backfill=False,
+            allow_oracle_alignment=False,
+            applicability_mode="effective_date_plus_feed_applied",
+            authority_mode="source_text_only",
+            allow_metadata_only_effects=False,
+        )
+
+    @classmethod
+    def legacy_diagnostic_v1(cls) -> "UKReplayRegime":
+        """Return the pre-v2 mixed/oracle-assisted diagnostic regime."""
+
+        return cls()
+
+    @property
+    def lane(self) -> UKReplayLane:
+        """Classify the normalized controls without granting authority."""
+
+        if self == type(self).source_first():
+            return UKReplayLane.SOURCE_FIRST
+        if self == type(self).legacy_diagnostic_v1():
+            return UKReplayLane.LEGACY_DIAGNOSTIC_V1
+        return UKReplayLane.CUSTOM
+
+    @property
+    def assurance_eligible(self) -> bool:
+        """Whether this regime may feed an assurance comparison.
+
+        The regime is only one gate; coordinate, source, and conservation
+        checks remain independently required by the causal account.
+        """
+
+        return self.lane is UKReplayLane.SOURCE_FIRST
+
+    def to_dict(self) -> dict[str, object]:
+        """Project controls and lane for a reproducible run manifest."""
+
+        return {
+            "lane": self.lane.value,
+            "allow_metadata_backfill": self.allow_metadata_backfill,
+            "allow_oracle_alignment": self.allow_oracle_alignment,
+            "applicability_mode": self.applicability_mode,
+            "authority_mode": self.authority_mode,
+            "allow_metadata_only_effects": self.allow_metadata_only_effects,
+            "assurance_eligible": self.assurance_eligible,
+        }
 
 
 def add_uk_replay_regime_arguments(
@@ -176,13 +242,7 @@ def normalize_uk_replay_regime(args: Any) -> UKReplayRegime:
                 file=sys.stderr,
             )
             sys.exit(2)
-        return UKReplayRegime(
-            allow_metadata_backfill=False,
-            allow_oracle_alignment=False,
-            applicability_mode="effective_date_plus_feed_applied",
-            authority_mode="source_text_only",
-            allow_metadata_only_effects=False,
-        )
+        return UKReplayRegime.source_first()
 
     return UKReplayRegime(
         allow_metadata_backfill=bool(allow_metadata_backfill),

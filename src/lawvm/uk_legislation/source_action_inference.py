@@ -5,6 +5,7 @@ from lxml import etree as ET
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_actions import (
     is_uk_benign_application_overlay_effect_type,
@@ -17,7 +18,16 @@ from lawvm.uk_legislation.lowering_records import (
 )
 from lawvm.uk_legislation.metadata_rewrites import _uk_unsupported_metadata_renumber_rejection
 from lawvm.uk_legislation.nlp_parser import parse_fragment_substitution
-from lawvm.uk_legislation.source_context import _preview_source_text
+from lawvm.uk_legislation.source_context import (
+    _preview_source_text,
+    _source_ancestor_chain,
+)
+from lawvm.uk_legislation.source_definition_fragments import (
+    _looks_like_definition_entry_payload,
+)
+from lawvm.uk_legislation.source_fragment_context import (
+    _source_local_instruction_text_for_carried_payload,
+)
 from lawvm.uk_legislation.source_parent_payloads import (
     UK_SOURCE_PARENT_WHOLE_SCHEDULE_INSERT_RULE_ID,
     _source_parent_at_end_added_payload,
@@ -29,6 +39,9 @@ from lawvm.uk_legislation.source_text_reclassifications import (
     _empty_effect_type_commencement_source,
     _empty_effect_type_incorporation_of_enactments_source,
     _source_parent_application_modification_context,
+)
+from lawvm.uk_legislation.source_application_formulas import (
+    application_formula_source_evidence,
 )
 from lawvm.uk_legislation.table_sources import (
     _uk_repeal_schedule_source_text,
@@ -56,13 +69,37 @@ _SOURCE_ACTION_INSTRUCTION_RE = re.compile(
     r"|\b(?:whole\s+acts?|acts?|sections?|subsections?|sub-?paragraphs?|paragraphs?|"
     r"items?|entr(?:y|ies)|schedules?|parts?|definitions?|words?)\b[^.;]{0,140}?"
     r"\b(?:is|are|shall\s+be)\s+replaced\b"
+    # A source row may carry a complete named-definition substitution while
+    # the feed class is only ``amended``: ``in the definition of “X” etc.,
+    # for “Y” there shall be substituted “Z”``.  This bounded production owns
+    # only the action family; the canonical definition parser below still
+    # proves the term, preimage, replacement, and target refinement.
+    r"|\bin\s+(?:the\s+)?(?:definition|entry)\s+of\s+"
+    r"[\u201c\"'\u2018][^\u201d\"'\u2019]{1,240}[\u201d\"'\u2019]"
+    r"(?:\s+etc\.)?[^.;]{0,180}?\bfor\s+"
+    r"[\u201c\"'\u2018][^\u201d\"'\u2019]{1,500}[\u201d\"'\u2019]"
+    r"\s+(?:there\s+shall\s+be\s+)?substitut\w*\b"
     r"|\b(?:from|between)\b[^.;]{0,220}?\bto\b[^.;]{0,100}?"
     r"\b(?:substitut\w*|replac\w*)\b"
     r")|(?P<insert>"
     r"\b(?:after|before)\s+(?:the\s+)?(?:whole\s+acts?|acts?|sections?|"
     r"subsections?|sub-?paragraphs?|paragraphs?|items?|entr(?:y|ies)|schedules?|parts?|"
     r"definitions?|words?)\b[^.;]{0,120}?\binsert\w*\b"
+    # A UK definition-list production may qualify the placement phrase with
+    # its named list (for example, ``at the appropriate place in Schedule 1
+    # (list of definitions) insert—``).  This is one bounded source grammar
+    # production: the action recognizer owns only ``insert``; the definition
+    # payload parser and replay carrier prove the exact target and local
+    # alphabetical boundary later.
+    r"|\b(?:at|in)\s+(?:(?:an?|the)\s+)?appropriate\s+"
+    r"(?:places?|alphabetical\s+position)\b[^.;]{0,180}?\binsert\w*\b"
     r"|\b(?:there\s+)?(?:is|are|shall\s+be)\s+inserted\b"
+    # A few CLML rows put the placement phrase after the operative verb:
+    # ``insert at the appropriate place—``.  Keep the em-dash (or bounded
+    # hyphen) in this production so a contextual mention cannot authorize an
+    # insert merely by containing the words ``insert`` and ``appropriate``.
+    r"|\binsert\w*\s+(?:at|in)\s+(?:(?:an?|the)\s+)?appropriate\s+"
+    r"(?:places?|alphabetical\s+position)\b[^.;]{0,180}?[—–-]"
     r"|\binsert\w*\s+(?:the\s+)?(?:whole\s+acts?|acts?|sections?|subsections?|"
     r"sub-?paragraphs?|paragraphs?|items?|entr(?:y|ies)|schedules?|parts?|definitions?|words?)\b"
     r")"
@@ -217,6 +254,77 @@ class UKActionInference:
     source_action_witness: Optional[UKSourceActionWitness] = None
 
 
+@dataclass(frozen=True, slots=True)
+class _UKSourceParentDefinitionActionEvidence:
+    """Typed proof that a carried definition payload has a parent action."""
+
+    witness: UKSourceActionWitness
+    source_parent_id: str
+    source_parent_text: str
+
+
+def _source_parent_definition_action_evidence(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+    extracted_text: Optional[str],
+) -> Optional[_UKSourceParentDefinitionActionEvidence]:
+    """Recover an action from a source parent that owns a definition payload.
+
+    A ``BlockAmendment`` often carries only the quoted definition entry while
+    the immediately enclosing paragraph carries ``for the definition ...
+    substituted`` or ``insert at the appropriate place``.  The payload shape
+    and the explicit definition-scoped parent formula are both required; a
+    generic parent verb or a definition-shaped sentence alone is insufficient.
+    """
+    payload = " ".join((extracted_text or "").split()).strip()
+    if (
+        extracted_el is None
+        or source_root is None
+        or not payload
+        or not _looks_like_definition_entry_payload(payload, include_includes=True)
+    ):
+        return None
+    ancestors = _source_ancestor_chain(source_root, extracted_el)
+    for ancestor_index, ancestor in enumerate(ancestors):
+        parent_text = " ".join(
+            _source_local_instruction_text_for_carried_payload(ancestor).split()
+        ).strip()
+        if not parent_text or parent_text == payload:
+            continue
+        lowered = parent_text.lower()
+        if "definition" not in lowered and "defined words" not in lowered:
+            continue
+        witness = parse_uk_source_action_instruction(parent_text)
+        if witness is None or witness.action not in {"insert", "replace"}:
+            continue
+        if witness.action == "replace":
+            if "for the definition of" not in lowered:
+                continue
+        elif not (
+            "appropriate place" in lowered
+            or "after the definition of" in lowered
+            or "before the definition of" in lowered
+        ):
+            continue
+        source_parent_id = str(ancestor.get("id") or ancestor.get("eId") or "")
+        if not source_parent_id:
+            source_parent_id = next(
+                (
+                    str(candidate.get("id") or candidate.get("eId") or "")
+                    for candidate in ancestors[ancestor_index + 1 :]
+                    if candidate.get("id") or candidate.get("eId")
+                ),
+                "",
+            )
+        return _UKSourceParentDefinitionActionEvidence(
+            witness=witness,
+            source_parent_id=source_parent_id,
+            source_parent_text=parent_text,
+        )
+    return None
+
+
 def append_no_supported_action_rejection(
     *,
     effect: UKEffectRecord,
@@ -226,6 +334,34 @@ def append_no_supported_action_rejection(
     lowering_rejections_out: Optional[list[dict[str, Any]]],
 ) -> None:
     """Record the terminal missing-action lane after source inference fails."""
+    application_formula = None
+    if not str(effect_type or "").strip():
+        application_formula = application_formula_source_evidence(extracted_text or "")
+    if application_formula is not None:
+        _append_uk_effect_lowering_observation(
+            lowering_rejections_out,
+            rule_id="uk_effect_application_overlay_no_textual_action_observed",
+            family="applicability_scope",
+            reason_code="application_formula_no_textual_action",
+            reason=(
+                "UK source carries a bounded application formula (the named "
+                "provisions have effect instead of/in place of, or in relation "
+                "to another provision) with no textual amendment action. The "
+                "formula changes applicability rather than the affected Act's "
+                "printed text, so lowering emits a non-blocking observation "
+                "and no replay operation."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "effect_type_normalized": effect_type,
+                "source_formula_production": application_formula.production,
+                "source_formula_relation": application_formula.relation,
+                "source_formula_preview": application_formula.source_text,
+            },
+        )
+        return
     if is_uk_benign_application_overlay_effect_type(effect_type):
         _append_uk_effect_lowering_observation(
             lowering_rejections_out,
@@ -259,8 +395,12 @@ def append_no_supported_action_rejection(
             extracted_text=extracted_text,
             detail={
                 "effect_type_normalized": effect_type,
-                "source_target": str(unsupported_renumber.source_target),
-                "destination": str(unsupported_renumber.destination),
+                "source_target": legal_address_identity_token(
+                    unsupported_renumber.source_target
+                ),
+                "destination": legal_address_identity_token(
+                    unsupported_renumber.destination
+                ),
             },
         )
         return
@@ -531,6 +671,15 @@ def infer_uk_effect_action_from_source(
         )
         return UKActionInference(action=None, blocked=True)
 
+    # A typeless ``shall apply ... as if it were a repeal`` clause is an
+    # application relation, not a printed-text repeal.  The canonical formula
+    # recognizer owns this production; returning an unblocked empty action lets
+    # the terminal lowering lane emit its non-blocking typed observation.  Do
+    # this before the action-like surface prefilter, whose word-level ``repeal``
+    # candidate would otherwise create a blocking unresolved-action finding.
+    if application_formula_source_evidence(extracted_text or "") is not None:
+        return UKActionInference(action=None)
+
     text_insertions = _empty_effect_type_text_insertions(
         text=extracted_text or "",
         affected_provisions=effect.affected_provisions,
@@ -582,6 +731,48 @@ def infer_uk_effect_action_from_source(
             },
         )
         return UKActionInference(action="replace")
+
+    # A carried definition payload may contain no action verb at all: the
+    # complete instruction lives in its source parent.  Admit only the typed
+    # definition-scoped parent production; generic parent verbs remain on the
+    # unresolved/source-payload residual lanes below.
+    source_parent_definition_action = _source_parent_definition_action_evidence(
+        extracted_el=extracted_el,
+        source_root=source_root,
+        extracted_text=extracted_text,
+    )
+    if source_parent_definition_action is not None:
+        evidence = source_parent_definition_action
+        _append_uk_effect_lowering_observation(
+            lowering_rejections_out,
+            rule_id="uk_effect_source_parent_definition_action_inferred",
+            family="source_action_inference",
+            reason_code="definition_payload_parent_action_proved",
+            reason=(
+                "UK extracted a definition-entry payload without its action verb; "
+                "the nearest source parent supplies a complete, definition-scoped "
+                f"{evidence.witness.action} formula. Lowering carries that typed "
+                "source witness forward instead of treating the payload as a "
+                "generic text fragment."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "source_parent_id": evidence.source_parent_id,
+                "source_parent_context_preview": _preview_source_text(
+                    evidence.source_parent_text,
+                    limit=400,
+                ),
+                "source_action_production": evidence.witness.production,
+                "source_action_preview": evidence.witness.source_text,
+                "action": evidence.witness.action,
+            },
+        )
+        return UKActionInference(
+            action=evidence.witness.action,
+            source_action_witness=evidence.witness,
+        )
 
     # §1.11 prefilter — only fires when the substring predicate below WOULD have
     # matched an action-verb in the modifying Schedule body of a non-textual-

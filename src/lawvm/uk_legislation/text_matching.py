@@ -58,6 +58,16 @@ class UKWhitespaceElisionCandidate:
     match: re.Match[str]
 
 
+@dataclass(frozen=True, slots=True)
+class UKQuoteShapeNormalizedCandidate:
+    """One unique preimage whose only non-whitespace drift is quote shape."""
+
+    path: tuple[int, ...]
+    node: IRNode
+    match: re.Match[str]
+    actual_text: str
+
+
 def _normalize_text(text: str) -> str:
     """Normalize text for fuzzy matching (squash whitespace)."""
     if not text:
@@ -87,6 +97,16 @@ def _text_patch_pattern(
         pattern = re.sub(
             r"\\s\+$",
             lambda _match: r"\s*(?=[\.,;:]|\s|$)",
+            pattern,
+        )
+        # Archived UK XML also inserts a space immediately before a closing
+        # punctuation mark (for example ``Income Tax Acts ;``) even when the
+        # effect feed quotes ``Income Tax Acts;``.  Permit that one bounded
+        # surface difference in the explicit punctuation-spacing recovery;
+        # the non-punctuation characters and their order remain exact.
+        pattern = re.sub(
+            r"(?<!\\)([\.,;:])",
+            lambda match: r"\s*" + match.group(1),
             pattern,
         )
         # Some UK XML text surfaces elide the space before an inline quoted
@@ -181,6 +201,73 @@ def _unique_whitespace_elision_match(
                     path=walk_entry.path,
                     node=walk_entry.node,
                     match=match_obj,
+                )
+            )
+            if len(candidates) > 1:
+                return None
+    return candidates[0] if candidates else None
+
+
+_QUOTE_SHAPE_TRANSLATION = str.maketrans(
+    {
+        "“": '"',
+        "”": '"',
+        "‘": "'",
+        "’": "'",
+    }
+)
+_QUOTE_SHAPE_CHARS = frozenset({'"', "'", "“", "”", "‘", "’"})
+
+
+def _quote_shape_normalized(text: str) -> str:
+    return str(text or "").translate(_QUOTE_SHAPE_TRANSLATION)
+
+
+def _unique_quote_shape_normalized_match(
+    node: IRNode,
+    match: str,
+    occurrence: int,
+    end_occurrence: int = 0,
+) -> UKQuoteShapeNormalizedCandidate | None:
+    """Return one unique source selector match differing only in quote shape.
+
+    The source selector remains authoritative.  This helper admits only the
+    straight/curly quote rendering difference already known for the typed
+    source-table lane, requires one target-local occurrence, and rejects any
+    punctuation or word change.
+    """
+
+    if occurrence != 0 or end_occurrence != 0:
+        return None
+    normalized_selector = " ".join(_quote_shape_normalized(match).split())
+    if not normalized_selector:
+        return None
+    selector_quote_sequence = "".join(
+        char for char in str(match) if char in _QUOTE_SHAPE_CHARS
+    )
+    candidates: list[UKQuoteShapeNormalizedCandidate] = []
+    pattern = _text_patch_pattern(normalized_selector)
+    for walk_entry in _walk_text_nodes(node):
+        text = str(walk_entry.node.text or "")
+        normalized_text = _quote_shape_normalized(text)
+        for match_obj in re.finditer(pattern, normalized_text, flags=re.I):
+            actual_text = text[match_obj.start() : match_obj.end()]
+            actual_quote_sequence = "".join(
+                char for char in actual_text if char in _QUOTE_SHAPE_CHARS
+            )
+            if actual_text == match or actual_quote_sequence == selector_quote_sequence:
+                continue
+            if (
+                " ".join(_quote_shape_normalized(actual_text).split())
+                != normalized_selector
+            ):
+                continue
+            candidates.append(
+                UKQuoteShapeNormalizedCandidate(
+                    path=walk_entry.path,
+                    node=walk_entry.node,
+                    match=match_obj,
+                    actual_text=actual_text,
                 )
             )
             if len(candidates) > 1:

@@ -336,6 +336,47 @@ def uk_schedule_partition_transparent_matches(
     return matches
 
 
+def uk_schedule_partition_schedule_entry_matches(
+    curr_cands: list[UKCanonicalNodeMatch],
+    *,
+    p_label: Optional[str],
+    match_kind_label,
+) -> list[UKCanonicalNodeMatch]:
+    """Match a typed Schedule definition entry through transparent partitions.
+
+    The logical Schedule address omits Part/anonymous crossheading wrappers,
+    but the enacted IR may place a definition schedule_entry directly below
+    one. Descend through those wrappers only and require the source-carried
+    definition-term matcher; never fall back to rendered entry text or to an
+    arbitrary schedule descendant.
+    """
+
+    if not p_label:
+        return []
+    matches: list[UKCanonicalNodeMatch] = []
+
+    def _descend(node: IRNode) -> None:
+        for i, child in enumerate(node.children):
+            if match_kind_label(child, "schedule_entry", p_label):
+                matches.append(UKCanonicalNodeMatch(child, node, i))
+                if len(matches) >= 2:
+                    return
+                continue
+            child_kind = str(child.kind or "").lower()
+            if child_kind in _UK_SCHEDULE_PARTITION_TRANSPARENT_KINDS:
+                _descend(child)
+                if len(matches) >= 2:
+                    return
+
+    for curr_node, _, _ in curr_cands:
+        if curr_node is None:
+            continue
+        _descend(curr_node)
+        if len(matches) >= 2:
+            break
+    return matches
+
+
 def uk_compound_subsection_candidate(
     curr_node: IRNode,
     label: str,

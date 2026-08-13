@@ -7490,7 +7490,7 @@ def test_cited_scope_recursive_model_binds_source_bytes_for_projection_cache(
     seen: list[bytes | None] = []
     original_from_tree = AmendmentSourceModel.from_tree
 
-    def spy_from_tree(tree: etree._Element, **kwargs: object) -> AmendmentSourceModel:
+    def spy_from_tree(tree: etree._Element, **kwargs: Any) -> AmendmentSourceModel:
         seen.append(cast(bytes | None, kwargs.get("source_bytes")))
         return original_from_tree(tree, **kwargs)
 

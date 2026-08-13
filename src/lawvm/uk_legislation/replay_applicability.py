@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _action_name
 from lawvm.uk_legislation.effects import (
     UKEffectRecord,
@@ -87,7 +88,10 @@ def should_replay_nonstructural_ops(
                         "compiled_actions": [
                             _action_name(op.action) for op in compiled_ops
                         ],
-                        "compiled_targets": [str(op.target) for op in compiled_ops],
+                        "compiled_targets": [
+                            legal_address_identity_token(op.target)
+                            for op in compiled_ops
+                        ],
                         "strict_disposition": "record",
                         "quirks_disposition": QuirksDisposition.APPLY,
                     },

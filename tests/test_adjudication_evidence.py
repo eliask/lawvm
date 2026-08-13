@@ -92,11 +92,13 @@ def test_source_adjudication_rejects_untyped_commensurability() -> None:
 
 
 def test_checkpoint_proof_rejects_gap_on_complete_coverage() -> None:
+    checkpoint_proof = _oracle_commensurability().checkpoint_proof
+    assert checkpoint_proof is not None
     with pytest.raises(ValueError, match="complete checkpoint proof"):
         proof = _oracle_commensurability().checkpoint_proof
         assert proof is not None
         replace(
-            proof,
+            checkpoint_proof,
             gap_reasons=(OracleCheckpointGap.SELECTED_EFFECT_AFTER_CUTOFF,),
         )
 
@@ -385,6 +387,55 @@ def test_duplicate_opless_adjudications_fail_instead_of_using_ordinals() -> None
         source_statute="base/1",
         blocking=False,
         phase="acquisition",
+    )
+
+    with pytest.raises(ValueError, match=r"unique finding_id.*finding_identity"):
+        adjudication_finding_evidence_rows(
+            (adjudication, adjudication),
+            frontend_id="test",
+            base_id="base/1",
+            as_of="2026-01-01",
+        )
+
+
+def test_same_operation_findings_use_semantic_digest_beside_op_id() -> None:
+    first = CompileAdjudication(
+        kind="target_recovery",
+        message="target recovery",
+        source_statute="base/1",
+        op_id="op-1",
+        blocking=False,
+        phase="replay",
+        detail={"recovery_mode": "first", "resolved_parent": "section:1"},
+    )
+    second = CompileAdjudication(
+        kind="target_recovery",
+        message="target recovery",
+        source_statute="base/1",
+        op_id="op-1",
+        blocking=False,
+        phase="replay",
+        detail={"recovery_mode": "second", "resolved_parent": "section:2"},
+    )
+
+    rows = adjudication_finding_evidence_rows(
+        (first, second), frontend_id="test", base_id="base/1", as_of="2026-01-01"
+    )
+
+    assert len(rows) == 2
+    assert rows[0].finding_id != rows[1].finding_id
+    assert all(":op-1:" in row.finding_id for row in rows)
+
+
+def test_same_operation_identical_findings_still_fail() -> None:
+    adjudication = CompileAdjudication(
+        kind="target_recovery",
+        message="target recovery",
+        source_statute="base/1",
+        op_id="op-1",
+        blocking=False,
+        phase="replay",
+        detail={"recovery_mode": "same"},
     )
 
     with pytest.raises(ValueError, match=r"unique finding_id.*finding_identity"):

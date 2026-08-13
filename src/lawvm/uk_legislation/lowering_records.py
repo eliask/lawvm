@@ -10,6 +10,7 @@ from lawvm.core.quirks_disposition import coerce_quirks_disposition
 from lawvm.core.compile_records import CompileRecord, is_blocking_compile_record
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.semantic_types import legacy_text_action_value
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _action_name
 from lawvm.uk_legislation.execution_authorization import (
     uk_execution_authorization_from_manual_frontier,
@@ -178,7 +179,9 @@ def _range_to_container_substitution_detail(
         effect.effect_type,
         flags=re.I,
     )
-    compiled_targets = tuple(str(op.target) for op in compiled_ops)
+    compiled_targets = tuple(
+        legal_address_identity_token(op.target) for op in compiled_ops
+    )
     compiled_actions = tuple(_action_name(op.action) for op in compiled_ops)
     payloads = tuple(op.payload for op in compiled_ops if op.payload is not None)
     payload_kinds = tuple(payload.kind.value for payload in payloads)

@@ -13,10 +13,20 @@ Integration tests (require data/uk_legislation.farchive):
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    TextPatchSpec,
+    TextSelector,
+)
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.tools.uk_structural_review import (
     _CLASS_ONLY_ORACLE,
     _CLASS_ONLY_REPLAY,
@@ -24,11 +34,81 @@ from lawvm.tools.uk_structural_review import (
     _CLASS_TEXT_DIFF,
     _bucket_eid,
     _classify_eids,
+    _coordinate_guarded_comparison,
+    _build_causal_node_evidence,
+    _keeper_pit_date,
     _normalize_text,
     _render_diff,
 )
+from lawvm.tools.uk_structural_comparison_v2 import compare_snapshots, snapshot_from_ir
+from lawvm.uk_legislation.uk_operation_account import (
+    UKApplyTerminal,
+    UKApplyTerminalStatus,
+    UKEffectBindingStatus,
+    UKEffectOperationBinding,
+)
+from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurabilityStatus,
+    UKCoordinateDimension,
+    UKCoordinateDimensionName,
+    UKCoordinateDimensionStatus,
+    UKEffectCheckpoint,
+    UKEffectCheckpointKind,
+    UKKeeperManifestation,
+    UKKeeperManifestationKind,
+    UKLegalStateCoordinate,
+)
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+
+
+def _review_coordinate() -> UKLegalStateCoordinate:
+    def dimension(name: UKCoordinateDimensionName, value: str = "") -> UKCoordinateDimension:
+        return UKCoordinateDimension(
+            name=name,
+            status=(
+                UKCoordinateDimensionStatus.RESOLVED
+                if name
+                in {
+                    UKCoordinateDimensionName.LEGAL_AS_OF,
+                    UKCoordinateDimensionName.SOURCE_CUTOFF,
+                }
+                else UKCoordinateDimensionStatus.NOT_APPLICABLE
+            ),
+            value=value
+            if name
+            in {
+                UKCoordinateDimensionName.LEGAL_AS_OF,
+                UKCoordinateDimensionName.SOURCE_CUTOFF,
+            }
+            else "",
+            evidence_refs=(f"test:{name.value}",),
+        )
+
+    return UKLegalStateCoordinate(
+        statute_id="ukpga/test/review",
+        legal_as_of=dimension(UKCoordinateDimensionName.LEGAL_AS_OF, "2026-01-01"),
+        extent=dimension(UKCoordinateDimensionName.EXTENT),
+        application=dimension(UKCoordinateDimensionName.APPLICATION),
+        purpose=dimension(UKCoordinateDimensionName.PURPOSE),
+        savings=dimension(UKCoordinateDimensionName.SAVINGS),
+        expiry=dimension(UKCoordinateDimensionName.EXPIRY),
+        prospective=dimension(UKCoordinateDimensionName.PROSPECTIVE),
+        source_cutoff=dimension(UKCoordinateDimensionName.SOURCE_CUTOFF, "2026-02-01"),
+        effect_checkpoint=UKEffectCheckpoint(
+            kind=UKEffectCheckpointKind.APPLIED_ONLY,
+            account_root="a" * 64,
+            source_cutoff="2026-02-01",
+        ),
+        keeper_manifestation=UKKeeperManifestation(
+            kind=UKKeeperManifestationKind.LATEST_REVISED,
+            locator="https://example.test/latest.xml",
+            digest="b" * 64,
+            legal_as_of="",
+            effect_checkpoint=UKEffectCheckpointKind.APPLIED_ONLY,
+            outstanding_unapplied_effects=False,
+        ),
+    )
 
 # ---------------------------------------------------------------------------
 # Unit: _normalize_text
@@ -43,6 +123,232 @@ def test_normalize_text_lowercases_and_strips_punctuation() -> None:
 
 def test_normalize_text_empty() -> None:
     assert _normalize_text("") == ""
+
+
+def test_coordinate_guard_blocks_rows_when_keeper_coordinate_is_missing() -> None:
+    statute = IRStatute(
+        statute_id="ukpga/test/review",
+        title="Review",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="same"),),
+        ),
+    )
+    snapshot = snapshot_from_ir(statute)
+    result = _coordinate_guarded_comparison(
+        snapshot,
+        snapshot,
+        replay_coordinate=_review_coordinate(),
+        oracle_coordinate=None,
+        commensurability=None,
+    )
+
+    assert result is not None
+    assert result.comparable is False
+    assert result.rows == ()
+
+
+def test_structural_review_production_path_blocks_wrong_enacted_manifestation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A locator mismatch is rejected before an enacted body enters replay."""
+
+    import farchive
+
+    from lawvm.tools import uk_replay
+    from lawvm.tools.uk_structural_review import dump_uk_statute
+
+    body = b"""<?xml version=\"1.0\"?>
+<Legislation xmlns=\"http://www.legislation.gov.uk/namespaces/legislation\"
+    NumberOfProvisions=\"1\">
+  <Body><P1 id=\"section-1\"><Pnumber>1</Pnumber><P1para>Text.</P1para></P1></Body>
+</Legislation>"""
+
+    class _FakeArchive:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            pass
+
+        def __enter__(self) -> "_FakeArchive":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def get(self, _locator: str) -> bytes:
+            return body
+
+        def locators(self, *_patterns: str) -> tuple[str, ...]:
+            return ()
+
+    archive_path = tmp_path / "fake.farchive"
+    archive_path.touch()
+    monkeypatch.setattr(farchive, "Farchive", _FakeArchive)
+    monkeypatch.setattr(
+        uk_replay,
+        "_archive_url_for_statute",
+        lambda statute_id, *, pit_date, enacted: (
+            f"https://example.test/{statute_id}/data.xml"
+        ),
+    )
+
+    output = dump_uk_statute("ukpga/test", db_path=archive_path)
+
+    assert "SOURCE_BLOCKED" in output
+    assert "wrong_manifestation" in output
+
+
+def test_coordinate_guard_runs_rows_only_for_matching_exact_coordinates() -> None:
+    statute = IRStatute(
+        statute_id="ukpga/test/review",
+        title="Review",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="same"),),
+        ),
+    )
+    snapshot = snapshot_from_ir(statute)
+    coordinate = _review_coordinate()
+    result = _coordinate_guarded_comparison(
+        snapshot,
+        snapshot,
+        replay_coordinate=coordinate,
+        oracle_coordinate=coordinate,
+        commensurability=None,
+    )
+
+    assert result is not None
+    assert result.comparable is True
+    assert result.rows
+
+
+def test_coordinate_guard_production_path_blocks_wrong_snapshot_subject() -> None:
+    """The structural-review seam keeps an exact coordinate bound to its work."""
+
+    statute = IRStatute(
+        statute_id="ukpga/test/review",
+        title="Review",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="same"),),
+        ),
+    )
+    replay_snapshot = snapshot_from_ir(statute)
+    oracle_snapshot = snapshot_from_ir(
+        replace(statute, statute_id="ukpga/other/99")
+    )
+    coordinate = _review_coordinate()
+
+    result = _coordinate_guarded_comparison(
+        replay_snapshot,
+        oracle_snapshot,
+        replay_coordinate=coordinate,
+        oracle_coordinate=coordinate,
+        commensurability=None,
+    )
+
+    assert result is not None
+    assert result.commensurability.status is UKCheckpointCommensurabilityStatus.NON_COMMENSURATE
+    assert "snapshot_statute_id" in result.commensurability.mismatched_dimensions
+    assert result.rows == ()
+
+
+def test_causal_join_canonicalizes_body_root_and_keeps_terminal_reason() -> None:
+    """The production evidence join binds rootless body ops to rooted rows."""
+
+    before = IRStatute(
+        statute_id="ukpga/test/review",
+        title="Review",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    after = replace(
+        before,
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),),
+        ),
+    )
+    operation = LegalOperation(
+        op_id="op-1",
+        sequence=0,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=(("section", "1"),)),
+        text_patch=TextPatchSpec(
+            selector=TextSelector(match_text="old"),
+            replacement="new",
+            kind=TextPatchKindEnum.REPLACE,
+        ),
+    )
+    binding = UKEffectOperationBinding(
+        op_id="op-1",
+        effect_digest=None,
+        effect_id=None,
+        binding_status=UKEffectBindingStatus.MISSING,
+        reason_code="uk_effect_operation_binding_effect_missing",
+        candidate_count=0,
+    )
+    terminal = UKApplyTerminal(
+        input_index=0,
+        op_id="op-1",
+        terminal_status=UKApplyTerminalStatus.NO_WRITE,
+        before_root="sha256:" + "a" * 64,
+        after_root="sha256:" + "a" * 64,
+        reason_code="uk_apply_terminal_no_write",
+    )
+
+    rows = compare_snapshots(snapshot_from_ir(before), snapshot_from_ir(after))
+    evidence = _build_causal_node_evidence(
+        statute_id=before.statute_id,
+        ops=(operation,),
+        effect_bindings=(binding,),
+        apply_terminals=(terminal,),
+        write_audits=(),
+        mutation_events=(),
+        rows=rows,
+    )
+
+    section_evidence = next(
+        item for item in evidence if item.key.address.leaf_kind() == "section"
+    )
+    assert section_evidence.key.address.root == "body"
+    assert section_evidence.operation_ids == ("op-1",)
+    assert section_evidence.apply_terminals == (terminal,)
+    assert section_evidence.finding_ids == (
+        "uk_effect_operation_binding_effect_missing",
+        "uk_apply_terminal_no_write",
+    )
+
+
+def test_keeper_pit_date_uses_its_own_typed_date() -> None:
+    coordinate = _review_coordinate()
+    pit = replace(
+        coordinate,
+        keeper_manifestation=replace(
+            coordinate.keeper_manifestation,
+            kind=UKKeeperManifestationKind.POINT_IN_TIME,
+            legal_as_of="2026-01-01",
+        ),
+    )
+
+    assert _keeper_pit_date(pit) == "2026-01-01"
+    assert _keeper_pit_date(coordinate) is None
+
+
+def test_keeper_pit_date_rejects_mismatch_instead_of_replaying_date() -> None:
+    coordinate = _review_coordinate()
+    mismatched = replace(
+        coordinate,
+        keeper_manifestation=replace(
+            coordinate.keeper_manifestation,
+            kind=UKKeeperManifestationKind.POINT_IN_TIME,
+            legal_as_of="2025-12-31",
+        ),
+    )
+
+    assert _keeper_pit_date(mismatched) is None
 
 
 # ---------------------------------------------------------------------------
@@ -249,6 +555,8 @@ def test_dump_uk_statute_basic_ukpga_1978_30() -> None:
     assert isinstance(result, str)
     assert len(result) > 0, "expected non-empty output"
     assert "ukpga/1978/30" in result, "statute id must appear in header"
+    assert "Source enacted: quality=" in result
+    assert "Source oracle: quality=" in result
 
 
 @pytest.mark.skipif(
@@ -285,3 +593,29 @@ def test_dump_uk_statute_compact_has_no_same_nodes_ukpga_1978_30() -> None:
     assert "=SAME" not in result, (
         "compact mode must omit identical/same nodes but '=SAME' appeared in output"
     )
+
+
+@pytest.mark.skipif(
+    not _DB_PATH.exists(),
+    reason="uk_legislation.farchive not present — skipping live pipeline test",
+)
+@pytest.mark.slow
+def test_dump_uk_statute_can_emit_coordinate_blocked_causal_account() -> None:
+    """The production review path emits an evidence account without guessing coordinates."""
+    from lawvm.tools.uk_structural_review import dump_uk_statute
+
+    accounts = []
+    dump_uk_statute(
+        "ukpga/1978/30",
+        compact=True,
+        db_path=_DB_PATH,
+        divergence_account_out=accounts,
+    )
+
+    assert len(accounts) == 1
+    assert accounts[0].accounting_complete is True
+    assert accounts[0].comparable is False
+    assert accounts[0].account_root
+    assert accounts[0].source.requested_manifestation == "latest_revised"
+    assert accounts[0].source.source_quality_tier is not None
+    assert accounts[0].source.root_counts is not None

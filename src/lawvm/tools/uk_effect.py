@@ -336,6 +336,7 @@ def uk_effect_report_jsonable(
         source_payload["context"] = source_context
     manual_frontier = classify_uk_manual_compile_frontier(
         effect_type=effect.effect_type or "",
+        affecting_provisions=effect.affecting_provisions or "",
         source_pathology=source_pathology,
         extracted_tag=_tag(extracted) if extracted is not None else "",
         extracted_text=_text_snippet(extracted, limit=100000 if show_text else 300),
@@ -1496,6 +1497,7 @@ def main(args: "argparse.Namespace") -> None:
         )
     manual_frontier = classify_uk_manual_compile_frontier(
         effect_type=effect.effect_type or "",
+        affecting_provisions=effect.affecting_provisions or "",
         source_pathology=source_pathology,
         extracted_tag=_tag(extracted) if extracted is not None else "",
         extracted_text=_text_snippet(extracted, limit=100000 if show_text else 300),

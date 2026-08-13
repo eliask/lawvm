@@ -34,6 +34,11 @@ from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 
 
+UK_PDF_BASE_PROVENANCE_OVERRIDE_RULE_ID = (
+    "uk_pdf_replay_base.provenance_override_rejected"
+)
+
+
 def _split_body_and_schedules(
     body: IRNode,
 ) -> Tuple[IRNode, Tuple[IRNode, ...]]:
@@ -104,6 +109,14 @@ def pdf_ir_to_replay_base(
             for n in unbound_marginal_notes
         )
     if extra_metadata:
+        protected = {"source_lane", "version_label", "source_ref"}
+        overridden = protected.intersection(extra_metadata)
+        if overridden:
+            names = ", ".join(sorted(overridden))
+            raise ValueError(
+                f"{UK_PDF_BASE_PROVENANCE_OVERRIDE_RULE_ID}: "
+                f"extra_metadata cannot override {names}"
+            )
         metadata.update(extra_metadata)
 
     return IRStatute(

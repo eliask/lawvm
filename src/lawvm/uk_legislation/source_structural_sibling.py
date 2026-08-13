@@ -6,6 +6,7 @@ from lxml import etree as ET
 from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import (
     _addr_container,
     _addr_leaf_kind,
@@ -232,7 +233,7 @@ def lower_source_structural_sibling_insert(
             "source_child_kind": detail["source_kind"],
             "inserted_child_kind": detail["child_kind"],
             "inserted_child_label": detail["inserted_label"],
-            "target": str(lowered_target),
+            "target": legal_address_identity_token(lowered_target),
         },
     )
     return UKStructuralSiblingInsertLowering(

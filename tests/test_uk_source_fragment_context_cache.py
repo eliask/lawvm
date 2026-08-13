@@ -108,7 +108,7 @@ def test_source_fragment_context_caches_evict_by_source_root() -> None:
 
 
 def test_source_local_table_context_memo_reuses_normalized_string_subject() -> None:
-    """Pure table-context recognition is bounded and text-keyed."""
+    """Pure table-context recognition is bounded and memoized by its text pair."""
     source_local_instruction_is_table_context.cache_clear()
     instruction = (
         "after the entry in the first column relating to a there shall be inserted"

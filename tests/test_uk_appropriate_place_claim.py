@@ -13,10 +13,13 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools.uk_semantic_claims import UK_OPERATION_FAMILY_PROOF_SEMANTICS
 from lawvm.uk_legislation.appropriate_place_claim import (
     APPROPRIATE_PLACE_CANDIDATE_RULE_ID,
@@ -28,8 +31,11 @@ from lawvm.uk_legislation.appropriate_place_claim import (
     APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID,
     APPROPRIATE_PLACE_INSERT_WITHHELD_RULE_ID,
     APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_CONTAINER_RULE_ID,
+    APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_POSITION_RULE_ID,
+    APPROPRIATE_PLACE_INSERT_WITHHELD_TARGET_CARRIER_RULE_ID,
     APPROPRIATE_PLACE_POSITION_PROOF_SEMANTIC,
     CONTAINER_TABLE_ROW,
+    CONTAINER_LOCAL_LIST_ENTRY,
     CLAIM_REJECTED_POSITION_RULE_ID,
     CLAIM_REJECTED_NUMERIC_WITNESS_RULE_ID,
     CLAIM_REJECTED_SCHEMA_RULE_ID,
@@ -167,6 +173,7 @@ def test_multi_row_table_claim_round_trips_as_json_lists() -> None:
         relating_column_index=1,
         preceding_sibling_eid="Public Order Act 2023",
         table_rows=_TABLE_ROWS,
+        target_address=LegalAddress(path=(("section", "379"),), root="body"),
     )
 
     encoded = claim.to_dict()
@@ -324,6 +331,22 @@ def test_validate_rejects_negative_alphabetical_index() -> None:
     assert v.rule_id == CLAIM_REJECTED_SCHEMA_RULE_ID
 
 
+def test_local_list_claim_rejects_alphabetical_index_without_exact_slot() -> None:
+    claim = replace(
+        _alpha_claim(),
+        container_kind=CONTAINER_LOCAL_LIST_ENTRY,
+        target_list_eid="section-276",
+        target_address=LegalAddress(path=(("section", "276"),), root="body"),
+    )
+    validation = validate_appropriate_place_claim(claim, target_list=_LIST)
+    assert validation.validated is False
+    assert validation.rule_id == CLAIM_REJECTED_SCHEMA_RULE_ID
+
+    gate = gate_appropriate_place_insert(claim, sequence=0, validated=True)
+    assert gate.emitted is False
+    assert gate.rule_id == APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_POSITION_RULE_ID
+
+
 # ── validator: reject source binding ─────────────────────────────────────────
 def test_validate_rejects_free_form_source() -> None:
     # Not an appropriate-place insert shape => may not invent a placement.
@@ -422,6 +445,86 @@ def test_gate_withholds_generic_list_claim_until_replay_carrier_exists() -> None
     assert g.operation is None
 
 
+def test_gate_emits_explicit_local_list_claim_and_replay_lands_named_sibling() -> None:
+    claim = replace(
+        _preceding_claim(),
+        claim_id="local-list-claim",
+        target_list_eid="section-276",
+        target_address=LegalAddress(path=(("section", "276"),), root="body"),
+        container_kind=CONTAINER_LOCAL_LIST_ENTRY,
+    )
+    validation = validate_appropriate_place_claim(
+        claim, target_list=("banana",)
+    )
+    assert validation.validated, validation.to_dict()
+    gate = gate_appropriate_place_insert(claim, sequence=3, validated=True)
+    assert gate.emitted is True
+    assert gate.operation is not None
+    assert gate.operation.target == claim.target_address
+    assert gate.operation.payload is not None
+    assert gate.operation.payload.kind is IRNodeKind.SCHEDULE_ENTRY
+    selector_tag = next(
+        tag
+        for tag in gate.operation.provenance_tags
+        if tag.startswith("schedule_list_entry_selector:")
+    )
+    selector = json.loads(selector_tag.removeprefix("schedule_list_entry_selector:"))
+    assert selector["entry_carrier_family"] == "non_schedule_local_list"
+    assert selector["source_anchor_form"] == "manual_claim_named_sibling"
+
+    base = IRStatute(
+        statute_id=claim.statute_id,
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="276",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SCHEDULE_ENTRY,
+                            text="banana",
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
+
+    adjudications: list = []
+    receipts: list = []
+    replayed = UKReplayPipeline(Path(".")).apply_ops(
+        base,
+        [gate.operation],
+        adjudications_out=adjudications,
+        write_receipts_out=receipts,
+        allow_oracle_alignment=False,
+    )
+    section = replayed.body.children[0]
+    assert [child.text for child in section.children] == [
+        "banana",
+        "mango entry text",
+    ]
+    assert receipts
+    assert receipts[0].bound_target_path[0][0] == "lawvm_root"
+
+
+def test_local_list_claim_requires_typed_body_target() -> None:
+    claim = replace(
+        _preceding_claim(),
+        target_list_eid="section-276",
+        container_kind=CONTAINER_LOCAL_LIST_ENTRY,
+    )
+    validation = validate_appropriate_place_claim(claim, target_list=("banana",))
+    assert validation.validated is False
+    assert validation.rule_id == "uk_appropriate_place_claim_rejected_target_carrier"
+    gate = gate_appropriate_place_insert(claim, sequence=0, validated=True)
+    assert gate.emitted is False
+    assert gate.rule_id == APPROPRIATE_PLACE_INSERT_WITHHELD_TARGET_CARRIER_RULE_ID
+
+
 def test_gate_withholds_named_generic_list_claim() -> None:
     g = gate_appropriate_place_insert(
         _preceding_claim(), sequence=0, target_list=_LIST, validated=True
@@ -483,6 +586,7 @@ def test_gate_emits_source_owned_multi_row_table_payload() -> None:
         relating_column_index=1,
         preceding_sibling_eid="Public Order Act 2023",
         table_rows=_TABLE_ROWS,
+        target_address=LegalAddress(path=(("section", "379"),), root="body"),
     )
 
     validation = validate_appropriate_place_claim(claim, target_list=("Public Order Act 2023",))
@@ -538,5 +642,6 @@ def test_validator_and_gate_rule_ids_cataloged() -> None:
         APPROPRIATE_PLACE_INSERT_EMITTED_RULE_ID,
         APPROPRIATE_PLACE_INSERT_WITHHELD_RULE_ID,
         APPROPRIATE_PLACE_INSERT_WITHHELD_UNSUPPORTED_CONTAINER_RULE_ID,
+        "uk_appropriate_place_insert_withheld_unsupported_position",
     ):
         assert rule_id in specs

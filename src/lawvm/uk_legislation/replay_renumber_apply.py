@@ -10,6 +10,7 @@ from lawvm.core.ir_helpers import _kind_str
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.tree_ops import _NESTING_ORDER
 from lawvm.core.text_split import apply_text_split
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.uk_legislation.addressing import _addr_leaf_kind, _addr_leaf_label
 from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
@@ -116,6 +117,11 @@ class UKReplayRenumberApplyMixin:
             if op.destination is not None
             else None
         )
+        destination_identity = (
+            legal_address_identity_token(destination)
+            if destination is not None
+            else ""
+        )
         if destination is not None:
             source_root = source_target.root or "body"
             destination_root = destination.root or "body"
@@ -131,7 +137,7 @@ class UKReplayRenumberApplyMixin:
                     detail=uk_replay_blocking_action_target_detail(
                         op,
                         source_target,
-                        destination=str(destination),
+                        destination=destination_identity,
                         family="target_resolution_recovery",
                         reason_code="renumber_destination_root_mismatch",
                         source_root=source_root,
@@ -165,7 +171,7 @@ class UKReplayRenumberApplyMixin:
                     detail=uk_replay_blocking_action_target_detail(
                         op,
                         target,
-                        destination=str(destination),
+                        destination=destination_identity,
                         family="source_shape_gap",
                         reason_code="renumber_source_target_absent",
                     ),
@@ -181,7 +187,7 @@ class UKReplayRenumberApplyMixin:
                     detail=uk_replay_blocking_action_target_detail(
                         op,
                         target,
-                        destination=str(destination),
+                        destination=destination_identity,
                         family="source_shape_gap",
                         reason_code="renumber_destination_target_present",
                     ),
@@ -196,7 +202,7 @@ class UKReplayRenumberApplyMixin:
             detail=uk_replay_blocking_action_target_detail(
                 op,
                 target,
-                destination=str(op.destination) if op.destination is not None else "",
+                destination=destination_identity,
             ),
         )
 
@@ -208,6 +214,11 @@ class UKReplayRenumberApplyMixin:
             canonicalize_uk_address(op.destination)
             if op.destination is not None
             else None
+        )
+        destination_identity = (
+            legal_address_identity_token(destination)
+            if destination is not None
+            else ""
         )
         if destination is None or op.text_split is None:
             return False
@@ -227,7 +238,7 @@ class UKReplayRenumberApplyMixin:
                 detail=uk_replay_blocking_action_target_detail(
                     op,
                     source_target,
-                    destination=str(destination),
+                    destination=destination_identity,
                     family="source_shape_gap",
                     reason_code="nested_renumber_destination_not_immediate_child",
                 ),
@@ -245,7 +256,7 @@ class UKReplayRenumberApplyMixin:
                 detail=uk_replay_blocking_action_target_detail(
                     op,
                     source_target,
-                    destination=str(destination),
+                    destination=destination_identity,
                     family="source_shape_gap",
                     reason_code="nested_renumber_source_target_absent",
                 ),
@@ -262,7 +273,7 @@ class UKReplayRenumberApplyMixin:
                 detail=uk_replay_blocking_action_target_detail(
                     op,
                     source_target,
-                    destination=str(destination),
+                    destination=destination_identity,
                     family="source_shape_gap",
                     reason_code="nested_renumber_destination_unlabeled",
                 ),
@@ -282,7 +293,7 @@ class UKReplayRenumberApplyMixin:
                 detail=uk_replay_blocking_action_target_detail(
                     op,
                     source_target,
-                    destination=str(destination),
+                    destination=destination_identity,
                     family="source_shape_gap",
                     reason_code="nested_renumber_destination_present",
                 ),
@@ -310,7 +321,7 @@ class UKReplayRenumberApplyMixin:
                 detail=uk_replay_blocking_action_target_detail(
                     op,
                     source_target,
-                    destination=str(destination),
+                    destination=destination_identity,
                     family="source_shape_gap",
                     reason_code=split_result.reason_code,
                     split_detail=split_result.detail,
@@ -376,7 +387,7 @@ class UKReplayRenumberApplyMixin:
                 rule_id=op.text_split.source_rule_id,
                 family="lineage_normalization",
                 reason_code="nested_renumber_split_applied",
-                destination=str(destination),
+                destination=legal_address_identity_token(destination),
                 child_labels=tuple(child.label for child in stamped_children),
             ),
         )
@@ -517,7 +528,7 @@ class UKReplayRenumberApplyMixin:
                 detail=uk_replay_blocking_action_target_detail(
                     op,
                     source_target,
-                    destination=str(destination),
+                    destination=legal_address_identity_token(destination),
                     family="source_shape_gap",
                     reason_code="renumber_destination_sibling_collision",
                 ),

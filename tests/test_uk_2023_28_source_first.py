@@ -29,13 +29,7 @@ def test_real_2023_28_mixed_body_heading_substitution_replays_source_first() -> 
 
     db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
     enacted_url = "https://www.legislation.gov.uk/ukpga/2023/28/enacted/data.xml"
-    regime = UKReplayRegime(
-        allow_metadata_backfill=False,
-        allow_oracle_alignment=False,
-        applicability_mode="effective_date_plus_feed_applied",
-        authority_mode="source_text_only",
-        allow_metadata_only_effects=False,
-    )
+    regime = UKReplayRegime.source_first()
     lowering: list[dict[str, object]] = []
 
     with Farchive(str(db_path), readonly=True) as archive:
@@ -82,8 +76,6 @@ def test_real_2023_28_mixed_body_heading_substitution_replays_source_first() -> 
     heading = next(child for child in section.children if child.kind is IRNodeKind.HEADING)
     assert "assimilated law dashboard" in heading.text
     subsection_three = next(
-        child
-        for child in section.children
-        if child.kind is IRNodeKind.SUBSECTION and child.label == "3"
+        child for child in section.children if child.kind is IRNodeKind.SUBSECTION and child.label == "3"
     )
     assert "assimilated law" in subsection_three.text

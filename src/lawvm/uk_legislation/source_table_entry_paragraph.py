@@ -5,6 +5,7 @@ from lxml import etree as ET
 from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_leaf_kind
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import _append_uk_effect_lowering_observation
@@ -51,7 +52,7 @@ def append_source_carried_table_entry_paragraph_observation(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "text_match": op_text_match,
             "replacement": op_text_replacement,
             "source_parent_id": str(primary.get("source_parent_id") or ""),
@@ -222,7 +223,7 @@ def _source_carried_table_entry_paragraph_substitution(
         "entry_label": entry_label,
         "column_index": 4 if labeled_para_match is not None else 2,
         "target_ref": target_ref,
-        "original_target": str(target),
+        "original_target": legal_address_identity_token(target),
         "source_parent_id": source_parent_id,
         "source_paragraph_label": paragraph_label,
     }

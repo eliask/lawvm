@@ -786,8 +786,8 @@ def test_prepare_skips_preamble_context_when_no_recovery_candidates(
     model = AmendmentSourceModel.from_tree(tree, source_ref="2000/8")
 
     def no_gaps(
-        units: object,
-        claims: object,
+        units: Any,
+        claims: Any,
         **_: object,
     ) -> CoverageReport:
         return CoverageReport(units=tuple(units), claims=tuple(claims), gaps=())

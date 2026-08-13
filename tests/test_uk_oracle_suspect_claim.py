@@ -14,13 +14,28 @@ oracle must retain each eId live. Any failing leg rejects the whole claim.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
-from lawvm.core.ir import LegalAddress
-from lawvm.core.semantic_types import StructuralAction
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress
+from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.tools import uk_bench
+from lawvm.tools.uk_structural_comparison_v2 import (
+    UKComparisonDisposition,
+    UKComparisonNodeKey,
+    UKComparisonRow,
+    snapshot_from_ir,
+)
+from lawvm.uk_legislation.effect_feed_account import (
+    UKEffectFeedAccountHead,
+    build_effect_feed_account,
+)
 from lawvm.uk_legislation.oracle_suspect_claim import (
     CLAIM_REJECTED_FEED_NOT_APPLIED_RULE_ID,
     CLAIM_REJECTED_NO_REPEAL_OP_RULE_ID,
@@ -29,12 +44,23 @@ from lawvm.uk_legislation.oracle_suspect_claim import (
     CLAIM_VALIDATED_RULE_ID,
     ORACLE_SUSPECT_CLAIM_KIND,
     ORACLE_SUSPECT_CLAIM_STORE_RESIDUAL_RULE_ID,
+    ORACLE_SUSPECT_LEGACY_PROFILE_REFUSED_RULE_ID,
+    ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID,
+    ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID,
+    OracleKeeperStatusWitness,
     OracleSuspectClaim,
+    OracleSuspectProofClaim,
     claim_from_dict,
     validate_oracle_suspect_claim,
+    validate_oracle_suspect_proof,
     validated_oracle_suspect_eids,
+    UKKeeperAnnotationStatus,
+    UKKeeperEffectStatus,
 )
-
+from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurability,
+    UKCheckpointCommensurabilityStatus,
+)
 _SID = "ukpga/1949/97"
 _EFFECT = "key-2f041c004682bd263f12bd03ab983845"
 
@@ -105,6 +131,23 @@ def test_rejects_malformed_schema() -> None:
     v = _validate(_claim(suspect_eids=()))
     assert v.validated is False
     assert v.rule_id == CLAIM_REJECTED_SCHEMA_RULE_ID
+
+
+def test_oracle_claim_carriers_reject_untyped_semantic_fields() -> None:
+    with pytest.raises(TypeError, match="suspect_eids must be a tuple"):
+        OracleSuspectClaim(
+            claim_id="claim",
+            claim_kind=ORACLE_SUSPECT_CLAIM_KIND,
+            statute_id=_SID,
+            effect_id=_EFFECT,
+            suspect_eids=cast(Any, ["section-1"]),
+        )
+    with pytest.raises(TypeError, match="source_ref must be text"):
+        OracleKeeperStatusWitness(
+            source_ref=cast(Any, 1),
+            annotation_status=UKKeeperAnnotationStatus.LIVE_UNANNOTATED,
+            effect_status=UKKeeperEffectStatus.REPEAL_NOT_MARKED,
+        )
 
 
 def test_rejects_wrong_statute() -> None:
@@ -225,6 +268,15 @@ def test_resolver_retains_malformed_row_and_valid_neighbour(
         "uk_oracle_suspect_claim_store_deserialization_error"
     )
     assert residuals[0]["row_index"] == 0
+    legacy_profile = [
+        row
+        for row in diagnostics
+        if row.get("rule_id") == ORACLE_SUSPECT_LEGACY_PROFILE_REFUSED_RULE_ID
+    ]
+    assert len(legacy_profile) == 1
+    assert legacy_profile[0]["profile"] == "legacy_bare_eid_comparison_only"
+    assert legacy_profile[0]["proof_promotion"] == "refused"
+    assert legacy_profile[0]["replay_authorized"] is False
     assert any(row.get("rule_id") == CLAIM_VALIDATED_RULE_ID for row in diagnostics)
 
 
@@ -271,3 +323,322 @@ def test_no_claim_is_empty_union() -> None:
         repeal_effect_ids_applied=(),
         oracle_eids=(),
     ) == set()
+
+
+def _proof_fixture(*, applied: bool = True) -> tuple[
+    OracleSuspectProofClaim,
+    UKComparisonRow,
+    UKEffectFeedAccountHead,
+    tuple[WriteReceipt, ...],
+    tuple[ObservedWriteAudit, ...],
+    tuple[MutationEvent, ...],
+]:
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="live"),),
+    )
+    statute = IRStatute(statute_id=_SID, title="Fixture", body=body)
+    snapshot = snapshot_from_ir(statute)
+    key = UKComparisonNodeKey(
+        statute_id=_SID,
+        address=LegalAddress(path=(("section", "1"),), root="body"),
+    )
+    node = next(surface for surface in snapshot.nodes if surface.key == key)
+    row = UKComparisonRow(
+        key=key,
+        disposition=UKComparisonDisposition.ONLY_ORACLE,
+        replay=None,
+        oracle=node,
+    )
+    applied_text = "true" if applied else "false"
+    feed = (
+        '<feed xmlns="http://www.w3.org/2005/Atom" '
+        'xmlns:leg="http://www.legislation.gov.uk/namespaces/legislation" '
+        'xmlns:ukm="http://www.legislation.gov.uk/namespaces/metadata">'
+        '<leg:totalPages>1</leg:totalPages>'
+        f'<entry><ukm:Effect EffectId="effect-1" Type="repealed" Applied="{applied_text}"/>'
+        "</entry></feed>"
+    ).encode()
+    account = build_effect_feed_account(
+        _SID, (("https://example.test/data.feed", feed),)
+    )
+    occurrence = account.occurrences[0]
+    claim = OracleSuspectProofClaim(
+        claim_id="proof-1",
+        statute_id=_SID,
+        subject=key,
+        effect_id=occurrence.effect_id,
+        source_occurrence_id=occurrence.occurrence_id,
+        source_account_root=account.account_root,
+        source_manifestation_digest="a" * 64,
+        coordinate_digest="c" * 64,
+        keeper_manifestation_digest="b" * 64,
+        keeper_status_source_ref="keeper:section-1",
+        keeper_annotation_status=UKKeeperAnnotationStatus.LIVE_UNANNOTATED,
+        keeper_effect_status=UKKeeperEffectStatus.REPEAL_NOT_MARKED,
+        receipt_op_ids=("op-1",),
+        mutation_event_ids=("event-1",),
+    )
+    path = (("section", "1"),)
+    rooted_path = (("lawvm_root", "body"), *path)
+    receipts = (
+        WriteReceipt(
+            op_id="op-1",
+            helper="fixture",
+            action="repeal",
+            bound_target_path=rooted_path,
+            landed_primary_path=rooted_path,
+            divergence_kind=DivergenceKind.EXACT_MATCH,
+        ),
+    )
+    audits = (
+        ObservedWriteAudit(
+            op_id="op-1",
+            observed_changed_paths=(rooted_path,),
+            receipt_declared_paths=(rooted_path,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+    )
+    events = (
+        MutationEvent(
+            op_id="op-1",
+            intrinsic_operation_id="event-1",
+            source_statute=_SID,
+            action="repeal",
+            helper="fixture",
+            outcome="repealed_node",
+            resolved_target_path=rooted_path,
+        ),
+    )
+    return claim, row, account, receipts, audits, events
+
+
+def _keeper_status() -> OracleKeeperStatusWitness:
+    return OracleKeeperStatusWitness(
+        source_ref="keeper:section-1",
+        annotation_status=UKKeeperAnnotationStatus.LIVE_UNANNOTATED,
+        effect_status=UKKeeperEffectStatus.REPEAL_NOT_MARKED,
+    )
+
+
+def test_oracle_suspect_proof_requires_exact_landed_chain() -> None:
+    claim, row, account, receipts, audits, events = _proof_fixture()
+    validation = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        keeper_status=_keeper_status(),
+        receipts=receipts,
+        write_audits=audits,
+        mutation_events=events,
+    )
+    assert validation.validated is True
+    assert validation.rule_id == ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID
+    assert validation.keeper_annotation_status == "live_unannotated"
+    assert validation.keeper_effect_status == "repeal_not_marked"
+
+
+def test_oracle_proof_rejects_untyped_identity_and_receipt_lanes() -> None:
+    claim, _row, _account, _receipts, _audits, _events = _proof_fixture()
+    with pytest.raises(TypeError, match="receipt_op_ids must be a tuple"):
+        replace(claim, receipt_op_ids=cast(Any, ["op-1"]))
+    with pytest.raises(TypeError, match="subject must be UKComparisonNodeKey"):
+        replace(claim, subject=cast(Any, "section-1"))
+
+
+def test_oracle_suspect_proof_rejects_keeper_status_mismatch() -> None:
+    claim, row, account, receipts, audits, events = _proof_fixture()
+    validation = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        keeper_status=OracleKeeperStatusWitness(
+            source_ref="keeper:section-1",
+            annotation_status=UKKeeperAnnotationStatus.LIVE_UNANNOTATED,
+            effect_status=UKKeeperEffectStatus.REPEAL_NOT_MARKED,
+        ),
+        receipts=receipts,
+        write_audits=audits,
+        mutation_events=events,
+    )
+    assert validation.validated is True
+
+    mismatched = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        keeper_status=OracleKeeperStatusWitness(
+            source_ref="keeper:section-1",
+            annotation_status=UKKeeperAnnotationStatus.LIVE_ANNOTATED,
+            effect_status=UKKeeperEffectStatus.REPEAL_NOT_MARKED,
+        ),
+        receipts=receipts,
+        write_audits=audits,
+        mutation_events=events,
+    )
+    assert mismatched.validated is False
+    assert "keeper annotation status" in mismatched.reason
+
+
+def test_oracle_suspect_proof_rejects_replay_only_subject() -> None:
+    claim, row, account, receipts, audits, events = _proof_fixture()
+    replay_only = replace(
+        row,
+        disposition=UKComparisonDisposition.ONLY_REPLAY,
+        replay=row.oracle,
+        oracle=None,
+    )
+    validation = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=replay_only,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        keeper_status=_keeper_status(),
+        receipts=receipts,
+        write_audits=audits,
+        mutation_events=events,
+    )
+
+    assert validation.validated is False
+    assert "oracle-only" in validation.reason
+
+
+def test_oracle_suspect_proof_rejects_unrooted_target_side_channels() -> None:
+    claim, row, account, receipts, audits, events = _proof_fixture()
+    unrooted = (("section", "1"),)
+    invalid_receipt = replace(receipts[0], bound_target_path=unrooted)
+    invalid_event = replace(events[0], resolved_target_path=unrooted)
+    validation = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        keeper_status=_keeper_status(),
+        receipts=(invalid_receipt,),
+        write_audits=audits,
+        mutation_events=(invalid_event,),
+    )
+
+    assert validation.validated is False
+    assert validation.rule_id == ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID
+    assert "rooted comparison subject" in validation.reason
+
+
+def test_oracle_suspect_proof_rejects_duplicate_receipt_identity() -> None:
+    claim, row, account, receipts, audits, events = _proof_fixture()
+    validation = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        keeper_status=_keeper_status(),
+        receipts=receipts + receipts,
+        write_audits=audits,
+        mutation_events=events,
+    )
+
+    assert validation.validated is False
+    assert validation.rule_id == ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID
+    assert "duplicate" in validation.reason
+
+
+def test_oracle_suspect_proof_rejects_keeper_or_receipt_mismatch() -> None:
+    claim, row, account, receipts, audits, events = _proof_fixture()
+    coordinate = UKCheckpointCommensurability(
+        left_digest=claim.coordinate_digest,
+        right_digest=claim.coordinate_digest,
+        status=UKCheckpointCommensurabilityStatus.EXACT,
+    )
+    missing_receipt = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=coordinate,
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="wrong".ljust(64, "0"),
+        keeper_status=_keeper_status(),
+        receipts=(),
+        write_audits=audits,
+        mutation_events=events,
+    )
+    assert missing_receipt.validated is False
+    assert missing_receipt.rule_id == ORACLE_SUSPECT_PROOF_REJECTED_RULE_ID
+    assert "keeper manifestation" in missing_receipt.reason
+
+    missing_receipt = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=coordinate,
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        keeper_status=_keeper_status(),
+        receipts=(),
+        write_audits=audits,
+        mutation_events=events,
+    )
+    assert missing_receipt.validated is False
+    assert "landed write receipts" in missing_receipt.reason
+
+
+def test_oracle_suspect_proof_rejects_unapplied_effect() -> None:
+    claim, row, account, receipts, audits, events = _proof_fixture(applied=False)
+    validation = validate_oracle_suspect_proof(
+        claim,
+        comparison_row=row,
+        commensurability=UKCheckpointCommensurability(
+            left_digest=claim.coordinate_digest,
+            right_digest=claim.coordinate_digest,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        ),
+        effect_account=account,
+        source_manifestation_digest="a" * 64,
+        keeper_manifestation_digest="b" * 64,
+        keeper_status=_keeper_status(),
+        receipts=receipts,
+        write_audits=audits,
+        mutation_events=events,
+    )
+    assert validation.validated is False
+    assert "not marked applied" in validation.reason

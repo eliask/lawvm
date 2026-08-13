@@ -3,9 +3,12 @@ from __future__ import annotations
 from dataclasses import replace as dc_replace
 import re
 from lxml import etree as ET
-from typing import NamedTuple, Optional
+from typing import Any, NamedTuple, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.timeline_addresses import legal_address_identity_token
+from lawvm.uk_legislation.effects import UKEffectRecord
+from lawvm.uk_legislation.lowering_records import _append_uk_effect_lowering_observation
 from lawvm.uk_legislation.nlp_parser import US
 from lawvm.uk_legislation.provision_extractor import _instruction_text_before_amendment_container
 from lawvm.uk_legislation.source_context import (
@@ -18,7 +21,7 @@ from lawvm.uk_legislation.xml_helpers import _tag
 
 
 _SOURCE_DEFINITION_TERM_RE = re.compile(
-    r"\bin\s+the\s+definition\s+of\s+[“\"'‘](?P<term>.*?)[”\"'’]",
+    r"\b(?:in|of)\s+the\s+definition\s+of\s+[“\"'‘](?P<term>.*?)[”\"'’]",
     flags=re.I | re.S,
 )
 _SOURCE_SECTION_DEFINITION_CHILD_CONTEXT_RE = re.compile(
@@ -120,7 +123,7 @@ def _source_definition_term_from_parent_context(parent_context_text: str) -> str
     ``or “Y”`` continuation.
     """
     nested = re.search(
-        r"\bin\s+the\s+definition\s+of\s+[“\"'‘]\s*"
+        r"\b(?:in|of)\s+the\s+definition\s+of\s+[“\"'‘]\s*"
         r"[“\"'‘](?P<term>[^”\"'’]{1,240})[”\"'’]",
         parent_context_text,
         flags=re.I | re.S,
@@ -133,6 +136,147 @@ def _source_definition_term_from_parent_context(parent_context_text: str) -> str
     if match is None:
         return ""
     return " ".join(match.group("term").split()).strip()
+
+
+def _source_definition_term_from_payload(text: str) -> str:
+    """Return the first quoted term of one source-carried definition entry.
+
+    A ``BlockAmendment`` can carry only the new definition row while its
+    parent owns the ``at the appropriate place`` instruction.  The payload is
+    already parsed as a definition-entry carrier by the source lowering lane;
+    this helper exposes its typed term for target binding without making
+    replay rescan the raw formula.  It deliberately requires a definition
+    predicate after the quote and bounds the term to the same width as the
+    definition-entry grammar.
+    """
+    normalized = " ".join((text or "").split()).strip()
+    if not normalized:
+        return ""
+    for match in re.finditer(
+        r"[\u201c\"'\u2018]\s*(?P<term>[^\u201d\"'\u2019;]{1,240}?)\s*"
+        r"[\u201d\"'\u2019]",
+        normalized,
+        flags=re.I | re.S,
+    ):
+        term = " ".join(match.group("term").split()).strip()
+        if not term:
+            continue
+        tail = normalized[match.end() : match.end() + 320].lower()
+        if re.search(
+            r"\b(?:means|includes|has\s+the\s+meaning(?:\s+given)?|"
+            r"has\s+the\s+same\s+meaning|have\s+the\s+same\s+meaning|"
+            r"is\s+to\s+be\s+construed|shall\s+be\s+construed)\b",
+            tail,
+            flags=re.I,
+        ):
+            return term
+    return ""
+
+
+UK_SOURCE_DEFINITION_ENTRY_TARGET_REFINED_RULE_ID = (
+    "uk_effect_source_definition_entry_target_refined"
+)
+
+
+def refine_source_definition_entry_target(
+    *,
+    effect: UKEffectRecord,
+    target: LegalAddress,
+    fragment: dict[str, str],
+    target_ref: str,
+    extracted_el: Optional[ET._Element],
+    extracted_text: Optional[str],
+    lowering_rejections_out: Optional[list[dict[str, Any]]],
+) -> LegalAddress:
+    """Bind a source-proved broad schedule target to one definition entry.
+
+    The source parser may know the exact definition term while the effect feed
+    only supplies ``Schedule 1``.  Refinement is admitted only for a typed
+    source fragment explicitly marked ``source_definition_entry`` and only
+    when the target is the supplements schedule itself.  A missing term,
+    child/facet target, or already-refined target remains unchanged so the
+    normal replay resolver can preserve a blocking residual.
+    """
+    fragment_rule_id = str(fragment.get("rule_id") or "")
+    if str(fragment.get("target_refinement") or "") != "source_definition_entry" and (
+        fragment_rule_id
+        not in {
+            "uk_effect_appropriate_place_definition_entry_insert_text_patch",
+            "uk_effect_source_carried_deictic_definition_entry_insert_text_patch",
+            "uk_effect_source_carried_definition_entry_insert_text_patch",
+            "uk_effect_source_carried_definition_entry_substitution_text_patch",
+            "uk_effect_source_definition_entry_internal_text_omission",
+            "uk_effect_source_definition_entry_internal_text_insertion",
+            "uk_effect_source_definition_entry_internal_text_substitution",
+            "uk_effect_source_definition_entry_after_insert",
+            "uk_effect_source_definition_entry_before_insert",
+            "uk_effect_source_definition_entry_repeal",
+            "uk_effect_definition_entry_substitution_text_patch",
+        }
+    ):
+        return target
+    if target.special is not None or target.root != "supplements":
+        return target
+    original = str(fragment.get("original") or "")
+    # Appropriate-place insertions resolve their own alphabetical boundary
+    # against the marked definition carrier.  The inserted term is absent by
+    # construction, so making it a target would turn a valid insertion into a
+    # target-not-found residual.
+    if (
+        fragment_rule_id == "uk_effect_appropriate_place_definition_entry_insert_text_patch"
+        or original.startswith("TEXT_APPROPRIATE_DEFINITION_ENTRY_")
+    ):
+        return target
+    if not target.path or str(target.path[-1][0]).lower() != "schedule":
+        return target
+    if original.startswith("TEXT_AFTER_DEFINITION_"):
+        # An after-definition insertion targets the existing anchor entry; the
+        # inserted definition itself is intentionally absent before replay.
+        term = " ".join(
+            str(fragment.get("source_anchor_definition_term") or "").split()
+        ).strip()
+        if not term:
+            return target
+    else:
+        term = " ".join(
+            str(
+                fragment.get("source_definition_term")
+                or fragment.get("definition_term")
+                or ""
+            ).split()
+        ).strip()
+    if not term:
+        return target
+    if target.path and str(target.path[-1][0]).lower() == "schedule_entry":
+        return target
+    refined = dc_replace(
+        target,
+        path=target.path + (("schedule_entry", term),),
+        special=None,
+    )
+    _append_uk_effect_lowering_observation(
+        lowering_rejections_out,
+        rule_id=UK_SOURCE_DEFINITION_ENTRY_TARGET_REFINED_RULE_ID,
+        family="target_resolution_recovery",
+        reason_code="source_definition_entry_target_refined",
+        reason=(
+            "The affecting source names one definition entry while the feed "
+            "target is a broad supplements schedule.  Lowering carries the "
+            "typed definition term into a rooted schedule-entry target; replay "
+            "must still prove one matching enacted entry."
+        ),
+        effect=effect,
+        extracted_el=extracted_el,
+        extracted_text=extracted_text,
+        detail={
+            "target_ref": target_ref,
+            "original_target": legal_address_identity_token(target),
+            "refined_target": legal_address_identity_token(refined),
+            "source_definition_term": term,
+            "source_rule_id": str(fragment.get("rule_id") or ""),
+        },
+    )
+    return refined
 
 
 def source_definition_child_range_to_end_fragment(
@@ -249,13 +393,28 @@ def _scope_fragment_substitutions_to_source_definition_parent(
     if not fragments:
         return fragments
     row_text = " ".join((extracted_text or "").split())
-    if _source_row_names_explicit_target_context(row_text):
+    row_definition_term = _source_definition_term_from_parent_context(row_text)
+    if _source_row_names_explicit_target_context(row_text) and not (
+        row_definition_term
+        and target.special is None
+        and target.root == "supplements"
+        and target.path
+        and str(target.path[-1][0]).lower() == "schedule"
+    ):
         return fragments
     ancestors = _source_ancestor_chain(source_root, extracted_el)
     if not ancestors:
         return fragments
     parent = ancestors[0]
     parent_context_text = _source_text_before_extracted_child(parent, extracted_el)
+    # A directly extracted P1/P2/P3 row often carries the complete formula in
+    # ``extracted_text`` rather than in a preceding sibling.  Keep that typed
+    # source context in the fragment as well; otherwise a broad Schedule 1
+    # target loses the definition term before replay and is forced back into a
+    # whole-schedule text search.
+    source_definition_context_text = parent_context_text
+    if not source_definition_context_text:
+        source_definition_context_text = " ".join((extracted_text or "").split())
     direct_child_context = _source_definition_child_context_for_direct_section_paragraph(
         target=target,
         parent_context_text=parent_context_text,
@@ -268,7 +427,9 @@ def _scope_fragment_substitutions_to_source_definition_parent(
         child_definition_term = parent_child_context.term
         child_definition_label = parent_child_context.label
         child_definition_sublabel = parent_child_context.sublabel
-    definition_term = _source_definition_term_from_parent_context(parent_context_text)
+    definition_term = _source_definition_term_from_parent_context(
+        source_definition_context_text
+    )
     if not definition_term:
         return fragments
     # A child amendment row is excluded from ``parent_context_text`` by
@@ -313,6 +474,31 @@ def _scope_fragment_substitutions_to_source_definition_parent(
         original = str(fragment.get("original") or "")
         replacement = str(fragment.get("replacement") or "")
         scoped_fragment = dict(fragment)
+        # Preserve the exact source-owned definition term for broad schedule
+        # text patches.  This is evidence for a later typed target refinement,
+        # not replay authority by itself; replay still requires one live,
+        # source-marked schedule entry with the same typed discriminator.
+        if (
+            definition_term
+            and target.special is None
+            and target.root == "supplements"
+            and target.path
+            and str(target.path[-1][0]).lower() == "schedule"
+        ):
+            scoped_fragment.setdefault("source_definition_term", definition_term)
+            scoped_fragment.setdefault("source_parent_id", source_parent_id)
+            # Generic fragment substitutions retain the source term as
+            # evidence, but do not acquire target-binding authority merely
+            # because a raw row contains ``definition of``.  The canonical
+            # source-carried definition parsers stamp a stable rule id; only
+            # those typed carriers may request schedule_entry refinement.
+            if str(scoped_fragment.get("rule_id") or "") in {
+                "uk_effect_appropriate_place_definition_entry_insert_text_patch",
+                "uk_effect_source_carried_deictic_definition_entry_insert_text_patch",
+                "uk_effect_source_carried_definition_entry_insert_text_patch",
+                "uk_effect_source_carried_definition_entry_substitution_text_patch",
+            }:
+                scoped_fragment.setdefault("target_refinement", "source_definition_entry")
         omit_paragraph_match = re.fullmatch(r"TEXT_OMIT_PARAGRAPH_(?P<lbl>.+)", original)
         range_match = re.fullmatch(r"TEXT_FROM_(?P<start>.+)_TO_(?P<end>.+)", original)
         if omit_paragraph_match is not None:

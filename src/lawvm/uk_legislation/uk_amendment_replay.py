@@ -34,7 +34,7 @@ import time
 from lxml import etree as ET
 from pathlib import Path
 from collections.abc import Iterable, Sequence
-from typing import Any, Dict, List, Optional, cast
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, cast
 
 from lawvm.core.ir import (
     IRStatute,
@@ -43,6 +43,7 @@ from lawvm.core.ir import (
 )
 from lawvm.core.provenance import MigrationEvent, SourceAnchor, unique_byte_run_text_positions
 from lawvm.core.mutation_events import MutationEvent
+from lawvm.core.observed_write_audit import ObservedWriteAudit
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -59,6 +60,9 @@ from lawvm.uk_legislation.effects import (
     load_effects_for_statute_from_archive,
     uk_effect_requires_affecting_source_for_replay,
 )
+
+if TYPE_CHECKING:
+    from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
 from lawvm.uk_legislation.effect_temporal import (
     resolve_uk_affecting_source_extent_witnesses,
     resolve_uk_prospective_affecting_provision_dates,
@@ -220,6 +224,10 @@ from lawvm.uk_legislation.ordering import (
     _order_uk_effects_for_replay,
     _order_uk_text_patch_preimage_chains,
     filter_uk_effects_for_same_moment_conflicts,
+)
+from lawvm.uk_legislation.amendment_program import (
+    UKAmendmentProgram,
+    build_uk_amendment_program,
 )
 from lawvm.uk_legislation.repeal_no_double_entry import (
     collect_repeal_no_double_entry_groups,
@@ -762,6 +770,8 @@ class UKReplayPipeline:
             "Sequence[HistoricalTableEffectClaim]"
         ] = None,
         preloaded_effects: Optional[Sequence[UKEffectRecord]] = None,
+        effect_account_out: Optional[list["UKEffectFeedAccountHead"]] = None,
+        amendment_program_out: Optional[list[UKAmendmentProgram]] = None,
         effect_bindings_out: Optional[list[UKEffectOperationBinding]] = None,
     ) -> list[LegalOperation]:
         """Compile IR ops for *affected_act_id*.
@@ -807,38 +817,39 @@ class UKReplayPipeline:
             if feed_parse_sink is None and effect_diagnostics_out is not None:
                 bridge_feed_parse_rejections = []
                 feed_parse_sink = bridge_feed_parse_rejections
-            if feed_parse_sink is None:
+            if feed_parse_sink is None and effect_account_out is None:
                 # Preserve the narrow legacy call shape for lightweight test
                 # doubles and callers that intentionally request no evidence
                 # sink at all.
                 effects = load_effects_for_statute_from_archive(affected_act_id, archive)
             else:
                 # A few embedders replace the loader with a two-argument
-                # adapter. Keep that explicit compatibility seam typed and
-                # avoid passing a keyword the adapter does not own; the real
-                # archive loader accepts the sink and therefore receives the
-                # bridge above.
+                # adapter. Pass only sinks the selected loader explicitly owns;
+                # the real archive loader receives both typed evidence sinks.
                 loader_parameters = inspect.signature(
                     load_effects_for_statute_from_archive
                 ).parameters
-                accepts_parse_sink = (
-                    "parse_rejections_out" in loader_parameters
-                    or any(
-                        parameter.kind is inspect.Parameter.VAR_KEYWORD
-                        for parameter in loader_parameters.values()
-                    )
+                accepts_var_keyword = any(
+                    parameter.kind is inspect.Parameter.VAR_KEYWORD
+                    for parameter in loader_parameters.values()
                 )
-                if accepts_parse_sink:
-                    effects = load_effects_for_statute_from_archive(
-                        affected_act_id,
-                        archive,
-                        parse_rejections_out=feed_parse_sink,
-                    )
-                else:
-                    effects = load_effects_for_statute_from_archive(
-                        affected_act_id,
-                        archive,
-                    )
+                # This is a local compatibility adapter for embedders that
+                # replace the archive loader; the semantic sinks themselves
+                # remain typed at the real function boundary.
+                loader_kwargs: dict[str, Any] = {}
+                if feed_parse_sink is not None and (
+                    "parse_rejections_out" in loader_parameters or accepts_var_keyword
+                ):
+                    loader_kwargs["parse_rejections_out"] = feed_parse_sink
+                if effect_account_out is not None and (
+                    "account_out" in loader_parameters or accepts_var_keyword
+                ):
+                    loader_kwargs["account_out"] = effect_account_out
+                effects = load_effects_for_statute_from_archive(
+                    affected_act_id,
+                    archive,
+                    **loader_kwargs,
+                )
             if bridge_feed_parse_rejections and effect_diagnostics_out is not None:
                 effect_diagnostics_out.extend(bridge_feed_parse_rejections)
         _mark_compile_phase("compile_load_effects")
@@ -1150,10 +1161,12 @@ class UKReplayPipeline:
         # manual frontier exactly as today. Each claim is validated against the
         # bound effect (source-snippet binding + anchor-free check) before it can
         # emit; an unvalidated/mismatched claim never reaches the gate. The final
-        # gate also withholds validated generic list/entry claims until a typed
-        # local-list replay carrier exists. The target list (and thus
-        # position-consistency against the live siblings) is checked at
-        # validation time once an authored claim supplies it.
+        # gate withholds validated default generic list/entry claims because
+        # they have no typed target/container carrier. An explicit
+        # ``local_list_entry`` claim may cross the seam, but only after it owns
+        # a typed section/subsection target and named sibling. The target list
+        # (and thus position-consistency against the live siblings) is checked
+        # at validation time once an authored claim supplies it.
         validated_appropriate_place_claims: dict[str, AppropriatePlaceInsertClaim] = {}
         if appropriate_place_claims:
             effect_by_id_ap = {
@@ -1636,6 +1649,7 @@ class UKReplayPipeline:
                             insertion_anchor_witness=UKInsertionAnchorWitness(
                                 preceding_eid=ap_claim.preceding_sibling_eid,
                                 anchor_source="appropriate_place_claim",
+                                following_eid=ap_claim.following_sibling_eid,
                             ),
                         )
                         compiled = [
@@ -1943,6 +1957,14 @@ class UKReplayPipeline:
             ordered_ops = mint_uk_source_anchors(ordered_ops, raw_by_artifact)
         finally:
             reset_uk_raw_source_context(_raw_source_token)
+        if amendment_program_out is not None:
+            # The program is an evidence/projection carrier over the already
+            # lowered operation stream.  It reports dependency edges, cycles,
+            # and conflicts but never authorizes replay or replaces the
+            # existing prepare/apply executor.
+            amendment_program_out.append(
+                build_uk_amendment_program(affected_act_id, ordered_ops)
+            )
         if effect_bindings_out is not None:
             effect_bindings_out.extend(
                 build_uk_effect_operation_bindings(
@@ -1966,6 +1988,9 @@ class UKReplayPipeline:
         oracle_alignment_events_out: Optional[list[dict[str, Any]]] = None,
         mutation_events_out: Optional[list[MutationEvent]] = None,
         migration_events_out: Optional[list[MigrationEvent]] = None,
+        write_receipts_out: Optional[list[WriteReceipt]] = None,
+        write_audits_out: Optional[list[ObservedWriteAudit]] = None,
+        amendment_program_out: Optional[list[UKAmendmentProgram]] = None,
         apply_terminals_out: Optional[list[UKApplyTerminal]] = None,
     ) -> IRStatute:
         from lawvm.uk_legislation.strict_profile import active_uk_strict_profile
@@ -2013,9 +2038,9 @@ class UKReplayPipeline:
             if guard_liveness_enabled
             else None
         )
-        terminal_receipts_out: Optional[list[WriteReceipt]] = (
-            [] if apply_terminals_out is not None else None
-        )
+        terminal_receipts_out = write_receipts_out
+        if apply_terminals_out is not None and terminal_receipts_out is None:
+            terminal_receipts_out = []
         mutation_event_start = (
             len(effective_mutation_events_out)
             if effective_mutation_events_out is not None
@@ -2030,7 +2055,16 @@ class UKReplayPipeline:
             adjudications_out=adjudications_out,
             mutation_events_out=effective_mutation_events_out,
             write_receipts_out=terminal_receipts_out,
+            write_audits_out=write_audits_out,
         )
+        if amendment_program_out is not None:
+            # Build the report before replay preparation so its input universe
+            # is the exact typed operation sequence supplied by the caller.
+            # The report remains observation-only; replay still enters the
+            # canonical ``_prepare_replay_uk_ops``/seam path below.
+            amendment_program_out.append(
+                build_uk_amendment_program(base_ir.statute_id, ops)
+            )
         prepared_ops = _prepare_replay_uk_ops(
             ops,
             base_ir=base_ir,

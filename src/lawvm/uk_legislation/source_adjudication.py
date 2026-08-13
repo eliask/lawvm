@@ -39,6 +39,9 @@ from lawvm.uk_legislation.effects import (
     UK_SCHEDULE_WORDS_BEFORE_TABLE_SUBSTITUTION_RULE_ID,
     uk_nonstructural_replay_candidate_family_for_effect_type,
 )
+from lawvm.uk_legislation.source_application_formulas import (
+    application_formula_source_evidence,
+)
 
 # Keep these source-owned lowering rule ids local rather than importing
 # ``source_definition_fragments``: that module imports lowering-record helpers,
@@ -49,6 +52,16 @@ _UK_SOURCE_RANGE_DEFINITION_ENTRY_LIST_END_INSERT_RULE_ID = (
 )
 _UK_DIRECT_DEFINITION_ENTRY_LIST_END_INSERT_RULE_ID = (
     "uk_effect_direct_definition_entry_list_end_schedule_entry_insert"
+)
+
+# A feed reference such as ``Sch. 18 Pt. 6(3) Note 2`` names the savings note
+# attached to a repeal-table group, not the parent group row that carries the
+# concrete extent instruction.  Keep that distinction in the evidence plane;
+# it must never turn a nearby table row into replay authority.
+_UK_AFFECTING_NOTE_REFERENCE_RE = compile_classifier_regex(
+    r"\bnotes?\s+[0-9A-Za-z]+\b",
+    flags=re.I,
+    classifier_id="uk_affecting_note_reference",
 )
 
 
@@ -104,6 +117,7 @@ UK_EFFECT_SOURCE_PATHOLOGY_CLASSES = frozenset(
     {
         "missing_extracted_source",
         "unhandled_instruction_text",
+        "definition_article_source_without_action",
         "reference_only_source_fragment",
         "fragment_context_missing",
         "payload_fragment_without_action_formula",
@@ -281,6 +295,11 @@ _UK_MANUAL_FRONTIER_SOURCE_INSUFFICIENT_PATHOLOGY_RESULTS: dict[
         UKManualFrontierStatus.SOURCE_INSUFFICIENT,
         "uk_manual_frontier_misselected_target_context_source_insufficient",
         "The extracted source text appears to describe a different target context from the effect-feed target; source/target reconciliation must happen before treating any preimage miss as replay evidence.",
+    ),
+    "definition_article_source_without_action": _ManualFrontierClassification(
+        UKManualFrontierStatus.SOURCE_INSUFFICIENT,
+        "uk_manual_frontier_definition_article_source_insufficient",
+        "The extracted source is a definitions article for an Order/Rules instrument, but no canonical amendment or application formula owns a mutation of the affected Act; retain the row until the effect target/source relationship is reconciled.",
     ),
 }
 _UK_MANUAL_FRONTIER_OUT_OF_SCOPE_PATHOLOGIES = frozenset(
@@ -478,6 +497,7 @@ UK_REPLAY_BUG_ADJUDICATION_KINDS = frozenset(
         "uk_replay_text_patch_missing_structured_payload",
         "uk_replay_unsupported_action",
         "uk_replay_cow_chain_locate_failed",
+        "uk_replay_ordering_cycle_blocked",
         # A materializer supplied a structurally valid recovery allowance
         # without the same-operation replay adjudication that owns it.  The
         # seam keeps the write observable/rejectable; classify the missing
@@ -503,6 +523,7 @@ UK_REPLAY_SOURCE_SHAPE_ADJUDICATION_KINDS = frozenset(
         "uk_replay_definition_anchor_lexical_variant_recovered",
         "uk_replay_definition_entry_shape_gap",
         "uk_replay_direct_section_paragraph_carrier_gap",
+        "uk_replay_text_patch_preimage_chain_blocked",
         "uk_replay_empty_descendant_shape_gap",
         "uk_replay_empty_schedule_shape_gap",
         "uk_replay_existing_target_conflict_gap",
@@ -626,14 +647,23 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_contextual_word_text_rewrite_applied",
         "uk_replay_amendment_insert_tail_text_rewrite_applied",
         "uk_replay_before_definition_text_rewrite_applied",
+        "uk_replay_in_definition_before_anchor_text_rewrite_applied",
         "uk_replay_definition_anchor_conjoined_term_normalized",
         "uk_replay_definition_anchor_parenthetical_translation_normalized",
         "uk_replay_definition_anchor_qualifier_phrase_normalized",
         "uk_replay_definition_entry_already_absent_observed",
+        "uk_replay_definition_entry_article_normalized",
+        # A typed definition-entry selector may be replayed against its
+        # explicit source-marked parent when the enacted IR carries the entry
+        # as flat text.  This is witnessed target-resolution recovery, not an
+        # unresolved/unknown adjudication; the selector still proves its
+        # unique text preimage at the replay waist.
+        "uk_replay_definition_entry_flat_target_recovered",
         "uk_replay_appropriate_place_definition_entry_insert_resolved",
         "uk_replay_crossheading_structural_insert_already_materialized",
         "uk_replay_crossheading_structural_insert_resolved",
         "uk_replay_crossheading_structural_wrapper_parent_recovered",
+        "uk_replay_crossheading_structural_heading_sibling_recovered",
         # Source-parent flattening is an explicitly witnessed, bounded
         # recovery that proceeds after rebuilding the missing carrier; it is
         # an observation, not an unresolved source-shape gap.
@@ -679,6 +709,7 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_in_definition_child_flat_ordinal_text_rewrite_applied",
         "uk_replay_in_definition_child_structured_text_rewrite_applied",
         "uk_replay_in_definition_after_anchor_text_rewrite_applied",
+        "uk_replay_in_definition_anchor_text_rewrite_applied",
         "uk_replay_in_definition_after_each_text_rewrite_applied",
         "uk_replay_in_definition_at_end_text_rewrite_applied",
         "uk_replay_in_definition_final_punctuation_text_rewrite_applied",
@@ -695,10 +726,12 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_schedule_list_entry_anchor_ordinal_resolved",
         "uk_replay_schedule_list_entry_anchor_parenthetical_paragraph_normalized",
         "uk_replay_schedule_list_entry_anchor_prefix_normalized",
+        "uk_replay_schedule_list_entry_offence_definition_anchor_resolved",
         "uk_replay_schedule_list_entry_beginning_position_resolved",
         "uk_replay_schedule_list_entry_table_anchor_citation_short_title_normalized",
         "uk_replay_schedule_list_entry_end_position_resolved",
         "uk_replay_schedule_list_entry_group_anchor_resolved",
+        "uk_replay_schedule_list_entry_nested_anchor_resolved",
         "uk_replay_schedule_list_entry_repeal_numbered_anchor_normalized",
         "uk_replay_schedule_list_entry_repeal_parenthetical_paragraph_normalized",
         "uk_replay_schedule_list_entry_replace_resolved",
@@ -709,6 +742,7 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_schedule_item_target_from_parent_substitution_resolved",
         "uk_replay_schedule_p1group_paragraph_wrapper_resolved",
         "uk_replay_schedule_partition_transparent_paragraph_resolved",
+        "uk_replay_schedule_partition_transparent_schedule_entry_resolved",
         "uk_replay_target_resolved_by_recursive_descent",
         "uk_replay_replace_materialized_as_insert_for_missing_leaf",
         "uk_replay_descendant_renumber_provision",
@@ -741,6 +775,7 @@ UK_REPLAY_NONBLOCKING_OBSERVATION_KINDS = frozenset(
         "uk_replay_text_fragment_substitution_fallback_applied",
         "uk_replay_fragment_substitution_child_range_deleted",
         "uk_replay_text_match_punctuation_space_normalized",
+        "uk_replay_text_match_quote_shape_normalized",
         "uk_replay_text_match_whitespace_elision_normalized",
         "uk_replay_text_match_rotated_trailing_comma_omission",
         "uk_replay_text_match_word_punctuation_elided",
@@ -1002,6 +1037,10 @@ _UK_REPLAY_SOURCE_SHAPE_RESIDUAL_KIND_PRIORITY: tuple[tuple[str, str], ...] = (
     (
         "uk_replay_text_patch_preimage_drift_multi_prior_same_target",
         "uk_text_patch_preimage_drift_multi_prior_same_target",
+    ),
+    (
+        "uk_replay_text_patch_preimage_chain_blocked",
+        "uk_text_patch_preimage_chain_gap",
     ),
     ("uk_replay_repealed_target_gap", "uk_repealed_target_gap"),
 )
@@ -2012,6 +2051,37 @@ def _looks_like_repeal_schedule_table_source(
     return bool(re.search(r"\bthe\s+whole\s+act\s+except\b", norm))
 
 
+def _looks_like_savings_note_repeal_table_frontier(
+    *,
+    effect_type: str,
+    affecting_provisions: str,
+    extracted_tag: str,
+    extracted_text: str,
+) -> bool:
+    """Recognize a feed note reference that cannot own a nearby table row.
+
+    This is an evidence classifier only.  It requires the blocking
+    repeal-table lowering record at the call site; the note reference and the
+    repeal-table source witness then refine the manual-frontier label without
+    widening the source search or emitting an operation.
+    """
+    if extracted_tag not in {"Schedule", "Part", "Table", "Tgroup", "Pblock"}:
+        return False
+    if not _UK_AFFECTING_NOTE_REFERENCE_RE.search(
+        " ".join(str(affecting_provisions or "").split())
+    ):
+        return False
+    effect_type_norm = _normalize_effect_text(effect_type)
+    if not any(term in effect_type_norm for term in ("repeal", "omit")):
+        return False
+    source_norm = _normalize_effect_text(extracted_text)
+    # The report surface intentionally carries only a bounded source preview;
+    # the blocking lowering rule already proves that the full source was in a
+    # repeal-table lane, so do not require the literal ``table`` header to fit
+    # inside that preview.
+    return "repeal" in source_norm
+
+
 def _looks_like_structural_sibling_insert_instruction(text: str) -> bool:
     norm = _normalize_effect_text(text)
     if re.search(
@@ -2233,6 +2303,27 @@ def _looks_like_reference_only_source(text: str) -> bool:
     return False
 
 
+def _looks_like_definition_article_source_without_action(text: str) -> bool:
+    """Recognize a definitions article that carries no mutation instruction.
+
+    Some effect-feed rows point at an Order/Rules definitions article while
+    claiming an affected Act-wide target.  The source text is real, but it does
+    not prove an amendment or application relation.  Classify that mismatch as
+    source-insufficient evidence; this helper never authorizes replay.
+    """
+    norm = " ".join((text or "").split()).strip().lower()
+    if not norm or "unless the contrary intention appears" not in norm:
+        return False
+    if not re.search(r"\bin\s+this\s+(?:order|rules?|regulations?)\b", norm):
+        return False
+    if not re.search(r"\bmeans\b", norm):
+        return False
+    return not re.search(
+        r"\b(?:insert\w*|substitut\w*|replac\w*|repeal\w*|omit\w*|renumber\w*)\b",
+        norm,
+    )
+
+
 def _looks_like_commencement_effect_source(text: str) -> bool:
     norm = " ".join((text or "").split()).strip().lower()
     if not norm:
@@ -2246,6 +2337,8 @@ def _looks_like_application_by_reference_effect_source(text: str) -> bool:
     norm = _normalize_effect_text(text)
     if not norm:
         return False
+    if application_formula_source_evidence(norm) is not None:
+        return True
     if re.search(r"\b(?:insert|substitute|omit|repeal|renumber)\b", norm):
         return False
     referenced_act = r"(?:act\s+\d{4}|\d{4}\s+act)"
@@ -2790,7 +2883,12 @@ def classify_uk_effect_source_pathology(
             return "heading_facet_target_unsupported"
         if re.search(r"\bfor (?:the )?inserted text\b", norm_text):
             return "amendment_text_target_unsupported"
-        if "uk_effect_corresponding_table_entry_word_substitution_unresolved" in lowering_rules:
+        if (
+            "uk_effect_schedule_terminology_table_word_substitution_unresolved"
+            in lowering_rules
+            or "uk_effect_corresponding_table_entry_word_substitution_unresolved"
+            in lowering_rules
+        ):
             return "table_entry_target_unsupported"
         if _looks_like_table_surface_instruction(norm_text, target_paths=targets):
             return "table_entry_target_unsupported"
@@ -2827,6 +2925,11 @@ def classify_uk_effect_source_pathology(
             return "application_by_reference_effect_out_of_scope"
         if _looks_like_commencement_effect_source(norm_text):
             return "commencement_effect_out_of_scope"
+        if (
+            (extracted_tag or "").lower() in {"p1", "article", "rule"}
+            and _looks_like_definition_article_source_without_action(norm_text)
+        ):
+            return "definition_article_source_without_action"
         if (
             (extracted_tag or "") == "BlockAmendment"
             and (
@@ -3268,6 +3371,7 @@ def _has_source_parent_grouped_substitution_context(
 def classify_uk_manual_compile_frontier(
     *,
     effect_type: str,
+    affecting_provisions: str = "",
     source_pathology: str,
     extracted_tag: str,
     extracted_text: str,
@@ -3290,6 +3394,9 @@ def classify_uk_manual_compile_frontier(
     }
     all_rules = {str(rejection.get("rule_id") or "") for rejection in lowering_rows}
     effect_type_norm = " ".join(str(effect_type or "").lower().split())
+    affecting_provisions_norm = " ".join(
+        str(affecting_provisions or "").lower().split()
+    )
     source_pathology_norm = str(source_pathology or "")
     compare_shape_norm = str(compare_shape or "")
     extracted_tag_norm = str(extracted_tag or "")
@@ -3794,6 +3901,27 @@ def classify_uk_manual_compile_frontier(
             "reason": "The repeal-table source proves at least one feed-expanded target but leaves another feed-expanded target without a unique source row; replay needs an explicit source-feed target correction or missing-source witness rather than a manual lowering guess.",
         }
 
+    if (
+        "uk_effect_repeal_table_quoted_words_text_repeal_unresolved" in blocking_rules
+        and _looks_like_savings_note_repeal_table_frontier(
+            effect_type=effect_type_norm,
+            affecting_provisions=affecting_provisions_norm,
+            extracted_tag=extracted_tag_norm,
+            extracted_text=extracted_text_norm,
+        )
+    ):
+        return {
+            "manual_frontier_status": UKManualFrontierStatus.MANUAL_COMPILE_CANDIDATE.value,
+            "rule_id": "uk_manual_frontier_savings_references_qualified_repeal_candidate",
+            "reason": (
+                "The effect feed points at a savings note attached to a repeal-"
+                "table group, while the extracted table instruction belongs to the "
+                "parent group row. A future claim or compiler must reconcile that "
+                "source/feed boundary before selecting any table entry; the nearby "
+                "row is not replay authority."
+            ),
+        }
+
     if blocking_rules & {
         "uk_effect_flat_repeal_schedule_structural_repeal_unresolved",
         "uk_effect_repeal_table_quoted_words_text_repeal_unresolved",
@@ -3891,7 +4019,12 @@ def classify_uk_manual_compile_frontier(
             "reason": "The source inserts material into a table entry/list position; a claim or future table compiler must prove the row/cell placement and preserve unclaimed table structure.",
         }
 
-    if "uk_effect_corresponding_table_entry_word_substitution_unresolved" in blocking_rules:
+    if (
+        "uk_effect_schedule_terminology_table_word_substitution_unresolved"
+        in blocking_rules
+        or "uk_effect_corresponding_table_entry_word_substitution_unresolved"
+        in blocking_rules
+    ):
         return {
             "manual_frontier_status": UKManualFrontierStatus.MANUAL_COMPILE_CANDIDATE.value,
             "rule_id": "uk_manual_frontier_table_entry_candidate",
@@ -4220,6 +4353,18 @@ def classify_uk_manual_compile_frontier(
             "manual_frontier_status": UKManualFrontierStatus.SOURCE_INSUFFICIENT.value,
             "rule_id": "uk_manual_frontier_non_substantive_payload_source_insufficient",
             "reason": "The available payload is non-substantive shell or dot-leader text and should not become legal content.",
+        }
+
+    if "uk_effect_source_action_inference_unresolved_rejected" in blocking_rules:
+        return {
+            "manual_frontier_status": UKManualFrontierStatus.MANUAL_COMPILE_CANDIDATE.value,
+            "rule_id": "uk_manual_frontier_parser_or_extraction_candidate",
+            "reason": (
+                "The canonical source-action recognizer found action-like surface "
+                "text but no complete amendment production. The row remains a "
+                "named parser/extraction frontier; contextual mentions must not "
+                "be promoted to replay action, target, or mutation authority."
+            ),
         }
 
     if (

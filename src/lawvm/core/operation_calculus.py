@@ -42,6 +42,7 @@ from lawvm.substrate.canonical_json import (
     canonical_json_bytes,
     semantic_hash,
 )
+from lawvm.core.state_head import StateHeadCache
 
 
 OPERATION_IDENTITY_SCHEMA = "lawvm.operation_identity.observation.v1"
@@ -75,6 +76,22 @@ class StateHeadMemo:
 
     def remember(self, state: IRNode | IRStatute, head: str) -> None:
         self._entries[id(state)] = (state, head)
+
+    def head(self, state: IRNode | IRStatute) -> str:
+        """Return a cached canonical head, computing it once per state.
+
+        ``operation_observation`` accepts the same small provider shape as the
+        bounded ``StateHeadCache``.  Keeping this adapter on the call-local
+        memo lets the apply seam share one identity-checked cache across both
+        observation lanes without retaining replay history.
+        """
+
+        cached = self.lookup(state)
+        if cached is not None:
+            return cached
+        head = semantic_hash(cast(JsonValue, state.to_jsonable_dict()))
+        self.remember(state, head)
+        return head
 
 
 class OperationIdentityResidualCode(StrEnum):
@@ -740,6 +757,7 @@ def _state_head(
     value: OperationStateCarrier,
     *,
     role: Literal["before", "after"],
+    cache: StateHeadCache | None = None,
     state_head_memo: StateHeadMemo | None = None,
 ) -> tuple[str, OperationOutcomeResidual | None]:
     is_tree_state = type(value) is IRNode or type(value) is IRStatute
@@ -750,8 +768,10 @@ def _state_head(
     body: JsonValue
     if type(value) is IRNode:
         try:
+            if cache is not None:
+                return cache.head(value), None
             body = cast(JsonValue, value.to_jsonable_dict())
-        except TypeError as exc:
+        except (CanonicalJsonError, TypeError) as exc:
             return "", OperationOutcomeResidual(
                 code="state_head_unavailable",
                 detail=f"{role} IRNode state cannot be projected: {exc}",
@@ -759,8 +779,10 @@ def _state_head(
             )
     elif type(value) is IRStatute:
         try:
+            if cache is not None:
+                return cache.head(value), None
             body = cast(JsonValue, value.to_jsonable_dict())
-        except TypeError as exc:
+        except (CanonicalJsonError, TypeError) as exc:
             return "", OperationOutcomeResidual(
                 code="state_head_unavailable",
                 detail=f"{role} IRStatute state cannot be projected: {exc}",
@@ -943,6 +965,7 @@ def derive_operation_outcome(
     no_op: NoOpRecord | None,
     receipt_present: bool,
     additional_residuals: tuple[OperationOutcomeResidual, ...] = (),
+    state_head_cache: StateHeadCache | None = None,
     state_head_memo: StateHeadMemo | None = None,
 ) -> OperationOutcome:
     """Map existing seam accounting to a total typed outcome.
@@ -982,11 +1005,13 @@ def derive_operation_outcome(
     before_head, before_residual = _state_head(
         before_state,
         role="before",
+        cache=state_head_cache,
         state_head_memo=state_head_memo,
     )
     after_head, after_residual = _state_head(
         after_state,
         role="after",
+        cache=state_head_cache,
         state_head_memo=state_head_memo,
     )
     if before_residual is not None:

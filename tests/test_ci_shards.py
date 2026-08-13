@@ -1001,6 +1001,14 @@ def test_test_shard_maps_uk_broad_baseline_to_its_production_consumers() -> None
     ]
 
 
+def test_test_shard_maps_uk_source_first_causal_baseline_to_uk() -> None:
+    module = _load_test_shard_module()
+
+    assert module.affected_shards(["scripts/uk_source_first_causal_baseline.py"]) == [
+        "uk"
+    ]
+
+
 def test_test_shard_maps_legacy_uk_effect_fetcher_to_uk() -> None:
     module = _load_test_shard_module()
 

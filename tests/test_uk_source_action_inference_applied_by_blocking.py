@@ -23,6 +23,7 @@ conservation) but no structural op is emitted against the principal text.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from lxml import etree as ET
 
 from lawvm.uk_legislation.effects import UKEffectRecord
@@ -200,9 +201,141 @@ def test_source_action_recognizer_rejects_contextual_mentions_and_accepts_formul
     insertion = parse_uk_source_action_instruction(
         "After subsection (3) insert— ‘new text’."
     )
+    definition_list_insertion = parse_uk_source_action_instruction(
+        "At the appropriate place in Schedule 1 (list of definitions) insert— "
+        "‘British overseas territory’ has the same meaning as in the British "
+        "Nationality Act 1981."
+    )
     assert repeal is not None and repeal.action == "repeal"
     assert replacement is not None and replacement.action == "replace"
     assert insertion is not None and insertion.action == "insert"
+    assert definition_list_insertion is not None
+    assert definition_list_insertion.action == "insert"
+
+
+def test_source_action_recognizer_does_not_promote_contextual_appropriate_place_text() -> None:
+    assert parse_uk_source_action_instruction(
+        "The earlier Act refers to the appropriate place in Schedule 1, but no "
+        "insertion is made by this provision."
+    ) is None
+
+
+def test_source_parent_definition_action_inference_reaches_compiler() -> None:
+    """A carried definition payload gets its verb from the typed parent row.
+
+    The production compiler must not require the ``BlockAmendment`` payload to
+    repeat ``insert``: CLML frequently puts the action formula on the enclosing
+    P2 row.  The parent witness is admitted, lowered to one definition-entry
+    text patch, and remains visible as a non-blocking source-context finding.
+    """
+    source_root = ET.fromstring(
+        """
+        <Legislation>
+          <Body>
+            <P1 id="schedule-6-paragraph-9">
+              <Pnumber>9</Pnumber>
+              <P1para>
+                <P2 id="schedule-6-paragraph-9-14">
+                  <Pnumber>14</Pnumber>
+                  <P2para>
+                    <Text>In section 31(1), after the definition of “police force” there is inserted—</Text>
+                    <BlockAmendment>
+                      <P3para><Text>“police member” means a person appointed as such;</Text></P3para>
+                    </BlockAmendment>
+                  </P2para>
+                </P2>
+              </P1para>
+            </P1>
+          </Body>
+        </Legislation>
+        """
+    )
+    extracted_el = source_root.find(".//BlockAmendment")
+    assert extracted_el is not None
+    effect = _applied_by_effect("")
+    effect = replace(
+        effect,
+        effect_id="uk_test_source_parent_definition_insert",
+        affected_uri="/id/asp/2000/11",
+        affected_class="ScottishAct",
+        affected_year="2000",
+        affected_number="11",
+        affected_provisions="s. 31(1)",
+        affecting_uri="/id/asp/2006/10",
+        affecting_class="ScottishAct",
+        affecting_year="2006",
+        affecting_number="10",
+        affecting_provisions="sch. 6 para. 9(14)",
+        affecting_title="Police, Public Order and Criminal Justice (Scotland) Act 2006",
+    )
+    observations: list[dict[str, object]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=observations,
+        source_root=source_root,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.selector.match_text == (
+        "TEXT_AFTER_DEFINITION_police force"
+    )
+    assert any(
+        row.get("rule_id") == "uk_effect_source_parent_definition_action_inferred"
+        and row.get("blocking") is False
+        for row in observations
+    )
+
+
+def test_source_parent_definition_substitution_action_is_typed_and_bounded() -> None:
+    """A malformed quoted old term cannot make the replacement selector greedy."""
+    source_root = ET.fromstring(
+        """
+        <Legislation>
+          <Body>
+            <P1 id="schedule-5-paragraph-7">
+              <Pnumber>7</Pnumber>
+              <P1para>
+                <P2 id="schedule-5-paragraph-7-1">
+                  <Pnumber>1</Pnumber>
+                  <P2para>
+                    <Text>For the definition of “Registered” in relation to nurses, midwives and health visitors there shall be substituted—</Text>
+                    <BlockAmendment>
+                      <P3para><Text>“Registered” in relation to nurses and midwives, means registered in the register maintained under article 5;</Text></P3para>
+                    </BlockAmendment>
+                  </P2para>
+                </P2>
+              </P1para>
+            </P1>
+          </Body>
+        </Legislation>
+        """
+    )
+    extracted_el = source_root.find(".//BlockAmendment")
+    assert extracted_el is not None
+    rejections: list[dict[str, object]] = []
+    inference = infer_uk_effect_action_from_source(
+        effect=_applied_by_effect(""),
+        effect_type="",
+        initial_action=None,
+        extracted_el=extracted_el,
+        extracted_text=(
+            "“Registered” in relation to nurses and midwives, means registered "
+            "in the register maintained under article 5;"
+        ),
+        source_root=source_root,
+        lowering_rejections_out=rejections,
+    )
+    assert inference.action == "replace"
+    assert inference.source_action_witness is not None
+    assert any(
+        row.get("rule_id") == "uk_effect_source_parent_definition_action_inferred"
+        and row.get("blocking") is False
+        for row in rejections
+    )
 
 
 def test_unresolved_source_action_is_blocked_through_compiler() -> None:
