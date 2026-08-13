@@ -20,8 +20,10 @@ def clear_fi_transition_graph_task_caches() -> None:
     keeps the serial (workers=1) exporter path safe.
     """
     from lawvm.finland.replay_cache_scope import clear_fi_replay_local_caches
+    from lawvm.finland.source_model import clear_source_model_detached_caches
 
     clear_fi_replay_local_caches()
+    clear_source_model_detached_caches()
 
 
 def run_fi_transition_graph_replay(
