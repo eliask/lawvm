@@ -7514,14 +7514,22 @@ def test_cited_scope_direct_parse_witness_skips_recursive_compiler(
             "explicit cited scope must not recurse through the full compiler"
         ),
     )
+    monkeypatch.setattr(
+        frontend_compile._CitedScopeTopologyCache,
+        "topology_for",
+        lambda *_args, **_kwargs: pytest.fail(
+            "direct cited scope must not build live topology"
+        ),
+    )
     frontend_compile._cited_scope_cache.clear()
     try:
-        assert frontend_compile._compiled_cited_section_scopes(
-            cited_id="2018/575",
-            amendment_id="1993/1501",
-            parent_id="1968/360",
-            master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=())),
-        ) == {"9": ("1", "2")}
+        with frontend_compile.cited_scope_topology_cache_scope():
+            assert frontend_compile._compiled_cited_section_scopes(
+                cited_id="2018/575",
+                amendment_id="1993/1501",
+                parent_id="1968/360",
+                master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=())),
+            ) == {"9": ("1", "2")}
     finally:
         frontend_compile._cited_scope_cache.clear()
 
