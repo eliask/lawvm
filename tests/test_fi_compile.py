@@ -7627,6 +7627,74 @@ def test_cited_scope_direct_parse_witness_skips_recursive_compiler(
     assert seen == [source_bytes]
 
 
+def test_cited_scope_recursive_model_binds_source_bytes_for_projection_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The recursive cited model carries the exact bytes behind its detached cache."""
+    from lawvm.finland import frontend_compile
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    source_bytes = (
+        b"<akomaNtoso><act><body><section><num>9</num></section>"
+        b"</body></act></akomaNtoso>"
+    )
+    parse_result = cast(
+        ClauseParseResult,
+        SimpleNamespace(
+            parse_error=ValueError("force recursive source-model lane"),
+            used_legacy_fallback=False,
+            residuals=(),
+        ),
+    )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return source_bytes
+
+    seen: list[bytes | None] = []
+    original_from_tree = AmendmentSourceModel.from_tree
+
+    def spy_from_tree(tree: etree._Element, **kwargs: object) -> AmendmentSourceModel:
+        seen.append(cast(bytes | None, kwargs.get("source_bytes")))
+        return original_from_tree(tree, **kwargs)
+
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cited_scope_artifact_projection",
+        lambda **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cited_scope_preflight_has_candidate",
+        lambda **_kwargs: False,
+    )
+    monkeypatch.setattr(AmendmentSourceModel, "from_tree", spy_from_tree)
+    frontend_compile._cited_scope_cache.clear()
+    try:
+        result = frontend_compile._compiled_cited_section_scopes(
+            cited_id="2018/575",
+            amendment_id="1993/1501",
+            parent_id="1968/360",
+            master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=())),
+        )
+    finally:
+        frontend_compile._cited_scope_cache.clear()
+
+    assert result == {}
+    assert seen == [source_bytes]
+
+
 def test_cited_scope_preflight_requires_typed_scope_or_body_witness(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
