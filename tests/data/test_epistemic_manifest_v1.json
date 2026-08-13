@@ -941,6 +941,46 @@
       "proposition": "the ja separator expands exactly the two explicitly named section labels without inventing a range",
       "independence": "the expected labels follow the direct normalization contract and do not come from replay, an oracle, or another parser",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_temporal.py::TestFinlandCommencementLowering::test_immediate_commencement",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic non-contingent commencement without an effective date exercises immediate lowering",
+      "source_or_reviewer": "E1 FI commencement-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a non-contingent commencement with no date lowers to the immediate activation rule",
+      "independence": "the expected rule kind follows the typed lowering contract and does not use replay, an oracle, or a second lowering implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_temporal.py::TestFinlandCommencementLowering::test_contingent_decree_set",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic decree-set commencement clause exercises contingent decree lowering",
+      "source_or_reviewer": "E1 FI commencement-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a contingent decree-set commencement lowers to pending_decree while preserving the source witness",
+      "independence": "the expected activation kind and raw-text preservation follow the typed lowering contract without replay or oracle output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_temporal.py::TestFinlandCommencementLowering::test_contingent_simultaneous_entry",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic simultaneous-entry commencement clause exercises condition-reference lowering",
+      "source_or_reviewer": "E1 FI commencement-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a contingent simultaneous-entry clause lowers to pending_condition with its condition reference retained",
+      "independence": "the expected rule and condition text follow the named lowering contract and do not derive from replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_temporal.py::TestFinlandCommencementLowering::test_contingent_no_pattern_defaults_to_decree",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic contingent commencement with no recognized condition phrase exercises the conservative fallback",
+      "source_or_reviewer": "E1 FI commencement-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unclassified contingent commencement remains pending_decree rather than being treated as immediate",
+      "independence": "the conservative fallback is asserted from the typed lowering contract, not replay, an oracle, or a rival parser",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
