@@ -5,7 +5,11 @@ from argparse import Namespace
 
 from lawvm.new_zealand import dependencies as nz_dependencies
 from lawvm.new_zealand.corpus_cache import corpus_run_cache
-from lawvm.new_zealand.dependencies import extract_dependency_report, latest_xml_locator_selection_for_work
+from lawvm.new_zealand.dependencies import (
+    extract_dependency_report,
+    latest_xml_locator_selection_for_work,
+    parse_public_act_citation,
+)
 
 
 class _MemoryArchive:
@@ -23,6 +27,30 @@ class _MemoryArchive:
 
     def close(self) -> None:
         return None
+
+
+def test_parse_public_act_citation_memo_preserves_positive_and_negative_shapes() -> None:
+    parse_public_act_citation.cache_clear()
+    try:
+        citation = "Example Amendment Act 2025 (2025 No 54)"
+        assert parse_public_act_citation(citation) == (
+            "Example Amendment Act",
+            "2025",
+            "54",
+        )
+        assert parse_public_act_citation(citation) == (
+            "Example Amendment Act",
+            "2025",
+            "54",
+        )
+        assert parse_public_act_citation("Unusual instrument without public Act number") is None
+        assert parse_public_act_citation("Example Act 2025 (2024 No 54)") is None
+        info = parse_public_act_citation.cache_info()
+        assert info.maxsize == 131072
+        assert info.hits == 1
+        assert info.misses == 3
+    finally:
+        parse_public_act_citation.cache_clear()
 
 
 def test_extract_dependency_report_uses_reprint_and_history_surfaces() -> None:
