@@ -1415,6 +1415,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "materialization and classifies the residual as oracle_suspect rather than "
         "using the oracle as authority to mutate retained text."
     ),
+    "us_dry_run_residual_oracle_repealed_subunit_note": (
+        "Contradiction: a typed subsection/paragraph repeal removes the enacted body, "
+        "while the annual Code retains only a matching bracketed '[label Repealed. ...]' "
+        "editorial stub. The dry-run preserves the source-faithful deletion and classifies "
+        "only that exact oracle-side note projection; the note never authorizes replay."
+    ),
     "us_dry_run_residual_oracle_retained_title_scope_strike": (
         "Contradiction: a same-window inserted section was touched by a later "
         "title-wide each-place strike, but the oracle retained the struck phrase. "
@@ -1536,6 +1542,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "Classifier safety id for the bounded OLRC probable-intent note recognizer; "
         "the recognizer only routes typed note evidence into comparison-side "
         "classification and never grants replay authority."
+    ),
+    "us_dry_run_oracle_repealed_subunit_note": (
+        "Classifier safety id for the bounded annual-Code repealed-subunit note "
+        "recognizer; it only routes a label-matched note behind a typed REPEAL into "
+        "comparison-side classification and never grants replay authority."
     ),
     "us_dry_run_surface_not_effect_execution_authorization": (
         "Invariant: the dry-run surface never authorizes actual replay — the gate is "
@@ -2488,6 +2499,91 @@ _US_RULE_SPECS: Dict[str, str] = {
         "the algorithmic frontier and redesignation-as-relabel is a believed editorial "
         "convention the OLRC could render differently."
     ),
+    "us_amend_definition_body_anchor_occurrence": (
+        "Typed definitions-heading and chapeau evidence selects the definition body "
+        "occurrence for a duplicate anchor; ordinary definitions and other headings "
+        "retain occurrence zero."
+    ),
+    "us_amend_flat_section_paragraphs_to_read": (
+        "A flat section-level plural paragraph amend-to-read is lowered as one typed "
+        "replacement per named paragraph, preserving the unmentioned introduction."
+    ),
+    "us_amend_paragraph_body_anchor_occurrence": (
+        "A typed paragraph-heading sibling proves that an unqualified duplicate insert "
+        "belongs to the paragraph body rather than its heading."
+    ),
+    "us_amend_redesignate_strike_insert_compound": (
+        "The ordered redesignation plus 'in that subunit' strike/insert grammar emits "
+        "an atomic renumber-then-patch group targeted at the destination node."
+    ),
+    "us_amend_relative_container_title_scope": (
+        "A title-only typed container plus a direct 'of such title' section chapeau "
+        "proves the relative section target without broadening richer containers."
+    ),
+    "us_amend_roman_subunit_explicit_scope_preserved": (
+        "A source-owned explicit roman subsection/paragraph path is preserved through "
+        "target normalization instead of falling back to section-wide matching."
+    ),
+    "us_amend_strike_insert_through_tail_duplicate_for_the": (
+        "One adjacent duplicated 'for the' in a typed through-tail endpoint is a named "
+        "source normalization; repeated or non-adjacent occurrences remain residual."
+    ),
+    "us_amend_target_sentence_parent_scope": (
+        "A typed first-sentence-of-paragraph chapeau owns the paragraph target while "
+        "the sentence ordinal remains evidence rather than positional identity."
+    ),
+    "us_amend_technical_amendment_override": (
+        "A typed technical-amendment payload replaces the exact superseded earlier "
+        "repeal/renumber pair and never applies both source waves."
+    ),
+    "us_amendatory_application_beginning_scope": (
+        "A typed 'amendments ... shall apply beginning on' sibling supplies the "
+        "absolute effective date to its structural descendants only."
+    ),
+    "us_amendatory_effective_as_of_after_enactment": (
+        "The temporal grammar owns relative 'effective as of' commencement and sunset "
+        "forms before lowering; replay consumes only the typed date."
+    ),
+    "us_amendatory_named_act_subunit_scope_unproven": (
+        "A named-Act/Table-III root does not authorize an unproved separately stated "
+        "codified child; the child remains a strict-rejectable residual."
+    ),
+    "us_amendatory_sibling_subsection_effective_scope": (
+        "A typed 'this subsection' effective-date sibling fans its date only to "
+        "amendatory descendants under the same structural parent."
+    ),
+    "us_amendatory_technical_amendment_override_unresolved": (
+        "Malformed or conflicting technical-amendment payloads remain visible as a "
+        "strict-rejectable finding and never mint a fallback operation."
+    ),
+    "us_dry_run_refused_sentence_parent_anchor_ambiguous_after_prior_patch": (
+        "A sentence-parent anchor that cannot be uniquely mapped after a prior patch "
+        "is refused rather than selected by first-occurrence order."
+    ),
+    "us_dry_run_refused_technical_amendment_override_unproven": (
+        "A dry-run technical-amendment override without the exact prior source pair "
+        "stays visible and un-applied as a typed refusal."
+    ),
+    "us_dry_run_residual_oracle_case_projection_after_source_patch": (
+        "A typed source patch whose only annual-Code difference is case is classified "
+        "as an oracle projection without case-folding replay text."
+    ),
+    "us_dry_run_residual_oracle_created_section_dash_projection": (
+        "A same-wave inserted section whose only comparison delta is a witnessed dash "
+        "rendering remains source-faithful and oracle-suspect."
+    ),
+    "us_dry_run_section_renumber_same_wave_inserted_section": (
+        "A uniquely earlier whole-section INSERT may carry its typed body across a "
+        "same-wave vacant section renumber, with migration evidence."
+    ),
+    "us_dry_run_structural_parent_override_full_subtree": (
+        "A typed structural-end parent override preserves the complete transient span "
+        "for later same-parent patches without re-splitting stale source children."
+    ),
+    "us_nonpositive_named_act_citation": (
+        "A non-positive-law named-Act citation is retained as a typed citation finding "
+        "and cannot authorize a codified target or replay mutation."
+    ),
 }
 
 # rule_id -> confidence tier. Amendatory lowering + dry-run text-mismatch are
@@ -2653,6 +2749,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_section_partition_overlap": US_CONFIDENCE_CERTAIN,
     "us_dry_run_residual_source_truncated_payload": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_olrc_grammar_cleanup": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_repealed_subunit_note": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_retained_title_scope_strike": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_cross_reference_rekey": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_act_section_reference_rekey": US_CONFIDENCE_HEURISTIC,
@@ -2670,6 +2767,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_residual_oracle_punctuation_after_source_patch": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_residual_oracle_probable_intent_substitution": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_oracle_probable_intent_substitution": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_oracle_repealed_subunit_note": US_CONFIDENCE_CERTAIN,
     "us_dry_run_recovered_bare_leaf_target_via_unique_suffix_match": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_target_recovery_duplicate_observation": US_CONFIDENCE_CERTAIN,
     "us_dry_run_recovered_subsection_target_via_case_normalized_label": US_CONFIDENCE_HEURISTIC,
@@ -2752,6 +2850,27 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_codification_projection_comparison": US_CONFIDENCE_CERTAIN,
     "us_codification_projection_unresolved": US_CONFIDENCE_CERTAIN,
     "us_section_redesignate_relabel": US_CONFIDENCE_HEURISTIC,
+    "us_amend_definition_body_anchor_occurrence": US_CONFIDENCE_HEURISTIC,
+    "us_amend_flat_section_paragraphs_to_read": US_CONFIDENCE_HEURISTIC,
+    "us_amend_paragraph_body_anchor_occurrence": US_CONFIDENCE_HEURISTIC,
+    "us_amend_redesignate_strike_insert_compound": US_CONFIDENCE_HEURISTIC,
+    "us_amend_relative_container_title_scope": US_CONFIDENCE_HEURISTIC,
+    "us_amend_roman_subunit_explicit_scope_preserved": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_insert_through_tail_duplicate_for_the": US_CONFIDENCE_HEURISTIC,
+    "us_amend_target_sentence_parent_scope": US_CONFIDENCE_HEURISTIC,
+    "us_amend_technical_amendment_override": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_application_beginning_scope": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_effective_as_of_after_enactment": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_named_act_subunit_scope_unproven": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_sibling_subsection_effective_scope": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_technical_amendment_override_unresolved": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_refused_sentence_parent_anchor_ambiguous_after_prior_patch": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_refused_technical_amendment_override_unproven": US_CONFIDENCE_CERTAIN,
+    "us_dry_run_residual_oracle_case_projection_after_source_patch": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_residual_oracle_created_section_dash_projection": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_section_renumber_same_wave_inserted_section": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_structural_parent_override_full_subtree": US_CONFIDENCE_HEURISTIC,
+    "us_nonpositive_named_act_citation": US_CONFIDENCE_HEURISTIC,
 }
 
 

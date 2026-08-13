@@ -123,6 +123,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_REPEALED_SUBUNIT_NOTE_RULE_ID,
     US_DRY_RUN_RESIDUAL_CLAIMED_BUT_ORACLE_UNCHANGED_RULE_ID,
     US_DRY_RUN_RESIDUAL_OVER_MATERIALIZED_MIS_ROUTE_RULE_ID,
     US_DRY_RUN_RESIDUAL_OLRC_GRAMMAR_CLEANUP_RULE_ID,
@@ -354,6 +355,92 @@ def test_claimed_expired_target_is_sunset_classified_but_live_target_stays_billa
     assert live_row.disposition == DISPOSITION_LAWVM_WRONG
     assert not live_report.sunset_reversions
     assert not live_report.sunset_overlay_materializations
+
+
+def test_oracle_repealed_subunit_note_classifies_editorial_stub_as_oracle_suspect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A typed subunit repeal is not changed to retain an OLRC repeal stub."""
+
+    def _edition(body: str) -> bytes:
+        return (
+            "<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 10 -->"
+            "<!-- field-start:head --><h3 class=\"section-head\">&sect;10. Temporary</h3>"
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f"{body}"
+            "<!-- field-end:statute --></div></body></html>"
+        ).encode()
+
+    operation = LegalOperation(
+        op_id="PL 99-3/s1",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("title", "99"), ("section", "10"), ("subsection", "d"))
+        ),
+        source=OperationSource(
+            statute_id="PL 99-3",
+            enacted="2024-01-01",
+            raw_text="Section 10 is amended by striking subsection (d).",
+        ),
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        findings = ()
+        title_targets = ("title 99",)
+
+        @staticmethod
+        def operations() -> tuple[LegalOperation, ...]:
+            return (operation,)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *_args, **_kwargs: _Report(),
+    )
+
+    before = _edition(
+        '<p class="statutory-body">(a) Keep.</p>'
+        '<p class="statutory-body">(d) Remove.</p>'
+    )
+    after = _edition(
+        '<p class="statutory-body">(a) Keep.</p>'
+        '<p class="statutory-body">[(d) Repealed. Pub. L. 99-3, §1, Jan. 1, 2024, 138 Stat. 1.]</p>'
+    )
+    report = build_us_dry_run(
+        before_htm=before,
+        after_htm=after,
+        plaw_blobs={"PL 99-3": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    row = next(row for row in report.rows if row.section_key == "99:10")
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_REPEALED_SUBUNIT_NOTE_RULE_ID
+    assert row.materialized_text == "(a) Keep."
+    assert "(d) Repealed." in row.oracle_text
+    assert report.effect_execution_authorization is False
+
+    # Nearby valid shape: a live replacement body is not an editorial stub and
+    # remains a replay residual rather than being laundered into oracle_suspect.
+    live = _edition(
+        '<p class="statutory-body">(a) Keep.</p>'
+        '<p class="statutory-body">(d) Still live.</p>'
+    )
+    live_report = build_us_dry_run(
+        before_htm=before,
+        after_htm=live,
+        plaw_blobs={"PL 99-3": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    live_row = next(row for row in live_report.rows if row.section_key == "99:10")
+    assert live_row.disposition == DISPOSITION_LAWVM_WRONG
 
 
 def test_probable_intent_note_classifies_source_substitution_as_oracle_suspect(
@@ -8859,6 +8946,132 @@ def test_real_title10_2674_subsection_repeal_does_not_delete_section() -> None:
         "/us/pl/114/328/dB/tXXVIII/stC/s2829E/a/4" in refusal.op_id
         for refusal in report.refusals
     )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
+)
+def test_real_title10_2802_subunit_repeal_note_is_oracle_suspect() -> None:
+    """PL 114-328 §2811(b) leaves an OLRC repealed-subsection stub only."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2014, after_year=2016
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+        plaw = read_plaw(archive, 114, 328)
+    finally:
+        archive.close()
+
+    assert plaw is not None
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 114-328",
+        enacted="2016-12-23",
+        proof_title="10",
+    )
+    instruction = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s2811/b")
+    )
+    assert instruction.operation is not None
+    assert instruction.operation.action is StructuralAction.REPEAL
+    assert instruction.operation.target == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2802"),
+            ("subsection", "d"),
+        )
+    )
+
+    row = {item.section_key: item for item in report.rows}["10:2802"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_REPEALED_SUBUNIT_NOTE_RULE_ID
+    assert "(d) Repealed." not in row.materialized_text
+    assert "(d) Repealed." in row.oracle_text
+    assert "/us/pl/114/328/dB/tXXVIII/stB/s2811/b" in row.op_id
+    assert not any(
+        "/us/pl/114/328/dB/tXXVIII/stB/s2811/b" in refusal.op_id
+        for refusal in report.refusals
+    )
+    assert report.effect_execution_authorization is False
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2016, 2018), 10),
+    reason="canonical USC 2016/2018 Title 10 editions not present in the archive",
+)
+def test_real_title10_2881a_subunit_repeal_note_is_oracle_suspect() -> None:
+    """PL 115-91 §1051(a)(25) leaves an OLRC repealed-subsection stub."""
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2016, after_year=2018
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2016,
+            after_year=2018,
+            plaw_locators=locators,
+        )
+        plaw = read_plaw(archive, 115, 91)
+    finally:
+        archive.close()
+
+    assert plaw is not None
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 115-91",
+        enacted="2017-12-12",
+        proof_title="10",
+    )
+    instruction = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s1051/a/25")
+    )
+    assert instruction.operation is not None
+    assert instruction.operation.action is StructuralAction.REPEAL
+    assert instruction.operation.target == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2881a"),
+            ("subsection", "e"),
+        )
+    )
+
+    row = {item.section_key: item for item in report.rows}["10:2881a"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_REPEALED_SUBUNIT_NOTE_RULE_ID
+    assert "(e) Repealed." not in row.materialized_text
+    assert "(e) Repealed." in row.oracle_text
+    assert "/us/pl/115/91/dA/tX/stF/s1051/a/25" in row.op_id
+    assert not any(
+        "/us/pl/115/91/dA/tX/stF/s1051/a/25" in refusal.op_id
+        for refusal in report.refusals
+    )
+    assert report.effect_execution_authorization is False
 
 
 @pytest.mark.skipif(

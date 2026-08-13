@@ -211,6 +211,14 @@ _ORACLE_PROBABLE_INTENT_SUBSTITUTION_RE = compile_classifier_regex(
     flags=re.IGNORECASE,
     classifier_id="us_dry_run_oracle_probable_intent_substitution",
 )
+# Bounded oracle-only repealed-subunit note matcher.  The label is compared
+# against the already typed REPEAL target in the helper below; the note itself
+# never becomes replay authority.
+_ORACLE_REPEALED_SUBUNIT_NOTE_RE = compile_classifier_regex(
+    r"\[\s*\((?P<label>[A-Za-z0-9]+)\)\s+Repealed\.[^\]]{1,400}\]",
+    flags=re.IGNORECASE,
+    classifier_id="us_dry_run_oracle_repealed_subunit_note",
+)
 
 # --- Stable rule-id vocabulary (agreement / residual / refusal). --------------
 
@@ -449,6 +457,14 @@ US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID = (
 # gap as oracle editorial projection and never broadens the source operation.
 US_DRY_RUN_RESIDUAL_ORACLE_PROBABLE_INTENT_SUBSTITUTION_RULE_ID = (
     "us_dry_run_residual_oracle_probable_intent_substitution"
+)
+# A subsection-level repeal is source-faithfully materialized by removing the
+# live body.  The annual Code may retain an editorial ``[(d) Repealed. ...]``
+# stub instead.  This comparison-only rule admits that exact typed repeal-note
+# projection; it never keeps the stub in legal-state text or uses the note to
+# authorize a repeal.
+US_DRY_RUN_RESIDUAL_ORACLE_REPEALED_SUBUNIT_NOTE_RULE_ID = (
+    "us_dry_run_residual_oracle_repealed_subunit_note"
 )
 # A same-wave RENUMBER may temporarily relabel a node into an occupied address
 # (for example ``(a)->(b)`` while the original ``(b)`` is about to move to
@@ -2151,6 +2167,64 @@ def _has_oracle_retained_source_text_patch(
         projected = candidate
         applied = True
     return applied and _norm_editorial(projected) == _norm_editorial(materialized)
+
+
+def _has_oracle_repealed_subunit_note_projection(
+    *,
+    before_text: str,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove an annual-Code repealed-subunit stub is an oracle projection.
+
+    A typed subunit ``REPEAL`` owns removal of that subunit's enacted body.  The
+    annual Code can instead retain a bracketed ``(d) Repealed. ...`` editorial
+    note.  Admission is deliberately comparison-only: the target/action/source
+    carrier must prove the repeal, the note label must match that typed target,
+    the note must occur exactly once, and removing only the note must reproduce
+    the source-faithful materialization.  Raw note text therefore explains the
+    oracle surface but cannot authorize replay or widen a target.
+    """
+    if not before_text or not materialized or not oracle_text:
+        return False
+
+    repeal_operations = tuple(
+        operation
+        for operation in operations
+        if (
+            operation.action is StructuralAction.REPEAL
+            and operation.source is not None
+            and operation.target.path
+            and operation.target.path[-1][0]
+            in {"subsection", "paragraph", "subparagraph", "clause"}
+        )
+    )
+    # A single source-owned subunit repeal must account for the note.  Multiple
+    # repeals in one composed row are ambiguous at the comparison waist and stay
+    # on the ordinary residual lane rather than letting a matching label choose.
+    if len(repeal_operations) != 1:
+        return False
+
+    target_labels: set[str] = set()
+    value = repeal_operations[0].target.path[-1][1]
+    if value:
+        target_labels.add(value)
+    if not target_labels:
+        return False
+
+    matches = tuple(
+        match
+        for match in _ORACLE_REPEALED_SUBUNIT_NOTE_RE.finditer(oracle_text)
+        if match.group("label") in target_labels
+    )
+    if len(matches) != 1:
+        return False
+    match = matches[0]
+    projected = oracle_text[: match.start()] + oracle_text[match.end() :]
+    return projected != oracle_text and _norm_editorial(projected) == _norm_editorial(
+        materialized
+    )
 
 
 def _has_oracle_case_projection_after_source_patch(
@@ -12665,6 +12739,33 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_repealed_subunit_note_projection(
+            before_text=before_text,
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # A typed subunit repeal removed the enacted body, while the annual
+            # Code retained only its bracketed editorial repeal note.  Preserve
+            # the source-faithful deletion and classify the exact note projection;
+            # the note never authorizes replay or changes the target scope.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_REPEALED_SUBUNIT_NOTE_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,
