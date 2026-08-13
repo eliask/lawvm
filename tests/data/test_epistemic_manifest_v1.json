@@ -1701,6 +1701,66 @@
       "proposition": "an unparsable chapter header emits unparsable_chapter_header and prevents a bare-address operation",
       "independence": "the fail-closed residual follows the explicit structural-address contract and is not derived from replay or an oracle",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_each_span_promotes_under_its_own_verb",
+      "phase": "lowering",
+      "categories": ["independent_differential"],
+      "basis": "two coordinated synthetic spans are independently promoted under their separately declared REPLACE and INSERT actions",
+      "source_or_reviewer": "E1 FI promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "matching action/target/payload tuples promote to ReferenceExact independently for each governing verb",
+      "independence": "source claims are compared with the structurally independent AKN lowering; no rendered oracle supplies the promotion result",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbPromotionMutations::test_swapped_verb_on_replace_target_never_promotes",
+      "phase": "lowering",
+      "categories": ["independent_differential", "production_path_liveness"],
+      "basis": "the independent-promotion entrypoint receives a deliberately swapped INSERT action for a reference REPLACE target",
+      "source_or_reviewer": "E1 FI promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "an action-family mismatch remains INDEPENDENT_APPLY_DISAGREEMENT and cannot mint ReferenceExact",
+      "independence": "the negative result is a genuine source/reference operation comparison and the production promotion guard is driven end to end",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_whitespace_only_payload_difference_now_escalates",
+      "phase": "lowering",
+      "categories": ["independent_differential", "production_path_liveness"],
+      "basis": "a synthetic source/reference payload pair differs only by whitespace and exercises the masking-risk promotion gate",
+      "source_or_reviewer": "E1 FI promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "whitespace-only equivalence escalates as EQUIVALENCE_MASKING_RISK rather than certifying a ReferenceExact",
+      "independence": "the independent payload comparison is exercised through the promotion seam and the fail-closed gate is production-liveness evidence, not oracle agreement",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_repeal_promotes_without_payload",
+      "phase": "lowering",
+      "categories": ["independent_differential"],
+      "basis": "a synthetic REPEAL reference has no payload and is compared with the matching source action",
+      "source_or_reviewer": "E1 FI promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "matching no-payload repeal tuples promote to ReferenceExact without empty-string coercion",
+      "independence": "the operation-family comparison uses the independent AKN path and does not rely on rendered oracle text",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_result_operation_identity_mismatch_cannot_enter_promotion",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a proof operation tuple is wrapped in a forged candidate lowering result before entering the promotion seam",
+      "source_or_reviewer": "E1 FI promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "a candidate lowering-result identity cannot cross the proof promotion boundary and remains INDEPENDENT_PATH_UNAVAILABLE",
+      "independence": "the expected refusal follows the typed lowering-identity contract and the live promotion gate is driven directly, without oracle authority",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionPositive::test_operation_identity_mismatch_cannot_enter_promotion",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "proof operations are individually relabeled with the candidate lowering identity before promotion",
+      "source_or_reviewer": "E1 FI promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "operation-level identity mismatch fails closed as INDEPENDENT_PATH_UNAVAILABLE instead of granting proof authority",
+      "independence": "the expected refusal follows the typed operation-lineage contract and is witnessed through the live promotion gate, not an oracle projection",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
