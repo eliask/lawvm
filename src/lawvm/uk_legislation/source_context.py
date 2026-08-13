@@ -5,6 +5,7 @@ import copy
 import re
 from lxml import etree as ET
 from dataclasses import dataclass, field
+from collections.abc import Mapping
 from typing import Any, Callable, NamedTuple, Optional, Sequence
 
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -131,7 +132,7 @@ _SHARED_BLOCK_AMENDMENT_PLACEMENT_RE = re.compile(
 class UKAffectingSourceContext:
     xml_bytes: Optional[bytes]
     root: Optional[ET._Element]
-    parent_map: Optional[dict[ET._Element, ET._Element]]
+    parent_map: Optional[Mapping[ET._Element, ET._Element]]
     exact_id_map: dict[str, ET._Element]
     sequence_map: dict[tuple[str, ...], ET._Element]
     source_status: str
@@ -370,7 +371,7 @@ def clear_all_source_root_caches() -> None:
 
 def _source_parent_map(
     source_root: ET._Element,
-) -> dict[ET._Element, ET._Element]:
+) -> Mapping[ET._Element, ET._Element]:
     """Return a cached parent map for source XML ancestor queries."""
     cached = _source_parent_map_cache.get(source_root)
     if cached is not None:
