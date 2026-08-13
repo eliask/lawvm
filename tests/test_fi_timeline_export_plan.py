@@ -62,6 +62,7 @@ from lawvm.finland.apply_group_replay import (
 )
 from lawvm.finland.apply_ops_executor import _with_amendment_temporal_source
 from lawvm.finland.apply_ir_ops import _relabel_paragraph_ir
+from lawvm.finland._receipt_path_norm import _resolve_canonical_receipt_path
 from lawvm.finland.apply_loop_state import (
     AmendmentOpIdPopulationAccount,
     AppliedGroupMemberEvidence,
@@ -104,6 +105,7 @@ from lawvm.finland.replay_history_emission import (
     _exact_idempotent_facet_noop_is_proved,
     _exact_idempotent_heading_noop_is_proved,
     _exact_idempotent_subsection_noop_is_proved,
+    _exact_sparse_parent_child_recovery_projections,
     _expression_payload_projection_is_proved,
     _omission_merge_source_payload_matches_landed,
     _part_rebound_exact_subsection_projection_proof,
@@ -12422,3 +12424,184 @@ def test_exact_heading_noop_rejects_payload_drift() -> None:
     assert [item.detail["reason_code"] for item in pathologies] == [
         "exact_heading_apply_disposition_no_apply_pass"
     ]
+
+
+def _sparse_alakohta_parent_projection_fixture() -> tuple[
+    ResolvedOp,
+    AppliedGroupMemberEvidence,
+    tuple[tuple[str, str], ...],
+    OperationSource,
+]:
+    target = (
+        ("chapter", "1"),
+        ("section", "2"),
+        ("subsection", "1"),
+        ("item", "5"),
+    )
+    bound = (*target[:-1], ("paragraph", "5"))
+
+    def subparagraph(label: str, text: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SUBPARAGRAPH,
+            label=label,
+            children=(
+                IRNode(kind=IRNodeKind.NUM, text=f"{label})"),
+                _content(text),
+            ),
+        )
+
+    before_parent = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="5",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="5)"),
+            IRNode(kind=IRNodeKind.INTRO, text="international conventions"),
+            subparagraph("a", "old a"),
+            subparagraph("b", "old b"),
+        ),
+    )
+    source_parent = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="5",
+        children=(
+            subparagraph("c", "new c"),
+        ),
+    )
+    after_parent = dc_replace(
+        before_parent,
+        children=(*before_parent.children, source_parent.children[0]),
+    )
+    before_tree = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(
+                _section("2", _subsection("1", before_parent)),
+            ),
+        )
+    )
+    after_tree = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(
+                _section("2", _subsection("1", after_parent)),
+            ),
+        )
+    )
+    source = OperationSource(
+        statute_id="2099/901",
+        effective="2099-06-14",
+        raw_text="2 § 1 mom. 5 kohta",
+    )
+    op = AmendmentOp(
+        op_id="sparse-alakohta-parent",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="2",
+        target_chapter="1",
+        target_paragraph=1,
+        target_item="5",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=target),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.sparse_alakohta"),
+        witness_rule_id="fi.test.sparse_alakohta",
+    )
+    amend_sub = _subsection("1", source_parent)
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=amend_sub,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter="1",
+        target_address=LegalAddress(path=target),
+        op_source=source,
+    )
+    rop = dc_replace(rop, amend_sub_ir=amend_sub)
+    target_key = receipt_address_string(bound)
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.test.sparse_alakohta_parent",
+        action="replace",
+        bound_target_path=bound,
+        landed_primary_path=bound,
+        replaced_paths=(bound,),
+        recovery_rule_ids=(RecoveryKind.SPARSE_ALAKOHTA_REPLACE_MERGE.value,),
+        pre_hashes={target_key: structural_subtree_hash(before_parent)},
+        post_hashes={target_key: structural_subtree_hash(after_parent)},
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=(bound,),
+            receipt_declared_paths=(bound,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+        full_tree_before=before_tree,
+        full_tree_after=after_tree,
+        apply_sequence=1,
+    )
+    return rop, evidence, bound, source
+
+
+def test_sparse_alakohta_parent_receipt_projects_only_changed_suffix_child() -> None:
+    rop, evidence, target, source = _sparse_alakohta_parent_projection_fixture()
+    projections, reason = _exact_sparse_parent_child_recovery_projections(
+        rop,
+        evidence,
+        source=source,
+        amendment_id=source.statute_id,
+        path_hint=None,
+    )
+    assert reason is None
+    assert len(projections) == 1
+    assert projections[0].target_path == (*target, ("subparagraph", "c"))
+    assert projections[0].action is StructuralAction.INSERT
+    assert projections[0].payload.children[-1].text == "new c"
+
+
+def test_sparse_alakohta_parent_rejects_unclaimed_sibling_delta() -> None:
+    rop, evidence, target, source = _sparse_alakohta_parent_projection_fixture()
+    after_tree = evidence.full_tree_after
+    assert after_tree is not None
+    parent = _resolve_canonical_receipt_path(after_tree, target)
+    assert parent is not None
+    hostile_parent = dc_replace(
+        parent,
+        children=(
+            *parent.children[:2],
+            dc_replace(parent.children[2], children=(_content("unclaimed"),)),
+            *parent.children[3:],
+        ),
+    )
+    hostile_tree = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(_section("2", _subsection("1", hostile_parent)),),
+        )
+    )
+    hostile_evidence = dc_replace(evidence, full_tree_after=hostile_tree)
+    projections, reason = _exact_sparse_parent_child_recovery_projections(
+        rop,
+        hostile_evidence,
+        source=source,
+        amendment_id=source.statute_id,
+        path_hint=None,
+    )
+    assert projections == ()
+    assert reason == "exact_sparse_parent_recovery_source_child_missing"

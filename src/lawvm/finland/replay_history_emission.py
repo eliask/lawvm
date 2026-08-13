@@ -3280,15 +3280,6 @@ def _exact_sparse_parent_child_recovery_projections(
     if evidence.full_tree_before is None or evidence.full_tree_after is None:
         return (), "exact_sparse_parent_recovery_full_tree_witness_missing"
 
-    changed_steps: set[tuple[str, str]] = set()
-    for raw_path in receipt.replaced_paths:
-        path = _normalize_receipt_path_for_comparison(tuple(raw_path))
-        if len(path) <= len(target_path) or path[: len(target_path)] != target_path:
-            return (), "exact_sparse_parent_recovery_changed_path_outside_parent"
-        changed_steps.add(path[len(target_path)])
-    if not changed_steps:
-        return (), "exact_sparse_parent_recovery_changed_child_account_empty"
-
     parent_before = _resolve_canonical_receipt_path(
         evidence.full_tree_before,
         target_path,
@@ -3299,6 +3290,78 @@ def _exact_sparse_parent_child_recovery_projections(
     )
     if parent_before is None or parent_after is None:
         return (), "exact_sparse_parent_recovery_parent_state_missing"
+    if (
+        parent_before.kind is not IRNodeKind.PARAGRAPH
+        or parent_after.kind is not IRNodeKind.PARAGRAPH
+    ):
+        return (), "exact_sparse_parent_recovery_parent_kind_invalid"
+
+    # The merge helper replaces the containing paragraph as one physical
+    # write.  A receipt path equal to that parent is therefore expected; any
+    # descendant path remains a useful witness but must stay inside it.
+    receipt_child_keys: set[tuple[str, str]] = set()
+    for raw_path in receipt.replaced_paths:
+        path = _normalize_receipt_path_for_comparison(tuple(raw_path))
+        if path == target_path:
+            continue
+        if len(path) <= len(target_path) or path[: len(target_path)] != target_path:
+            return (), "exact_sparse_parent_recovery_changed_path_outside_parent"
+        receipt_child_keys.add((path[len(target_path)][0], path[len(target_path)][1]))
+
+    semantic_kinds = {
+        IRNodeKind.INTRO,
+        IRNodeKind.CONTENT,
+        IRNodeKind.SUBPARAGRAPH,
+    }
+    before_children = {
+        (child.kind.value, normalized_label_key(child.label or "")): child
+        for child in parent_before.children
+        if child.kind in semantic_kinds
+    }
+    after_children = {
+        (child.kind.value, normalized_label_key(child.label or "")): child
+        for child in parent_after.children
+        if child.kind in semantic_kinds
+    }
+    before_keys = [
+        (child.kind.value, normalized_label_key(child.label or ""))
+        for child in parent_before.children
+        if child.kind in semantic_kinds
+    ]
+    after_keys = [
+        (child.kind.value, normalized_label_key(child.label or ""))
+        for child in parent_after.children
+        if child.kind in semantic_kinds
+    ]
+    if len(set(before_keys)) != len(before_keys) or len(set(after_keys)) != len(after_keys):
+        return (), "exact_sparse_parent_recovery_duplicate_child_key"
+    changed_steps = {
+        key
+        for key in before_children.keys() | after_children.keys()
+        if before_children.get(key) != after_children.get(key)
+    }
+    if not changed_steps:
+        return (), "exact_sparse_parent_recovery_changed_child_account_empty"
+    if receipt_child_keys and not receipt_child_keys <= changed_steps:
+        return (), "exact_sparse_parent_recovery_receipt_child_not_changed"
+
+    # No wrapper metadata is an implicit recovery permission: NUM/OMISSION,
+    # parent attributes, and parent text must remain unchanged.
+    if (
+        dc_replace(parent_before, children=())
+        != dc_replace(parent_after, children=())
+        or tuple(
+            child
+            for child in parent_before.children
+            if child.kind in {IRNodeKind.NUM, IRNodeKind.OMISSION}
+        )
+        != tuple(
+            child
+            for child in parent_after.children
+            if child.kind in {IRNodeKind.NUM, IRNodeKind.OMISSION}
+        )
+    ):
+        return (), "exact_sparse_parent_recovery_parent_metadata_changed"
 
     amend_sub = rop.resolved_amend_sub_ir()
     source_parent = _find_amend_paragraph(
@@ -3310,7 +3373,7 @@ def _exact_sparse_parent_child_recovery_projections(
         return (), "exact_sparse_parent_recovery_source_parent_missing"
     source_children = tuple(source_parent.children)
     source_by_key = {
-        (child.kind.value, child.label or ""): child
+        (child.kind.value, normalized_label_key(child.label or "")): child
         for child in source_children
         if child.kind is IRNodeKind.SUBPARAGRAPH and child.label
     }
@@ -3347,28 +3410,22 @@ def _exact_sparse_parent_child_recovery_projections(
             evidence.full_tree_after,
             child_path,
         )
-        if before_child is None or after_child is None or after_child != source_child:
+        if after_child is None or after_child != source_child:
             return (), "exact_sparse_parent_recovery_child_transition_mismatch"
         projections.append(
             _ExactSubparagraphRecoveryProjection(
                 target_path=child_path,
                 payload=source_child,
-                action=StructuralAction.REPLACE,
+                action=(
+                    StructuralAction.INSERT
+                    if before_child is None
+                    else StructuralAction.REPLACE
+                ),
                 recovery_rule_id=receipt.recovery_rule_ids[0],
             )
         )
 
     changed_labels = set(changed_steps)
-    before_children = {
-        (child.kind.value, child.label or ""): child
-        for child in parent_before.children
-        if child.kind not in {IRNodeKind.NUM, IRNodeKind.OMISSION}
-    }
-    after_children = {
-        (child.kind.value, child.label or ""): child
-        for child in parent_after.children
-        if child.kind not in {IRNodeKind.NUM, IRNodeKind.OMISSION}
-    }
     for key, before_child in before_children.items():
         if key in changed_labels:
             continue

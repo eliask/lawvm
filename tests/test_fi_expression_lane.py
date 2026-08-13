@@ -3993,6 +3993,50 @@ def test_real_fi_sv_replay_accounts_exact_heading_noop() -> None:
         store.close()
 
 
+def test_real_fi_sv_replay_accounts_sparse_alakohta_parent_merges() -> None:
+    """Sparse FI item merges project their Swedish suffix children exactly."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    pathologies = []
+    sparse_sources = {"2014/877", "2016/861", "2019/1403", "2024/1118"}
+    try:
+        try:
+            lane.source_pair(store, "1995/370")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 1995/370 FI/SV expression pair")
+
+        replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1995/370",
+                mode="legal_pit",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=pathologies),
+        )
+
+        assert not any(
+            pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and pathology.source_statute in sparse_sources
+            and pathology.detail.get("op_id") == "op_0"
+            for pathology in pathologies
+        )
+    finally:
+        store.close()
+
+
 def test_real_fi_sv_replay_uses_fi_structure_for_flat_sv_item_run() -> None:
     """FI subsection structure owns a flattened Swedish body realization.
 
