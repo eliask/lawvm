@@ -4226,3 +4226,18 @@ Evidence and gates:
 - production catalog discovery/anti-dead-entry suite: 5 passed;
 - targeted Ruff and Ty checks: green;
 - prior affected-gate failure reproduced and closed (two catalog assertions).
+
+### v427 UK PDF/source-lane affected gate closure (2026-08-13)
+
+The complete affected gate for the PDF/acquisition/source-lane tranche passed
+after the catalog repair.  Whole-tree Ruff and Ty, shard ownership, boundary
+guards, release hygiene, the tools shard, and the full UK shard were green;
+the UK shard completed rather than timing out at its former 88% stall.  This
+is a change-scoped gate only and does not certify the entire UK corpus.
+
+Evidence and gates:
+
+- tools shard: 883 passed, 5 skipped, 2 xpassed;
+- UK shard: 6099 passed, 3 skipped;
+- release hygiene and boundary: green;
+- final marker: ``=== SHARDED CI GREEN ===``.
