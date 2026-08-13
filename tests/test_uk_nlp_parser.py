@@ -1201,6 +1201,38 @@ def test_parse_fragment_substitution_handles_each_place_including_heading() -> N
     ]
 
 
+def test_parse_fragment_substitution_handles_each_place_it_appears_including_heading() -> None:
+    """The archived 2023/28 form owns body and heading with one patch."""
+
+    subs = parse_fragment_substitution(
+        "4 In section 17 (retained EU law dashboard and report), for "
+        "\u201c retained EU \u201d (in each place it appears, including the heading) "
+        "substitute \u201cassimilated\u201d ."
+    )
+
+    assert subs == [
+        {
+            "original": "retained EU",
+            "replacement": "assimilated",
+            "rule_id": "uk_effect_mixed_body_heading_all_occurrences_substitution_text_patch",
+        }
+    ]
+
+
+def test_parse_fragment_substitution_does_not_promote_heading_exception_to_mixed_scope() -> None:
+    """An explicit heading exception is not the mixed body/heading family."""
+
+    subs = parse_fragment_substitution(
+        "4 In section 17, for \u201cretained EU\u201d "
+        "(in each place it appears, except in the heading) substitute \u201cassimilated\u201d ."
+    )
+
+    assert not any(
+        sub["rule_id"] == "uk_effect_mixed_body_heading_all_occurrences_substitution_text_patch"
+        for sub in subs
+    )
+
+
 def test_parse_fragment_substitution_handles_mixed_heading_and_subsection_insert() -> None:
     subs = parse_fragment_substitution(
         "17 In section 260 (place and conditions of detention), in the heading and "
