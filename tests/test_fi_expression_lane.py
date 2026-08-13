@@ -48,6 +48,7 @@ from lawvm.finland.source_model import (
     AmendmentSourceModel,
     EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_PROJECTION_RULE_ID,
+    EXPRESSION_PAYLOAD_POSITIONAL_WRAP_UP_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_SUBSECTION_BOUNDARY_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID,
 )
@@ -799,6 +800,68 @@ def test_expression_payload_projects_exact_fi_structure_with_nested_subparagraph
     ]
 
 
+def test_expression_payload_bridges_swedish_wrap_up_onto_fi_subparagraph() -> None:
+    """A typed Swedish sentencing wrap-up keeps the FI paragraph shape."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    fi = """
+    <akomaNtoso><act>
+      <preamble><formula><p>Muutetaan 185 §:n 1 momentti seuraavasti:</p></formula></preamble>
+      <body><section><num>185 §</num><heading>FI heading</heading>
+        <subsection><intro><p>FI intro</p></intro>
+          <paragraph><num>1)</num><content><p>FI one.</p></content></paragraph>
+          <paragraph><num>2)</num><intro><p>FI sentencing lead.</p></intro>
+            <subparagraph><content><p>FI sentencing.</p></content></subparagraph>
+            <hcontainer name="omission"/>
+          </paragraph>
+        </subsection>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    sv = """
+    <akomaNtoso><act>
+      <preamble><formula name="enactingClause"><p>185 § ändras som följer:</p></formula></preamble>
+      <body><section><num>185 §</num><heading>SV heading</heading>
+        <subsection><intro><p>SV intro</p></intro>
+          <paragraph><num>1)</num><content><p>SV one.</p></content></paragraph>
+          <paragraph><num>2)</num><content><p>SV sentencing lead.</p></content></paragraph>
+          <wrapUp><p>SV sentencing.</p></wrapUp>
+        </subsection>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2099/440",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    payload = model.lookup_payload_ir("section", "185").payload_ir
+    assert payload is not None
+    projection = model.project_expression_payload_operation_structure(
+        "section", "185", None, None, "1", payload
+    )
+
+    assert projection.status == "proved"
+    assert (
+        projection.projection_rule_id
+        == EXPRESSION_PAYLOAD_POSITIONAL_WRAP_UP_PROJECTION_RULE_ID
+    )
+    assert projection.payload_ir is not None
+    projected_text = irnode_to_text(projection.payload_ir)
+    assert "SV sentencing" in projected_text
+    assert "FI sentencing" not in projected_text
+    assert any(
+        node.kind is IRNodeKind.SUBPARAGRAPH
+        and "SV sentencing" in irnode_to_text(node)
+        for node in _iter_ir_nodes(projection.payload_ir)
+    )
+
+
 def test_real_2009_323_projects_exact_swedish_body_onto_fi_structure() -> None:
     """A corpus pair with nested moments uses the exact-shape rule."""
 
@@ -840,6 +903,51 @@ def test_real_2009_323_projects_exact_swedish_body_onto_fi_structure() -> None:
         assert any(
             node.kind is IRNodeKind.SUBPARAGRAPH
             for node in _iter_ir_nodes(projection.payload_ir)
+        )
+    finally:
+        store.close()
+
+
+def test_real_2007_360_projects_swedish_wrap_up_onto_fi_subparagraph() -> None:
+    """The corpus sentencing wrap-up keeps FI's nested paragraph identity."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "2007/360")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2007/360 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="2007/360",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        payload = model.lookup_payload_ir(
+            "section", "185", target_chapter="10"
+        ).payload_ir
+        assert payload is not None
+        projection = model.project_expression_payload_operation_structure(
+            "section", "185", "10", None, "1", payload
+        )
+
+        assert projection.status == "proved"
+        assert (
+            projection.projection_rule_id
+            == EXPRESSION_PAYLOAD_POSITIONAL_WRAP_UP_PROJECTION_RULE_ID
+        )
+        assert projection.payload_ir is not None
+        assert "skall för utlänningsförseelse dömas till böter" in irnode_to_text(
+            projection.payload_ir
         )
     finally:
         store.close()
