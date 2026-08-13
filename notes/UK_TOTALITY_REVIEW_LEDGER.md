@@ -4751,3 +4751,37 @@ Evidence and gates:
 This closes one parent-owned cross-heading substitution family.  A child that
 names a heading without a matching typed parent list remains a strict
 residual; the carrier does not authorize arbitrary heading text replacement.
+
+### v447 UK standalone FragmentTitle cross-heading insertion (2026-08-14)
+
+The source-first ``ukpga/2006/52`` account exposed one modern cross-heading
+insertion in Armed Forces Commissioner Act 2025 Sch. 2 para. 16, effect
+``key-443bc119eda9ff8b2225c6abd1b92e2f``.  Its source paragraph says ``Before
+section 340J insert—`` and carries a standalone
+``FragmentTitle Context="Pblock"``; there is no explicit ``Pblock`` element.
+The existing typed cross-heading carrier therefore classified the source as a
+heading instruction with no structured payload and blocked it.
+
+The source payload extractor now admits exactly one standalone Pblock-context
+``FragmentTitle/Title`` when its amendment wrapper has no structural
+descendants.  It reuses the existing cross-heading insertion carrier, exact
+section anchor resolution, stable identity key, and before-placement witness;
+body payloads, multiple titles, missing context, and ambiguous wrappers remain
+residuals.
+
+Evidence and gates:
+
+- synthetic production-path witness proves the FragmentTitle-only wrapper
+  lowers to one typed ``IRNodeKind.CROSSHEADING`` insertion before section
+  340J, with no body replacement;
+- archive-backed witness ``key-443bc119eda9ff8b2225c6abd1b92e2f`` lowers to the
+  same titled wrapper and has no blocking lowering record;
+- bounded source-first ``ukpga/2006/52`` rescan moved operations 1127→1128
+  and blocking residuals 11→10; table, instruction-payload, placement,
+  savings, schedule-note, and missing-payload frontiers remain conserved;
+- focused synthetic/archive cross-heading tests and targeted Ruff/Ty are the
+  closure checks for this checkpoint.
+
+This closes one source-complete standalone cross-heading payload shape.  It
+does not treat arbitrary titles or body-containing amendment wrappers as
+cross-heading authority.
