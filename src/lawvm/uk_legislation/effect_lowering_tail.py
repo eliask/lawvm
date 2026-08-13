@@ -457,6 +457,12 @@ def augment_omission_extracted_text_with_instruction_context(
     payload_part = _UK_ENUMERATED_ITEM_PREFIX_RE.sub("", payload_text, count=1)
     if not payload_part or payload_part == payload_text:
         return None
+    # Section-reference omissions have a dedicated typed parser production.
+    # Keep table-entry and other omission payloads on their own source-owned
+    # lanes instead of allowing this generic parent-prefix helper to smuggle
+    # them into a text patch.
+    if re.match(r"the\s+reference\s+to\s+sections?\b", payload_part, re.I) is None:
+        return None
     candidate = " ".join(f"{prefix} {payload_part}".split())
     return candidate if candidate != payload_text else None
 

@@ -959,3 +959,17 @@ This closes one standalone cross-heading payload shape only.  It does not
 authorize arbitrary titles or body payloads, and it leaves the broader UK
 source-first census, crosswalk/currentness, publication, and replay-authority
 frontiers unchanged.
+
+### v449 UK omission-context lane keeps table payloads typed (2026-08-14)
+
+The new immediate-parent omission augmentation is now explicitly limited to
+the owned section-reference grammar ``the reference to section(s) …``.  This
+prevents a generic parent lead-in from converting table-entry or other
+omission payloads into a text patch; those payloads remain on their existing
+typed table/source lanes.  The positive plural section-reference witness and
+the sibling/no-context negative remain unchanged.
+
+The instruction-context suite passes (5), the table omission/source-entry
+regression slice passes (25), the focused child/prefix omission slice passes
+(11), and Ruff is green.  This is a fail-closed ownership tightening, not a
+new semantic omission family.
