@@ -13,6 +13,7 @@ from lawvm.core.diagnostic_records import (
     diagnostic_detail,
 )
 from lawvm.core.evidence_contracts import CorpusFindingEvidenceRow
+from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.quirks_disposition import QuirksDisposition, coerce_quirks_disposition
 from lawvm.core.typed_carrier_protocols import (
     CompileAdjudicationProtocol,
@@ -344,7 +345,9 @@ def _adjudication_identity_digest(record: AdjudicationEvidenceInput) -> str:
     return hashlib.sha256(encoded).hexdigest()[:20]
 
 
-def adjudication_record_diagnostic_detail(record: Mapping[str, Any]) -> dict[str, Any]:
+def adjudication_record_diagnostic_detail(
+    record: Mapping[str, Any],
+) -> dict[str, FrozenDiagnosticValue]:
     """Build the shared diagnostic envelope for a replay adjudication record.
 
     This is a projection adapter only. It does not replace frontend-local
@@ -360,22 +363,28 @@ def adjudication_record_diagnostic_detail(record: Mapping[str, Any]) -> dict[str
     detail = _mapping_or_empty(record["detail"] if "detail" in record else {})
     blocking = _require_blocking(record, record.get("blocking"), kind=kind)
     phase = _require_phase(record.get("phase"), kind=kind)
-    return _build_diagnostic_detail(
-        kind=kind, blocking=blocking, phase=phase, detail=detail
+    return cast(
+        dict[str, FrozenDiagnosticValue],
+        _build_diagnostic_detail(
+            kind=kind, blocking=blocking, phase=phase, detail=detail
+        ),
     )
 
 
 def adjudication_diagnostic_detail(
     adjudication: CompileAdjudicationProtocol | Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, FrozenDiagnosticValue]:
     """Build the shared diagnostic envelope for a CompileAdjudication-like object."""
 
     record = _adjudication_input(adjudication, default_kind="compile_adjudication")
-    return _build_diagnostic_detail(
-        kind=record.kind,
-        blocking=record.blocking,
-        phase=record.phase,
-        detail=record.detail,
+    return cast(
+        dict[str, FrozenDiagnosticValue],
+        _build_diagnostic_detail(
+            kind=record.kind,
+            blocking=record.blocking,
+            phase=record.phase,
+            detail=record.detail,
+        ),
     )
 
 

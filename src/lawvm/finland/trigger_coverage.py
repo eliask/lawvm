@@ -17,7 +17,7 @@ the materialization.
 See also
 --------
 - ``notes/CONDITIONAL_ENACTMENT_AND_TEMPORAL_EFFECTS.md`` — architecture spec
-- ``notes_internal/feature_briefs/COVERAGE_CERTIFICATE_END_TO_END.md`` — feature brief
+-  — feature brief
 
 API tier
 --------
@@ -30,6 +30,8 @@ import datetime as dt
 from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
+
+from lawvm.contracts import WireValue
 
 
 # ---------------------------------------------------------------------------
@@ -122,7 +124,7 @@ class TriggerCoverage:
                 "coverage_status is not SATISFIED"
             )
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         """Return a JSON-serializable dict representation."""
         return {
             "predicate_activation_id": self.predicate_activation_id,
@@ -168,7 +170,7 @@ class TriggerCoverageSearchFailure:
                 "TriggerCoverageSearchFailure.failure_kind must be non-empty"
             )
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "kind": "trigger_coverage_search_failure",
             "predicate_activation_id": self.predicate_activation_id,
