@@ -991,3 +991,32 @@ Evidence and gates:
 
 This closes punctuation around one existing heading-facet family only.  It
 does not widen heading scope or grant replay authority to surface text.
+
+### v451 UK nested schedule paragraph-range repeal members (2026-08-14)
+
+The schedule-table source matcher now owns the bounded nested-child form
+``In Schedule 16, paragraphs 65(4) to (8) and 66.`` for a target such as
+Schedule 16 paragraph 65 subparagraph 4--8.  The helper is tied to the nearest
+preceding schedule mention, requires the same parent paragraph at both range
+ends when an end parent is written, and admits numeric interior members (or
+explicit endpoints for alphanumeric labels).  It does not expand the sibling
+paragraph 66 or a different schedule/parent, and an out-of-range child remains
+a typed unresolved repeal-table residual.
+
+Evidence and gates:
+
+- the synthetic production-path witness admits children 5, 6, and 7 and
+  rejects child 9, preserving one typed repeal op per owned child;
+- archive witness ``key-cee39980f80e68902f1ccfcc483873ee`` from
+  ``ukpga/2006/52`` lowers exactly five REPEAL operations for Schedule 16
+  paragraph 65 subparagraphs 4--8, with the named
+  ``source_schedule_nested_paragraph_range`` observation and no blocking
+  lowering record;
+- the bounded schedule structural-repeal selector passes (28), the related
+  broad/container/source-entry table regressions pass (20), and Ruff/Ty are
+  green for the touched source/test files.
+
+This closes one nested schedule-range source grammar only.  It does not widen
+repeal scope, authorize sibling paragraph 66, alter replay ordering, or
+promote any crosswalk, currentness, publication, replay, authority, or
+six-algebra gate.

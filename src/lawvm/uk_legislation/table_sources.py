@@ -159,6 +159,14 @@ _UK_REPEAL_TABLE_STRUCTURAL_TERM_RE = re.compile(
     r"\b(?:part|parts|chapter|chapters|section|sections|schedule|schedules|paragraph|paragraphs|"
     r"subsection|subsections|sub-?paragraph|sub-?paragraphs)\b"
 )
+_UK_SCHEDULE_NESTED_PARAGRAPH_RANGE_RE = re.compile(
+    r"\bparagraphs?\s+"
+    r"(?P<parent>\d+[a-z]?)\s*\(\s*(?P<start>[0-9a-z]+)\s*\)"
+    r"\s*(?:to|-|–|—)\s*"
+    r"(?:(?P<end_parent>\d+[a-z]?)\s*)?"
+    r"\(\s*(?P<end>[0-9a-z]+)\s*\)",
+    flags=re.I,
+)
 _UK_SCHEDULE_WORD_RE = re.compile(r"\b(?:schedule|schedules|sch|schs)\b\.?")
 _UK_SCHEDULE_SEGMENT_BOUNDARY_RE = re.compile(
     r"\b(?:part|pt|section|sections|s|paragraph|paragraphs|para|paras)\b\.?|;"
@@ -3755,6 +3763,33 @@ def _uk_table_driven_repeal_table_structural_repeal(
                             )
                         )
                     continue
+                nested_schedule_range_match = _uk_schedule_nested_paragraph_range_mentions_target(
+                    _UK_QUOTED_TEXT_RE.sub("", " ".join(extent_clause.split()).lower()),
+                    schedule=next(
+                        (
+                            label
+                            for kind, label in target.path
+                            if kind.lower() == "schedule"
+                        ),
+                        "",
+                    ),
+                    paragraph=next(
+                        (
+                            label
+                            for kind, label in target.path
+                            if kind.lower() == "paragraph"
+                        ),
+                        "",
+                    ),
+                    subparagraph=next(
+                        (
+                            label
+                            for kind, label in target.path
+                            if kind.lower() == "subparagraph"
+                        ),
+                        "",
+                    ),
+                )
                 matches.append(
                     _UKRepealTableStructuralMatch(
                         table_index=table_index,
@@ -3763,6 +3798,11 @@ def _uk_table_driven_repeal_table_structural_repeal(
                         extent_cell=extent_clause,
                         enactment_match_basis=enactment_match_basis,
                         reason_code=container_except_reason_code
+                        or (
+                            "source_schedule_nested_paragraph_range"
+                            if nested_schedule_range_match
+                            else ""
+                        )
                         or (
                             "source_repeal_schedule_structural_repeal"
                             if source_supplies_repeal_action
@@ -4289,6 +4329,69 @@ def _uk_table_cell_mentions_target(
     )
 
 
+def _uk_schedule_nested_paragraph_range_mentions_target(
+    scope_text: str,
+    *,
+    schedule: str,
+    paragraph: str,
+    subparagraph: str,
+) -> bool:
+    """Match a nested schedule range such as ``paragraphs 65(4) to (8)``.
+
+    Schedule repeal tables use ``paragraph N(x)`` to address a child of a
+    schedule paragraph.  The ordinary schedule matcher deliberately requires
+    the exact child label, which is correct for singular references but misses
+    a source-owned nested range.  Admit only a range whose parent paragraph is
+    the requested one, whose endpoint parent (when written) agrees, and whose
+    child label is a numeric member of the closed range.  Alphanumeric ranges
+    admit endpoints only, matching the existing section/subsection policy.
+
+    The range is tied to the nearest preceding ``Schedule`` mention.  This
+    prevents a range in a later schedule clause from satisfying a target in an
+    earlier schedule when one table cell names several schedules.
+    """
+    wanted_schedule = _clean_num(schedule)
+    wanted_parent = _clean_num(paragraph)
+    wanted_child = _clean_num(subparagraph)
+    if not wanted_schedule or not wanted_parent or not wanted_child:
+        return False
+    text = " ".join((scope_text or "").split()).lower()
+    if not text:
+        return False
+    schedule_pat = re.escape(wanted_schedule)
+    schedule_mentions = tuple(_UK_SCHEDULE_WORD_RE.finditer(text))
+    if not schedule_mentions:
+        return False
+    for match in _UK_SCHEDULE_NESTED_PARAGRAPH_RANGE_RE.finditer(text):
+        parent = _clean_num(match.group("parent"))
+        end_parent = _clean_num(match.group("end_parent") or "")
+        if parent != wanted_parent or (end_parent and end_parent != parent):
+            continue
+        preceding = tuple(
+            schedule_match
+            for schedule_match in schedule_mentions
+            if schedule_match.start() < match.start()
+        )
+        if not preceding:
+            continue
+        nearest_schedule = preceding[-1]
+        schedule_context = text[nearest_schedule.start() : match.end()]
+        if not _uk_schedule_in_cell_text(schedule_context, schedule_pat):
+            continue
+        start = _clean_num(match.group("start"))
+        end = _clean_num(match.group("end"))
+        if not start or not end:
+            continue
+        if wanted_child in {start, end}:
+            return True
+        if not (wanted_child.isdigit() and start.isdigit() and end.isdigit()):
+            continue
+        wanted = int(wanted_child)
+        if min(int(start), int(end)) <= wanted <= max(int(start), int(end)):
+            return True
+    return False
+
+
 @functools.lru_cache(maxsize=262_144)
 def _uk_table_cell_mentions_target_cached(
     cell_text: str,
@@ -4413,6 +4516,12 @@ def _uk_table_cell_mentions_target_cached(
                     text,
                     label=subparagraph,
                     word_pattern=r"sub-?paragraphs?",
+                )
+                or _uk_schedule_nested_paragraph_range_mentions_target(
+                    scope_text,
+                    schedule=schedule,
+                    paragraph=paragraph,
+                    subparagraph=subparagraph,
                 )
             ):
                 return False
