@@ -2292,6 +2292,20 @@ class _FlatBodyScopeInferenceCacheKey:
     target_special: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class _PartScopeCompletionCacheKey:
+    """Identity-local key for one typed source-body scope completion query."""
+
+    amendment_tree_identity: int
+    source_model_identity: int | None
+    master_tree_identity: int | None
+    op_type: str
+    target_unit_kind: str
+    target_section: str | None
+    target_chapter: str | None
+    target_part: str | None
+
+
 @dataclass(slots=True)
 class _FlatBodyScopeInferenceCache:
     """Bounded memo for repeated reads during one normalization call.
@@ -2309,6 +2323,13 @@ class _FlatBodyScopeInferenceCache:
     body_scope_entries: OrderedDict[
         tuple[int, str, str | None],
         tuple[str | None, str | None] | None,
+    ] = field(default_factory=OrderedDict)
+    # Root-free typed results for repeated source-body part/chapter completion
+    # queries. The enclosing normalization call owns the cache lifetime; no
+    # lxml root, source model, or replay state is retained in the value.
+    part_scope_completion_entries: OrderedDict[
+        _PartScopeCompletionCacheKey,
+        _PartScopeCompletion | None,
     ] = field(default_factory=OrderedDict)
     # Compact, call-local projection of the live section topology used by the
     # bracketing witness below.  It stores only normalized labels and
@@ -2340,6 +2361,25 @@ class _FlatBodyScopeInferenceCache:
         self.entries.move_to_end(key)
         while len(self.entries) > self.max_entries:
             self.entries.popitem(last=False)
+
+    def lookup_part_scope_completion(
+        self,
+        key: _PartScopeCompletionCacheKey,
+    ) -> tuple[bool, _PartScopeCompletion | None]:
+        if key not in self.part_scope_completion_entries:
+            return False, None
+        self.part_scope_completion_entries.move_to_end(key)
+        return True, self.part_scope_completion_entries[key]
+
+    def put_part_scope_completion(
+        self,
+        key: _PartScopeCompletionCacheKey,
+        value: _PartScopeCompletion | None,
+    ) -> None:
+        self.part_scope_completion_entries[key] = value
+        self.part_scope_completion_entries.move_to_end(key)
+        while len(self.part_scope_completion_entries) > self.max_entries:
+            self.part_scope_completion_entries.popitem(last=False)
 
 
 _FLAT_BODY_SCOPE_INFERENCE_SCOPE: contextvars.ContextVar[
@@ -5289,6 +5329,25 @@ def _source_body_part_scope_completion(
         or op.target_cols.target_part is not None
     ):
         return None
+
+    cache = _FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+    cache_key: _PartScopeCompletionCacheKey | None = None
+    if cache is not None:
+        target = op.target_cols
+        cache_key = _PartScopeCompletionCacheKey(
+            amendment_tree_identity=id(muutos_tree),
+            source_model_identity=id(source_model) if source_model is not None else None,
+            master_tree_identity=id(master.ir) if master is not None else None,
+            op_type=str(op.op_type),
+            target_unit_kind=str(target.target_unit_kind),
+            target_section=target.target_section,
+            target_chapter=target.target_chapter,
+            target_part=target.target_part,
+        )
+        found, cached = cache.lookup_part_scope_completion(cache_key)
+        if found:
+            return cached
+
     body_scope = _body_scope_for_section_label(
         muutos_tree=muutos_tree,
         section_label=op.target_cols.target_section,
@@ -5296,48 +5355,56 @@ def _source_body_part_scope_completion(
         source_model=source_model,
     )
     if body_scope is None:
-        return None
-    body_part, body_chapter = body_scope
-    if (
-        not body_part
-        or not body_chapter
-        or _norm_num_token(body_chapter)
-        != _norm_num_token(op.target_cols.target_chapter)
-    ):
-        return None
-    # A whole-section INSERT into an already-live chapter cannot move that
-    # chapter merely because the amendment XML left the section inside an
-    # editorial part wrapper.  The live chapter path is the typed structural
-    # owner; use it when it is unique and retain the source wrapper only as
-    # evidence.  REPLACE keeps the historical body-wrapper lane because its
-    # differing part can witness an intentional cross-part relocation.
-    if master is not None and op.op_type is OpType.INSERT:
-        chapter_paths = tuple(
-            master.provision_index.get(
-                ("chapter", _norm_num_token(op.target_cols.target_chapter)),
-                (),
-            )
-        )
-        if len(chapter_paths) == 1:
-            live_part = next(
-                (label for kind, label in chapter_paths[0] if kind == "part"),
-                None,
-            )
-            live_chapter = next(
-                (label for kind, label in chapter_paths[0] if kind == "chapter"),
-                None,
-            )
-            if live_part and live_chapter:
-                return _PartScopeCompletion(
-                    part=live_part,
-                    chapter=live_chapter,
-                    rule_id=FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
+        result = None
+    else:
+        body_part, body_chapter = body_scope
+        if (
+            not body_part
+            or not body_chapter
+            or _norm_num_token(body_chapter)
+            != _norm_num_token(op.target_cols.target_chapter)
+        ):
+            result = None
+        else:
+            result = None
+            # A whole-section INSERT into an already-live chapter cannot move
+            # that chapter merely because the amendment XML left the section
+            # inside an editorial part wrapper.  The live chapter path is the
+            # typed structural owner; use it when it is unique and retain the
+            # source wrapper only as evidence.  REPLACE keeps the historical
+            # body-wrapper lane because its differing part can witness an
+            # intentional cross-part relocation.
+            if master is not None and op.op_type is OpType.INSERT:
+                chapter_paths = tuple(
+                    master.provision_index.get(
+                        ("chapter", _norm_num_token(op.target_cols.target_chapter)),
+                        (),
+                    )
                 )
-    return _PartScopeCompletion(
-        part=body_part,
-        chapter=body_chapter,
-        rule_id=FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID,
-    )
+                if len(chapter_paths) == 1:
+                    live_part = next(
+                        (label for kind, label in chapter_paths[0] if kind == "part"),
+                        None,
+                    )
+                    live_chapter = next(
+                        (label for kind, label in chapter_paths[0] if kind == "chapter"),
+                        None,
+                    )
+                    if live_part and live_chapter:
+                        result = _PartScopeCompletion(
+                            part=live_part,
+                            chapter=live_chapter,
+                            rule_id=FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
+                        )
+            if result is None:
+                result = _PartScopeCompletion(
+                    part=body_part,
+                    chapter=body_chapter,
+                    rule_id=FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID,
+                )
+    if cache is not None and cache_key is not None:
+        cache.put_part_scope_completion(cache_key, result)
+    return result
 
 
 def _unborn_source_chapter_labels(
