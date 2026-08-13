@@ -3,6 +3,9 @@ from __future__ import annotations
 from lxml import etree as ET
 
 from lawvm.uk_legislation.source_context import evict_source_root_caches
+from lawvm.uk_legislation.source_parent_payloads import (
+    source_local_instruction_is_table_context,
+)
 from lawvm.uk_legislation.source_fragment_context import (
     _SOURCE_LEAD_TEXT_CACHE,
     _SOURCE_PARENT_EACH_PROVISION_CACHE,
@@ -102,3 +105,19 @@ def test_source_fragment_context_caches_evict_by_source_root() -> None:
     assert root_b_descendant in _SOURCE_TAIL_TEXT_CACHE
     assert each_a_instruction not in _SOURCE_PARENT_EACH_PROVISION_CACHE
     assert each_b_instruction in _SOURCE_PARENT_EACH_PROVISION_CACHE
+
+
+def test_source_local_table_context_memo_reuses_normalized_string_subject() -> None:
+    """Pure table-context recognition is bounded and text-keyed."""
+    source_local_instruction_is_table_context.cache_clear()
+    instruction = (
+        "after the entry in the first column relating to a there shall be inserted"
+    )
+    carried = ""
+    assert source_local_instruction_is_table_context(instruction, carried)
+    first = source_local_instruction_is_table_context.cache_info()
+    assert source_local_instruction_is_table_context(instruction, carried)
+    second = source_local_instruction_is_table_context.cache_info()
+    assert second.hits == first.hits + 1
+    assert second.maxsize == 65536
+    source_local_instruction_is_table_context.cache_clear()
