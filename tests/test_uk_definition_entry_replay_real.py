@@ -35,6 +35,14 @@ _INTERPRETATION_APPLICATION_EFFECT_IDS = frozenset(
     }
 )
 _PROCEDURAL_APPLICATION_EFFECT_ID = "key-a5d837f86bb37aff1ac2ba3a5acbe29e"
+_INTERPRETATION_ACT_APPLICATION_EFFECT_IDS = frozenset(
+    {
+        "key-2c20fee6409fddf35ca431802cf534a0",
+        "key-11dc8cd279f621d8bbf7b2fe89ed3f32",
+        "key-f3a5136d5e4306356152689f5c23e0b7",
+        "key-fc09b11b8c615e1a64ee5d8bc37ca021",
+    }
+)
 _SECTION_93_REPEAL_IDS = frozenset(
     {
         "key-8cab944abf284aca4898a5ca1260c949",
@@ -417,3 +425,57 @@ def test_real_procedural_exception_application_formula_stays_non_textual() -> No
         and row.get("blocking") is True
         for row in rows
     )
+
+
+@pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
+def test_real_interpretation_act_application_to_section_stays_non_textual() -> None:
+    """Service-of-documents clauses apply Interpretation Act s. 7 by reference."""
+
+    from farchive import Farchive
+
+    with Farchive(_DB_PATH, readonly=True) as archive:
+        effects = [
+            effect
+            for effect in load_effects_for_statute_from_archive(
+                _WITHDRAWAL_STATUTE_ID,
+                archive,
+            )
+            if effect.effect_id in _INTERPRETATION_ACT_APPLICATION_EFFECT_IDS
+        ]
+        assert {
+            effect.effect_id for effect in effects
+        } == _INTERPRETATION_ACT_APPLICATION_EFFECT_IDS
+        lowering_records: list[dict[str, object]] = []
+        operations = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+            _WITHDRAWAL_STATUTE_ID,
+            archive=archive,
+            allow_metadata_backfill=False,
+            applicability_mode="effective_date_plus_feed_applied",
+            authority_mode="source_text_only",
+            allow_metadata_only_effects=False,
+            lowering_rejections_out=lowering_records,
+            preloaded_effects=effects,
+        )
+
+    assert not operations
+    for effect_id in _INTERPRETATION_ACT_APPLICATION_EFFECT_IDS:
+        rows = [
+            row
+            for row in lowering_records
+            if row.get("effect_id") == effect_id
+        ]
+        assert any(
+            row.get("rule_id")
+            == "uk_effect_application_overlay_no_textual_action_observed"
+            and row.get("reason_code") == "application_formula_no_textual_action"
+            and row.get("source_formula_production")
+            == "uk_application_formula:interpretation_act_application"
+            and row.get("blocking") is False
+            for row in rows
+        )
+        assert not any(
+            row.get("rule_id")
+            == "uk_effect_lowering_no_supported_action_rejected"
+            and row.get("blocking") is True
+            for row in rows
+        )

@@ -60,6 +60,15 @@ _APPLICATION_FORMULA_INTERPRETATION_ACT_RE = compile_classifier_regex(
     flags=re.I,
     classifier_id="uk.application_formula.interpretation_act_for_interpretation",
 )
+_APPLICATION_FORMULA_INTERPRETATION_ACT_APPLICATION_RE = compile_classifier_regex(
+    r"\bsection\s+7\s+of\s+the\s+interpretation\s+act\s+1978\b"
+    # ``(c. 30)`` and similar statutory citations contain a period inside a
+    # parenthetical; a bounded lazy bridge admits that citation without
+    # turning the recognizer into an unbounded sentence scan.
+    r".{0,220}?\bin\s+its\s+application\s+to\b",
+    flags=re.I,
+    classifier_id="uk.application_formula.interpretation_act_application",
+)
 _APPLICATION_FORMULA_PROCEDURE_DESPITE_INTERPRETATION_ACT_RE = compile_classifier_regex(
     r"\bmay\s+\(in\s+spite\s+of\s+section\s+"
     r"[0-9A-Za-z]+\s+of\s+the\s+interpretation\s+act\s+1978\)\s+"
@@ -121,6 +130,17 @@ def application_formula_source_evidence(
         return UKApplicationFormulaEvidence(
             production="uk_application_formula:interpretation_act_for_interpretation",
             relation="interpretation_act_for_interpretation",
+            source_text=normalized[:400],
+        )
+    match = _APPLICATION_FORMULA_INTERPRETATION_ACT_APPLICATION_RE.search(
+        normalized
+    )
+    if match is not None:
+        if _APPLICATION_FORMULA_TEXTUAL_ACTION_RE.search(normalized) is not None:
+            return None
+        return UKApplicationFormulaEvidence(
+            production="uk_application_formula:interpretation_act_application",
+            relation="interpretation_act_application",
             source_text=normalized[:400],
         )
     match = _APPLICATION_FORMULA_PROCEDURE_DESPITE_INTERPRETATION_ACT_RE.search(

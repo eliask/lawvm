@@ -216,6 +216,18 @@ class TestApplicationFormulaRecognizer:
         )
         assert evidence.relation == "interpretation_act_for_interpretation"
 
+    def test_recognizes_interpretation_act_application_to_host_section(self) -> None:
+        evidence = application_formula_source_evidence(
+            "For the purposes of this section and section 7 of the Interpretation "
+            "Act 1978 (service of documents by post) in its application to this "
+            "section, the proper address is the last known address."
+        )
+        assert evidence is not None
+        assert evidence.production == (
+            "uk_application_formula:interpretation_act_application"
+        )
+        assert evidence.relation == "interpretation_act_application"
+
     def test_interpretation_formula_with_textual_action_stays_on_action_lane(self) -> None:
         source = (
             "The Interpretation Act 1978 shall apply for the interpretation "
@@ -374,6 +386,35 @@ class TestCompileEndToEnd:
             and row["reason_code"] == "application_formula_no_textual_action"
             and row["source_formula_production"]
             == "uk_application_formula:interpretation_act_for_interpretation"
+            and is_blocking_compile_record(row) is False
+            for row in rejections
+        )
+        assert not any(
+            row["rule_id"] == "uk_effect_source_action_inference_unresolved_rejected"
+            for row in rejections
+        )
+
+    def test_interpretation_act_application_formula_compiles_to_no_ops_nonblocking(
+        self,
+    ) -> None:
+        el = ET.fromstring(
+            f'<P2 xmlns="{_LEG_NS}"><Text>For the purposes of this section and '
+            f"section 7 of the Interpretation Act 1978 (service of documents by "
+            f"post) in its application to this section, the proper address is "
+            f"the last known address.</Text></P2>"
+        )
+        rejections: list[dict] = []
+        ops = compile_effect_to_ir_ops(
+            _overlay_effect(""),
+            el,
+            lowering_rejections_out=rejections,
+        )
+        assert ops == []
+        assert any(
+            row["rule_id"] == "uk_effect_application_overlay_no_textual_action_observed"
+            and row["reason_code"] == "application_formula_no_textual_action"
+            and row["source_formula_production"]
+            == "uk_application_formula:interpretation_act_application"
             and is_blocking_compile_record(row) is False
             for row in rejections
         )

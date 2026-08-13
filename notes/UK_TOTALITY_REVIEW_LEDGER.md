@@ -3236,3 +3236,38 @@ Evidence and gates:
 This closes the deterministic UK `rule` eId/application-procedure family; it
 does not resolve the independent missing `anaw/2019/4` source acquisition or
 promote application/extent overlays into text-state mutations.
+
+### v380 UK Interpretation Act section-application formulas (2026-08-13)
+
+Four remaining blocking rows in the archived `ukpga/1978/30` account were
+service-of-documents provisions that explicitly say section 7 of the
+Interpretation Act 1978 applies ``in its application to`` the host section or
+paragraph.  They are applicability language, not amendments to section 7 or to
+the affected Act's printed text.  The canonical application recognizer now
+owns the bounded production
+`section 7 of the Interpretation Act 1978 ... in its application to`; its
+bounded lazy bridge admits official parenthetical citations such as ``(c. 30)``
+without scanning beyond a clause.  Mixed clauses carrying an explicit
+substitution/insert/repeal token remain on the typed action/residual lane.
+
+The archive-backed effects
+`key-2c20fee6409fddf35ca431802cf534a0`,
+`key-11dc8cd279f621d8bbf7b2fe89ed3f32`,
+`key-f3a5136d5e4306356152689f5c23e0b7`, and
+`key-fc09b11b8c615e1a64ee5d8bc37ca021` now emit only the nonblocking
+`uk_effect_application_overlay_no_textual_action_observed` record with
+`uk_application_formula:interpretation_act_application`; no replay operations
+are synthesized.  The separate `uksi/2000/1341` article-2 residual remains
+blocking because its source is an unrelated definitions article with no typed
+application witness; it is preserved for adjudication rather than silenced.
+
+Evidence and gates:
+
+- application-formula synthetic/compiler suite: 23 passed;
+- archive-backed four-row section-application regression: passed;
+- source-adjudication classification witness and regex safety gate: passed;
+- full source-text-only accounting after this family: pending refresh.
+
+This closes the deterministic section-7 application family; it does not infer
+authority from a generic definitions article or broaden applicability overlays
+into text-state mutations.

@@ -1274,6 +1274,28 @@ def test_classify_uk_effect_source_pathology_marks_procedural_exception_out_of_s
     assert is_core_uk_effect_source_candidate(pathology) is False
 
 
+def test_classify_uk_effect_source_pathology_marks_interpretation_act_section_application_out_of_scope() -> None:
+    pathology = classify_uk_effect_source_pathology(
+        extracted_tag="P2",
+        extracted_text=(
+            "For the purposes of this section and section 7 of the Interpretation "
+            "Act 1978 (service of documents by post) in its application to this "
+            "section, the proper address is the last known address."
+        ),
+        op_actions=[],
+        payload_kinds=[],
+        payload_texts=[],
+        lowering_rule_ids=[
+            "uk_effect_application_overlay_no_textual_action_observed"
+        ],
+        effect_type="",
+        is_structural=True,
+    )
+
+    assert pathology == "application_by_reference_effect_out_of_scope"
+    assert is_core_uk_effect_source_candidate(pathology) is False
+
+
 def test_classify_uk_manual_compile_frontier_marks_heading_facets_manual() -> None:
     result = classify_uk_manual_compile_frontier(
         effect_type="words substituted",
