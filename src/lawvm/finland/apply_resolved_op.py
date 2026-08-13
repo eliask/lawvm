@@ -3201,9 +3201,18 @@ def _proves_exact_full_tree_transition(
         after_node: IRNode,
         depth: int,
     ) -> bool:
-        if dc_replace(before_node, children=()) != dc_replace(
-            after_node,
-            children=(),
+        # Compare the immutable node metadata directly.  The previous
+        # ``dc_replace(..., children=())`` form allocated two temporary
+        # ``IRNode`` instances for every visited pair even though this proof
+        # intentionally ignores only ``children``.  Keeping the exact field
+        # comparison preserves the proof boundary (kind, label, text, and
+        # attrs must still match) without constructing a throwaway semantic
+        # carrier on the hot apply path.
+        if (
+            before_node.kind != after_node.kind
+            or before_node.label != after_node.label
+            or before_node.text != after_node.text
+            or before_node.attrs != after_node.attrs
         ):
             return False
         before_keys = tuple(
@@ -5944,21 +5953,34 @@ def _collect_op_write_receipt(
             for path in observed_paths
         )
     )
-    receipt = dc_replace(
-        receipt,
-        pre_hashes={
-            receipt_address_string(path): structural_subtree_hash(
-                _resolve_canonical_ir_path(prev_state.ir, path)
-            )
-            for path in receipt.declared_footprint
-        },
-        post_hashes={
-            receipt_address_string(path): structural_subtree_hash(
-                _resolve_canonical_ir_path(new_state.ir, path)
-            )
-            for path in receipt.declared_footprint
-        },
-    )
+    final_pre_hashes = {
+        receipt_address_string(path): structural_subtree_hash(
+            _resolve_canonical_ir_path(prev_state.ir, path)
+        )
+        for path in receipt.declared_footprint
+    }
+    final_post_hashes = {
+        receipt_address_string(path): structural_subtree_hash(
+            _resolve_canonical_ir_path(new_state.ir, path)
+        )
+        for path in receipt.declared_footprint
+    }
+    # Some recovery receipts already carry the exact final hash maps from an
+    # earlier typed refinement.  Avoid allocating an equivalent receipt when
+    # the conservation account is already complete; equality is the only
+    # admission condition, so this cannot hide or alter a hash transition.  Use
+    # item order as well as mapping equality: receipt serialization is an
+    # ordered projection, and an equivalent map with a different insertion
+    # order must retain the incumbent replacement behavior.
+    if (
+        tuple(final_pre_hashes.items()) != tuple(receipt.pre_hashes.items())
+        or tuple(final_post_hashes.items()) != tuple(receipt.post_hashes.items())
+    ):
+        receipt = dc_replace(
+            receipt,
+            pre_hashes=final_pre_hashes,
+            post_hashes=final_post_hashes,
+        )
     audit = build_observed_write_audit(
         prev_state.ir,
         new_state.ir,
