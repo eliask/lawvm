@@ -2803,6 +2803,17 @@ def _assign_jolloin_renumber_scope_from_companion_targets(
         lo_prov = provenance_from_witness_and_tags(lo.witness_rule_id, lo.provenance_tags)
         if not _is_jolloin_renumber_operation(lo, lo_prov):
             continue
+        existing_scope = lo_scope_confidence(lo)
+        if (
+            existing_scope is not None
+            and existing_scope.source is ScopeResolutionSource.IMMUTABLE_BASE_IDENTITY
+        ):
+            # The immutable base/descendant proof is the identity waist.  A
+            # companion insert with no source or group identity is only a
+            # lower-confidence carry-forward candidate; it must not overwrite
+            # the proved historical chapter merely because another synthetic
+            # same-label insert happens to occur later in the operation list.
+            continue
         if source_counts.get((lo.source, lo.group_id), 0) != 1:
             continue
         if has_recognizer(lo_prov, RecognizerId.CHAPTER_SCOPE_FROM_UNIQUE_LIVE_SECTION):

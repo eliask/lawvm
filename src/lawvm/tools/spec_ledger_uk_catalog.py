@@ -57,6 +57,8 @@ _UK_DYNAMIC_RULE_ID_SUFFIXES: Tuple[str, ...] = (
 _UK_RULE_SPECS: Dict[str, str] = {
     "uk_fixed_term_expiry.explicit_date_v1":
         "A UK whole-law clause that names this Act, Order, instrument, or regulation and gives exactly one explicit calendar date after an owned expiry marker emits a proof-carrying statute validity bound; scoped, duration, event-relative, bare-date, invalid, and conflicting forms remain typed residuals.",
+    "uk_replay_text_patch_preimage_chain_blocked":
+        "A same-target UK text-patch preimage graph with branching or a cycle is conserved as blocking evidence; replay never chooses its result from caller input order.",
     "uk_transition_graph_enactment_date_unavailable":
         "A UK transition-graph bundle without one unique valid enacted XML date records a source-pathology residual and withholds the commencement axis instead of deriving a date from the statute id.",
     "uk_transition_graph_undated_operation_withheld":

@@ -111,6 +111,9 @@ _CROSSHEADING_STRUCTURAL_INSERT_RE = re.compile(
 UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID = (
     "uk_effect_crossheading_structural_insert_before_target"
 )
+UK_CROSSHEADING_STRUCTURAL_HEADING_SIBLING_RECOVERY_RULE_ID = (
+    "uk_replay_crossheading_structural_heading_sibling_recovered"
+)
 
 
 def _is_heading_only_ref(ref: str) -> bool:

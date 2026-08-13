@@ -131,6 +131,14 @@ def prepare_replay_uk_ops(
             )
         )
     prepared_input_ops = tuple(entry.operation for entry in prepared_input)
+    preimage_chain_ambiguities = _classify_text_patch_preimage_chains(
+        prepared_input_ops
+    )
+    blocked_preimage_indices = {
+        index: ambiguity
+        for ambiguity in preimage_chain_ambiguities
+        for index in ambiguity.operation_indices
+    }
     overlap_classification = _classify_same_source_text_patch_overlaps(
         prepared_input_ops,
         base_executor=base_executor,

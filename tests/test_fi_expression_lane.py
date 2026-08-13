@@ -3993,8 +3993,8 @@ def test_real_fi_sv_replay_accounts_exact_heading_noop() -> None:
         store.close()
 
 
-def test_real_fi_sv_replay_accounts_sparse_alakohta_parent_merges() -> None:
-    """Sparse FI item merges project their Swedish suffix children exactly."""
+def test_real_fi_sv_replay_accounts_sparse_merges_and_jolloin_scope() -> None:
+    """Sparse merges and FI ``jolloin`` scope use typed FI structure."""
 
     archive_path = Path("data/finlex.farchive")
     if not archive_path.exists():
@@ -4030,6 +4030,12 @@ def test_real_fi_sv_replay_accounts_sparse_alakohta_parent_merges() -> None:
         assert not any(
             pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
             and pathology.source_statute in sparse_sources
+            and pathology.detail.get("op_id") == "op_0"
+            for pathology in pathologies
+        )
+        assert not any(
+            pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and pathology.source_statute == "2010/1138"
             and pathology.detail.get("op_id") == "op_0"
             for pathology in pathologies
         )

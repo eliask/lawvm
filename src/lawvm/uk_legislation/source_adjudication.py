@@ -549,6 +549,7 @@ UK_REPLAY_SOURCE_SHAPE_ADJUDICATION_KINDS = frozenset(
         "uk_replay_crossheading_structural_anchor_mismatch",
         "uk_replay_crossheading_structural_anchor_unresolved",
         "uk_replay_crossheading_structural_identity_gap",
+        "uk_replay_text_patch_preimage_chain_blocked",
         "uk_replay_crossheading_structural_insert_conflict",
         "uk_replay_crossheading_structural_insert_failed",
         "uk_replay_crossheading_structural_source_target_mismatch",

@@ -16419,6 +16419,57 @@ def test_replay_prepare_keeps_unique_text_preimage_chain_orderable() -> None:
     assert prepared.rejected_ops == ()
 
 
+def test_conserved_replay_accounts_ambiguous_text_preimage_chain_positionally() -> None:
+    statute = IRStatute(
+        statute_id="ukpga/1988/1",
+        title="Text chain test",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old amount"),),
+        ),
+        supplements=(),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    source = _source()
+
+    def patch(op_id: str, match_text: str, replacement: str) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=0,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text=match_text),
+                replacement=replacement,
+            ),
+            source=source,
+        )
+
+    ops = (
+        patch("chain-second", "shared amount", "second amount"),
+        patch("chain-third", "shared amount", "third amount"),
+        patch("chain-first", "old amount", "shared amount"),
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    result = replay_uk_ops_conserved(
+        statute,
+        ops,
+        adjudications_out=adjudications,
+    )
+
+    assert result.applied_ops == ()
+    assert result.statute.body.children[0].text == "old amount"
+    assert len(result.filter_result.rejected_items) == 3
+    assert [item.reason_code for item in result.filter_result.rejected_items] == [
+        "uk_replay_text_patch_preimage_chain_blocked",
+    ] * 3
+    assert [item.kind for item in adjudications] == [
+        "uk_replay_text_patch_preimage_chain_blocked",
+    ] * 3
+
+
 def test_prepare_replay_orders_renumber_before_descendant_inserts() -> None:
     """Full prepare_replay_uk_ops reorders source-late renumber before descendant inserts."""
     statute = IRStatute(

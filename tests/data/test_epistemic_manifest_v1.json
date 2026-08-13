@@ -5201,6 +5201,1918 @@
       "proposition": "resolved back-reference operations retain parser-equivalent codes while preserving the source case",
       "independence": "surface resolution and direct parser output are separate observation lanes and do not grant replay authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestRenumberDestination::test_renumber_single_section_produces_label_amend",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a parsed section-number change enters the ClauseAST lowering path",
+      "source_or_reviewer": "E1 FI curated-AST review inspected by complexity-reduction/test-evidence",
+      "proposition": "renumbering produces a LabelAmend with source section identity and new label 3",
+      "independence": "the action distinction follows typed AST semantics without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestRenumberDestination::test_renumber_single_section_destination_address",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "the single-section renumber fixture inspects its destination LegalAddress",
+      "source_or_reviewer": "E1 FI curated-AST destination review inspected by complexity-reduction/test-evidence",
+      "proposition": "the destination address explicitly carries the new section label",
+      "independence": "destination identity follows the typed migration carrier without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestRenumberDestination::test_renumber_with_backref_momentti_produces_renumber_then_replace",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a renumber clause is followed by a momentti back-reference",
+      "source_or_reviewer": "E1 FI curated-AST action-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the section renumber and subsection replace remain distinct ordered typed nodes",
+      "independence": "action-family separation follows AST lowering without parser-code or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestRenumberDestination::test_renumber_chain_all_sections_have_destinations",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chained renumber fixture names three source sections and their destinations",
+      "source_or_reviewer": "E1 FI curated-AST destination review inspected by complexity-reduction/test-evidence",
+      "proposition": "every renumber node carries its own destination and no migration target is dropped",
+      "independence": "destination conservation follows typed AST construction without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestRenumberDestination::test_renumber_plural_backref_otsikot_heading_action",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "plural heading back-reference follows a two-section renumber clause",
+      "source_or_reviewer": "E1 FI curated-AST facet review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading continuations become LabelAmend heading replacements on sections 5 and 6",
+      "independence": "facet action follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMoveCases::test_corpus_2020_575_move_retargets_section",
+      "phase": "lowering",
+      "categories": ["historical_corpus_witness", "independent_semantic"],
+      "basis": "the 2020/575 source-shaped move clause is replayed through parse_clause and ClauseAST",
+      "source_or_reviewer": "E1 FI curated-AST corpus witness review inspected by complexity-reduction/test-evidence",
+      "proposition": "section 85b retains a separable destination chapter 9 through the native AST path",
+      "independence": "the source witness is checked against typed move fields without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMoveCases::test_inline_move_tail_section_inside_new_chapter",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an inline move tail places section 250 inside a new chapter",
+      "source_or_reviewer": "E1 FI curated-AST move review inspected by complexity-reduction/test-evidence",
+      "proposition": "section 250 carries chapter 29a in the typed target path",
+      "independence": "move placement follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMoveCases::test_leading_chapter_destination_carries_to_moved_section",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a leading new-chapter clause is followed by a moved section",
+      "source_or_reviewer": "E1 FI curated-AST move review inspected by complexity-reduction/test-evidence",
+      "proposition": "the moved section retains destination chapter 3a and move target kind chapter",
+      "independence": "destination context follows typed move lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMoveCases::test_inline_move_tail_with_pronoun_preserves_following_sibling_target",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an inline pronoun move is followed by a sibling subsection target",
+      "source_or_reviewer": "E1 FI curated-AST sibling-preservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "the moved section 76 and sibling section 87 subsection 2 both remain represented",
+      "independence": "sibling conservation follows typed target ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMoveCases::test_inline_move_tail_preserves_move_kind_for_chapter_scoped_replace",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "coordinated chapter-scoped moves are checked in ClauseAST and LegalOperation carriers",
+      "source_or_reviewer": "E1 FI curated-AST move-kind review inspected by complexity-reduction/test-evidence",
+      "proposition": "source, destination, move destination, and chapter move kind remain distinct for sections 33 and 34",
+      "independence": "the cross-carrier identity follows typed migration semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMoveCases::test_inline_move_tail_preserves_move_kind_for_part_scoped_replace",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a part-scoped move tail is checked through ParsedOp and legacy LegalOperation conversion",
+      "source_or_reviewer": "E1 FI curated-AST move-kind review inspected by complexity-reduction/test-evidence",
+      "proposition": "part I scope and move target kind survive the AST-to-legacy bridge",
+      "independence": "part identity follows typed migration semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestJolloiNRenumberPairs::test_jolloin_section_renumber_letter_suffix",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a jolloin insertion consequence renumbers section 10 to 10a",
+      "source_or_reviewer": "E1 FI curated-AST jolloin review inspected by complexity-reduction/test-evidence",
+      "proposition": "the renumber pair retains source section 10 and destination label 10a",
+      "independence": "consequence lowering follows typed migration semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestJolloiNRenumberPairs::test_jolloin_section_renumber_simple_numeric",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a jolloin insertion consequence renumbers section 5 to 6",
+      "source_or_reviewer": "E1 FI curated-AST jolloin review inspected by complexity-reduction/test-evidence",
+      "proposition": "simple numeric renumbering remains a typed LabelAmend alongside the insertion",
+      "independence": "action and destination follow typed migration semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestJolloiNRenumberPairs::test_jolloin_section_renumber_to_destination_chapter",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a jolloin consequence moves a section into a destination chapter while renumbering",
+      "source_or_reviewer": "E1 FI curated-AST jolloin review inspected by complexity-reduction/test-evidence",
+      "proposition": "the renumber destination retains both new label and destination chapter",
+      "independence": "cross-container migration follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestJolloiNRenumberPairs::test_jolloin_move_consequence_preserves_following_target",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a jolloin move consequence is followed by another section target",
+      "source_or_reviewer": "E1 FI curated-AST jolloin review inspected by complexity-reduction/test-evidence",
+      "proposition": "the consequence move does not absorb or drop the following sibling target",
+      "independence": "sibling preservation follows typed target ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestValiotsikkoHeadingCases::test_simple_valiotsikko_section_and_heading",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a section target is followed by a simple valiotsikko heading reference",
+      "source_or_reviewer": "E1 FI curated-AST heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "section and heading operations retain the same section identity with a heading facet",
+      "independence": "heading resolution follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestValiotsikkoHeadingCases::test_valiotsikko_heading_chain_with_following_section",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a heading chain is followed by a separate section target",
+      "source_or_reviewer": "E1 FI curated-AST heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading-chain resolution preserves the following section arm rather than absorbing it",
+      "independence": "sibling scope follows typed AST ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestValiotsikkoHeadingCases::test_valiotsikko_pykalan_subsection_plus_heading",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a pykälä reference combines a subsection and heading continuation",
+      "source_or_reviewer": "E1 FI curated-AST heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "subsection and heading facets remain distinct typed nodes under one source target",
+      "independence": "facet and granularity separation follows AST lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestValiotsikkoHeadingCases::test_including_named_preceding_heading_keeps_following_section_arms",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a named preceding heading phrase coexists with later section arms",
+      "source_or_reviewer": "E1 FI curated-AST heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "named heading context does not widen into or delete the following section targets",
+      "independence": "target ownership follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestValiotsikkoHeadingCases::test_edella_oleva_valiotsikko_heading_insertion",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an edellä oleva heading insertion enters the ClauseAST path",
+      "source_or_reviewer": "E1 FI curated-AST heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading-before placement remains a distinct typed action from ordinary heading replacement",
+      "independence": "placement semantics follow typed AST lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestScopeBlockCases::test_chapter_ctx_propagation_emits_scoped_block",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "chapter context surrounds multiple resolved targets",
+      "source_or_reviewer": "E1 FI curated-AST scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter context is represented by one ScopedBlock with owned children",
+      "independence": "scope grouping follows typed AST construction without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestScopeBlockCases::test_part_otsikko_chapter_refs_produce_scoped_block",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "part and chapter heading references share a scoped clause",
+      "source_or_reviewer": "E1 FI curated-AST scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "the resulting scoped block retains the part-owned chapter references",
+      "independence": "scope and parent identity follow typed AST lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestScopeBlockCases::test_chapter_repeal_then_section_amend",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter repeal is followed by a section amendment in one source clause",
+      "source_or_reviewer": "E1 FI curated-AST scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter and section operations remain separate granularity-owned nodes",
+      "independence": "scope separation follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMetaClauseCases::test_commencement_clause_produces_meta_node",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a pure commencement statement enters the ClauseAST path",
+      "source_or_reviewer": "E1 FI curated-AST meta review inspected by complexity-reduction/test-evidence",
+      "proposition": "commencement text lowers to a typed MetaClause rather than a structural operation",
+      "independence": "meta-plane separation follows typed AST lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMetaClauseCases::test_meta_clause_kind_is_non_empty_string",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the parsed MetaClause kind field is inspected directly",
+      "source_or_reviewer": "E1 FI curated-AST meta carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "meta clause kind remains a non-empty typed vocabulary value",
+      "independence": "the carrier invariant is pinned directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMetaClauseCases::test_parsed_ops_empty_for_pure_meta_text",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "pure meta text is checked at both parsed-operation and ClauseAST boundaries",
+      "source_or_reviewer": "E1 FI curated-AST meta review inspected by complexity-reduction/test-evidence",
+      "proposition": "meta-only input emits no structural operation and retains its typed meta node",
+      "independence": "plane separation follows typed lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestChapterOtsikko::test_chapter_otsikko_is_label_amend",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter otsikko replacement enters ClauseAST lowering",
+      "source_or_reviewer": "E1 FI curated-AST chapter-heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter heading replacement is a LabelAmend with heading facet, not a generic reference amendment",
+      "independence": "facet action follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestChapterOtsikko::test_chapter_heading_not_plain_repeal",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter repeal is contrasted with a chapter heading replacement",
+      "source_or_reviewer": "E1 FI curated-AST chapter-heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter repeal remains RefAmend(REPEAL) and is not misclassified as heading replacement",
+      "independence": "action-family distinction follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestInsertionCases::test_law_level_insert_new_section",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a law-level new-section insertion enters ClauseAST lowering",
+      "source_or_reviewer": "E1 FI curated-AST insertion review inspected by complexity-reduction/test-evidence",
+      "proposition": "the new section 5a is a typed RefAmend INSERT target",
+      "independence": "insertion action and target follow typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestInsertionCases::test_plural_pykala_marker_keeps_mixed_replace_insert_clause",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a plural section marker contains a mixed replace-and-insert clause",
+      "source_or_reviewer": "E1 FI curated-AST insertion review inspected by complexity-reduction/test-evidence",
+      "proposition": "all seven replacements and both insertions retain their distinct action families and labels",
+      "independence": "mixed action accounting follows typed AST lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestInsertionCases::test_section_level_insert_new_momentti",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a section-level insertion names a new momentti",
+      "source_or_reviewer": "E1 FI curated-AST insertion review inspected by complexity-reduction/test-evidence",
+      "proposition": "the insertion target retains section 8 and subsection 3 granularity",
+      "independence": "nested insertion identity follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestInsertionCases::test_chapter_level_insert_new_chapter",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter-level insertion names a new chapter 3",
+      "source_or_reviewer": "E1 FI curated-AST insertion review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter 3 is represented as one typed RefAmend INSERT target",
+      "independence": "container insertion follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestInsertionCases::test_insert_chapter_reinstatement_propagates_chapter_ctx",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter heading and section reinstatement share one insertion clause",
+      "source_or_reviewer": "E1 FI curated-AST insertion review inspected by complexity-reduction/test-evidence",
+      "proposition": "the replacement section 14 insertion retains chapter 10 context",
+      "independence": "scope propagation follows typed AST lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestPartContextCases::test_part_otsikko_is_label_amend",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a part otsikko replacement enters ClauseAST lowering",
+      "source_or_reviewer": "E1 FI curated-AST part-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "part heading replacement remains a LabelAmend with heading facet",
+      "independence": "part facet semantics follow typed AST construction without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestPartContextCases::test_section_in_part_carries_part_context",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a section target is nested under an explicit part and chapter context",
+      "source_or_reviewer": "E1 FI curated-AST part-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "the part-scoped block retains section 3 under part II and chapter 1",
+      "independence": "scope nesting follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestPartContextCases::test_mid_list_part_switch_does_not_leak_old_part_chapter_onto_section",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a source clause switches from part II chapter 4 to part III before a bare section",
+      "source_or_reviewer": "E1 FI curated-AST part-scope negative review inspected by complexity-reduction/test-evidence",
+      "proposition": "section 38 takes part III without inheriting stale chapter 4",
+      "independence": "scope reset follows typed address construction without Python-order or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestPartContextCases::test_mid_list_part_switch_keeps_new_part_chapters",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a multi-part clause switches to part VI before chapter renumbers and section 230",
+      "source_or_reviewer": "E1 FI curated-AST part-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapters 1–3 and section 230 retain part VI without stale chapter leakage",
+      "independence": "scope propagation follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestResolutionProvenanceFields::test_backref_singular_resolution_kind",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a singular back-reference is inspected for resolution provenance on ClauseAST nodes",
+      "source_or_reviewer": "E1 FI curated-AST provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "the resolved subsection carries a backref resolution kind",
+      "independence": "provenance threading follows typed evidence carriers without replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestResolutionProvenanceFields::test_missing_pykala_sign_in_genitive_number_before_momentti",
+      "phase": "lowering",
+      "categories": ["historical_corpus_witness", "independent_semantic"],
+      "basis": "a source-shaped missing-section-sign spelling is normalized before a momentti target",
+      "source_or_reviewer": "E1 FI curated-AST source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the tolerated spelling retains sections 88, 94, 95, and 96 with subsection 94.1",
+      "independence": "the source repair remains typed and witnessed without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestResolutionProvenanceFields::test_misspelled_momentti_does_not_drop_following_replace_targets",
+      "phase": "lowering",
+      "categories": ["historical_corpus_witness", "independent_semantic"],
+      "basis": "the 1996/473-shaped momenttti typo appears inside a long replacement list",
+      "source_or_reviewer": "E1 FI curated-AST source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typo does not truncate later replacement targets and subsection 46.2 remains owned",
+      "independence": "the totality result follows typed tolerant parsing without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestResolutionProvenanceFields::test_misspelled_momenti_preserves_subsection_target",
+      "phase": "lowering",
+      "categories": ["historical_corpus_witness", "independent_semantic"],
+      "basis": "the 2000/235-shaped momenti typo appears in a two-section clause",
+      "source_or_reviewer": "E1 FI curated-AST source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typo preserves subsection targets 4.1 and 8.3 and does not create a whole-section fallback",
+      "independence": "the tolerant parse result follows typed target semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestResolutionProvenanceFields::test_backref_resolution_detail_carries_antecedent",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a renumbered section is followed by heading and momentti back-references",
+      "source_or_reviewer": "E1 FI curated-AST provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved descendants carry an antecedent-bearing resolution detail",
+      "independence": "provenance detail follows typed evidence threading without replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_clause_ast_lowering_diagnostic_to_dict_uses_typed_wire_fields",
+      "phase": "lowering",
+      "categories": [
+        "public_contract",
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises clause ast lowering diagnostic to dict uses typed wire fields",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared clause ast lowering diagnostic to dict uses typed wire fields behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_single_verb_single_section",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises single verb single section",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared single verb single section behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_multi_verb",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises multi verb",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared multi verb behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_repeated_verbs_stay_in_separate_runs",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises repeated verbs stay in separate runs",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared repeated verbs stay in separate runs behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_scoped_block_same_chapter",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises scoped block same chapter",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared scoped block same chapter behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_scoped_block_canonicalizes_source_chapter_marker",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises scoped block canonicalizes source chapter marker",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared scoped block canonicalizes source chapter marker behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_scoped_block_distinguishes_part_and_chapter",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises scoped block distinguishes part and chapter",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared scoped block distinguishes part and chapter behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_parsed_op_special_otsikko_routes_heading_replace",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises parsed op special otsikko routes heading replace",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared parsed op special otsikko routes heading replace behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_renumber_verb",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises renumber verb",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared renumber verb behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_core_carriers_do_not_store_move_tail_residue",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises core carriers do not store move tail residue",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared core carriers do not store move tail residue behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_clause_parse_witness_survives_legal_operation_round_trip",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises clause parse witness survives legal operation round trip",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared clause parse witness survives legal operation round trip behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_text_amend_parse_witness_survives_clause_bridge",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises text amend parse witness survives clause bridge",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared text amend parse witness survives clause bridge behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_clause_node_rejects_conflicting_parse_witness_projection",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises clause node rejects conflicting parse witness projection",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared clause node rejects conflicting parse witness projection behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_diagnostic_clause_ast_field",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises diagnostic clause ast field",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared diagnostic clause ast field behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_empty_ops",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises empty ops",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared empty ops behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_scoped_block_rejects_empty_scope_path",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises scoped block rejects empty scope path",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared scoped block rejects empty scope path behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_scoped_block_rejects_nested_scoped_blocks",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises scoped block rejects nested scoped blocks",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared scoped block rejects nested scoped blocks behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_ref_amend_rejects_non_insert_anchor",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises ref amend rejects non insert anchor",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared ref amend rejects non insert anchor behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_text_amend_rejects_structural_action",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises text amend rejects structural action",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared text amend rejects structural action behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_label_amend_rejects_heading_replace_without_heading_target",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises label amend rejects heading replace without heading target",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared label amend rejects heading replace without heading target behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_label_amend_rejects_renumber_without_destination_or_new_label",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises label amend rejects renumber without destination or new label",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared label amend rejects renumber without destination or new label behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_label_amend_rejects_mismatched_destination_leaf_kind",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises label amend rejects mismatched destination leaf kind",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared label amend rejects mismatched destination leaf kind behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_meta_clause_rejects_empty_raw_text",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises meta clause rejects empty raw text",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared meta clause rejects empty raw text behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_item_shift_clause_rejects_mismatched_lengths",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises item shift clause rejects mismatched lengths",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared item shift clause rejects mismatched lengths behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_named_row_clause_rejects_empty_targets",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises named row clause rejects empty targets",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared named row clause rejects empty targets behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_numero_renumber_destination_end_to_end",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises numero renumber destination end to end",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared numero renumber destination end to end behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_numero_renumber_multi_section_destination",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises numero renumber multi section destination",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared numero renumber multi section destination behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_numero_renumber_backref_subref_no_destination",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises numero renumber backref subref no destination",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared numero renumber backref subref no destination behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_native_backref_resolution_witness_reaches_legal_operation",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises native backref resolution witness reaches legal operation",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared native backref resolution witness reaches legal operation behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_verb_s_renumber_destination",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises verb s renumber destination",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared verb s renumber destination behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_direct_section_relabel_preserves_full_destination_path",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises direct section relabel preserves full destination path",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared direct section relabel preserves full destination path behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_direct_section_relabel_preserves_part_scoped_destination_path",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises direct section relabel preserves part scoped destination path",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared direct section relabel preserves part scoped destination path behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_old_move_destination_part_preserves_full_destination_path",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises old move destination part preserves full destination path",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared old move destination part preserves full destination path behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_relative_move_to_part_tail_retargets_prior_section_refs",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises relative move to part tail retargets prior section refs",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared relative move to part tail retargets prior section refs behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_move_parsed_op_infers_source_and_destination_kind",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises move parsed op infers source and destination kind",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared move parsed op infers source and destination kind behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_cross_part_move_parsed_op",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises cross part move parsed op",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared cross part move parsed op behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_provenance_heavy_relative_move_to_part_tail_retargets_prior_section_refs",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises provenance heavy relative move to part tail retargets prior section refs",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared provenance heavy relative move to part tail retargets prior section refs behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestTypedFacetHelper::test_none_special_returns_none_facet",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises none special returns none facet",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared none special returns none facet behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestTypedFacetHelper::test_heading_special",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises heading special",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared heading special behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestTypedFacetHelper::test_intro_special",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises intro special",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared intro special behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestTypedFacetHelper::test_unknown_special_returns_none_facet",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises unknown special returns none facet",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared unknown special returns none facet behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_clause_node_to_legal_operation_renumber_new_label_preserves_parent_path",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises clause node to legal operation renumber new label preserves parent path",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared clause node to legal operation renumber new label preserves parent path behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_parsed_op_bridge_rejects_unknown_kind",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises parsed op bridge rejects unknown kind",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared parsed op bridge rejects unknown kind behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_parsed_op_bridge_rejects_unknown_verb",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises parsed op bridge rejects unknown verb",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared parsed op bridge rejects unknown verb behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestItemShiftClauseLowering::test_item_shift_clause_returns_none",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises item shift clause returns none",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared item shift clause returns none behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestItemShiftClauseLowering::test_item_shift_clause_skipped_in_clause_ast_to_legal_ops",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises item shift clause skipped in clause ast to legal ops",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared item shift clause skipped in clause ast to legal ops behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestNamedRowClauseLowering::test_named_row_clause_returns_none",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises named row clause returns none",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared named row clause returns none behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestNamedRowClauseLowering::test_named_row_clause_skipped_in_clause_ast_to_legal_ops",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises named row clause skipped in clause ast to legal ops",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared named row clause skipped in clause ast to legal ops behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_clause_ast_to_legal_ops_with_diagnostics_records_unsupported_generic_nodes",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises clause ast to legal ops with diagnostics records unsupported generic nodes",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared clause ast to legal ops with diagnostics records unsupported generic nodes behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_extract_legal_ops_from_parse_result_records_unsupported_nodes",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises extract legal ops from parse result records unsupported nodes",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared extract legal ops from parse result records unsupported nodes behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_extract_legal_ops_from_parse_result_supported_only_no_residual",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises extract legal ops from parse result supported only no residual",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared extract legal ops from parse result supported only no residual behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_extract_legal_ops_from_parse_result_ops_identical_to_silent",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises extract legal ops from parse result ops identical to silent",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared extract legal ops from parse result ops identical to silent behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_commencement_explicit_date",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower commencement explicit date",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower commencement explicit date behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_commencement_mid_year",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower commencement mid year",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower commencement mid year behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_commencement_contingent",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower commencement contingent",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower commencement contingent behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_expiry_clause",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower expiry clause",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower expiry clause behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_siirtyma_to_applicability",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower siirtyma to applicability",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower siirtyma to applicability behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_valtuutus_returns_none",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower valtuutus returns none",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower valtuutus returns none behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_other_returns_none",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower other returns none",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower other returns none behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_commencement_unrecognised_month",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower commencement unrecognised month",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower commencement unrecognised month behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_extract_meta_clauses_commencement",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises extract meta clauses commencement",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared extract meta clauses commencement behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_extract_meta_clauses_siirtyma",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises extract meta clauses siirtyma",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared extract meta clauses siirtyma behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_extract_meta_clauses_empty",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises extract meta clauses empty",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared extract meta clauses empty behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_extract_meta_clauses_empty_string",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises extract meta clauses empty string",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared extract meta clauses empty string behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_extract_meta_clauses_valtuutus",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises extract meta clauses valtuutus",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared extract meta clauses valtuutus behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_commencement",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects commencement",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects commencement behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_excludes_cited_target_instrument",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects excludes cited target instrument",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects excludes cited target instrument behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_does_not_reparse_typed_phased_dates",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects does not reparse typed phased dates",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects does not reparse typed phased dates behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_does_not_reparse_typed_conditional_date",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects does not reparse typed conditional date",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects does not reparse typed conditional date behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_commencement",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent commencement",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent commencement behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_immediate_keeps_provenance_separate",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent immediate keeps provenance separate",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent immediate keeps provenance separate behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_immediate_no_explicit_effective_keeps_empty",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent immediate no explicit effective keeps empty",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent immediate no explicit effective keeps empty behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_immediate_no_source_date_keeps_empty",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent immediate no source date keeps empty",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent immediate no source date keeps empty behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_applicability_preserves_predicate",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent applicability preserves predicate",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent applicability preserves predicate behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_applicability_derives_effective_from_source",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent applicability derives effective from source",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent applicability derives effective from source behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_contingent_commencement",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent contingent commencement",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent contingent commencement behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_expiry_uses_explicit_end_payload",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent expiry uses explicit end payload",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent expiry uses explicit end payload behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_effect_intents_to_temporal_events_projects_multiple_variants",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower effect intents to temporal events projects multiple variants",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower effect intents to temporal events projects multiple variants behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_effect_intent_carriers_reject_wrong_discriminants",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises effect intent carriers reject wrong discriminants",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared effect intent carriers reject wrong discriminants behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_effect_intent_carriers_reject_malformed_dates_and_raw_text",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises effect intent carriers reject malformed dates and raw text",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared effect intent carriers reject malformed dates and raw text behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_records_unsupported_valtuutus",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects records unsupported valtuutus",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects records unsupported valtuutus behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_multiple",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects multiple",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects multiple behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_empty",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects empty",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects empty behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_compile_amendment_ops_emits_temporal_events_without_retaining_effect_intents",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises compile amendment ops emits temporal events without retaining effect intents",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared compile amendment ops emits temporal events without retaining effect intents behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_compile_amendment_ops_surfaces_unsupported_meta_clause",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises compile amendment ops surfaces unsupported meta clause",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared compile amendment ops surfaces unsupported meta clause behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_compile_amendment_ops_no_effect_intents_without_johto",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises compile amendment ops no effect intents without johto",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared compile amendment ops no effect intents without johto behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_effect_intents_to_temporal_events_is_the_explicit_boundary",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower effect intents to temporal events is the explicit boundary",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower effect intents to temporal events is the explicit boundary behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_phase_result_merge_accumulates_temporal_events",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises phase result merge accumulates temporal events",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared phase result merge accumulates temporal events behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_collapses_multiline_johtolause_whitespace",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause collapses multiline johtolause whitespace",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause collapses multiline johtolause whitespace and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_carries_explicit_part_scope_within_same_verb_group",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause carries explicit part scope within same verb group",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause carries explicit part scope within same verb group and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_resolver_crash_tagged_as_internal_error",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises resolver crash tagged as internal error",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves resolver crash tagged as internal error and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_lowerer_crash_tagged_as_internal_error",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises lowerer crash tagged as internal error",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves lowerer crash tagged as internal error and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_failure_reason_is_internal_error_on_resolver_crash",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises failure reason is internal error on resolver crash",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves failure reason is internal error on resolver crash and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_failure_reason_is_internal_error_on_lowerer_crash",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises failure reason is internal error on lowerer crash",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves failure reason is internal error on lowerer crash and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_totality_predicate_runtime_error_surfaces_as_typed_residual",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises totality predicate runtime error surfaces as typed residual",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves totality predicate runtime error surfaces as typed residual and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_totality_predicate_programming_bug_propagates",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises totality predicate programming bug propagates",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves totality predicate programming bug propagates and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_to_ops_resolver_runtime_error_surfaces_not_empty",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse to ops resolver runtime error surfaces not empty",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse to ops resolver runtime error surfaces not empty and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_to_ops_lowerer_runtime_error_surfaces_not_empty",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse to ops lowerer runtime error surfaces not empty",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse to ops lowerer runtime error surfaces not empty and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_to_ops_programming_bug_propagates",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse to ops programming bug propagates",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse to ops programming bug propagates and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_failure_reason_grammar_mismatch_unchanged_for_real_grammar_failure",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises failure reason grammar mismatch unchanged for real grammar failure",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves failure reason grammar mismatch unchanged for real grammar failure and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_result_populated_in_extract_ops_diagnostic",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse result populated in extract ops diagnostic",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse result populated in extract ops diagnostic and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_exports_typed_phase_surface_authority_boundary",
+      "phase": "lowering",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause exports typed phase surface authority boundary",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause exports typed phase surface authority boundary and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_phase_surface_projects_to_shared_report_read_model",
+      "phase": "lowering",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause phase surface projects to shared report read model",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause phase surface projects to shared report read model and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_exports_surface_parse_result_for_clean_structural_clause",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause exports surface parse result for clean structural clause",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause exports surface parse result for clean structural clause and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_surface_parse_result_records_supplementary_enrichment",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause surface parse result records supplementary enrichment",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause surface parse result records supplementary enrichment and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_finland_johtolause_frontend_capability_is_clause_scoped",
+      "phase": "lowering",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises finland johtolause frontend capability is clause scoped",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves finland johtolause frontend capability is clause scoped and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_finland_johtolause_frontend_capability_projects_to_matrix",
+      "phase": "lowering",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises finland johtolause frontend capability projects to matrix",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves finland johtolause frontend capability projects to matrix and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_phase_surface_records_resolver_internal_error",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause phase surface records resolver internal error",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause phase surface records resolver internal error and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_residuals_empty_on_clean_parse",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises residuals empty on clean parse",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves residuals empty on clean parse and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_residuals_contains_unresolved_nodes_entry",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises residuals contains unresolved nodes entry",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves residuals contains unresolved nodes entry and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_residuals_contains_unconsumed_tokens_entry",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises residuals contains unconsumed tokens entry",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves residuals contains unconsumed tokens entry and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_residuals_both_kinds_can_coexist",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises residuals both kinds can coexist",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves residuals both kinds can coexist and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_resolver_crash_propagates",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises resolver crash propagates",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves resolver crash propagates and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_lowerer_crash_propagates",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises lowerer crash propagates",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves lowerer crash propagates and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_supplementary_clauses_empty_for_structural_only",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises supplementary clauses empty for structural only",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves supplementary clauses empty for structural only and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_supplementary_clauses_contains_meta_clause",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises supplementary clauses contains meta clause",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves supplementary clauses contains meta clause and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_supplementary_clauses_contains_text_amend",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises supplementary clauses contains text amend",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves supplementary clauses contains text amend and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_supplementary_clauses_pipeline_still_produces_ast_nodes",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises supplementary clauses pipeline still produces ast nodes",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves supplementary clauses pipeline still produces ast nodes and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_extract_legal_ops_carries_move_rider_kind_through_clause_ast",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises extract legal ops carries move rider kind through clause ast",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves extract legal ops carries move rider kind through clause ast and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_extract_legal_ops_distributes_trailing_otsikko_to_part_and_chapter",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises extract legal ops distributes trailing otsikko to part and chapter",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves extract legal ops distributes trailing otsikko to part and chapter and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_extract_legal_ops_context_prefix_part_scope_carries_to_sections",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises extract legal ops context prefix part scope carries to sections",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves extract legal ops context prefix part scope carries to sections and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_extract_legal_ops_move_rider_flows_into_amendment_op",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises extract legal ops move rider flows into amendment op",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves extract legal ops move rider flows into amendment op and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_legacy_reference_fallback_is_a_governed_finding",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises legacy reference fallback is a governed finding",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves legacy reference fallback is a governed finding and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_grammar_owned_clause_has_no_legacy_fallback_finding",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises grammar owned clause has no legacy fallback finding",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves grammar owned clause has no legacy fallback finding and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

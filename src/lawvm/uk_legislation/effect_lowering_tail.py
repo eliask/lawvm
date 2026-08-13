@@ -10,6 +10,7 @@ from typing import Any, Optional
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.canonicalize import canonicalize_uk_address
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.lowering_records import (
@@ -41,6 +42,7 @@ from lawvm.uk_legislation.source_payload_elaboration import (
 from lawvm.uk_legislation.heading_facets import (
     UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID,
     _crossheading_structural_insert_fragment,
+    _is_crossheading_ref,
     _is_crossheading_only_ref,
 )
 from lawvm.uk_legislation.specified_provisions import (
@@ -418,14 +420,16 @@ def augment_omission_extracted_text_with_instruction_context(
 ) -> Optional[str]:
     """Recover an omission lead-in from the exact source parent/child seam.
 
-    Some CLML rows extract only the first enumerated child of an omission
-    instruction.  The child is not an instruction by itself, but the immediate
-    parent carries a lead-in such as ``In section 196, omit—``.  Only the text
-    before that exact child is admitted: preceding/succeeding sibling rows and
-    broader ancestors are deliberately excluded so a sibling cannot smuggle
-    payload into the operation.  The dash/colon requirement is the source
-    witness that the parent is opening the child list, not merely mentioning an
-    omission elsewhere in the container.
+    Some CLML rows extract only the first enumerated child of a section-reference
+    omission instruction.  The child is not an instruction by itself, but the
+    immediate parent carries a lead-in such as ``In section 196, omit—``.  Only
+    the text before that exact child is admitted: preceding/succeeding sibling
+    rows and broader ancestors are deliberately excluded so a sibling cannot
+    smuggle payload into the operation.  The section-reference payload guard
+    keeps table-entry omission families on their existing typed table lane.
+    The dash/colon requirement is the source witness that the parent is opening
+    the child list, not merely mentioning an omission elsewhere in the
+    container.
     """
     payload_text = " ".join(str(extracted_text or "").split()).strip()
     if not payload_text or extracted_el is None or source_root is None:
@@ -441,11 +445,16 @@ def augment_omission_extracted_text_with_instruction_context(
     # but that broader text is not an admissible source-prefix witness.
     if not any(
         child is extracted_el
-        or (extracted_el.get("id") and child.get("id") == extracted_el.get("id"))
+        or (
+            extracted_el.get("id")
+            and child.get("id") == extracted_el.get("id")
+        )
         for child in parent
     ):
         return None
-    prefix = " ".join(_source_text_before_extracted_child(parent, extracted_el).split()).strip()
+    prefix = " ".join(
+        _source_text_before_extracted_child(parent, extracted_el).split()
+    ).strip()
     if not prefix or prefix == payload_text:
         return None
     if _UK_OVERLAP_ACTION_WORD_RE.search(prefix) is None:
@@ -929,7 +938,7 @@ def append_chained_insertion_anchor_observation(
         extracted_text=extracted_text,
         detail={
             "target_ref": target_ref,
-            "target": str(target),
+            "target": legal_address_identity_token(target),
             "preceding_eid": preceding_eid,
             "preceding_eid_source": preceding_eid_source,
         },
@@ -972,25 +981,101 @@ def build_crossheading_insert_ops(
     extracted_el: Optional[ET._Element],
     extracted_text: Optional[str] = None,
     target_refs: Optional[list[str]] = None,
+    typed_targets: Optional[tuple[LegalAddress, ...]] = None,
     sequence: int,
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     lowering_rejections_out: Optional[list[dict[str, Any]]] = None,
+    carrier_failure_out: Optional[list[bool]] = None,
 ) -> list[LegalOperation]:
     crossheading_payload = _extract_crossheading_payload_from_extracted(
         effect.affected_provisions,
         extracted_el,
     )
-    crossheading_target: LegalAddress | None = None
     structural_fragment = None
-    structural_target_ref = None
     if crossheading_payload is None:
         structural_fragment = _crossheading_structural_insert_fragment(extracted_text)
-        if structural_fragment is None:
+        crossheading_ref_hint = any(
+            _is_crossheading_ref(candidate_ref) for candidate_ref in (target_refs or [])
+        )
+        if structural_fragment is None and not crossheading_ref_hint:
             return []
-        for candidate_ref in target_refs or []:
+
+    candidate_refs = target_refs or []
+    if typed_targets is not None and len(typed_targets) != len(candidate_refs):
+        if carrier_failure_out is not None:
+            carrier_failure_out.append(True)
+        _append_uk_effect_lowering_rejection(
+            lowering_rejections_out,
+            rule_id="uk_effect_crossheading_typed_target_carrier_mismatch",
+            family="target_resolution_recovery",
+            reason_code="typed_target_carrier_count_mismatch",
+            reason=(
+                "UK cross-heading lowering received a typed target carrier list "
+                "whose cardinality does not match the preprocessed target list; "
+                "the structural insert is withheld rather than pairing a target "
+                "with the wrong source reference."
+            ),
+            effect=effect,
+            extracted_el=extracted_el,
+            extracted_text=extracted_text,
+            detail={
+                "target_ref_count": len(candidate_refs),
+                "typed_target_count": len(typed_targets),
+            },
+        )
+        return []
+
+    if typed_targets is not None:
+        if candidate_refs and not typed_targets:
+            if carrier_failure_out is not None:
+                carrier_failure_out.append(True)
+            _append_uk_effect_lowering_rejection(
+                lowering_rejections_out,
+                rule_id="uk_effect_crossheading_typed_target_carrier_missing",
+                family="target_resolution_recovery",
+                reason_code="typed_target_carrier_unavailable",
+                reason=(
+                    "UK cross-heading lowering could not obtain a complete typed "
+                    "target carrier from target preprocessing; the structural "
+                    "insert is withheld rather than re-parsing a display target."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={"target_ref_count": len(candidate_refs)},
+            )
+            return []
+        typed_candidate_pairs = list(zip(candidate_refs, typed_targets, strict=True))
+    else:
+        # Direct callers from the source-lowering test waist predate the typed
+        # target-prelude carrier.  Parsing here remains a typed parser operation
+        # (never a raw path constructor), but production compilation always
+        # supplies ``typed_targets`` and therefore cannot silently re-derive
+        # identity in this tail.
+        typed_candidate_pairs = []
+        for candidate_ref in candidate_refs:
+            try:
+                typed_candidate_pairs.append(
+                    (
+                        candidate_ref,
+                        canonicalize_uk_address(_parse_affected_target(candidate_ref)),
+                    )
+                )
+            except ValueError:
+                continue
+
+    crossheading_target: LegalAddress | None = None
+    structural_target_ref = None
+    if crossheading_payload is None:
+        if structural_fragment is None:
+            # A target may carry the cross-heading facet while its source
+            # payload belongs to another normalizer (for example a schedule
+            # P1group wrapper).  That lane remains the source-owned residual;
+            # the carrier checks above have already run when applicable.
+            return []
+        for candidate_ref, parsed_candidate in typed_candidate_pairs:
             if _is_crossheading_only_ref(candidate_ref):
-                parsed_candidate = canonicalize_uk_address(_parse_affected_target(candidate_ref))
                 candidate_path = tuple(parsed_candidate.path)
                 if (
                     candidate_path
@@ -1031,10 +1116,7 @@ def build_crossheading_insert_ops(
         # could never materialize the source payload (and could not safely pick
         # a compartment when body and schedule headings shared labels).
         candidate_targets: list[tuple[str, LegalAddress]] = []
-        for candidate_ref in target_refs or ():
-            parsed_candidate = canonicalize_uk_address(
-                _parse_affected_target(candidate_ref)
-            )
+        for candidate_ref, parsed_candidate in typed_candidate_pairs:
             candidate_path = tuple(parsed_candidate.path)
             if not candidate_path or candidate_path[-1][0] not in {"section", "article"}:
                 continue
@@ -1129,7 +1211,7 @@ def build_crossheading_insert_ops(
             extracted_text=extracted_text,
             detail={
                 "target_ref": structural_target_ref,
-                "target": str(crossheading_target),
+                "target": legal_address_identity_token(crossheading_target),
                 "identity_key": crossheading_payload.attrs.get("identity_key", ""),
                 "placement_mode": str(
                     crossheading_payload.attrs.get("placement_mode") or "before"
@@ -1159,6 +1241,7 @@ def build_trailing_repeal_ops(
     effect: UKEffectRecord,
     sequence: int,
     trailing_repeal_refs: list[str],
+    typed_targets: tuple[LegalAddress, ...],
     effect_witness: UKEffectWitness,
     extraction_witness: UKProvisionExtractionWitness,
     original_targets_str: list[str],
@@ -1171,8 +1254,9 @@ def build_trailing_repeal_ops(
         raw_text=extraction_witness.extracted_text,
     )
     ops: list[LegalOperation] = []
-    for repeal_idx, repeal_ref in enumerate(trailing_repeal_refs):
-        repeal_target = _parse_affected_target(repeal_ref)
+    for repeal_idx, (repeal_ref, repeal_target) in enumerate(
+        zip(trailing_repeal_refs, typed_targets, strict=True)
+    ):
         target_expansion_witness = _uk_target_expansion_witness(
             repeal_ref,
             [repeal_ref],
