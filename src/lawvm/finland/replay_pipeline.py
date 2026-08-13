@@ -574,6 +574,10 @@ def _coerce_amendment_selection_resolution(
     records, cutoff_date, oracle_version = value
     if type(records) is not list:
         raise TypeError("legacy amendment selection records must be a list")
+    if any(type(record) is not dict for record in records):
+        raise TypeError(
+            "legacy amendment selection records must be a list of dict rows"
+        )
     if cutoff_date is not None and type(cutoff_date) is not dt.date:
         raise TypeError("legacy amendment selection cutoff_date must be date or None")
     if oracle_version is not None and type(oracle_version) is not str:
