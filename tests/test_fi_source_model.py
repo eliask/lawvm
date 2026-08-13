@@ -395,6 +395,30 @@ def test_source_model_reuses_typed_body_lookup_and_scope_results() -> None:
     assert len(model._body_section_wrapper_scope_cache) == 2
 
 
+def test_source_model_reuses_real_chapter_section_label_results() -> None:
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(
+            b"<akomaNtoso><act><body>"
+            b"<chapter><num>2 luku</num>"
+            b"<section><num>5 \xc2\xa7</num></section>"
+            b"</chapter></body></act></akomaNtoso>"
+        ),
+        source_ref="synthetic/chapter-label-cache",
+    )
+
+    first = model.body_real_chapter_section_labels("2")
+    alias = model.body_real_chapter_section_labels("2 luku")
+    missing = model.body_real_chapter_section_labels("9")
+
+    assert first == alias == ("5",)
+    assert alias is first
+    assert missing == ()
+    assert model._body_real_chapter_section_labels_cache == {
+        "2": ("5",),
+        "9": (),
+    }
+
+
 def test_source_model_wrapper_scope_walk_keeps_nearest_malformed_wrapper() -> None:
     tree = etree.fromstring(
         b"""

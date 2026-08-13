@@ -1370,6 +1370,11 @@ class AmendmentSourceModel:
         SourceBodyWrapperScopeQuery,
         tuple[str | None, str | None] | None,
     ] = field(default_factory=dict, init=False, repr=False)
+    _body_real_chapter_section_labels_cache: dict[str, tuple[str, ...]] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
 
     def __post_init__(self) -> None:
         # Intrinsic content identity: present whenever bytes are present.
@@ -1784,7 +1789,11 @@ class AmendmentSourceModel:
     def body_real_chapter_section_labels(self, chapter_label: str) -> tuple[str, ...]:
         """Return section labels observed under one real source chapter wrapper."""
         wanted = canonical_structural_label("chapter", chapter_label)
+        cached = self._body_real_chapter_section_labels_cache.get(wanted)
+        if cached is not None:
+            return cached
         if wanted not in self._body_inventory_index().real_chapter_labels:
+            self._body_real_chapter_section_labels_cache[wanted] = ()
             return ()
         labels: list[str] = []
         for unit in self.observed_body_inventory():
@@ -1793,7 +1802,9 @@ class AmendmentSourceModel:
             if canonical_structural_label("chapter", unit.chapter_label or "") != wanted:
                 continue
             labels.append(_norm_num_token(unit.label))
-        return tuple(labels)
+        result = tuple(labels)
+        self._body_real_chapter_section_labels_cache[wanted] = result
+        return result
 
     def body_chapter_is_single_mixed_wrapper(
         self,
