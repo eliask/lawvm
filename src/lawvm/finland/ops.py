@@ -1665,19 +1665,27 @@ class AmendmentOp:
         for s_idx, sec in enumerate(sections):
             op_suffix = f"_{s_idx}" if len(sections) > 1 else ""
             canonical_op_id = f"{base_id}{op_suffix}"
+            updated_lo = _lo_with_path_update(
+                lo,
+                target=target,
+                **{path_key: sec},
+            )
+            # The path-update helper already returns the original immutable
+            # carrier for the common single-section/no-op path.  Reuse it when
+            # its source id is already the canonical emitted id; range
+            # expansion, generated ids, and changed paths retain the existing
+            # replacement boundary below.
+            operation_lo = (
+                updated_lo
+                if updated_lo.op_id == canonical_op_id
+                else dc_replace(updated_lo, op_id=canonical_op_id)
+            )
             all_ops.append(
                 cls(
                     op_id=canonical_op_id,
                     op_type=op_type,
                     move_clause_target_unit_kind=move_clause_target_unit_kind,
-                    lo=dc_replace(
-                        _lo_with_path_update(
-                            lo,
-                            target=target,
-                            **{path_key: sec},
-                        ),
-                        op_id=canonical_op_id,
-                    ),
+                    lo=operation_lo,
                     witness_rule_id=lo.witness_rule_id,
                     # Preserve the typed scope witness across the neutral
                     # LegalOperation → Finland AmendmentOp waist.  Re-deriving

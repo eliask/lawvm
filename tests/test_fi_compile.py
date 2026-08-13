@@ -322,6 +322,21 @@ def test_legal_operation_descendant_only_target_is_not_coerced_to_section() -> N
     assert AmendmentOp.from_lo(lo, 0) == []
 
 
+def test_amendment_op_from_lo_reuses_canonical_noop_legal_operation() -> None:
+    """A canonical single-section conversion must not rebuild an equal carrier."""
+    lo = LegalOperation(
+        op_id="same-op",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "4"),)),
+    )
+
+    (op,) = AmendmentOp.from_lo(lo, 0)
+
+    assert op.op_id == "same-op"
+    assert op.lo is lo
+
+
 def test_amendment_op_with_lo_derives_target_unit_without_section_default() -> None:
     lo = LegalOperation(
         op_id="part-scoped-section",
