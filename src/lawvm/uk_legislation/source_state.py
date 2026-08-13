@@ -278,11 +278,7 @@ def classify_uk_statute_xml_content(blob: bytes | None) -> UKStatuteXmlContentSt
             parse_error=str(exc),
         )
     number_of_provisions = str(root.get("NumberOfProvisions") or "")
-    has_body = _uk_xml_has_local_name(root, "Body")
-    has_schedules = _uk_xml_has_local_name(root, "Schedules") or _uk_xml_has_local_name(
-        root,
-        "Schedule",
-    )
+    has_body, has_schedules = _uk_xml_body_schedule_flags(root)
     if _uk_root_is_metadata_only(
         number_of_provisions, has_body=has_body, has_schedules=has_schedules
     ):
@@ -348,6 +344,25 @@ def _uk_root_is_metadata_only(
     return number_of_provisions == "0" and not has_body and not has_schedules
 
 
+def _uk_xml_body_schedule_flags(root: ET._Element) -> tuple[bool, bool]:
+    """Return body/schedule presence with one document-order source scan."""
+
+    has_body = False
+    has_schedules = False
+    for el in root.iter():
+        tag = el.tag
+        if not isinstance(tag, str):
+            continue
+        local_name = tag.rsplit("}", 1)[-1]
+        if local_name == "Body":
+            has_body = True
+        elif local_name in {"Schedules", "Schedule"}:
+            has_schedules = True
+        if has_body and has_schedules:
+            break
+    return has_body, has_schedules
+
+
 def uk_root_is_metadata_only_stub(root: ET._Element) -> bool:
     """True iff an ALREADY-PARSED UK affecting-act root is a PDF-only stub.
 
@@ -369,11 +384,7 @@ def uk_root_is_metadata_only_stub(root: ET._Element) -> bool:
     already carry their own typed affecting-source rejections upstream.
     """
     number_of_provisions = str(root.get("NumberOfProvisions") or "")
-    has_body = _uk_xml_has_local_name(root, "Body")
-    has_schedules = _uk_xml_has_local_name(root, "Schedules") or _uk_xml_has_local_name(
-        root,
-        "Schedule",
-    )
+    has_body, has_schedules = _uk_xml_body_schedule_flags(root)
     return _uk_root_is_metadata_only(
         number_of_provisions, has_body=has_body, has_schedules=has_schedules
     )

@@ -153,6 +153,21 @@ def test_uk_statute_xml_content_classifies_metadata_only_enacted_envelope() -> N
     assert state.to_dict()["xml_content_status"] == "metadata_only"
 
 
+def test_uk_statute_xml_content_marks_schedule_without_body_as_available() -> None:
+    blob = b"""<?xml version="1.0"?>
+<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
+    NumberOfProvisions="0">
+  <Schedules><Schedule id="schedule-1"/></Schedules>
+</Legislation>"""
+
+    state = classify_uk_statute_xml_content(blob)
+
+    assert state.xml_content_status is UKStatuteXmlContentStatus.AVAILABLE
+    assert state.has_body is False
+    assert state.has_schedules is True
+    assert state.usable_as_replay_base is True
+
+
 def test_uk_enacted_blob_replay_base_usability_rejects_metadata_only() -> None:
     metadata_only = b"""<?xml version="1.0"?>
 <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation"
