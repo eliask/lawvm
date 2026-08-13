@@ -77,6 +77,7 @@ from lawvm.finland.apply_runtime_support import (
     _valid_target_group_path_hint,
 )
 from lawvm.finland.compile_group_elaboration import (
+    FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID,
     FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID,
 )
 from lawvm.finland.ops import (
@@ -7170,6 +7171,33 @@ def _source_complete_chapter_omission_proof(
     ):
         return None, "source_complete_chapter_omission_child_account_mismatch"
 
+    source_member_inventory_rule = witness.detail.get(
+        "source_member_inventory_rule"
+    )
+    source_member_inventory_local_labels = witness.detail.get(
+        "source_member_inventory_local_labels"
+    )
+    source_member_inventory_foreign_labels = witness.detail.get(
+        "source_member_inventory_foreign_labels"
+    )
+    cross_target_inventory_accounted = (
+        source_member_inventory_rule
+        == FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID
+        and type(source_member_inventory_local_labels) is tuple
+        and type(source_member_inventory_foreign_labels) is tuple
+        and bool(source_member_inventory_local_labels)
+        and bool(source_member_inventory_foreign_labels)
+        and set(source_member_inventory_local_labels).issubset(
+            source_child_labels
+        )
+        and set(source_member_inventory_foreign_labels).issubset(
+            source_child_labels
+        )
+        and set(source_member_inventory_local_labels)
+        | set(source_member_inventory_foreign_labels)
+        == source_child_labels
+    )
+
     before_container = _resolve_canonical_receipt_path(
         evidence.full_tree_before,
         container_path,
@@ -7209,6 +7237,17 @@ def _source_complete_chapter_omission_proof(
     if before_children != after_children:
         return None, "source_complete_chapter_omission_heading_write_touched_children"
     before_child_labels = set(before_children)
+    if cross_target_inventory_accounted:
+        return (
+            _SourceCompleteChapterOmissionProof(
+                container_path=container_path,
+                omitted_child_paths=(),
+                source=source,
+                template=template,
+                apply_sequence=evidence.apply_sequence,
+            ),
+            None,
+        )
     # The source-complete witness can describe either the source-owned
     # replacement subset (old children omitted from the live chapter) or the
     # complete source container (new children not live yet).  Accept only the

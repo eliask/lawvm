@@ -7,9 +7,11 @@ frontend-local finding/adjudication classes.
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, cast
+
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
     require_frozen_diagnostic_mapping,
 )
 
@@ -42,7 +44,7 @@ def diagnostic_detail(
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD,
     detail: Optional[Mapping[str, Any]] = None,
     **extra: Any,
-) -> dict[str, Any]:
+) -> dict[str, FrozenDiagnosticValue]:
     """Build a standard diagnostic detail dictionary.
 
     The envelope is a projection contract only. Source-pathology, replay, and
@@ -80,7 +82,7 @@ def diagnostic_detail(
     # recursively frozen above; core carriers that own the frozen boundary
     # cast this result to ``dict[str, FrozenDiagnosticValue]``.
     frozen = require_frozen_diagnostic_mapping(payload, path="diagnostic_detail")
-    return dict(frozen)
+    return cast(dict[str, FrozenDiagnosticValue], dict(frozen))
 
 
 def _reject_envelope_overrides(source: str, values: Mapping[str, Any]) -> None:
