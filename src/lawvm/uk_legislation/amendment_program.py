@@ -36,6 +36,32 @@ from lawvm.core.semantic_types import legacy_text_action_value
 UK_AMENDMENT_PROGRAM_RULE_ID = "uk_amendment_program.typed_ordering_v1"
 
 
+def _root_compatible(left: LegalAddress, right: LegalAddress) -> bool:
+    """Compare roots at the UK ordering seam.
+
+    ``None`` is the historical body spelling and ``"body"`` is its explicit
+    compartment spelling.  They are one physical body for dependency purposes;
+    supplements remain a distinct forest root.  The operation digest still
+    retains the original root spelling as evidence, so this compatibility does
+    not collapse source identity.
+    """
+
+    left_root = left.root or "body"
+    right_root = right.root or "body"
+    return left_root == right_root
+
+
+def _has_semantic_prefix(address: LegalAddress, prefix: LegalAddress) -> bool:
+    return (
+        _root_compatible(address, prefix)
+        and address.has_path_prefix(prefix)
+        and all(
+            address.ordinal_at(index) == prefix.ordinal_at(index)
+            for index in range(len(prefix.path))
+        )
+    )
+
+
 def _address_payload(address: LegalAddress | None) -> dict[str, object] | None:
     """Return a lossless, JSON-ready address projection.
 
@@ -725,7 +751,7 @@ def build_uk_amendment_program(
             if (
                 left.action == "insert"
                 and right.target != left.target
-                and right.target.has_prefix(left.target)
+                and _has_semantic_prefix(right.target, left.target)
             ):
                 edges.add(
                     _edge(
@@ -736,7 +762,10 @@ def build_uk_amendment_program(
                     )
                 )
             if left.action == "renumber":
-                if right.target != left.target and right.target.has_prefix(left.target):
+                if (
+                    right.target != left.target
+                    and _has_semantic_prefix(right.target, left.target)
+                ):
                     edges.add(
                         _edge(
                             left,
@@ -755,7 +784,7 @@ def build_uk_amendment_program(
                         )
                     )
             if left.action == "move" and left.destination is not None:
-                if right.target.has_prefix(left.destination):
+                if _has_semantic_prefix(right.target, left.destination):
                     edges.add(
                         _edge(
                             left,

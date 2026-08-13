@@ -87,6 +87,27 @@ def test_program_does_not_cross_compartment_roots_for_dependency_edges() -> None
     )
 
 
+def test_program_treats_legacy_rootless_body_as_explicit_body_for_dependencies() -> None:
+    legacy_body = LegalAddress(path=(("section", "1"),))
+    explicit_body_child = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")), root="body"
+    )
+    insert = _op(
+        "insert-body",
+        StructuralAction.INSERT,
+        legacy_body,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1"),
+    )
+    edit = _op("edit-body-child", StructuralAction.REPLACE, explicit_body_child)
+
+    program = build_uk_amendment_program("ukpga/test/body-alias", (edit, insert))
+
+    assert any(
+        edge.rule is UKProgramEdgeRule.INSERT_BEFORE_SUBEDIT
+        for edge in program.edges
+    )
+
+
 def test_program_reports_move_before_destination_edit() -> None:
     source = LegalAddress(path=(("section", "1"),), root="body")
     destination = LegalAddress(path=(("chapter", "2"),), root="body")
