@@ -39,6 +39,7 @@ from lawvm.finland.source_language import (
     FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID,
     FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID,
     SourceExpressionLanguageWitness,
+    TargetVersionConstruction,
     TargetVersionLanguage,
 )
 from lawvm.core.compile_result import SourcePathology
@@ -241,6 +242,7 @@ from lawvm.finland.frontend_compile import (
     FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID,
     FI_MIXED_EXPLICIT_TARGET_CANONICAL_OPERATION_RULE_ID,
     FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
+    _build_target_version_binding_product,
     _admit_additive_fallback_candidates,
     _attach_target_version_selectors,
     _ambiguous_unscoped_additive_fallback_insert_observation,
@@ -250,6 +252,7 @@ from lawvm.finland.frontend_compile import (
     _lift_explicit_scopes_from_cited_version_ops,
     _retime_ops_from_cited_version_effective_dates,
     _retarget_stale_body_scope_for_section_op,
+    _target_version_binding_pass_is_stable,
     _extract_enacting_formula_body_replace_ops_fallback,
     normalize_and_compile_ops,
 )
@@ -23334,3 +23337,113 @@ def test_replay_xml_2007_1024_section_3_restored_after_2020_818(
     )
     sub3_text = irnode_to_text(subs[2])
     assert "Osaston ja toimintayksiköiden sisäisestä organisaatiosta" in sub3_text
+
+
+def test_target_version_binding_stable_pass_requires_exact_typed_state() -> None:
+    """The late-pass proof admits only a fully bound, provenance-consistent op."""
+
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("23",),
+                cited_statute_id="2015/195",
+                construction=TargetVersionConstruction.GENERIC,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(1, 4),
+                ),
+            ),
+        )
+    )
+    source_language_witness = _source_language_witness(
+        TargetVersionLanguage.FINNISH
+    )
+    product = _build_target_version_binding_product(
+        parse_result=cast(Any, parse_result),
+        amendment_id="2018/945",
+        source_language_witness=source_language_witness,
+    )
+    target = LegalAddress(path=(("section", "23"),))
+    dependency = TargetVersionDependency(
+        source_statute_id="2015/195",
+        target=target,
+        rule_id="fi.target_version_binding",
+        source_span=(1, 4),
+    )
+    operation = LegalOperation(
+        op_id="replace-23",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        target_version_dependency=dependency,
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_unit_kind="section",
+        target_version_statute_id="2015/195",
+        lo=operation,
+    )
+
+    assert _target_version_binding_pass_is_stable([op], product)
+    op.target_version_statute_id = None
+    assert not _target_version_binding_pass_is_stable([op], product)
+
+
+def test_normalize_compile_skips_only_stable_late_target_version_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production lane keeps the first binder and proves the two late skips."""
+
+    from lawvm.finland import frontend_compile as frontend_compile_module
+
+    johto = "muutetaan 3 § seuraavasti:"
+    muutos_tree = etree.fromstring(
+        "<akomaNtoso><act><meta><identification><FRBRExpression/>"
+        "</identification></meta><body><section><num>3 §</num>"
+        "<subsection><num>1 mom.</num><content>Uusi teksti.</content>"
+        "</subsection></section></body></act></akomaNtoso>"
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="3",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            text="Vanha teksti.",
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    incumbent = frontend_compile_module._attach_target_version_selectors
+    call_count = 0
+
+    def counting_attach(*args: Any, **kwargs: Any) -> tuple[list[AmendmentOp], list[Finding]]:
+        nonlocal call_count
+        call_count += 1
+        return incumbent(*args, **kwargs)
+
+    monkeypatch.setattr(
+        frontend_compile_module,
+        "_attach_target_version_selectors",
+        counting_attach,
+    )
+    frontend_compile_module.normalize_and_compile_ops(
+        johto=johto,
+        muutos_tree=muutos_tree,
+        master=master,
+        amendment_id="synthetic/stable-target-version-pass",
+        source_title="Laki 3 §:n muuttamisesta",
+        used_preamble_body_fallback=False,
+        parent_id="1969/10",
+        strict_profile=None,
+    )
+
+    assert call_count == 1
