@@ -2757,6 +2757,14 @@ def test_real_301_2004_sv_replay_keeps_2011_item_four_under_fi_item_three() -> N
             sinks=ReplayXmlSinks(),
         )
         assert result.timelines is not None
+        assert not any(
+            finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
+            and finding.source_statute == "2011/266"
+            and finding.detail.get("projection_status") == "unresolved"
+            and finding.detail.get("operation_source_address")
+            == "chapter:1/section:3"
+            for finding in result.findings
+        )
         terminal_rows = tuple(result.products.fi_sv_effect_terminal_account or ())
         assert not any(
             row.source_statute == "2019/437"

@@ -2050,6 +2050,39 @@ class AmendmentSourceModel:
             self._fi_effect_target_evidence()
         return self._fi_effect_targets_cache or ()
 
+    def _fi_effect_target_owns_section(
+        self,
+        operation_address: LegalAddress,
+        fi_target_proof: _FIEffectTargetProof,
+    ) -> bool:
+        """Return whether FI evidence owns the whole requested section.
+
+        ``_fi_effect_target_proof`` may reconcile a descendant target to its
+        enclosing unscoped section leaf for payload binding.  That is useful
+        evidence for a source selector, but it must not make a section-level
+        body projector run for an item/heading-only operation.  This helper
+        consults the original typed evidence and admits only an exact section
+        target, including one unscoped section witness under an explicit
+        chapter/part scope.
+        """
+
+        if not fi_target_proof.proved or not operation_address.path:
+            return False
+        section_leaf = operation_address.path[-1]
+        if section_leaf[0] != "section":
+            return False
+        for evidence in self._fi_effect_target_evidence():
+            address = evidence.address
+            if address == operation_address:
+                return True
+            if (
+                fi_target_proof.target_proof_status == "scope_reconciled"
+                and address.special is None
+                and address.path == (section_leaf,)
+            ):
+                return True
+        return False
+
     @staticmethod
     def _effect_container_address(target: LegalAddress) -> LegalAddress | None:
         """Return the source-body container that owns an effect target.
@@ -5221,7 +5254,10 @@ class AmendmentSourceModel:
                     and not target_subsection
                     and operation_address.path
                     and operation_address.path[-1][0] == "section"
-                    and fi_target_proof.proved
+                    and self._fi_effect_target_owns_section(
+                        operation_address,
+                        fi_target_proof,
+                    )
                 ):
                     # A section-level FI replacement owns the entire typed
                     # operation body.  When both expressions carry exactly
@@ -5498,6 +5534,18 @@ class AmendmentSourceModel:
             )
             operation_scope_reconciled = operation_ir is not None
         if operation_ir is None or operation_ir.kind is not IRNodeKind.SECTION:
+            if not target_subsection and not self._fi_effect_target_owns_section(
+                operation_address,
+                fi_target_proof,
+            ):
+                # The group may be keyed by a section container while the FI
+                # operation owns only a descendant item or facet.  Whole-body
+                # expression projection is not applicable to that group; the
+                # descendant lowering seam remains the structural owner.
+                return result(
+                    "not_applicable",
+                    operation_address=operation_address,
+                )
             return result(
                 "unresolved",
                 operation_address=operation_address,
