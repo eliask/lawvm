@@ -3136,3 +3136,31 @@ This closes the deterministic complete-definition source/target ownership family
 it does not assert a missing historical preimage, collapse qualifier text into a
 legal term, or claim an oracle-score improvement where replay remains correctly
 blocked.
+
+### v377 UK named-definition substitution with bounded `etc.` qualifier (2026-08-13)
+
+An archived `amended` row used the complete source production `in the definition
+of “police area” etc., for “section 62 …” there shall be substituted “section
+101(1) …”`.  The definition-entry parser already owned this construction when
+the feed supplied a typed words-substituted effect, but its bounded clause span
+stopped at the period in `etc.` and the source-action recognizer consequently
+classified the explicit amendment as an unresolved action.  The canonical
+recognizers now admit one explicit `etc.` abbreviation before the `for ...
+substitute` clause.  The action recognizer remains only a family prefilter; the
+definition parser still proves the named term, quoted preimage, replacement,
+and schedule-entry target before lowering.
+
+The production-shaped regression lowers the real `police area` witness to one
+rooted `TEXT_IN_DEFINITION_police area` replacement with the exact old/new
+quoted strings.  A sentence-boundary negative keeps `etc. unrelated. For ...`
+outside the grammar.  No broad schedule fallback, raw-text replay scan, or
+oracle alignment is introduced.
+
+Evidence and gates:
+
+- terminology-table/source-action/definition-entry suite: 39 passed;
+- regex safety/performance gate: 66 passed, 1 expected xfail;
+- targeted Ruff and Ty checks clean under bounded 8 GiB systemd scopes.
+
+This closes the bounded `etc.` source-action/definition-entry spelling; it does
+not claim that a missing chronological preimage can be reconstructed in replay.

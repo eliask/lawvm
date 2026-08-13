@@ -371,6 +371,65 @@ def test_source_definition_entry_for_substitution_accepts_amended_feed_type() ->
     )
 
 
+def test_source_definition_entry_substitution_accepts_bounded_etc_qualifier() -> None:
+    """The source's ``definition ... etc., for ...`` spelling stays typed."""
+    source_text = (
+        "32 In Schedule 1 to the Interpretation Act 1978 (words and expressions "
+        "defined), in the definition of “police area” etc., for “section 62 of "
+        "the Police Act 1964” there shall be substituted “ section 101(1) of "
+        "the Police Act 1996 ” ."
+    )
+    root = _definition_entry_source_root(source_text)
+    fragments = source_definition_entry_text_fragments(
+        effect_type="amended",
+        extracted_text=source_text,
+    )
+    assert len(fragments) == 1
+    assert fragments[0]["source_definition_term"] == "police area"
+    assert fragments[0]["source_definition_anchor"] == (
+        "section 62 of the Police Act 1964"
+    )
+    assert fragments[0]["replacement"] == "section 101(1) of the Police Act 1996"
+
+    operations, records = _compile(
+        root,
+        _effect(
+            affected_provisions="Sch. 1",
+            effect_type="amended",
+        ),
+    )
+    assert len(operations) == 1
+    operation = operations[0]
+    assert operation.target.path == (
+        ("schedule", "1"),
+        ("schedule_entry", "police area"),
+    )
+    assert operation.text_patch is not None
+    assert operation.text_patch.selector.match_text == (
+        "TEXT_IN_DEFINITION_police area\x1fREPLACE\x1fsection 62 of the Police Act 1964"
+    )
+    assert operation.text_patch.replacement == (
+        "section 101(1) of the Police Act 1996"
+    )
+    assert any(
+        row.get("rule_id")
+        == "uk_effect_source_definition_entry_internal_text_substitution"
+        and row.get("blocking") is False
+        for row in records
+    )
+
+
+def test_source_definition_entry_etc_qualifier_does_not_cross_sentence_boundary() -> None:
+    source_text = (
+        "In Schedule 1, in the definition of “police area” etc. unrelated. "
+        "For “old” substitute “new”."
+    )
+    assert source_definition_entry_text_fragments(
+        effect_type="amended",
+        extracted_text=source_text,
+    ) == ()
+
+
 def _definition_entry_source_root(source_text: str) -> ET._Element:
     return ET.fromstring(
         f"""

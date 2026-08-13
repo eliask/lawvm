@@ -69,6 +69,16 @@ _SOURCE_ACTION_INSTRUCTION_RE = re.compile(
     r"|\b(?:whole\s+acts?|acts?|sections?|subsections?|sub-?paragraphs?|paragraphs?|"
     r"items?|entr(?:y|ies)|schedules?|parts?|definitions?|words?)\b[^.;]{0,140}?"
     r"\b(?:is|are|shall\s+be)\s+replaced\b"
+    # A source row may carry a complete named-definition substitution while
+    # the feed class is only ``amended``: ``in the definition of “X” etc.,
+    # for “Y” there shall be substituted “Z”``.  This bounded production owns
+    # only the action family; the canonical definition parser below still
+    # proves the term, preimage, replacement, and target refinement.
+    r"|\bin\s+(?:the\s+)?(?:definition|entry)\s+of\s+"
+    r"[\u201c\"'\u2018][^\u201d\"'\u2019]{1,240}[\u201d\"'\u2019]"
+    r"(?:\s+etc\.)?[^.;]{0,180}?\bfor\s+"
+    r"[\u201c\"'\u2018][^\u201d\"'\u2019]{1,500}[\u201d\"'\u2019]"
+    r"\s+(?:there\s+shall\s+be\s+)?substitut\w*\b"
     r"|\b(?:from|between)\b[^.;]{0,220}?\bto\b[^.;]{0,100}?"
     r"\b(?:substitut\w*|replac\w*)\b"
     r")|(?P<insert>"

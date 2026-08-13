@@ -104,6 +104,11 @@ _SOURCE_DEFINITION_ENTRY_SUBSTITUTION_RE = re.compile(
     r"(?:\bin\s+(?:the\s+)?definition\s+of|\bof\s+the\s+definition\s+of)\s+"
     r"[\u201c\"'\u2018](?P<definition_term>[^\u201d\"'\u2019]{1,240})"
     r"[\u201d\"'\u2019]"
+    # Some Parliamentary drafting inserts the abbreviation ``etc.`` between
+    # the named definition and the operative ``for ... substitute`` formula.
+    # Consume that one bounded abbreviation explicitly; the ordinary bounded
+    # span then remains unable to cross an unrelated sentence boundary.
+    r"(?:\s+etc\.)?"
     r"[^.;]{0,320}?\bfor\s+(?:the\s+)?(?:words?\s+)?"
     r"[\u201c\"'\u2018](?P<anchor>[^\u201d\"'\u2019]{1,500})"
     r"[\u201d\"'\u2019]"
