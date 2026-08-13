@@ -78,9 +78,11 @@ from lawvm.uk_legislation.source_context import (
 )
 from lawvm.uk_legislation.source_fragment_context import (
     _SOURCE_LEAD_TEXT_CACHE,
+    _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE,
     _SOURCE_PARENT_EACH_PROVISION_CACHE,
     _SOURCE_TAIL_TEXT_CACHE,
     _source_lead_text_before_subordinate_rows,
+    _source_local_instruction_text_for_carried_payload,
     _source_parent_each_provision_substitution_payload,
     _source_tail_text_after_subordinate_rows,
     evict_source_fragment_context_caches,
@@ -138,6 +140,7 @@ _EVICTED_CACHE_NAMES: frozenset[str] = frozenset(
         "_SOURCE_LEAD_TEXT_CACHE",
         "_SOURCE_TAIL_TEXT_CACHE",
         "_SOURCE_PARENT_EACH_PROVISION_CACHE",
+        "_SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE",
         # table_sources.py — evicted inline by evict_source_root_caches
         "_REPEAL_EXTENT_TABLE_CACHE",
         "_SOURCE_ID_ELEMENTS_CACHE",
@@ -641,6 +644,27 @@ def test_source_tail_text_cache_evicts_with_source_root() -> None:
 
     evict_source_root_caches(other_root)
     assert other_p1 not in _SOURCE_TAIL_TEXT_CACHE
+
+
+def test_source_local_instruction_text_cache_evicts_with_source_root() -> None:
+    """Ancestor-local instruction text is root-scoped and explicitly evicted."""
+    root = _make_root(_SOURCE_LANE_PREDICATE_XML)
+    other_root = _make_root(_SOURCE_LANE_PREDICATE_XML)
+    p1 = next(el for el in root.iter() if el.get("id") == "p1-1")
+    other_p1 = next(el for el in other_root.iter() if el.get("id") == "p1-1")
+
+    assert isinstance(_source_local_instruction_text_for_carried_payload(p1), str)
+    assert isinstance(_source_local_instruction_text_for_carried_payload(other_p1), str)
+    assert p1 in _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE
+    assert other_p1 in _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE
+
+    evict_source_root_caches(root)
+
+    assert p1 not in _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE
+    assert other_p1 in _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE
+
+    evict_source_root_caches(other_root)
+    assert other_p1 not in _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE
 
 
 def test_source_parent_each_provision_cache_evicts_with_source_root() -> None:
