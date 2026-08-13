@@ -1191,6 +1191,46 @@
       "proposition": "malformed provenance wire input remains absent rather than becoming guessed or partially authorized provenance",
       "independence": "the negative result follows the codec contract and is not derived from replay or an oracle",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_source_pathology_observations.py::test_2013_331_unnumbered_peer_detected",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness"],
+      "basis": "pinned 2013/331 XML exposes the known unnumbered paragraph peer to the source-pathology detector",
+      "source_or_reviewer": "E1 FI source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the source detector records the witnessed unnumbered paragraph peer instead of silently dropping it",
+      "independence": "the expected eId comes from the inspected Finlex source witness; this is not an independent consolidation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_source_pathology_observations.py::test_2013_331_label_eid_divergence_detected",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness"],
+      "basis": "pinned 2013/331 XML exposes the known label/eId divergence to the source-pathology detector",
+      "source_or_reviewer": "E1 FI source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the source detector preserves the witnessed label/eId divergence as an explicit observation",
+      "independence": "the expected label and eId are taken from the inspected Finlex source witness, not a rival parser or oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_source_pathology_observations.py::test_1974_412_clean_no_observations",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness"],
+      "basis": "pinned clean 1974/412 XML is traversed as a negative source-pathology witness",
+      "source_or_reviewer": "E1 FI source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "a known clean statute produces no unnumbered-peer or label/eId pathology observations",
+      "independence": "the negative expectation is a reviewed corpus fact and is not derived from a second implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_source_pathology_observations.py::test_1974_412_clean_no_findings",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "pinned 1974/412 replay checks that clean source-pathology observations do not enter ReplayResult.findings",
+      "source_or_reviewer": "E1 FI source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the full production replay keeps the clean statute free of base source-pathology findings",
+      "independence": "this is a historical production-path witness, not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
