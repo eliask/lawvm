@@ -1931,6 +1931,96 @@
       "proposition": "version identifiers remain explicit and distinguish the proof-qualified b3 lane from the candidate b5 lane",
       "independence": "this is a static behavior-version contract, not an independent semantic comparison or replay result",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestDeclaredLineagesAreProvablyDisjoint::test_source_and_reference_lineages_share_no_component",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "the declared source and independent AKN lineages are checked for disjoint typed engine components",
+      "source_or_reviewer": "E1 FI lineage/carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "the two declared paths are provably independent under the typed lineage predicate rather than merely carrying distinct ids",
+      "independence": "the expected verdict follows the core lineage contract and does not use rendered text, replay, or an oracle comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestDeclaredLineagesAreProvablyDisjoint::test_reference_lowering_component_names_this_modules_akn_grammar",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the independent reference lineage is inspected for this module's AKN structural grammar component and absence of the shared parser",
+      "source_or_reviewer": "E1 FI lineage/carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "reference lineage names the intended independent grammar implementation and not he_branch_parser",
+      "independence": "this is a source-level lineage identity pin, not an independently reconstructed legal-state result",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestCarriers::test_executable_op_is_frozen",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the executable HE operation carrier rejects mutation after construction",
+      "source_or_reviewer": "E1 FI lineage/carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "operation evidence is an immutable typed carrier and cannot be silently rewritten after lowering",
+      "independence": "this is a carrier-shape pin and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestCarriers::test_target_is_the_explicit_legal_address_type",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "an executable operation is checked to carry a LegalAddress rather than a bare or dynamic target value",
+      "source_or_reviewer": "E1 FI lineage/carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "lowered targets retain explicit address level/type at the typed waist",
+      "independence": "this is a typed-carrier identity pin and does not claim an independent consolidation or oracle agreement",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestCarriers::test_fold_fingerprint_parity_with_compare_module",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the independent lowerer's fold-set fingerprint is compared with the comparison module's declared fingerprint",
+      "source_or_reviewer": "E1 FI lineage/carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "diagnostic fold-set identity remains synchronized across the two named modules without making the comparison module a replay authority",
+      "independence": "this is a cross-module content-address parity pin, not a legal-state differential or oracle proof",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestCarriers::test_independent_lowering_id_is_distinct_from_shared_parser",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the independent AKN behavior id is compared with the shared parser id",
+      "source_or_reviewer": "E1 FI lineage/carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "the independent lane remains explicitly distinguishable from the shared parser lane",
+      "independence": "this is a static identity pin; textual id difference alone is not treated as proof of semantic independence",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestDualApplyRoleIsDerivedConsistencyCheck::test_role_label_is_the_derived_projection_consistency_semantics",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the exported dual-apply role label is checked against the named derived projection-consistency constant",
+      "source_or_reviewer": "E1 FI lineage/carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "dual apply is labeled as a derived consistency check and cannot silently regain independent-state-proof semantics",
+      "independence": "this is an epistemic-role string/constant pin, not a second state proof or oracle comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestDualApplyRoleIsDerivedConsistencyCheck::test_module_docstrings_demote_the_dual_apply_from_proof_to_derived_check",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the dual-apply module documentation is inspected for explicit derived-role and by-construction semantics",
+      "source_or_reviewer": "E1 FI lineage/carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "documentation preserves the no-independent-information boundary around sentinel state/receipt matching",
+      "independence": "this is a documentation/role pin and carries no replay authority or oracle-derived expected value",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestDualApplyRoleIsDerivedConsistencyCheck::test_promotion_equivalence_id_names_operation_equality_not_state_proof",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the promotion equivalence id is checked to name operation equality while excluding the dual-apply proof label",
+      "source_or_reviewer": "E1 FI lineage/carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "promotion identity records the typed operation-equality basis and does not overclaim a state proof",
+      "independence": "this is an equivalence-id semantics pin, not an independent legal-state comparison or oracle result",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
