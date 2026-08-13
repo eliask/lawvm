@@ -1,6 +1,6 @@
 {
   "_doc": "Typed-carrier phase-boundary ratchet baseline (FW-09). Per-file total untyped-carrier signatures in PUBLIC functions of core/finland; may only fall. XP-01 plane-noncollapse has no baseline (must be 0 always). Regenerate: uv run python tests/test_typed_carrier_boundary_ratchet.py --update-baseline",
-  "total_untyped_carriers": 121,
+  "total_untyped_carriers": 119,
   "untyped_carrier_counts": {
     "src/lawvm/core/apply_seam.py": 8,
     "src/lawvm/core/char_span_metric.py": 12,
@@ -17,7 +17,7 @@
     "src/lawvm/finland/expression_lane.py": 1,
     "src/lawvm/finland/fi_source_corrections.py": 0,
     "src/lawvm/finland/finlex_api.py": 0,
-    "src/lawvm/finland/frontend_compile.py": 2,
+    "src/lawvm/finland/frontend_compile.py": 0,
     "src/lawvm/finland/group_ops.py": 0,
     "src/lawvm/finland/group_plan.py": 1,
     "src/lawvm/finland/interlink_targets.py": 2,

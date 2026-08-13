@@ -2344,7 +2344,7 @@ def _memoize_flat_body_scope_inference(
     """Memoize the pure bracketing predicate when its call-local cache exists."""
 
     @wraps(function)
-    def wrapped(
+    def _wrapped(
         *args: object,
         **kwargs: object,
     ) -> tuple[str | None, str] | None:
@@ -2373,7 +2373,7 @@ def _memoize_flat_body_scope_inference(
         cache.put(key, result)
         return result
 
-    return wrapped
+    return _wrapped
 
 
 def _master_provision_topology(master: "ReplayState") -> _ProvisionTopology:
