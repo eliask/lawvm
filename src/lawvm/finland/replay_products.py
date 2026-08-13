@@ -17,6 +17,7 @@ from lawvm.core.effect_lifecycle import (
     validate_effect_graph_closure,
     validate_effect_graph_unique_ids,
 )
+from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.finland.effect_terminal_account import (
     FiSvEffectTerminal,
     FiSvEffectTerminalCoverage,
@@ -2260,7 +2261,7 @@ class CitedVersionSnapshotDrop:
     effective: str
     target_path: tuple[tuple[str, str], ...]
 
-    def finding_detail(self) -> dict[str, object]:
+    def finding_detail(self) -> dict[str, FrozenDiagnosticValue]:
         return {
             "rule_id": self.rule_id,
             "op_id": self.op_id,

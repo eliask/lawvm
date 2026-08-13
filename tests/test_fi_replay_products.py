@@ -3424,6 +3424,7 @@ def test_cited_version_snapshot_drop_is_witnessed_through_assembly_projection_an
         ReplayProductProjectionRequest,
         project_replay_products,
     )
+    from lawvm.contracts import to_wire_jsonable
     from lawvm.tools.certificate_bundle import (
         BundleSpecError,
         _finding_row,
@@ -3432,6 +3433,13 @@ def test_cited_version_snapshot_drop_is_witnessed_through_assembly_projection_an
 
     ctx, products = _synthetic_cited_version_drop_products()
     assert len(products.dropped_cited_version_snapshots) == 1
+    assert to_wire_jsonable(products.dropped_cited_version_snapshots[0].finding_detail()) == {
+        "rule_id": "fi.replay.cited_version_ancestor_snapshot_drop",
+        "op_id": "current_cited_version_op",
+        "source_statute": "2020/9",
+        "effective": "2020-06-01",
+        "target_path": ["section:5"],
+    }
 
     # Sever-point 1: the assembly rebuild must NOT reset the witness to ().
     normalized = _normalize_product_trees(products)
