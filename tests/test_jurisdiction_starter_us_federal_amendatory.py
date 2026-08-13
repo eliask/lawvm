@@ -19447,21 +19447,51 @@ def test_structural_end_multi_child_composes_with_following_renumber():
         section="210",
         text="(a)(1) Old authorization. (2) Old tail.",
     )
+    # Drive the same running typed index used by the section composition seam.
+    # The first structural-end replacement deliberately keeps a complete parent
+    # span while duplicate paragraph (2) labels coexist; the later patch must
+    # consume that span rather than re-split the stale before edition.
+    from lawvm.us_federal.dry_run import (
+        US_DRY_RUN_STRUCTURAL_PARENT_OVERRIDE_FULL_SUBTREE_RULE_ID,
+        _subsection_segments,
+    )
+    from lawvm.us_federal.source_tree import split_statutory_subsections
+
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(before)[0]
+    }
+    full_subtree_overrides = set()
+    recoveries = []
     first_outcome = _materialize_one(
-        first.operation, before.statutory_text, before_section=before
+        first.operation,
+        before.statutory_text,
+        before_section=before,
+        node_overrides=node_overrides,
+        recoveries=recoveries,
+        full_subtree_overrides=full_subtree_overrides,
     )
     assert not isinstance(first_outcome, USDryRunRefusal)
     first_text = first_outcome[0]
     assert "(2) New definitions." in first_text
     assert "(2) Old tail." in first_text
     second_outcome = _materialize_one(
-        second.operation, first_text, before_section=before
+        second.operation,
+        first_text,
+        before_section=before,
+        node_overrides=node_overrides,
+        recoveries=recoveries,
+        full_subtree_overrides=full_subtree_overrides,
     )
     assert not isinstance(second_outcome, USDryRunRefusal)
     materialized = second_outcome[0]
     assert "(2) New definitions." in materialized
     assert "(3) Renumbered tail." in materialized
     assert "(2) Old tail." not in materialized
+    assert any(
+        recovery.rule_id == US_DRY_RUN_STRUCTURAL_PARENT_OVERRIDE_FULL_SUBTREE_RULE_ID
+        for recovery in recoveries
+    )
 
 
 @pytest.mark.skipif(

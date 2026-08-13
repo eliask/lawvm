@@ -726,6 +726,16 @@ US_DRY_RUN_RECOVERED_TEXT_ANCHOR_ARTICLE_VARIANT_RULE_ID = (
 US_DRY_RUN_RECOVERED_TEXT_ANCHOR_APOSTROPHE_VARIANT_RULE_ID = (
     "us_dry_run_recovered_text_anchor_apostrophe_variant"
 )
+# A typed structural-end replacement may temporarily own a complete parent span
+# while duplicate child labels are present (for example, a new paragraph (2)
+# followed by the preserved old paragraph (2) before a later renumber).  When the
+# replacement deliberately defers child indexing, a later patch against that
+# parent must consume the complete typed override rather than trimming it at the
+# stale first source child.  This is a source-tree span observation, not a prose
+# reparse or a target-widening fallback.
+US_DRY_RUN_STRUCTURAL_PARENT_OVERRIDE_FULL_SUBTREE_RULE_ID = (
+    "us_dry_run_structural_parent_override_full_subtree"
+)
 # A typed insert-after/before operation can be replayed against text that already
 # contains its exact inserted operand.  This occurs when one Public Law creates a
 # section with the final phrase and a later conforming/clerical Public Law repeats
@@ -7207,6 +7217,7 @@ def _running_node_text(
     op_id: str = "",
     recoveries: list[USDryRunTargetRecovery] | None = None,
     include_descendants: bool = False,
+    full_subtree_overrides: set[tuple[tuple[str, str], ...]] | None = None,
 ) -> str | None:
     """Return the targeted node's text AS IT CURRENTLY STANDS in ``running``.
 
@@ -7292,6 +7303,42 @@ def _running_node_text(
             )
             case_recovery_emitted = True
         if current in running:
+            # A structural-end replacement can intentionally keep its complete
+            # parent span authoritative while duplicate child labels coexist.  In
+            # that transient state the replacement branch retires every typed
+            # descendant override so a path-keyed map cannot overwrite one of the
+            # duplicate children.  Do not trim that parent back to the stale first
+            # source child: doing so would hide the preserved tail from a later
+            # typed patch (PL 116-31 §2(1)(B)'s ``(2) Whoever`` witness).  The
+            # The explicit full-subtree carrier is the typed source-tree witness;
+            # no raw prose is consulted.
+            full_parent_override = full_subtree_overrides is not None and any(
+                _subsection_segments_equal(key, segments)
+                for key in full_subtree_overrides
+            )
+            if full_parent_override:
+                source_node = (
+                    _locate_subsection_text_resolved(before_section, address)
+                    if before_section is not None
+                    else None
+                )
+                if recoveries is not None:
+                    recoveries.append(
+                        USDryRunTargetRecovery(
+                            op_id=op_id,
+                            target_address=str(address),
+                            target_segments=segments,
+                            resolved_node_segments=(
+                                source_node.resolved_segments
+                                if source_node is not None
+                                else segments
+                            ),
+                            rule_id=(
+                                US_DRY_RUN_STRUCTURAL_PARENT_OVERRIDE_FULL_SUBTREE_RULE_ID
+                            ),
+                        )
+                    )
+                return current
             return _typed_live_span(current)
         # Stale override: the stored text isn't an exact substring of the
         # running text (a sibling op's ancestor refresh shifted the descendant
@@ -8613,6 +8660,7 @@ def _materialize_structural_end_tail_replace(
     before_section: UscSection | None,
     node_overrides: NodeOverrides | None,
     recoveries: list[USDryRunTargetRecovery] | None,
+    full_subtree_overrides: set[tuple[tuple[str, str], ...]] | None,
 ) -> tuple[str, str, str] | USDryRunRefusal:
     """Replace a typed parent prefix through one typed child, preserving siblings.
 
@@ -8751,6 +8799,8 @@ def _materialize_structural_end_tail_replace(
                 if key != parent_key and _subsection_segments_prefix(key, parent_segments):
                     del node_overrides[key]
             node_overrides[parent_key] = _normalize_text(new_parent_text)
+            if full_subtree_overrides is not None:
+                full_subtree_overrides.add(parent_segments)
             _refresh_ancestor_overrides(
                 node_overrides,
                 parent_key,
@@ -8815,6 +8865,7 @@ def _materialize_one(
     | None = None,
     pending_rekeys: list[_PendingNodeRekey] | None = None,
     migration_observations: list[USDryRunMigrationObservation] | None = None,
+    full_subtree_overrides: set[tuple[tuple[str, str], ...]] | None = None,
     rekey_destination: bool = True,
 ) -> tuple[str, str, str] | USDryRunRefusal:
     """Apply one op to a section's before-text -> (materialized, rule_id, disposition).
@@ -8979,6 +9030,7 @@ def _materialize_one(
                 node_overrides,
                 op_id=op_id,
                 recoveries=recoveries,
+                full_subtree_overrides=full_subtree_overrides,
             )
             if node_text is not None:
                 idempotent_insert = _idempotent_text_insert_observation(
@@ -9866,6 +9918,7 @@ def _materialize_one(
             before_section=before_section,
             node_overrides=node_overrides,
             recoveries=recoveries,
+            full_subtree_overrides=full_subtree_overrides,
         )
 
     if action in (StructuralAction.REPLACE, StructuralAction.INSERT):
@@ -11602,6 +11655,7 @@ def build_us_dry_run(
         # occurrence in source order. See _running_node_text / _materialize_one.
         node_overrides: NodeOverrides = {}
         pending_rekeys: list[_PendingNodeRekey] = []
+        full_subtree_overrides: set[tuple[tuple[str, str], ...]] = set()
         # Seed from the before-edition split for accurate first-op addresses; new
         # windows use the synthetic section created by a window-level INSERT.
         if before_section is not None:
@@ -11650,6 +11704,7 @@ def build_us_dry_run(
                 section_catchline_projections=section_catchline_projections,
                 pending_rekeys=pending_rekeys,
                 migration_observations=migration_observations,
+                full_subtree_overrides=full_subtree_overrides,
                 rekey_destination=_renumber_destination_used_later(
                     operation,
                     operations[operation_index + 1 :],
