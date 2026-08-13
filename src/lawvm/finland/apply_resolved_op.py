@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import contextvars
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace as dc_replace
@@ -949,6 +950,21 @@ def _record_atomic_subsection_wave_block(
 
 
 def apply_resolved_op_with_audit(
+    request: ApplyResolvedOpRequest,
+    sinks: ApplyResolvedOpSinks,
+) -> ApplyResolvedOpResult:
+    """Apply one resolved op with a bounded per-op path-resolution memo."""
+    token = _APPLY_PATH_RESOLUTION_SCOPE.set({})
+    try:
+        return _apply_resolved_op_with_audit(request, sinks)
+    finally:
+        # The cache is deliberately per apply operation.  Resetting the
+        # ContextVar releases any root-valued result immediately and prevents
+        # an IR identity from being reused across state transitions.
+        _APPLY_PATH_RESOLUTION_SCOPE.reset(token)
+
+
+def _apply_resolved_op_with_audit(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
 ) -> ApplyResolvedOpResult:
@@ -3019,11 +3035,27 @@ class WriteReceiptTotalityError(AssertionError):
     """
 
 
+_APPLY_PATH_RESOLUTION_SCOPE: contextvars.ContextVar[
+    dict[tuple[int, TreePath], IRNode | None] | None
+] = contextvars.ContextVar(
+    "lawvm_apply_path_resolution_cache",
+    default=None,
+)
+
+
 def _resolve_canonical_ir_path(
     ir: IRNode,
     path: tuple[tuple[str, str], ...],
 ) -> IRNode | None:
-    return _resolve_canonical_receipt_path(ir, path)
+    cache = _APPLY_PATH_RESOLUTION_SCOPE.get()
+    if cache is None:
+        return _resolve_canonical_receipt_path(ir, path)
+    key = (id(ir), path)
+    if key in cache:
+        return cache[key]
+    resolved = _resolve_canonical_receipt_path(ir, path)
+    cache[key] = resolved
+    return resolved
 
 
 def _proves_exact_descendant_transition(
