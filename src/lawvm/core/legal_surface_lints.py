@@ -131,7 +131,11 @@ def run_lint_passes(
     node_ids = frozenset(graph.nodes)
     for lint_pass in lint_passes:
         origin = f"lint_pass {lint_pass.lint_pass_id!r}"
-        if not getattr(lint_pass, "surface_only", False):
+        if not isinstance(lint_pass, SurfaceLintPass):
+            raise SurfaceLintError(
+                f"{origin}: lint pass does not implement SurfaceLintPass"
+            )
+        if not lint_pass.surface_only:
             raise SurfaceLintError(
                 f"{origin}: lint passes must declare surface_only=True (§D6)"
             )
