@@ -80,6 +80,73 @@ from tests.corpus_pin_helpers import pinned_replay, replay_xml_for_test
 from lawvm.tools.inspect_amendment import build_amendment_bundle
 
 
+def _source_metadata_test_op() -> tuple[AmendmentOp, LegalOperation]:
+    lo = LegalOperation(
+        op_id="lo-source-metadata",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "1"), ("section", "2"))),
+        source=OperationSource(statute_id="old/1", raw_text="old"),
+    )
+    return AmendmentOp(op_id="source-metadata", op_type=OpType.REPLACE, lo=lo), lo
+
+
+def test_amendment_op_source_metadata_fast_path_matches_replace() -> None:
+    op, lo = _source_metadata_test_op()
+    new_lo = replace(
+        lo,
+        source=replace(lo.source, statute_id="new/2", raw_text="new")
+        if lo.source is not None
+        else None,
+    )
+
+    expected = replace(
+        op,
+        source_statute="new/2",
+        source_issue_date=None,
+        source_title="New title",
+        lo=new_lo,
+    )
+    actual = op.with_source_metadata(
+        source_statute="new/2",
+        source_issue_date=None,
+        source_title="New title",
+        lo=new_lo,
+    )
+
+    assert actual == expected
+    assert actual.target_cols == expected.target_cols
+    assert actual.scope_confidence == expected.scope_confidence
+    assert actual.provenance == expected.provenance
+    assert op.source_statute == ""
+    assert op.lo is lo
+
+
+def test_amendment_op_source_metadata_falls_back_when_lo_target_changes() -> None:
+    op, lo = _source_metadata_test_op()
+    retargeted_lo = replace(
+        lo,
+        target=LegalAddress(path=(("chapter", "1"), ("section", "3"))),
+    )
+
+    expected = replace(
+        op,
+        source_statute="new/3",
+        source_issue_date=None,
+        source_title="Retargeted",
+        lo=retargeted_lo,
+    )
+    actual = op.with_source_metadata(
+        source_statute="new/3",
+        source_issue_date=None,
+        source_title="Retargeted",
+        lo=retargeted_lo,
+    )
+
+    assert actual == expected
+    assert actual.target_cols.target_section == "3"
+
+
 @dataclass(frozen=True, slots=True)
 class _ReplayCompileInputs:
     parent_id: str
@@ -4877,6 +4944,86 @@ def test_body_scope_raw_tree_cache_is_call_local_and_root_sensitive() -> None:
         return first, second, len(cache.body_scope_entries)
 
     assert resolve_scopes() == ((None, "2"), (None, "3"), 2)
+    assert frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get() is None
+
+
+def test_source_body_label_index_is_call_local_and_duplicate_safe() -> None:
+    import lawvm.finland.frontend_compile as frontend_compile
+
+    source_tree = etree.fromstring(
+        """
+        <body>
+          <section>
+            <num>2 §</num>
+            <subsection><num>1 mom.</num><content><p>(1) First.</p></content></subsection>
+            <subsection><num>2 mom.</num><content><p>(2) Second.</p></content></subsection>
+          </section>
+          <section>
+            <num>2 §</num>
+            <subsection><num>3 mom.</num><content><p>(3) Third.</p></content></subsection>
+          </section>
+          <section>
+            <num>3 §</num>
+            <subsection><num>4 mom.</num><content><p>Payload.</p></content></subsection>
+          </section>
+          <chapter>
+            <num>1 luku</num>
+            <section><num>4 §</num><subsection><num>1 mom.</num></subsection></section>
+          </chapter>
+        </body>
+        """
+    )
+
+    @frontend_compile.with_flat_body_scope_inference_cache
+    def resolve() -> tuple[
+        set[str],
+        tuple[str | None, ...] | None,
+        tuple[str | None, ...] | None,
+        bool,
+        bool,
+        int,
+    ]:
+        labels = frontend_compile._parenthesized_payload_labels_for_section(
+            source_tree,
+            section_label="2",
+        )
+        repeated_labels = frontend_compile._parenthesized_payload_labels_for_section(
+            source_tree,
+            section_label="2",
+        )
+        duplicate = frontend_compile._single_body_section_subsection_labels(
+            source_tree,
+            "2",
+        )
+        unique = frontend_compile._single_body_section_subsection_labels(
+            source_tree,
+            "3",
+        )
+        flat_root = frontend_compile._source_body_has_flat_whole_section(
+            muutos_tree=source_tree,
+            section_norm="2",
+            target_part=None,
+        )
+        flat_nested = frontend_compile._source_body_has_flat_whole_section(
+            muutos_tree=source_tree,
+            section_norm="4",
+            target_part=None,
+        )
+        cache = frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+        assert cache is not None
+        assert len(cache.source_body_label_indexes) == 1
+        return labels, repeated_labels, duplicate, unique, flat_root, flat_nested, len(
+            cache.source_body_label_indexes
+        )
+
+    labels, repeated_labels, duplicate, unique, flat_root, flat_nested, count = resolve()
+    assert labels == {"1", "2", "3"}
+    assert repeated_labels == labels
+    assert duplicate is None
+    assert unique == ("4",)
+    assert flat_root is True
+    assert flat_nested is False
+    assert count == 1
     assert frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get() is None
 
 

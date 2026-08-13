@@ -435,10 +435,106 @@ def _direct_subsection_num_label(el: "etree._Element") -> str | None:
     return label or None
 
 
+@dataclass(frozen=True, slots=True)
+class _SourceBodyLabelIndex:
+    """Call-local structural facts for repeated source-body label queries.
+
+    The index contains only the typed label facts the incumbent predicates
+    derive.  It stores no XML element or source root and has no replay
+    authority; the enclosing normalization call owns its lifetime.
+    """
+
+    parenthesized_payload_labels_by_section: dict[str, frozenset[str]]
+    direct_subsection_labels_by_section: dict[
+        str,
+        tuple[tuple[str | None, ...], ...],
+    ]
+    flat_whole_section_keys: frozenset[tuple[str, str | None]]
+
+
+def _build_source_body_label_index(
+    muutos_tree: "etree._Element",
+) -> _SourceBodyLabelIndex:
+    parenthesized_payload_labels: dict[str, set[str]] = {}
+    direct_subsection_labels: dict[str, list[tuple[str | None, ...]]] = {}
+    flat_whole_section_keys: set[tuple[str, str | None]] = set()
+
+    for section in muutos_tree.findall(".//{*}section"):
+        section_label = _section_num_label(section)
+        parenthesized = parenthesized_payload_labels.setdefault(section_label, set())
+        for paragraph in section.findall(".//{*}p"):
+            text = etree.tostring(paragraph, method="text", encoding="unicode").strip()
+            # lawvm-regex: prefilter leading (N) label lexer over the amendment's own body <p> text payload; pure label-token shape, mints no legal state
+            match = _PARENTHESIZED_LEADING_LABEL_RE.match(text)
+            if match is not None:
+                parenthesized.add(_norm_num_token(match.group(1)))
+        direct_subsection_labels.setdefault(section_label, []).append(
+            tuple(
+                _direct_subsection_num_label(child)
+                for child in section
+                if _direct_child_localname(child) == "subsection"
+            )
+        )
+
+    body = (
+        muutos_tree
+        if etree.QName(muutos_tree.tag).localname == "body"
+        else muutos_tree.find(".//{*}body")
+    )
+    if body is not None:
+        for section in body.findall(".//{*}section"):
+            num_el = section.find("{*}num")
+            if num_el is None or not num_el.text:
+                continue
+            parent = section.getparent()
+            if parent is None or etree.QName(parent.tag).localname not in {"body", "hcontainer"}:
+                continue
+            flat_whole_section_keys.add(
+                (
+                    _normalize_source_section_num(num_el.text),
+                    _part_label_for_source_element(section),
+                )
+            )
+
+    return _SourceBodyLabelIndex(
+        parenthesized_payload_labels_by_section={
+            label: frozenset(values)
+            for label, values in parenthesized_payload_labels.items()
+        },
+        direct_subsection_labels_by_section={
+            label: tuple(values)
+            for label, values in direct_subsection_labels.items()
+        },
+        flat_whole_section_keys=frozenset(flat_whole_section_keys),
+    )
+
+
+def _source_body_label_index_for_tree(
+    muutos_tree: "etree._Element",
+) -> _SourceBodyLabelIndex | None:
+    cache = _FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+    if cache is None:
+        return None
+    tree_identity = id(muutos_tree)
+    index = cache.source_body_label_indexes.get(tree_identity)
+    if index is None:
+        index = _build_source_body_label_index(muutos_tree)
+        cache.source_body_label_indexes[tree_identity] = index
+    return index
+
+
 def _single_body_section_subsection_labels(
     muutos_tree: "etree._Element",
     section_label: str,
 ) -> tuple[str | None, ...] | None:
+    index = _source_body_label_index_for_tree(muutos_tree)
+    if index is not None:
+        matches = index.direct_subsection_labels_by_section.get(
+            _norm_num_token(section_label),
+            (),
+        )
+        return matches[0] if len(matches) == 1 else None
+
     sections = [
         sec
         for sec in muutos_tree.findall(".//{*}section")
@@ -907,6 +1003,15 @@ def _parenthesized_payload_labels_for_section(
     *,
     section_label: str,
 ) -> set[str]:
+    index = _source_body_label_index_for_tree(muutos_tree)
+    if index is not None:
+        return set(
+            index.parenthesized_payload_labels_by_section.get(
+                _norm_num_token(section_label),
+                (),
+            )
+        )
+
     labels: set[str] = set()
     target = _norm_num_token(section_label)
     for section in muutos_tree.findall(".//{*}section"):
@@ -2461,6 +2566,12 @@ class _FlatBodyScopeInferenceCache:
         tuple[int, str, str | None],
         tuple[str | None, str | None] | None,
     ] = field(default_factory=OrderedDict)
+    # Compact, call-local source-body label facts used by the historical
+    # subsection/parenthesized/flat-section predicates.  The index stores no
+    # XML root; its integer key is valid only for this normalization call.
+    source_body_label_indexes: dict[int, _SourceBodyLabelIndex] = field(
+        default_factory=dict
+    )
     # Root-free typed results for repeated source-body part/chapter completion
     # queries. The enclosing normalization call owns the cache lifetime; no
     # lxml root, source model, or replay state is retained in the value.
@@ -4067,6 +4178,13 @@ def _source_body_has_flat_whole_section(
     section_norm: str,
     target_part: str | None,
 ) -> bool:
+    index = _source_body_label_index_for_tree(muutos_tree)
+    if index is not None:
+        return (
+            _norm_num_token(section_norm),
+            target_part,
+        ) in index.flat_whole_section_keys
+
     body = (
         muutos_tree
         if etree.QName(muutos_tree.tag).localname == "body"
@@ -4917,12 +5035,41 @@ def _renumbers_same_section_label_away(
     return False
 
 
+def _renumbered_section_labels_away(
+    ops: Sequence[AmendmentOp],
+) -> frozenset[str]:
+    """Precompute section labels vacated by same-wave renumber operations.
+
+    Recodification scope inference asks this fact once for each source
+    operation.  Keep only normalized labels in this enrichment-local carrier;
+    it carries no target authority and does not replace the incumbent scope
+    checks that consume the result.
+    """
+
+    vacated: set[str] = set()
+    for candidate in ops:
+        if (
+            candidate.op_type != "RENUMBER"
+            or candidate.target_cols.target_unit_kind != "section"
+            or not candidate.target_cols.target_section
+            or candidate.lo is None
+            or candidate.lo.destination is None
+        ):
+            continue
+        section_label = _norm_num_token(candidate.target_cols.target_section)
+        destination_label = _norm_num_token(candidate.lo.destination.leaf_label())
+        if section_label and destination_label != section_label:
+            vacated.add(section_label)
+    return frozenset(vacated)
+
+
 def _infer_recodification_vacated_insert_scope(
     *,
     op: AmendmentOp,
     ops: List[AmendmentOp],
     master: "ReplayState",
     source_model: "AmendmentSourceModel | None",
+    renumbered_section_labels: frozenset[str] | None = None,
 ) -> tuple[str | None, str | None] | None:
     """Bind a same-wave new section insert to the label vacated by a relabel.
 
@@ -4935,7 +5082,10 @@ def _infer_recodification_vacated_insert_scope(
     if source_model is None or not _is_whole_section_insert(op):
         return None
     section_label = _norm_num_token(op.target_cols.target_section or "")
-    if not _renumbers_same_section_label_away(op, ops):
+    if renumbered_section_labels is None:
+        if not _renumbers_same_section_label_away(op, ops):
+            return None
+    elif section_label not in renumbered_section_labels:
         return None
     body_scope = source_model.body_section_scope(section_label)
     if body_scope is None:
@@ -6394,6 +6544,7 @@ def _enrich_ops_from_amendment_tree(
         return dc_replace(op_source, source_anchor=anchor)
 
     enriched = []
+    renumbered_section_labels_away = _renumbered_section_labels_away(ops)
     last_inferred_section_norm: str | None = None
     last_inferred_section_chapter: str | None = None
     last_inferred_section_part: str | None = None
@@ -6575,6 +6726,7 @@ def _enrich_ops_from_amendment_tree(
                         ops=ops,
                         master=master,
                         source_model=source_model,
+                        renumbered_section_labels=renumbered_section_labels_away,
                     )
                     if recodification_vacated_scope is not None:
                         inferred_part, inferred_chapter = recodification_vacated_scope
@@ -6820,8 +6972,7 @@ def _enrich_ops_from_amendment_tree(
             )
         operation_source = _source_for_scoped_op(scoped_op)
         enriched.append(
-            dc_replace(
-                scoped_op,
+            scoped_op.with_source_metadata(
                 source_statute=amendment_id,
                 source_issue_date=source_issue_date,
                 source_title=source_title,

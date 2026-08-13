@@ -7,6 +7,7 @@ from lawvm.core.elaboration_context import (
     ReplayLookups,
     TargetContext,
     _make_subsection_slot,
+    snapshot_replay_lookups,
     snapshot_target_context,
 )
 from lawvm.core.ir import IRNode
@@ -33,6 +34,43 @@ class _StaleSectionPathMaster:
         scope_label: str | None = None,
     ):
         return None
+
+
+class _CountingProvisionIndex(dict[tuple[str, str], tuple[tuple[tuple[str, str], ...], ...]]):
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)
+        self.items_calls = 0
+
+    def items(self):  # type: ignore[no-untyped-def]
+        self.items_calls += 1
+        return super().items()
+
+
+class _IndexedMaster:
+    def __init__(self, provision_index: _CountingProvisionIndex) -> None:
+        self.provision_index = provision_index
+        self.snapshot_rev = 1
+
+
+def test_snapshot_replay_lookups_consumes_provision_index_once() -> None:
+    index = _CountingProvisionIndex(
+        {
+            ("chapter", "1"): ((("chapter", "1"),),),
+            ("part", "A"): ((("part", "A"),),),
+            ("section", "2"): (
+                (("chapter", "1"), ("section", "2")),
+            ),
+        }
+    )
+
+    lookups = snapshot_replay_lookups(_IndexedMaster(index))
+
+    assert index.items_calls == 1
+    assert lookups.unique_section_paths[("2", "1")] == (
+        ("chapter", "1"),
+        ("section", "2"),
+    )
+    assert lookups.chapter_members["1"] == frozenset({"2"})
 
 
 def test_snapshot_target_context_treats_unresolved_path_as_absent_target() -> None:

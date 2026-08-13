@@ -1018,11 +1018,7 @@ def uk_root_is_metadata_only_stub(root: ET._Element) -> bool:
     already carry their own typed affecting-source rejections upstream.
     """
     number_of_provisions = str(root.get("NumberOfProvisions") or "")
-    has_body = _uk_xml_has_local_name(root, "Body")
-    has_schedules = _uk_xml_has_local_name(root, "Schedules") or _uk_xml_has_local_name(
-        root,
-        "Schedule",
-    )
+    has_body, has_schedules = _uk_xml_body_schedule_flags(root)
     return _uk_root_is_metadata_only(
         number_of_provisions, has_body=has_body, has_schedules=has_schedules
     )

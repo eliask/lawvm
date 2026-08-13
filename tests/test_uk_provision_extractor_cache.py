@@ -56,6 +56,20 @@ _ACT_XML_B = """\
 """
 
 
+def test_provision_reference_normalization_reuses_pure_result() -> None:
+    _norm_prov_ref.cache_clear()
+    try:
+        assert _norm_prov_ref("Section 3(a)") == "section3a"
+        first_info = _norm_prov_ref.cache_info()
+        assert _norm_prov_ref("Section 3(a)") == "section3a"
+        second_info = _norm_prov_ref.cache_info()
+    finally:
+        _norm_prov_ref.cache_clear()
+
+    assert first_info.misses == 1
+    assert second_info.hits == 1
+
+
 # ---------------------------------------------------------------------------
 # Test 1: Cache identity — same root, two calls, returns same context object
 # ---------------------------------------------------------------------------
