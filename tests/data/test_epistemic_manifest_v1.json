@@ -2521,6 +2521,66 @@
       "proposition": "the subsection repeal helper declines an item operation instead of escalating granularity",
       "independence": "the no-result expectation follows the typed action/granularity dispatch contract and does not use an oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_group_target_key_keeps_named_fields_and_tuple_protocol",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a typed GroupTargetKey is checked for named-field values and its explicit tuple compatibility protocol",
+      "source_or_reviewer": "E1 FI group-key normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "group target identity retains named fields while preserving the declared tuple projection",
+      "independence": "the expected carrier values follow the typed group-key contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_roman_iii_normalized_to_3",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic part target labeled with Roman III enters target_group_key",
+      "source_or_reviewer": "E1 FI group-key normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "Roman part label III normalizes to canonical part label 3 without changing target kind or scope fields",
+      "independence": "the expected normalized key follows the typed part-label normalization contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_roman_v_normalized_to_5",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic part target labeled with Roman V enters target_group_key",
+      "source_or_reviewer": "E1 FI group-key normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "Roman part label V normalizes to canonical part label 5",
+      "independence": "the expected label follows the typed part-key normalization contract and does not use an oracle or replay result",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_arabic_3_unchanged",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic Arabic part label enters target_group_key as a normalization control",
+      "source_or_reviewer": "E1 FI group-key normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "already canonical Arabic part label 3 remains unchanged",
+      "independence": "the identity result follows the typed normalization contract without oracle text or replay state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_chapter_kind_not_affected",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic chapter target labeled III exercises the kind-specific Roman normalization boundary",
+      "source_or_reviewer": "E1 FI group-key normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "Roman conversion is restricted to part targets and does not rewrite chapter labels",
+      "independence": "the untouched chapter label follows the typed kind-specific normalization contract without an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_chapter_group_key_keeps_part_scope",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic chapter target carries explicit Roman part scope into target_group_key",
+      "source_or_reviewer": "E1 FI group-key normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter grouping preserves explicit part scope while normalizing that part label to canonical 5",
+      "independence": "the named fields follow the typed group-scope contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
