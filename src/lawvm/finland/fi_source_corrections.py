@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 import hashlib
-from typing import TypeAlias
+from typing import Iterator, TypeAlias
 
 from lawvm.substrate.source import (
     ExtractionCorrectionAssertion,
@@ -293,9 +293,28 @@ def _delta(comparison: FiUntouchedSourceComparison) -> SourceDeltaClassification
     )
 
 
+@dataclass(frozen=True, slots=True)
+class FiSourceCorrectionCensus:
+    """Named account emitted by the untouched-source census.
+
+    ``rows``, ``events``, and ``deltas`` are distinct evidence lanes.  The
+    iterator is an explicit compatibility adapter for existing inspection
+    callers that unpacked the former three-field tuple.
+    """
+
+    rows: tuple[FiSourceCorrectionRow, ...]
+    events: tuple[CorrectionEvent, ...]
+    deltas: tuple[SourceDeltaClassification, ...]
+
+    def __iter__(self) -> Iterator[object]:
+        yield self.rows
+        yield self.events
+        yield self.deltas
+
+
 def census_untouched_fi_units(
     comparisons: tuple[FiUntouchedSourceComparison, ...] | list[FiUntouchedSourceComparison],
-) -> tuple[tuple[FiSourceCorrectionRow, ...], tuple[CorrectionEvent, ...], tuple[SourceDeltaClassification, ...]]:
+) -> FiSourceCorrectionCensus:
     """Classify every supplied unit and preserve unresolved source evidence."""
     rows: list[FiSourceCorrectionRow] = []
     events: list[CorrectionEvent] = []
@@ -352,7 +371,11 @@ def census_untouched_fi_units(
                 reason=reason[:400],
             )
         )
-    return tuple(rows), tuple(events), tuple(deltas)
+    return FiSourceCorrectionCensus(
+        rows=tuple(rows),
+        events=tuple(events),
+        deltas=tuple(deltas),
+    )
 
 
 __all__ = [
@@ -362,5 +385,6 @@ __all__ = [
     "FiUntouchedSourceComparison",
     "FiSourceCorrectionRow",
     "FiValidatedOfficialCorrectionInstrument",
+    "FiSourceCorrectionCensus",
     "census_untouched_fi_units",
 ]

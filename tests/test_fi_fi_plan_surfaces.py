@@ -15,6 +15,7 @@ from lawvm.finland.fi_fi_attribution import (
 )
 from lawvm.finland.fi_fi_closure import evaluate_fi_fi_closure
 from lawvm.finland.fi_source_corrections import (
+    FiSourceCorrectionCensus,
     FiSourceCorrectionKind,
     FiSourceUnitDisposition,
     FiUntouchedSourceComparison,
@@ -56,7 +57,7 @@ def _ledger():
 
 
 def test_source_census_keeps_unresolved_text_change_blocking() -> None:
-    rows, events, deltas = census_untouched_fi_units(
+    census = census_untouched_fi_units(
         [
             FiUntouchedSourceComparison(
                 work_id="2006/395",
@@ -72,6 +73,8 @@ def test_source_census_keeps_unresolved_text_change_blocking() -> None:
             )
         ]
     )
+    assert isinstance(census, FiSourceCorrectionCensus)
+    rows, events, deltas = census
     assert rows[0].disposition is FiSourceUnitDisposition.UNTOUCHED_DIFFERENCE
     assert not events
     assert len(deltas) == 1
