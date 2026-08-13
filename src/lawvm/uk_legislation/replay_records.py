@@ -56,6 +56,52 @@ class UKReplayPrepareResult:
     accepted_input_indices: tuple[int, ...] = ()
     rejected_input_indices: tuple[int, ...] = ()
 
+    def __post_init__(self) -> None:
+        for field_name, values in (
+            ("accepted_ops", self.accepted_ops),
+            ("rejected_ops", self.rejected_ops),
+            ("rejected_adjudications", self.rejected_adjudications),
+            ("accepted_input_indices", self.accepted_input_indices),
+            ("rejected_input_indices", self.rejected_input_indices),
+        ):
+            if type(values) is not tuple:
+                raise TypeError(f"replay preparation {field_name} must be a tuple")
+        if any(type(op) is not LegalOperation for op in self.accepted_ops):
+            raise TypeError("replay preparation accepted_ops must contain LegalOperation values")
+        if any(type(op) is not LegalOperation for op in self.rejected_ops):
+            raise TypeError("replay preparation rejected_ops must contain LegalOperation values")
+        if any(
+            type(adjudication) is not CompileAdjudication
+            for adjudication in self.rejected_adjudications
+        ):
+            raise TypeError(
+                "replay preparation rejected_adjudications must contain CompileAdjudication values"
+            )
+        if len(self.rejected_ops) != len(self.rejected_adjudications):
+            raise ValueError(
+                "replay preparation rejected ops/adjudications must be aligned"
+            )
+        for field_name, indices in (
+            ("accepted_input_indices", self.accepted_input_indices),
+            ("rejected_input_indices", self.rejected_input_indices),
+        ):
+            if any(type(index) is not int or index < 0 for index in indices):
+                raise ValueError(
+                    f"replay preparation {field_name} must contain non-negative integers"
+                )
+            if len(set(indices)) != len(indices):
+                raise ValueError(f"replay preparation {field_name} must be unique")
+        if self.accepted_input_indices and len(self.accepted_input_indices) != len(self.accepted_ops):
+            raise ValueError(
+                "replay preparation accepted input indices must match accepted ops"
+            )
+        if self.rejected_input_indices and len(self.rejected_input_indices) != len(self.rejected_ops):
+            raise ValueError(
+                "replay preparation rejected input indices must match rejected ops"
+            )
+        if set(self.accepted_input_indices) & set(self.rejected_input_indices):
+            raise ValueError("replay preparation input indices must be disjoint")
+
     @property
     def filter_result(self) -> FilterResult[LegalOperation]:
         """Project replay preparation into the shared lossless filter contract."""

@@ -4046,3 +4046,20 @@ Evidence and gates:
 - negative list-path, root-target, and non-string path-step witnesses;
 - focused target-placement probe suite: 6 passed;
 - targeted Ruff and Ty checks: green.
+
+### v416 UK replay-preparation conservation carrier validation (2026-08-13)
+
+The UK preparation result carried accepted/rejected operations and positional
+provenance for the conserved replay wrapper, but direct construction could
+still admit list-shaped operation lanes, foreign adjudication values, duplicate
+or boolean input indices, or a rejected-op/adjudication length mismatch.  The
+carrier now validates exact tuple/member types, non-negative disjoint input
+positions, and aligned rejection witnesses before exposing its filter result.
+This strengthens replay conservation only; preparation ordering and apply
+authority remain unchanged.
+
+Evidence and gates:
+
+- negative list-lane, boolean-index, and misaligned-rejection witnesses;
+- focused ordering/conservation suite: 2 passed;
+- targeted Ruff and Ty checks: green.

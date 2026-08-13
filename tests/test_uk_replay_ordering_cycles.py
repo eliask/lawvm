@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import dataclasses
+
+import pytest
+
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.uk_legislation.replay_prepare import prepare_replay_uk_ops
@@ -62,3 +66,20 @@ def test_replay_prepare_conserves_and_blocks_before_edge_cycle(monkeypatch) -> N
         for adjudication in result.rejected_adjudications
     )
     assert len(adjudications) == 2
+
+
+def test_replay_prepare_result_rejects_untyped_lanes_and_misaligned_receipts() -> None:
+    op = _op(
+        "accepted",
+        StructuralAction.INSERT,
+        LegalAddress(path=(("section", "1"),)),
+        sequence=1,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1"),
+    )
+    result = prepare_replay_uk_ops((op,))
+    with pytest.raises(TypeError, match="accepted_ops must be a tuple"):
+        dataclasses.replace(result, accepted_ops=[op])
+    with pytest.raises(ValueError, match="accepted_input_indices must contain"):
+        dataclasses.replace(result, accepted_input_indices=(True,))
+    with pytest.raises(ValueError, match="rejected ops/adjudications must be aligned"):
+        dataclasses.replace(result, rejected_ops=(op,), rejected_adjudications=())
