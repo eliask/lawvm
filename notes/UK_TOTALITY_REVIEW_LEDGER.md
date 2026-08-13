@@ -4194,3 +4194,19 @@ Evidence and gates:
   witnesses;
 - focused enacted-base loader suite: 5 passed;
 - targeted Ruff and Ty checks: green.
+
+### v425 UK PDF replay-base provenance guard (2026-08-13)
+
+The PDF-to-replay-base adapter accepted caller metadata after establishing its
+PDF source lane, so an arbitrary ``extra_metadata`` mapping could overwrite
+``source_lane``, ``version_label``, or ``source_ref`` and falsify provenance.
+The adapter now rejects those protected overrides under the named
+``uk_pdf_replay_base.provenance_override_rejected`` rule while retaining
+non-authority metadata such as the PDF locator.  The PDF base remains a
+lower-authority source witness and cannot disguise itself as XML.
+
+Evidence and gates:
+
+- production adapter test for source-lane override rejection;
+- PDF replay-base plus enacted-loader suite: 17 passed, 1 skipped;
+- targeted Ruff and Ty checks: green.
