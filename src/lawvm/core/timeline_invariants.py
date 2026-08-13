@@ -36,6 +36,7 @@ from itertools import pairwise
 from typing import Any, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, TypedDict, cast
 
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.invariant_profiles import TimelineInvariantFamily
 from lawvm.core.statute_facets import is_statute_title_address
@@ -1839,16 +1840,27 @@ def check_all_timeline_invariants_typed(
     return filtered
 
 
-def timeline_invariant_violation_row(violation: TimelineInvariantViolation) -> dict[str, Any]:
-    """Serialize a typed violation for evidence and bench diagnostic surfaces."""
-    row = {
+def timeline_invariant_violation_row(
+    violation: TimelineInvariantViolation,
+) -> dict[str, WireValue]:
+    """Serialize a typed violation at the exact evidence/bench wire boundary.
+
+    ``TimelineInvariantViolation.detail`` is an immutable phase-local mapping,
+    but it may still contain tuple carriers or registered frozen mappings.  The
+    row is a persisted/projection surface, so encode the complete mapping
+    rather than relying on a ``repr`` or leaking Python container shape.
+    """
+    row: dict[str, object] = {
         "kind": violation.kind,
         "section_label": violation.section_label,
         "address_path": violation.address_path,
         "message": violation.message,
     }
     row.update(dict(violation.detail))
-    return row
+    encoded = to_wire_jsonable(row, path="timeline_invariant_violation_row")
+    if type(encoded) is not dict:
+        raise TypeError("timeline_invariant_violation_row must encode to a mapping")
+    return encoded
 
 
 def collect_apply_phase_shadow_paths(

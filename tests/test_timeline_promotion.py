@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import pytest
+
+from lawvm.contracts import WireEncodingError
 from lawvm.core.timeline_invariants import (
+    TimelineInvariantViolation,
     collect_apply_phase_shadow_paths,
     filter_promotable_timeline_invariant_rows,
     is_promotable_timeline_invariant_row,
+    timeline_invariant_violation_row,
 )
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 
@@ -84,6 +89,34 @@ def test_collect_apply_phase_shadow_paths_reads_typed_findings() -> None:
     )
 
     assert collect_apply_phase_shadow_paths([finding]) == frozenset({"section:12/item:4"})
+
+
+def test_timeline_invariant_violation_row_is_exact_wire_projection() -> None:
+    violation = TimelineInvariantViolation(
+        kind="content_mismatch",
+        section_label="5",
+        address_path="section:5",
+        message="content mismatch",
+        detail={"operation_sequences": (1, 2), "nested": {"span": (3, 4)}},
+    )
+
+    row = timeline_invariant_violation_row(violation)
+
+    assert row["operation_sequences"] == [1, 2]
+    assert row["nested"] == {"span": [3, 4]}
+
+
+def test_timeline_invariant_violation_row_rejects_unsupported_detail() -> None:
+    violation = TimelineInvariantViolation(
+        kind="content_mismatch",
+        section_label="5",
+        address_path="section:5",
+        message="content mismatch",
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(WireEncodingError, match="timeline_invariant_violation_row.unsupported"):
+        timeline_invariant_violation_row(violation)
 
 
 def test_overlapping_permanent_is_robust_but_not_evidence_promotable() -> None:
