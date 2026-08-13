@@ -4385,3 +4385,21 @@ Evidence and gates:
 - targeted Ruff and Ty: green;
 - source/action semantics and replay authority are unchanged; the table
   selector remains the sole authorizer.
+
+### v435 UK definition-entry preimage frontier classification (2026-08-13)
+
+The source-first canary still contains a small set of blocking synthetic
+definition-entry selectors whose named target is absent from the selected
+enacted manifestation.  The replay miss classifier now distinguishes that
+chronology/source-preimage frontier (`definition_entry_preimage_absent`) from a
+live definition term whose prose shape is not owned by the canonical rewrite
+recognizer (`definition_entry_selector_unresolved`).  Both remain the existing
+blocking `uk_replay_text_match_synthetic_selector_gap`; the new value is a
+bounded source-shape witness only and cannot widen target scope or authorize a
+fallback mutation.
+
+Evidence and gates:
+
+- absent-definition and live-term production-shaped negative witnesses;
+- targeted replay-adjudication tests and source-first residual inspection;
+- replay behavior, strict blocking, and conservation unchanged.
