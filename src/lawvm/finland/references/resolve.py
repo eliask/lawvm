@@ -48,6 +48,7 @@ import warnings
 from dataclasses import dataclass
 from enum import Enum, StrEnum
 from pathlib import Path
+from types import ModuleType
 from typing import Mapping, Optional, Sequence
 
 from lawvm.core.reference_mention import (
@@ -1442,7 +1443,7 @@ def resolve_mention(
     mention: ReferenceMention,
     *,
     statute_registry: StatuteNameRegistry,
-    eu_registry: object = eu_nickname,
+    eu_registry: ModuleType = eu_nickname,
     as_of: Optional[dt.date] = None,
     defined_terms: Optional[DefinedTermTable] = None,
     name_id_anaphora: Optional[NameIdAnaphoraTable] = None,
@@ -1488,7 +1489,7 @@ def resolve_mentions(
     mentions: list[ReferenceMention],
     *,
     statute_registry: StatuteNameRegistry,
-    eu_registry: object = eu_nickname,
+    eu_registry: ModuleType = eu_nickname,
     as_of: Optional[dt.date] = None,
     defined_terms: Optional[DefinedTermTable] = None,
     resolve_name_id_anaphora: bool = True,
