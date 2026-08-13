@@ -20,6 +20,7 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 import lxml.etree as etree
 
+from lawvm.contracts import WireValue
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.xml_ingest import xml_to_ir_node
@@ -55,7 +56,7 @@ class ChapterSeedDiagnostic:
     strict_disposition: str = "block"
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "family": self.family,
