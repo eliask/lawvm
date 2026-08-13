@@ -24,6 +24,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Dict, Iterable, List, Literal, Optional, Tuple, assert_never, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, OperationSource, TextPatchSpec
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.ir import LegalOperation as _LegalOperation
@@ -1820,20 +1821,26 @@ class LawLevelTextPatchApplyObservation:
         if type(self.source_anchor_present) is not bool:
             raise TypeError("text-patch observation source_anchor_present must be bool")
 
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "record_type": "law_level_text_patch_apply_observation",
-            "op_id": self.op_id,
-            "source_amendment": self.source_amendment,
-            "match_count": self.match_count,
-            "expected_match_count": self.expected_match_count,
-            "exact_match": self.exact_match,
-            "matched_paths": [list(path) for path in self.matched_paths],
-            "preimage_hashes": [list(pair) for pair in self.preimage_hashes],
-            "postimage_hashes": [list(pair) for pair in self.postimage_hashes],
-            "source_anchor_present": self.source_anchor_present,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        encoded = to_wire_jsonable(
+            {
+                "record_type": "law_level_text_patch_apply_observation",
+                "op_id": self.op_id,
+                "source_amendment": self.source_amendment,
+                "match_count": self.match_count,
+                "expected_match_count": self.expected_match_count,
+                "exact_match": self.exact_match,
+                "matched_paths": [list(path) for path in self.matched_paths],
+                "preimage_hashes": [list(pair) for pair in self.preimage_hashes],
+                "postimage_hashes": [list(pair) for pair in self.postimage_hashes],
+                "source_anchor_present": self.source_anchor_present,
+                "replay_authorized": False,
+            },
+            path="LawLevelTextPatchApplyObservation",
+        )
+        if not isinstance(encoded, dict):
+            raise TypeError("LawLevelTextPatchApplyObservation must encode as a mapping")
+        return encoded
 
 
 def _apply_law_level_text_patches(
