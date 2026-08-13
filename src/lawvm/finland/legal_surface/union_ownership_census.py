@@ -61,6 +61,7 @@ from lawvm.core.legal_surface_tokens import ClauseIndex, Token, TokenTape
 # owns nothing (one residual spanning the whole span with a decline reason); an
 # owning parse leaves only ``benign_uninterpreted_prose`` residuals.
 from lawvm.finland.legal_surface.condition_exception_parse import (
+    ConditionExceptionParse,
     parse_condition_exception_sentence,
 )
 from lawvm.finland.legal_surface.definition_parse import parse_definition_block
@@ -477,8 +478,12 @@ def union_over_sentence(sentence_text: str) -> _SentenceUnion:
     for family_id, parse_fn in FAMILY_PARSERS:
         parse_obj = parse_fn(sentence_text)
         if family_id == "condition_exception":
-            for q in getattr(parse_obj, "qualifiers", ()):
-                if getattr(q, "kind", "") == "exception":
+            if not isinstance(parse_obj, ConditionExceptionParse):
+                raise TypeError(
+                    "condition_exception parser must return ConditionExceptionParse"
+                )
+            for qualifier in parse_obj.qualifiers:
+                if qualifier.kind == "exception":
                     family_kinds[family_id] = "exception"
                     break
         for s, e in _family_owned_spans(parse_obj):
