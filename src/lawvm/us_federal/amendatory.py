@@ -1132,6 +1132,17 @@ RULE_EXPLICIT_SUBUNIT_SCOPE = "us_amend_target_explicit_subunit_scope"
 # mistaken for a phrase-level replay operation.
 RULE_SENTENCE_PARENT_SCOPE = "us_amend_target_sentence_parent_scope"
 
+# A precise phrase patch normally drops a roman-form leading subsection from its
+# replay target because the annual-edition source splitter can expose a phantom
+# duplicate for labels such as ``(i)``.  When the enacted instruction itself
+# carries one exact typed sub-unit scope (``in subsection (i)(7), ...``), that
+# source scope is a stronger locator than the ambiguous bare subsection head and
+# must remain on the operation.  The tag is an observation of the typed scope
+# proof; it is not a replay permission carried by the author.
+RULE_ROMAN_SUBUNIT_EXPLICIT_SCOPE = (
+    "us_amend_roman_subunit_explicit_scope_preserved"
+)
+
 # A text-replace instruction whose enacted text says "each place it appears" /
 # "each place appearing" or the equivalent "both places it appears" — a
 # statutory instruction to apply the replacement to ALL occurrences, not just
@@ -3506,6 +3517,34 @@ def _refine_with_any_subunit_anchor(address: LegalAddress, raw_text: str) -> Leg
     if last_match is None:
         return address
     return _apply_subunit_anchor_match(address, last_match)
+
+
+def _has_explicit_subunit_scope_witness(
+    address: LegalAddress,
+    scope_texts: tuple[str, ...],
+) -> bool:
+    """Return whether one typed source scope proves ``address`` below section.
+
+    The roman-subsection section-scope fallback is a safety measure for an
+    *unqualified* precise patch: the source tree may contain two possible
+    ``subsection:(i)`` nodes.  A source-owned singular/leading scope is different:
+    the canonical scope parser can refine the bare title/section address to one
+    exact ladder path.  Re-run that parser from the section head and require the
+    resulting path to equal the already-resolved address.  A merely similar or
+    conflicting phrase therefore cannot disable the ambiguity guard.
+    """
+    if not _has_roman_ambiguous_subsection_head(address):
+        return False
+    section_address = _section_scoped(address)
+    if section_address == address:
+        return False
+    for scope_text in scope_texts:
+        if not scope_text:
+            continue
+        refined = _refine_with_subunit_scope_anchor(section_address, scope_text)
+        if refined == address:
+            return True
+    return False
 
 
 def _direct_singular_subunit_anchor(
@@ -12089,6 +12128,8 @@ def _lower_instruction(
             provenance.append(CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID)
         if relative_plural_target:
             provenance.append(RULE_RELATIVE_PLURAL_SECTION_TARGET)
+        if roman_subunit_explicit_scope:
+            provenance.append(RULE_ROMAN_SUBUNIT_EXPLICIT_SCOPE)
         return LegalOperation(
             op_id=operation_id or instruction_id,
             sequence=sequence,
@@ -12111,7 +12152,16 @@ def _lower_instruction(
     # of risking a locate onto the phantom duplicate node. Whole-node ops keep the
     # full ladder path (they genuinely need the located node). This trades nothing:
     # the precise quoted string is the strike's real, unambiguous anchor.
-    _text_strike_target = _section_scoped(address) if _has_roman_ambiguous_subsection_head(address) else None
+    roman_subunit_explicit_scope = _has_explicit_subunit_scope_witness(
+        address,
+        (scope_text, target_scope_text),
+    )
+    _text_strike_target = (
+        _section_scoped(address)
+        if _has_roman_ambiguous_subsection_head(address)
+        and not roman_subunit_explicit_scope
+        else None
+    )
     compound_punctuation_inserts = _parse_compound_punctuation_inserts(source_unit)
     compound_punctuation_candidate = _compound_punctuation_insert_candidate(source_unit)
     inverted_tail_match = _INVERTED_TAIL_STRIKE_RE.search(raw_text)

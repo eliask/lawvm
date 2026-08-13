@@ -62,6 +62,7 @@ from lawvm.us_federal.amendatory import (
     RULE_ACT_SECTION_REFERENCE_MAPPING,
     RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
+    RULE_ROMAN_SUBUNIT_EXPLICIT_SCOPE,
     RULE_SENTENCE_PARENT_SCOPE,
     RULE_EXPLICIT_TEXT_OCCURRENCE,
     RULE_FOLLOWING_SECTION_LIST,
@@ -1195,6 +1196,43 @@ def test_precise_text_strike_with_roman_ambiguous_subsection_head_is_section_sco
     assert op.text_patch is not None
     assert op.text_patch.selector.match_text == "linguist and intelligence analysis"
     assert op.text_patch.replacement == "linguist, intelligence analysis, and planning"
+
+
+def test_precise_text_strike_keeps_explicit_roman_subunit_scope():
+    """A source-named ``in subsection (i)(7)`` scope beats the bare-head guard.
+
+    The operation's target is proved by the typed source anchor, not by choosing
+    an occurrence from rendered section text.  This is the synthetic production
+    path for PL 114-328 §416(2) / 10 U.S.C. §115.
+    """
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num>SEC. 1. </num><content>'
+        '<ref href="/us/usc/t10/s115">Section 115 of title 10, United States Code</ref> '
+        "is amended—</content>"
+        '<paragraph identifier="/us/pl/116/900/s1/2"><num value="2">(2) </num>'
+        "<content>in subsection (i)(7), by "
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>502(f)(1)</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>502(f)(1)(A)</quotedText>”.</content></paragraph></section>'
+    )
+    instruction = lower_plaw_amendatory(
+        _synthetic_plaw_with_title("To amend title 10, United States Code, ...", body),
+        proof_title="10",
+    ).instructions[0]
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "115"),
+            ("subsection", "i"),
+            ("paragraph", "7"),
+        )
+    )
+    assert instruction.target_address == expected
+    operation = instruction.operation
+    assert operation is not None
+    assert operation.target == expected
+    assert RULE_ROMAN_SUBUNIT_EXPLICIT_SCOPE in operation.provenance_tags
 
 
 def test_precise_text_strike_with_letter_subsection_head_keeps_full_path():
@@ -12806,6 +12844,43 @@ def test_real_pl114_328_section812_structured_end_punct_payload_lowers():
     assert patch.selector.occurrence == -1
     assert patch.replacement is not None
     assert "Logistics management services." in patch.replacement
+
+
+@pytest.mark.skipif(
+    not _canonical_archive_available(),
+    reason="canonical us_federal.farchive not linked (LAWVM_CANONICAL_DATA_ROOT unset)",
+)
+def test_real_pl114_328_section416_explicit_roman_scope_keeps_paragraph_target():
+    """PL 114-328 §416(2) must patch §115(i)(7), not the first section match."""
+    from lawvm.us_federal.sources import read_plaw
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        blob = read_plaw(archive, 114, 328)
+    finally:
+        archive.close()
+    assert blob is not None
+    report = lower_plaw_amendatory(
+        blob,
+        statute_id="PL 114-328",
+        enacted="2016-12-23",
+        proof_title="10",
+    )
+    instruction = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s416/2")
+    )
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "115"),
+            ("subsection", "i"),
+            ("paragraph", "7"),
+        )
+    )
+    assert instruction.target_address == expected
+    assert instruction.operation is not None
+    assert instruction.operation.target == expected
+    assert RULE_ROMAN_SUBUNIT_EXPLICIT_SCOPE in instruction.operation.provenance_tags
 
 
 @pytest.mark.skipif(
