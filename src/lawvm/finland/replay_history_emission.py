@@ -10739,11 +10739,35 @@ def _expression_payload_projection_is_proved(
 
     if landed_payload is None:
         return False
-    canonical = (
-        rop.resolved_amend_sub_ir()
-        if canonical_payload is None
-        else canonical_payload
-    )
+    if canonical_payload is not None:
+        canonical = canonical_payload
+    else:
+        # Descendant operations carry their canonical projected payload in
+        # ``amend_sub_ir``.  A whole-section expression-lane INSERT/REPLACE
+        # instead owns the projected section in ``muutos_ir``; there is no
+        # subsection carrier to populate.  Keep the fallback constrained to a
+        # complete section target so an unrelated text/facet carrier cannot
+        # acquire timeline authority merely by carrying the marker.
+        canonical = rop.resolved_amend_sub_ir()
+        if (
+            canonical is None
+            and rop.resolved_action_type in {"INSERT", "REPLACE"}
+            and rop.muutos_ir is not None
+            and rop.muutos_ir.kind is IRNodeKind.SECTION
+        ):
+            address = rop.resolved_target_address
+            if rop.targets_whole_unit("section"):
+                canonical = rop.muutos_ir
+            elif address is not None and address.special is FacetKind.HEADING:
+                headings = tuple(
+                    child
+                    for child in rop.muutos_ir.children
+                    if child.kind is IRNodeKind.HEADING
+                )
+                if len(headings) == 1:
+                    canonical = headings[0]
+            elif address is not None and address.special is FacetKind.INTRO:
+                canonical = _canonical_exact_section_intro_payload(rop)
     if canonical is None or canonical != landed_payload:
         return False
     seen = False

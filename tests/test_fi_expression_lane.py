@@ -3882,6 +3882,61 @@ def test_real_fi_sv_replay_preserves_source_owned_subsection_ordinals() -> None:
         store.close()
 
 
+def test_real_fi_sv_replay_exports_whole_section_expression_timeline() -> None:
+    """A proved whole-section SV projection receives timeline authority."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    pathologies = []
+    try:
+        try:
+            lane.source_pair(store, "1992/1256")
+            lane.source_pair(store, "1997/671")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 1992/1256 FI/SV expression pair")
+
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1992/1256",
+                mode="official_consolidation",
+                as_of="2018-06-27",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=pathologies),
+        )
+
+        timeline = result.products.timelines.get(
+            LegalAddress(path=(("chapter", "4"), ("section", "24a")))
+        ) if result.products.timelines is not None else None
+        assert timeline is not None
+        assert any(
+            version.source is not None
+            and version.source.statute_id == "1997/671"
+            and version.content is not None
+            for version in timeline.versions
+        )
+        assert not any(
+            pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and pathology.source_statute == "1997/671"
+            and pathology.target_label == "chapter:4/section:24a"
+            for pathology in pathologies
+        )
+    finally:
+        store.close()
+
+
 def test_real_fi_sv_replay_uses_fi_structure_for_flat_sv_item_run() -> None:
     """FI subsection structure owns a flattened Swedish body realization.
 

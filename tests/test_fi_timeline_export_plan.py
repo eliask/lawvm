@@ -300,6 +300,78 @@ def test_expression_projection_marker_is_typed_and_fail_closed() -> None:
     )
 
 
+def test_expression_projection_marker_proves_whole_section_insert_payload() -> None:
+    """A section INSERT owns its projected payload through ``muutos_ir``."""
+
+    rop, _evidence, _after_body = _section_insert_chapter_merge_fixture()
+    payload = rop.muutos_ir
+    assert payload is not None
+    marked_payload = dc_replace(
+        payload,
+        attrs={
+            **payload.attrs,
+            EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR: (
+                EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID
+            ),
+        },
+    )
+    marked_rop = dc_replace(rop, muutos_ir=marked_payload)
+
+    assert _expression_payload_projection_is_proved(marked_rop, marked_payload)
+    assert not _expression_payload_projection_is_proved(
+        dc_replace(
+            marked_rop,
+            muutos_ir=dc_replace(
+                marked_payload,
+                attrs={
+                    **marked_payload.attrs,
+                    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR:
+                    "fi.test.unowned_projection",
+                },
+            ),
+        ),
+        dc_replace(
+            marked_payload,
+            attrs={
+                **marked_payload.attrs,
+                EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR:
+                "fi.test.unowned_projection",
+            },
+        ),
+    )
+
+
+def test_expression_projection_marker_proves_section_heading_facet_payload() -> None:
+    """A heading facet projects from the marked section payload child."""
+
+    rop, _evidence, _after_body = _section_insert_chapter_merge_fixture()
+    payload = rop.muutos_ir
+    assert payload is not None
+    heading = IRNode(kind=IRNodeKind.HEADING, text="Projected heading")
+    marked_heading = dc_replace(
+        heading,
+        attrs={
+            EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR:
+            EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID,
+        },
+    )
+    marked_section = dc_replace(
+        payload,
+        children=(payload.children[0], marked_heading, *payload.children[1:]),
+    )
+    marked_rop = dc_replace(
+        rop,
+        muutos_ir=marked_section,
+        _op_type_seed=OpType.REPLACE,
+        _target_address_override=LegalAddress(
+            path=(("chapter", "8"), ("section", "3")),
+            special=FacetKind.HEADING,
+        ),
+    )
+
+    assert _expression_payload_projection_is_proved(marked_rop, marked_heading)
+
+
 def test_exact_target_omission_recovery_reconstructs_subparagraph_facets() -> None:
     """Nested ``a/b/c`` facets must remain part of the exact proof."""
 
