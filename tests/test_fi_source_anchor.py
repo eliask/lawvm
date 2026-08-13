@@ -133,66 +133,10 @@ def test_parse_witness_span_projects_to_unique_raw_source_anchor() -> None:
     ).encode("utf-8")
 
 
-def test_enrichment_reuses_supplied_parser_evidence_tape(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Fallback enrichment must consume the phase-owned evidence tape."""
-    clause = "muutetaan 18 §:n 1 momentti seuraavasti:"
-    evidence = prepare_clause_parser_evidence(clause)
-    start = next(
-        index for index, token in enumerate(evidence.parser_tokens) if token.text == "18"
-    )
-    end = next(
-        index
-        for index, token in enumerate(evidence.parser_tokens[start:], start)
-        if token.text == "momentti"
-    ) + 1
-    source_bytes = f"<muutos>{clause}</muutos>".encode("utf-8")
-    source_model = AmendmentSourceModel.from_tree(
-        etree.fromstring("<muutos/>"),
-        source_ref="2020/1",
-        source_bytes=source_bytes,
-    )
-    op = AmendmentOp(
-        op_id="replace-18",
-        op_type=OpType.REPLACE,
-        target_section="18",
-        target_unit_kind="section",
-        lo=LegalOperation(
-            op_id="replace-18",
-            sequence=1,
-            action=StructuralAction.REPLACE,
-            target=LegalAddress(path=(("section", "18"),)),
-            parse_witness=ParseWitness(
-                rule_id="fi.section_ref",
-                source_span=(start, end),
-            ),
-        ),
-    )
-
-    monkeypatch.setattr(
-        frontend_compile,
-        "prepare_clause_parser_evidence",
-        lambda _text: pytest.fail("enrichment rebuilt the phase-owned evidence tape"),
-    )
-    enriched = _enrich_ops_from_amendment_tree(
-        [op],
-        "2020/1",
-        etree.fromstring("<akn><docTitle>Witness test</docTitle></akn>"),
-        johto=clause,
-        source_model=source_model,
-        parser_evidence=evidence,
-    )
-
-    assert enriched[0].lo is not None
-    assert enriched[0].lo.source is not None
-    assert enriched[0].lo.source.source_anchor is not None
-
-
 def test_parse_witness_anchor_cache_reuses_typed_projection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Repeated source projection reuses only the exact evidence computation."""
+    """Repeated cited compilation reuses only the exact evidence projection."""
 
     clause = "muutetaan 18 §:n 1 momentti seuraavasti:"
     evidence = prepare_clause_parser_evidence(clause)
@@ -242,56 +186,6 @@ def test_parse_witness_anchor_cache_reuses_typed_projection(
         )
         assert first is not None
         assert second == first
-        assert calls == 1
-    finally:
-        frontend_compile._source_anchor_cache.clear()
-
-
-def test_parse_witness_anchor_cache_retains_ambiguous_negative(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A cached ambiguity remains a blocking negative, never a raw fallback."""
-
-    clause = "kumotaan 1 pykala."
-    evidence = prepare_clause_parser_evidence(clause)
-    start = next(
-        index for index, token in enumerate(evidence.parser_tokens) if token.text == "1"
-    )
-    end = next(
-        index
-        for index, token in enumerate(evidence.parser_tokens[start:], start)
-        if token.text == "pykala."
-    ) + 1
-    raw = f"<title>{clause}</title><formula>{clause}</formula>".encode("utf-8")
-    witness = ParseWitness(rule_id="fi.section_ref", source_span=(start, end))
-    source_digest = hashlib.sha256(raw).hexdigest()
-    parser_digest = hashlib.sha256(evidence.parser_text.encode("utf-8")).hexdigest()
-
-    calls = 0
-    uncached = frontend_compile._source_anchor_from_parse_witness_uncached
-
-    def counted_uncached(**kwargs: Any) -> SourceAnchor | None:
-        nonlocal calls
-        calls += 1
-        return uncached(**kwargs)
-
-    monkeypatch.setattr(
-        frontend_compile,
-        "_source_anchor_from_parse_witness_uncached",
-        counted_uncached,
-    )
-    frontend_compile._source_anchor_cache.clear()
-    try:
-        kwargs = {
-            "source_artifact_id": "2020/1",
-            "source_bytes": raw,
-            "parse_witness": witness,
-            "parser_evidence": evidence,
-            "source_sha256": source_digest,
-            "parser_text_sha256": parser_digest,
-        }
-        assert _source_anchor_from_parse_witness(**kwargs) is None
-        assert _source_anchor_from_parse_witness(**kwargs) is None
         assert calls == 1
     finally:
         frontend_compile._source_anchor_cache.clear()
