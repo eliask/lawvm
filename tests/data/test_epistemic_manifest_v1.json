@@ -5201,6 +5201,426 @@
       "proposition": "resolved back-reference operations retain parser-equivalent codes while preserving the source case",
       "independence": "surface resolution and direct parser output are separate observation lanes and do not grant replay authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestRenumberDestination::test_renumber_single_section_produces_label_amend",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a parsed section-number change enters the ClauseAST lowering path",
+      "source_or_reviewer": "E1 FI curated-AST review inspected by complexity-reduction/test-evidence",
+      "proposition": "renumbering produces a LabelAmend with source section identity and new label 3",
+      "independence": "the action distinction follows typed AST semantics without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestRenumberDestination::test_renumber_single_section_destination_address",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "the single-section renumber fixture inspects its destination LegalAddress",
+      "source_or_reviewer": "E1 FI curated-AST destination review inspected by complexity-reduction/test-evidence",
+      "proposition": "the destination address explicitly carries the new section label",
+      "independence": "destination identity follows the typed migration carrier without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestRenumberDestination::test_renumber_with_backref_momentti_produces_renumber_then_replace",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a renumber clause is followed by a momentti back-reference",
+      "source_or_reviewer": "E1 FI curated-AST action-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the section renumber and subsection replace remain distinct ordered typed nodes",
+      "independence": "action-family separation follows AST lowering without parser-code or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestRenumberDestination::test_renumber_chain_all_sections_have_destinations",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chained renumber fixture names three source sections and their destinations",
+      "source_or_reviewer": "E1 FI curated-AST destination review inspected by complexity-reduction/test-evidence",
+      "proposition": "every renumber node carries its own destination and no migration target is dropped",
+      "independence": "destination conservation follows typed AST construction without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestRenumberDestination::test_renumber_plural_backref_otsikot_heading_action",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "plural heading back-reference follows a two-section renumber clause",
+      "source_or_reviewer": "E1 FI curated-AST facet review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading continuations become LabelAmend heading replacements on sections 5 and 6",
+      "independence": "facet action follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMoveCases::test_corpus_2020_575_move_retargets_section",
+      "phase": "lowering",
+      "categories": ["historical_corpus_witness", "independent_semantic"],
+      "basis": "the 2020/575 source-shaped move clause is replayed through parse_clause and ClauseAST",
+      "source_or_reviewer": "E1 FI curated-AST corpus witness review inspected by complexity-reduction/test-evidence",
+      "proposition": "section 85b retains a separable destination chapter 9 through the native AST path",
+      "independence": "the source witness is checked against typed move fields without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMoveCases::test_inline_move_tail_section_inside_new_chapter",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an inline move tail places section 250 inside a new chapter",
+      "source_or_reviewer": "E1 FI curated-AST move review inspected by complexity-reduction/test-evidence",
+      "proposition": "section 250 carries chapter 29a in the typed target path",
+      "independence": "move placement follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMoveCases::test_leading_chapter_destination_carries_to_moved_section",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a leading new-chapter clause is followed by a moved section",
+      "source_or_reviewer": "E1 FI curated-AST move review inspected by complexity-reduction/test-evidence",
+      "proposition": "the moved section retains destination chapter 3a and move target kind chapter",
+      "independence": "destination context follows typed move lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMoveCases::test_inline_move_tail_with_pronoun_preserves_following_sibling_target",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an inline pronoun move is followed by a sibling subsection target",
+      "source_or_reviewer": "E1 FI curated-AST sibling-preservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "the moved section 76 and sibling section 87 subsection 2 both remain represented",
+      "independence": "sibling conservation follows typed target ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMoveCases::test_inline_move_tail_preserves_move_kind_for_chapter_scoped_replace",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "coordinated chapter-scoped moves are checked in ClauseAST and LegalOperation carriers",
+      "source_or_reviewer": "E1 FI curated-AST move-kind review inspected by complexity-reduction/test-evidence",
+      "proposition": "source, destination, move destination, and chapter move kind remain distinct for sections 33 and 34",
+      "independence": "the cross-carrier identity follows typed migration semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMoveCases::test_inline_move_tail_preserves_move_kind_for_part_scoped_replace",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a part-scoped move tail is checked through ParsedOp and legacy LegalOperation conversion",
+      "source_or_reviewer": "E1 FI curated-AST move-kind review inspected by complexity-reduction/test-evidence",
+      "proposition": "part I scope and move target kind survive the AST-to-legacy bridge",
+      "independence": "part identity follows typed migration semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestJolloiNRenumberPairs::test_jolloin_section_renumber_letter_suffix",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a jolloin insertion consequence renumbers section 10 to 10a",
+      "source_or_reviewer": "E1 FI curated-AST jolloin review inspected by complexity-reduction/test-evidence",
+      "proposition": "the renumber pair retains source section 10 and destination label 10a",
+      "independence": "consequence lowering follows typed migration semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestJolloiNRenumberPairs::test_jolloin_section_renumber_simple_numeric",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a jolloin insertion consequence renumbers section 5 to 6",
+      "source_or_reviewer": "E1 FI curated-AST jolloin review inspected by complexity-reduction/test-evidence",
+      "proposition": "simple numeric renumbering remains a typed LabelAmend alongside the insertion",
+      "independence": "action and destination follow typed migration semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestJolloiNRenumberPairs::test_jolloin_section_renumber_to_destination_chapter",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a jolloin consequence moves a section into a destination chapter while renumbering",
+      "source_or_reviewer": "E1 FI curated-AST jolloin review inspected by complexity-reduction/test-evidence",
+      "proposition": "the renumber destination retains both new label and destination chapter",
+      "independence": "cross-container migration follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestJolloiNRenumberPairs::test_jolloin_move_consequence_preserves_following_target",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a jolloin move consequence is followed by another section target",
+      "source_or_reviewer": "E1 FI curated-AST jolloin review inspected by complexity-reduction/test-evidence",
+      "proposition": "the consequence move does not absorb or drop the following sibling target",
+      "independence": "sibling preservation follows typed target ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestValiotsikkoHeadingCases::test_simple_valiotsikko_section_and_heading",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a section target is followed by a simple valiotsikko heading reference",
+      "source_or_reviewer": "E1 FI curated-AST heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "section and heading operations retain the same section identity with a heading facet",
+      "independence": "heading resolution follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestValiotsikkoHeadingCases::test_valiotsikko_heading_chain_with_following_section",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a heading chain is followed by a separate section target",
+      "source_or_reviewer": "E1 FI curated-AST heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading-chain resolution preserves the following section arm rather than absorbing it",
+      "independence": "sibling scope follows typed AST ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestValiotsikkoHeadingCases::test_valiotsikko_pykalan_subsection_plus_heading",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a pykälä reference combines a subsection and heading continuation",
+      "source_or_reviewer": "E1 FI curated-AST heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "subsection and heading facets remain distinct typed nodes under one source target",
+      "independence": "facet and granularity separation follows AST lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestValiotsikkoHeadingCases::test_including_named_preceding_heading_keeps_following_section_arms",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a named preceding heading phrase coexists with later section arms",
+      "source_or_reviewer": "E1 FI curated-AST heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "named heading context does not widen into or delete the following section targets",
+      "independence": "target ownership follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestValiotsikkoHeadingCases::test_edella_oleva_valiotsikko_heading_insertion",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an edellä oleva heading insertion enters the ClauseAST path",
+      "source_or_reviewer": "E1 FI curated-AST heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading-before placement remains a distinct typed action from ordinary heading replacement",
+      "independence": "placement semantics follow typed AST lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestScopeBlockCases::test_chapter_ctx_propagation_emits_scoped_block",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "chapter context surrounds multiple resolved targets",
+      "source_or_reviewer": "E1 FI curated-AST scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter context is represented by one ScopedBlock with owned children",
+      "independence": "scope grouping follows typed AST construction without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestScopeBlockCases::test_part_otsikko_chapter_refs_produce_scoped_block",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "part and chapter heading references share a scoped clause",
+      "source_or_reviewer": "E1 FI curated-AST scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "the resulting scoped block retains the part-owned chapter references",
+      "independence": "scope and parent identity follow typed AST lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestScopeBlockCases::test_chapter_repeal_then_section_amend",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter repeal is followed by a section amendment in one source clause",
+      "source_or_reviewer": "E1 FI curated-AST scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter and section operations remain separate granularity-owned nodes",
+      "independence": "scope separation follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMetaClauseCases::test_commencement_clause_produces_meta_node",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a pure commencement statement enters the ClauseAST path",
+      "source_or_reviewer": "E1 FI curated-AST meta review inspected by complexity-reduction/test-evidence",
+      "proposition": "commencement text lowers to a typed MetaClause rather than a structural operation",
+      "independence": "meta-plane separation follows typed AST lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMetaClauseCases::test_meta_clause_kind_is_non_empty_string",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the parsed MetaClause kind field is inspected directly",
+      "source_or_reviewer": "E1 FI curated-AST meta carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "meta clause kind remains a non-empty typed vocabulary value",
+      "independence": "the carrier invariant is pinned directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestMetaClauseCases::test_parsed_ops_empty_for_pure_meta_text",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "pure meta text is checked at both parsed-operation and ClauseAST boundaries",
+      "source_or_reviewer": "E1 FI curated-AST meta review inspected by complexity-reduction/test-evidence",
+      "proposition": "meta-only input emits no structural operation and retains its typed meta node",
+      "independence": "plane separation follows typed lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestChapterOtsikko::test_chapter_otsikko_is_label_amend",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter otsikko replacement enters ClauseAST lowering",
+      "source_or_reviewer": "E1 FI curated-AST chapter-heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter heading replacement is a LabelAmend with heading facet, not a generic reference amendment",
+      "independence": "facet action follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestChapterOtsikko::test_chapter_heading_not_plain_repeal",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter repeal is contrasted with a chapter heading replacement",
+      "source_or_reviewer": "E1 FI curated-AST chapter-heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter repeal remains RefAmend(REPEAL) and is not misclassified as heading replacement",
+      "independence": "action-family distinction follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestInsertionCases::test_law_level_insert_new_section",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a law-level new-section insertion enters ClauseAST lowering",
+      "source_or_reviewer": "E1 FI curated-AST insertion review inspected by complexity-reduction/test-evidence",
+      "proposition": "the new section 5a is a typed RefAmend INSERT target",
+      "independence": "insertion action and target follow typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestInsertionCases::test_plural_pykala_marker_keeps_mixed_replace_insert_clause",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a plural section marker contains a mixed replace-and-insert clause",
+      "source_or_reviewer": "E1 FI curated-AST insertion review inspected by complexity-reduction/test-evidence",
+      "proposition": "all seven replacements and both insertions retain their distinct action families and labels",
+      "independence": "mixed action accounting follows typed AST lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestInsertionCases::test_section_level_insert_new_momentti",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a section-level insertion names a new momentti",
+      "source_or_reviewer": "E1 FI curated-AST insertion review inspected by complexity-reduction/test-evidence",
+      "proposition": "the insertion target retains section 8 and subsection 3 granularity",
+      "independence": "nested insertion identity follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestInsertionCases::test_chapter_level_insert_new_chapter",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter-level insertion names a new chapter 3",
+      "source_or_reviewer": "E1 FI curated-AST insertion review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter 3 is represented as one typed RefAmend INSERT target",
+      "independence": "container insertion follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestInsertionCases::test_insert_chapter_reinstatement_propagates_chapter_ctx",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter heading and section reinstatement share one insertion clause",
+      "source_or_reviewer": "E1 FI curated-AST insertion review inspected by complexity-reduction/test-evidence",
+      "proposition": "the replacement section 14 insertion retains chapter 10 context",
+      "independence": "scope propagation follows typed AST lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestPartContextCases::test_part_otsikko_is_label_amend",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a part otsikko replacement enters ClauseAST lowering",
+      "source_or_reviewer": "E1 FI curated-AST part-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "part heading replacement remains a LabelAmend with heading facet",
+      "independence": "part facet semantics follow typed AST construction without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestPartContextCases::test_section_in_part_carries_part_context",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a section target is nested under an explicit part and chapter context",
+      "source_or_reviewer": "E1 FI curated-AST part-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "the part-scoped block retains section 3 under part II and chapter 1",
+      "independence": "scope nesting follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestPartContextCases::test_mid_list_part_switch_does_not_leak_old_part_chapter_onto_section",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a source clause switches from part II chapter 4 to part III before a bare section",
+      "source_or_reviewer": "E1 FI curated-AST part-scope negative review inspected by complexity-reduction/test-evidence",
+      "proposition": "section 38 takes part III without inheriting stale chapter 4",
+      "independence": "scope reset follows typed address construction without Python-order or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestPartContextCases::test_mid_list_part_switch_keeps_new_part_chapters",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a multi-part clause switches to part VI before chapter renumbers and section 230",
+      "source_or_reviewer": "E1 FI curated-AST part-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapters 1–3 and section 230 retain part VI without stale chapter leakage",
+      "independence": "scope propagation follows typed AST semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestResolutionProvenanceFields::test_backref_singular_resolution_kind",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a singular back-reference is inspected for resolution provenance on ClauseAST nodes",
+      "source_or_reviewer": "E1 FI curated-AST provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "the resolved subsection carries a backref resolution kind",
+      "independence": "provenance threading follows typed evidence carriers without replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestResolutionProvenanceFields::test_missing_pykala_sign_in_genitive_number_before_momentti",
+      "phase": "lowering",
+      "categories": ["historical_corpus_witness", "independent_semantic"],
+      "basis": "a source-shaped missing-section-sign spelling is normalized before a momentti target",
+      "source_or_reviewer": "E1 FI curated-AST source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the tolerated spelling retains sections 88, 94, 95, and 96 with subsection 94.1",
+      "independence": "the source repair remains typed and witnessed without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestResolutionProvenanceFields::test_misspelled_momentti_does_not_drop_following_replace_targets",
+      "phase": "lowering",
+      "categories": ["historical_corpus_witness", "independent_semantic"],
+      "basis": "the 1996/473-shaped momenttti typo appears inside a long replacement list",
+      "source_or_reviewer": "E1 FI curated-AST source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typo does not truncate later replacement targets and subsection 46.2 remains owned",
+      "independence": "the totality result follows typed tolerant parsing without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestResolutionProvenanceFields::test_misspelled_momenti_preserves_subsection_target",
+      "phase": "lowering",
+      "categories": ["historical_corpus_witness", "independent_semantic"],
+      "basis": "the 2000/235-shaped momenti typo appears in a two-section clause",
+      "source_or_reviewer": "E1 FI curated-AST source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typo preserves subsection targets 4.1 and 8.3 and does not create a whole-section fallback",
+      "independence": "the tolerant parse result follows typed target semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast_curated.py::TestResolutionProvenanceFields::test_backref_resolution_detail_carries_antecedent",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a renumbered section is followed by heading and momentti back-references",
+      "source_or_reviewer": "E1 FI curated-AST provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved descendants carry an antecedent-bearing resolution detail",
+      "independence": "provenance detail follows typed evidence threading without replay authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
