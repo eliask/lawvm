@@ -20,10 +20,11 @@ import pytest
 
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
+    _SOURCE_ID_ELEMENTS_CACHE,
     _DirectParentMap,
     _build_extraction_context,
     _norm_prov_ref,
-    extract_provision_element_from_bytes,
+    _source_elements_by_id,
 )
 
 

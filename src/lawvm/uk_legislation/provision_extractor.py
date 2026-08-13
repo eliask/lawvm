@@ -354,11 +354,15 @@ def _build_extraction_context(
     parent_map: Mapping[ET._Element, ET._Element] = _DirectParentMap(root)
     exact_id_map: dict[str, ET._Element] = {}
     sequence_map: dict[tuple[str, ...], ET._Element] = {}
+    raw_id_map: dict[str, list[ET._Element]] = {}
     # ``root.iter()`` is a C-level document-order traversal.  Only ordinary
     # elements participate in the ID indexes; comments and processing
     # instructions remain visible through ``_DirectParentMap`` exactly as they
     # were in the old eager dict.
     for el in root.iter():
+        raw_el_id = el.get("id") or el.get("eId")
+        if raw_el_id:
+            raw_id_map.setdefault(str(raw_el_id), []).append(el)
         if not isinstance(el.tag, str):
             continue
         el_id = el.get("id") or el.get("Id")
