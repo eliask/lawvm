@@ -341,6 +341,86 @@
       "proposition": "a root-to-chapter recovery moves only the addressed section and emits the named destructive-shape pathology instead of hiding the migration",
       "independence": "the target footprint, moved text, and pathology code are asserted from the typed mutation-boundary contract, not an oracle projection",
       "reviewed_on": "2026-08-12"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_elaboration_rule_registry_has_uncovered_rules",
+      "phase": "elaboration",
+      "categories": ["static_implementation_pin"],
+      "basis": "the registry contract names required elaboration rules and their owning pipeline module",
+      "source_or_reviewer": "E1 registry-slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the FI elaboration registry retains the required rule identities and owner for the operative parse rule",
+      "independence": "static registry contract only; it does not derive legal state, compare an oracle, or invoke a rival parser",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_process_amendment_pipeline_registry_observation",
+      "phase": "elaboration",
+      "categories": ["static_implementation_pin"],
+      "basis": "every declared process-pipeline stage is required to resolve through the canonical elaboration registry",
+      "source_or_reviewer": "E1 registry-slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the process-amendment pipeline exposes only registered elaboration stages",
+      "independence": "a registry membership assertion, not a replay result or independent legal interpretation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_recovery_rule_registry_ids",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the FI recovery-rule registry exposes named rule ids used by apply recovery accounting",
+      "source_or_reviewer": "E1 registry-slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the recovery registry retains the sparse-merge and sparse-slot candidate-set rule identities",
+      "independence": "static registry contract only; no recovery candidate is admitted and no legal-state mutation is exercised",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_recovery_authorization_registry_covers_apply_kinds",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the apply recovery-authorization registry exposes required kinds and their named family",
+      "source_or_reviewer": "E1 registry-slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "apply recovery kinds remain registered and the legacy-dispatch fallback retains its declared family",
+      "independence": "static authorization metadata is checked directly; registry presence does not grant replay authority",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_source_pathology_proof_registry_covers_recodification_codes",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "source-pathology proof codes and their required claim kind are pinned at the evidence registry seam",
+      "source_or_reviewer": "E1 registry-slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "recodification source-chain gaps and bootstrap-parent gaps retain registered proof metadata",
+      "independence": "registry metadata is asserted without promoting a finding or mutating legal state",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_proof_surface_row_helpers_kind_slug",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a fixed proof-surface kind is projected to its deterministic wire slug",
+      "source_or_reviewer": "E1 registry-slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "proof-surface kind slugs normalize separators and case without changing the underlying kind",
+      "independence": "the expected slug is stated from the helper contract and does not use a rendered oracle or replay fold",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_proof_surface_row_helpers_reject_malformed_row_collections",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "the proof-surface row adapter preserves valid mappings and rejects non-mapping rows with a named shape error",
+      "source_or_reviewer": "E1 registry-slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "malformed proof-surface rows remain fail-loud at the evidence projection boundary instead of being dropped or stringified",
+      "independence": "the expected acceptance and rejection follow the typed adapter contract, not a second implementation or oracle text",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_strict_report_projector_rejects_malformed_rows",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "the strict report evidence projector is driven with one malformed failed-op row and must reject it",
+      "source_or_reviewer": "E1 registry-slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict evidence projection does not silently admit an arbitrary row object into the persisted report surface",
+      "independence": "the typed projection-boundary diagnostic is asserted directly and is independent of replay output",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
