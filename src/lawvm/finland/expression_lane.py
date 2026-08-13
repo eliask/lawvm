@@ -105,7 +105,7 @@ class ExpressionUnitCount:
         if self.count < 0:
             raise ValueError("expression unit count cannot be negative")
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {"unit_kind": self.unit_kind, "count": self.count}
 
 
@@ -125,7 +125,7 @@ class ExpressionSectionStructure:
         ):
             raise TypeError("direct_unit_counts must be a tuple of ExpressionUnitCount")
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "section_label": self.section_label,
             "direct_unit_counts": [
@@ -150,7 +150,7 @@ class ExpressionSectionStructureDivergence:
         if self.payload_structure.section_label != self.section_label:
             raise ValueError("payload structure label does not bind divergence")
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "section_label": self.section_label,
             "operation_structure": self.operation_structure.as_detail(),
@@ -435,7 +435,7 @@ class FinlandExpressionSourcePair:
                 "ExpressionSectionStructureDivergence"
             )
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         """Stable evidence projection for findings and bench dossiers."""
 
         return {
