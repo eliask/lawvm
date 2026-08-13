@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
 from lawvm.core.evidence_contracts import (
     validate_corpus_finding_evidence_row,
@@ -103,7 +104,12 @@ def test_pack_projects_agreement_and_missing_source_gap_without_replay_claim() -
     assert summary["rule_id_counts"][US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID] == 1
 
     rows = pack.evidence_rows()
-    by_id = {row.to_dict().get("row_id") or row.to_dict().get("finding_id"): row.to_dict() for row in rows}
+    by_id: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        row_data = cast(dict[str, Any], row.to_dict())
+        row_id = row_data.get("row_id") or row_data.get("finding_id")
+        assert isinstance(row_id, str)
+        by_id[row_id] = row_data
 
     # Agreement operation row: pinned address + offending/diff surface present.
     agree = next(r for r in by_id.values() if r.get("evidence_status") == "matched")
@@ -137,7 +143,7 @@ def test_lawvm_wrong_residual_row_carries_offending_text_verbatim() -> None:
     # Strike "15-year" but insert WRONG replacement; oracle says 19-year.
     report = _build_report({"PL 99-3": _plaw_strike(99, "10", "15-year")})
     pack = build_single_window_evidence_pack(report)
-    rows = [row.to_dict() for row in pack.evidence_rows()]
+    rows = [cast(dict[str, Any], row.to_dict()) for row in pack.evidence_rows()]
 
     diverged = next(r for r in rows if r.get("evidence_status") == "diverged")
     assert diverged["detail"]["disposition"] == DISPOSITION_LAWVM_WRONG
@@ -192,7 +198,8 @@ def test_row_kind_and_rule_id_filters() -> None:
 
     by_rule = pack.filtered_evidence_rows(rule_id=US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID)
     assert len(by_rule) == 1
-    assert by_rule[0].to_dict()["finding_id"].endswith("missing_source")
+    by_rule_data = cast(dict[str, Any], by_rule[0].to_dict())
+    assert by_rule_data["finding_id"].endswith("missing_source")
 
 
 def test_to_jsonable_truncates_and_reports_filters() -> None:
@@ -237,7 +244,10 @@ def test_ordinary_lowering_finding_is_a_typed_evidence_row() -> None:
     report = replace(_build_report(), lowering_findings=(finding,))
     pack = build_single_window_evidence_pack(report)
 
-    rows = [row.to_dict() for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)]
+    rows = [
+        cast(dict[str, Any], row.to_dict())
+        for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)
+    ]
     assert len(rows) == 1
     row = rows[0]
     assert row["family"] == "lowering"
@@ -261,7 +271,7 @@ def test_oracle_editorial_note_finding_is_a_typed_evidence_row() -> None:
     pack = build_single_window_evidence_pack(report)
 
     rows = [
-        row.to_dict()
+        cast(dict[str, Any], row.to_dict())
         for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)
     ]
     assert len(rows) == 1
@@ -291,7 +301,7 @@ def test_heading_projection_is_a_typed_evidence_row() -> None:
     pack = build_single_window_evidence_pack(report)
 
     rows = [
-        row.to_dict()
+        cast(dict[str, Any], row.to_dict())
         for row in pack.filtered_evidence_rows(rule_id=projection.source_rule_id)
     ]
     assert len(rows) == 1
@@ -318,7 +328,7 @@ def test_duplicate_section_witness_is_a_typed_evidence_row() -> None:
     pack = build_single_window_evidence_pack(report)
 
     rows = [
-        row.to_dict()
+        cast(dict[str, Any], row.to_dict())
         for row in pack.filtered_evidence_rows(rule_id=witness.rule_id)
     ]
     assert len(rows) == 1
@@ -394,11 +404,11 @@ def test_typed_dry_run_observations_are_evidence_rows() -> None:
         tail.family: tail,
         structural.family: structural,
     }
-    rows = [
-        row.to_dict()
-        for row in pack.filtered_evidence_rows(row_kind="finding")
-        if row.to_dict().get("family") in expected
-    ]
+    rows: list[dict[str, Any]] = []
+    for evidence_row in pack.filtered_evidence_rows(row_kind="finding"):
+        row_data = cast(dict[str, Any], evidence_row.to_dict())
+        if row_data.get("family") in expected:
+            rows.append(row_data)
     assert {row["family"] for row in rows} == set(expected)
     assert len(rows) == len(expected)
     for row in rows:
@@ -440,7 +450,7 @@ def test_same_moment_adjudication_is_a_blocking_evidence_row() -> None:
     pack = build_single_window_evidence_pack(report)
 
     rows = [
-        row.to_dict()
+        cast(dict[str, Any], row.to_dict())
         for row in pack.filtered_evidence_rows(rule_id=finding.kind)
     ]
     assert len(rows) == 1
@@ -470,7 +480,7 @@ def test_ambiguous_sunset_finding_is_a_temporal_evidence_row() -> None:
     pack = build_single_window_evidence_pack(report)
 
     rows = [
-        row.to_dict()
+        cast(dict[str, Any], row.to_dict())
         for row in pack.filtered_evidence_rows(rule_id=finding.rule_id)
     ]
     assert len(rows) == 1
