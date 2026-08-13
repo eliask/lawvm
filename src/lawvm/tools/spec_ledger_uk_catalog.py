@@ -61,6 +61,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A UK transition-graph bundle without one unique valid enacted XML date records a source-pathology residual and withholds the commencement axis instead of deriving a date from the statute id.",
     "uk_transition_graph_undated_operation_withheld":
         "UK operations without a resolved effective date remain conserved in the transition-graph bundle but are withheld from point-in-time materialization rather than assigned to every date.",
+    "uk_pdf_replay_base.provenance_override_rejected":
+        "A PDF-derived UK replay base rejects caller metadata that would overwrite its source lane, version label, or source reference, preserving lower-authority provenance instead of disguising the PDF as XML.",
     "uk_amendment_program.typed_ordering_v1":
         "The UK amendment-program projection retains source order, dependency edges, conflicts, and cycles as typed evidence; it never grants replay precedence by list or dictionary order.",
     "uk_effect_feed_account.immutable_head_v1":
@@ -1085,6 +1087,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "A definition insert at a list end needing manual placement judgement.",
     "uk_manual_frontier_definition_range_to_end_source_context_insufficient":
         "A definition range-to-end effect whose source context is insufficient to lower.",
+    "uk_manual_frontier_definition_article_source_insufficient":
+        "A definitions article for an Order or Rules instrument with no canonical amendment/application owner remains source-insufficient at the manual frontier rather than inventing a mutation of the affected Act.",
     "uk_manual_frontier_definition_target_fragment_source_insufficient":
         "A definition-target fragment effect whose source is insufficient to pin the target.",
     "uk_manual_frontier_sentence_scoped_repeated_insert_candidate":

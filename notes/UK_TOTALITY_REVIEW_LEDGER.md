@@ -4210,3 +4210,19 @@ Evidence and gates:
 - production adapter test for source-lane override rejection;
 - PDF replay-base plus enacted-loader suite: 17 passed, 1 skipped;
 - targeted Ruff and Ty checks: green.
+
+### v426 UK rule-catalog closure for source/provenance findings (2026-08-13)
+
+The affected gate exposed two catalog drift classes introduced by the recent
+source-lane work: the new PDF provenance rejection rule had no believed-spec,
+and the existing definition-article source-insufficient frontier was emitted
+but uncataloged.  The definition-article replay recovery now also has a named
+module-level rule constant, so its catalog entry is discoverable rather than a
+dead literal.  Both findings are now represented in the governed UK catalog;
+no replay behavior was broadened.
+
+Evidence and gates:
+
+- production catalog discovery/anti-dead-entry suite: 5 passed;
+- targeted Ruff and Ty checks: green;
+- prior affected-gate failure reproduced and closed (two catalog assertions).

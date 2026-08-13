@@ -55,6 +55,9 @@ _ALTERNATE_UNIQUE_SELECTOR_PREFIX = f"TEXT_ALTERNATE_UNIQUE{US}"
 UK_REPLAY_IN_DEFINITION_BEFORE_ANCHOR_TEXT_REWRITE_RULE_ID = (
     "uk_replay_in_definition_before_anchor_text_rewrite_applied"
 )
+UK_REPLAY_DEFINITION_ENTRY_ARTICLE_NORMALIZED_RULE_ID = (
+    "uk_replay_definition_entry_article_normalized"
+)
 
 
 class DefinitionTextRewriteResult(NamedTuple):
@@ -1257,7 +1260,7 @@ def _rewrite_definition_entry_text(
     if used_orphan_separator:
         recovery_rule_ids.append("uk_replay_definition_entry_orphan_separator_normalized")
     if recovered_article:
-        recovery_rule_ids.append("uk_replay_definition_entry_article_normalized")
+        recovery_rule_ids.append(UK_REPLAY_DEFINITION_ENTRY_ARTICLE_NORMALIZED_RULE_ID)
     return DefinitionTextRewriteResult(
         " ".join(new_text.split()).strip(),
         True,
