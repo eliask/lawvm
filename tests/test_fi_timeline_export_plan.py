@@ -1816,6 +1816,7 @@ def test_part_rebound_section_repeal_projects_typed_placeholder() -> None:
     assert len(rows) == 1
     assert rows[0].action is StructuralAction.REPEAL
     assert rows[0].target.path == qualified_path
+    assert rop.op.lo is not None
     assert rows[0].sequence == rop.op.lo.sequence
     assert rows[0].payload is None
     assert rows[0].witness_rule_id == (
@@ -1846,6 +1847,7 @@ def test_part_rebound_section_repeal_exact_lane_preserves_source_sequence() -> N
     assert pathologies == []
     assert len(rows) == 1
     assert rows[0].target.path == qualified_path
+    assert rop.op.lo is not None
     assert rows[0].sequence == rop.op.lo.sequence
 
 
