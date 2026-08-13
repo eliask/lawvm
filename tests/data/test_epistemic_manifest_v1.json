@@ -3261,6 +3261,206 @@
       "proposition": "the special-target seam declines the regular item operation and leaves its distinct-label insertion to the owning item path",
       "independence": "the dispatch result follows typed granularity routing without oracle authority or sibling mutation",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_repeal_subsection_via_dispatch",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection REPEAL enters the deterministic dispatcher with a resolved section path",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "dispatcher routing removes only the addressed subsection and preserves its sibling subsection",
+      "independence": "the resulting subsection count follows typed dispatch/apply semantics without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_dispatch_routes_johd_repeal_before_subsection_repeal",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection johd REPEAL enters the dispatcher with live intro and item children",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "dispatcher prioritizes johd removal, deletes only the introduction, and does not synthesize a subsection repeal placeholder",
+      "independence": "the route and preserved items follow typed special-target precedence without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_replace_subsection_via_dispatch",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection REPLACE with a typed payload enters the deterministic dispatcher",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "dispatcher routes subsection replacement to the owning helper and materializes replacement content at the addressed slot",
+      "independence": "the resulting content follows typed dispatch and payload ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_insert_subsection_via_dispatch_does_not_rewrite_carried_section_heading",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection INSERT carries a section heading in its wrapper while the live section has an existing heading",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "subsection insertion preserves the live section heading and adds only the addressed subsection",
+      "independence": "heading ownership follows typed payload scope without raw wrapper promotion or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_sparse_descendant_payload_does_not_smuggle_section_heading",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an omission-wrapped item payload is dispatched with an unrelated section heading shell",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "sparse descendant dispatch owns the item payload only and does not rewrite the section heading",
+      "independence": "payload ownership and rule-id pin follow the typed sparse-descendant contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_typed_chapter_scoped_heading_insert_does_not_fallback_to_root_section",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter-scoped heading INSERT is resolved while only a root-level section with the same label is present",
+      "source_or_reviewer": "E1 FI dispatcher target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter-scoped heading resolution remains unresolved instead of falling back to the root-level section",
+      "independence": "the absent path and empty reason follow typed scope policy without a global-label guess or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_typed_chapter_scoped_heading_relabel_rejects_root_level_unique_global_fallback",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter-scoped heading relabel carries explicit scope provenance while a root-level section is globally unique",
+      "source_or_reviewer": "E1 FI dispatcher target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "explicit chapter scope blocks even a globally unique root-level fallback",
+      "independence": "the unresolved binding follows the typed scope-confidence contract without collection-order or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_heading_insert_via_dispatch_does_not_rehome_root_section_into_target_chapter",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a typed chapter-scoped heading INSERT is dispatched with a root-level section and a chapter heading",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "dispatch updates the root section in place and does not rehome it into the target chapter",
+      "independence": "the unchanged section path and heading content follow typed target ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_insert_item_via_dispatch",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item INSERT enters the deterministic dispatcher with a subsection payload",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "dispatcher routes item insertion to the item helper and materializes the new item alongside its siblings",
+      "independence": "the paragraph count follows typed dispatch semantics without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_replace_item_in_single_unnumbered_subsection_preserves_sibling_items",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a sparse item REPLACE targets an item in a single unnumbered subsection under the strict profile",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "item replacement updates only the addressed item and preserves both unaddressed sibling items",
+      "independence": "the labels and content follow typed item dispatch/payload ownership without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_heading_replace_via_dispatch_skips_temporary_merge_base_retrogression",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "heading REPLACE dispatch receives replay history, a temporary merge base, and a current live section",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading replacement updates the heading while retaining current live subsection content instead of retrogressing to the temporary base",
+      "independence": "the retained content follows typed replay-history boundary semantics without oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_replace_subsection_via_dispatch_prefers_slot_assignment",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection REPLACE dispatch receives an explicit SubsectionSlotAssignmentResult",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "dispatch consumes the typed slot assignment and replaces the assigned subsection without recomputing a rival slot",
+      "independence": "the resulting payload follows the late typed assignment waist without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_dispatch_with_resolved_op_prefers_late_waist_granularity_over_stale_op",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a stale amendment operation is paired with a resolved operation carrying a subsection repeal intent",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "dispatch applies the caller's late resolved granularity and repeals the addressed subsection rather than the stale target",
+      "independence": "the resulting labels follow typed waist precedence without raw-op reinterpretation or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_dispatch_keeps_caller_normalized_op",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a caller-normalized item REPEAL is dispatched alongside a raw operation with a different granularity",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "dispatch consumes the caller-normalized operation and removes only its addressed item",
+      "independence": "the surviving paragraph labels follow typed normalized-op ownership without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_subsection_replace_updates_section_heading",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection REPLACE wrapper carries a changed section heading in its typed section IR",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "dispatch applies the declared heading update together with the subsection replacement",
+      "independence": "heading ownership follows typed wrapper metadata without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_subsection_replace_preserves_same_heading",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection REPLACE wrapper carries the same heading already present in live state",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "dispatch preserves the single existing heading while replacing the subsection content",
+      "independence": "the unchanged heading follows typed equality/ownership semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_subsection_replace_adds_heading_when_section_had_none",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection REPLACE wrapper carries a heading for a previously headingless section",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "dispatch adds the declared section heading exactly once while replacing the subsection",
+      "independence": "the upsert follows typed wrapper ownership without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_subsection_replace_no_heading_update_without_muutos_ir",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection REPLACE has no section wrapper IR while live state already carries a heading",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "dispatch leaves the existing heading unchanged when no wrapper heading is owned by the payload",
+      "independence": "the preserved heading follows typed payload ownership without raw-text or oracle fallback",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_subsection_replace_uses_cross_heading_when_muutos_ir_has_none",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection REPLACE has no wrapper heading but carries a typed cross-heading witness",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "dispatch promotes the declared cross-heading into the section heading when the wrapper has none",
+      "independence": "the heading source follows typed cross-heading ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestDispatchIntegration::test_subsection_replace_sparse_omission_shell_does_not_rewrite_heading",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a sparse omission shell carries a near-but-not-identical section heading alongside a subsection replacement",
+      "source_or_reviewer": "E1 FI dispatcher review inspected by complexity-reduction/test-evidence",
+      "proposition": "sparse subsection replacement preserves the live section heading and updates only the addressed subsection",
+      "independence": "the no-smuggling result follows typed omission/payload ownership without oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
