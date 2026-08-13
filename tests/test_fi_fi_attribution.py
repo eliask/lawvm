@@ -429,6 +429,7 @@ def test_d6_exact_match_proof_closes_cardinality_residual() -> None:
     assert witness is not None
     assert witness.exact_match_status == "proved"
     assert "exact_match_count" not in witness.missing_proofs
+    assert witness.to_dict()["replay_authorized"] is False
     assert events[0].text_patch_match_proof == proof
 
 
@@ -474,6 +475,7 @@ def test_d7_parameter_source_proof_is_required_for_parameter_owner() -> None:
     assert witness.source_manifestation_id == "sha256:parameter-source"
     assert "parameter_source_join" not in witness.missing_proofs
     assert "typed_parameter_operation" not in witness.missing_proofs
+    assert witness.to_dict()["replay_authorized"] is False
     assert events[0].parameter_source_proof == proof
 
 
@@ -642,6 +644,7 @@ def test_event_rows_carry_typed_checkpoint_commensurability_without_replay_autho
     assert events[0].checkpoint_witness is not None
     assert events[0].checkpoint_witness.source_account_head == "synthetic/temporal"
     assert events[0].checkpoint_witness.latest_common_event_id == "synthetic/temporal"
+    assert events[0].checkpoint_witness.to_dict()["replay_authorized"] is False
     assert events[0].cause is FiFiCause.TEMPORAL_MISMATCH
     assert (
         events[0].evidence_reason

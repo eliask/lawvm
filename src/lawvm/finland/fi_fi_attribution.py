@@ -659,22 +659,25 @@ class FiFiExactTextPatchWitness:
         if any(type(item) is not str or not item.strip() for item in self.missing_proofs):
             raise TypeError("text-patch missing proofs must be non-empty strings")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "rule_id": self.rule_id,
-            "operation_occurrence_id": self.operation_occurrence_id,
-            "selector_text": self.selector_text,
-            "replacement_text": self.replacement_text,
-            "selector_occurrence": self.selector_occurrence,
-            "expected_match_count": self.expected_match_count,
-            "exact_match_status": self.exact_match_status,
-            "source_anchor_present": self.source_anchor_present,
-            "preimage_hashes": [list(pair) for pair in self.preimage_hashes],
-            "postimage_hashes": [list(pair) for pair in self.postimage_hashes],
-            "missing_proofs": list(self.missing_proofs),
-            "safe_default": self.safe_default,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "rule_id": self.rule_id,
+                "operation_occurrence_id": self.operation_occurrence_id,
+                "selector_text": self.selector_text,
+                "replacement_text": self.replacement_text,
+                "selector_occurrence": self.selector_occurrence,
+                "expected_match_count": self.expected_match_count,
+                "exact_match_status": self.exact_match_status,
+                "source_anchor_present": self.source_anchor_present,
+                "preimage_hashes": [list(pair) for pair in self.preimage_hashes],
+                "postimage_hashes": [list(pair) for pair in self.postimage_hashes],
+                "missing_proofs": list(self.missing_proofs),
+                "safe_default": self.safe_default,
+                "replay_authorized": False,
+            },
+            path="FiFiExactTextPatchWitness",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -703,19 +706,22 @@ class FiFiParameterUpdateWitness:
         if any(type(item) is not str or not item.strip() for item in self.missing_proofs):
             raise TypeError("parameter missing proofs must be non-empty strings")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "rule_id": self.rule_id,
-            "salience_flags": list(self.salience_flags),
-            "operation_occurrence_id": self.operation_occurrence_id,
-            "source_statute": self.source_statute,
-            "source_manifestation_id": self.source_manifestation_id,
-            "source_anchor_present": self.source_anchor_present,
-            "typed_parameter_operation": self.typed_parameter_operation,
-            "missing_proofs": list(self.missing_proofs),
-            "safe_default": self.safe_default,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "rule_id": self.rule_id,
+                "salience_flags": list(self.salience_flags),
+                "operation_occurrence_id": self.operation_occurrence_id,
+                "source_statute": self.source_statute,
+                "source_manifestation_id": self.source_manifestation_id,
+                "source_anchor_present": self.source_anchor_present,
+                "typed_parameter_operation": self.typed_parameter_operation,
+                "missing_proofs": list(self.missing_proofs),
+                "safe_default": self.safe_default,
+                "replay_authorized": False,
+            },
+            path="FiFiParameterUpdateWitness",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -752,17 +758,20 @@ class FiFiParameterSourceProof:
         if type(self.source_anchor_present) is not bool or not self.source_anchor_present:
             raise ValueError("parameter source proof requires a source anchor")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "rule_id": self.rule_id,
-            "operation_occurrence_id": self.operation_occurrence_id,
-            "source_statute": self.source_statute,
-            "source_manifestation_id": self.source_manifestation_id,
-            "parameter_kind": self.parameter_kind,
-            "source_anchor_present": self.source_anchor_present,
-            "source_clause_digest": self.source_clause_digest,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "rule_id": self.rule_id,
+                "operation_occurrence_id": self.operation_occurrence_id,
+                "source_statute": self.source_statute,
+                "source_manifestation_id": self.source_manifestation_id,
+                "parameter_kind": self.parameter_kind,
+                "source_anchor_present": self.source_anchor_present,
+                "source_clause_digest": self.source_clause_digest,
+                "replay_authorized": False,
+            },
+            path="FiFiParameterSourceProof",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -791,21 +800,24 @@ class FiFiCheckpointWitness:
         ):
             raise TypeError("checkpoint missing proofs must be non-empty strings")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "rule_id": self.rule_id,
-            "status": self.status,
-            "source_account_head": self.source_account_head,
-            "last_effect_event_id": self.last_effect_event_id,
-            "oracle_manifestation_id": self.oracle_manifestation_id,
-            "oracle_version_tag": self.oracle_version_tag,
-            "latest_common_event_id": self.latest_common_event_id,
-            "proof_id": self.proof_id,
-            "reason": self.reason,
-            "missing_proofs": list(self.missing_proofs),
-            "safe_default": self.safe_default,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "rule_id": self.rule_id,
+                "status": self.status,
+                "source_account_head": self.source_account_head,
+                "last_effect_event_id": self.last_effect_event_id,
+                "oracle_manifestation_id": self.oracle_manifestation_id,
+                "oracle_version_tag": self.oracle_version_tag,
+                "latest_common_event_id": self.latest_common_event_id,
+                "proof_id": self.proof_id,
+                "reason": self.reason,
+                "missing_proofs": list(self.missing_proofs),
+                "safe_default": self.safe_default,
+                "replay_authorized": False,
+            },
+            path="FiFiCheckpointWitness",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -903,43 +915,46 @@ class FiFiOperationOccurrence:
         if type(self.typed_table_payload) is not bool:
             raise TypeError("FI-FI occurrence typed_table_payload must be bool")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "operation_occurrence_id": self.operation_occurrence_id,
-            "operation_id": self.operation_id,
-            "source_statute": self.source_statute,
-            "sequence": self.sequence,
-            "action": self.action,
-            "target_paths": [list(path) for path in self.target_paths],
-            "terminal_status": self.terminal_status,
-            "receipt_rule_ids": list(self.receipt_rule_ids),
-            "source_manifestation_id": self.source_manifestation_id,
-            "removed_paths": [list(path) for path in self.removed_paths],
-            "replaced_paths": [list(path) for path in self.replaced_paths],
-            "placeholder_created_paths": [list(path) for path in self.placeholder_created_paths],
-            "root_footprint_rule_id": (
-                FI_FI_ROOT_FOOTPRINT_RULE_ID
-                if any(
-                    not path
-                    for paths in (
-                        self.removed_paths,
-                        self.replaced_paths,
-                        self.placeholder_created_paths,
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "operation_occurrence_id": self.operation_occurrence_id,
+                "operation_id": self.operation_id,
+                "source_statute": self.source_statute,
+                "sequence": self.sequence,
+                "action": self.action,
+                "target_paths": [list(path) for path in self.target_paths],
+                "terminal_status": self.terminal_status,
+                "receipt_rule_ids": list(self.receipt_rule_ids),
+                "source_manifestation_id": self.source_manifestation_id,
+                "removed_paths": [list(path) for path in self.removed_paths],
+                "replaced_paths": [list(path) for path in self.replaced_paths],
+                "placeholder_created_paths": [list(path) for path in self.placeholder_created_paths],
+                "root_footprint_rule_id": (
+                    FI_FI_ROOT_FOOTPRINT_RULE_ID
+                    if any(
+                        not path
+                        for paths in (
+                            self.removed_paths,
+                            self.replaced_paths,
+                            self.placeholder_created_paths,
+                        )
+                        for path in paths
                     )
-                    for path in paths
-                )
-                else ""
-            ),
-            "pre_hashes": [list(pair) for pair in self.pre_hashes],
-            "post_hashes": [list(pair) for pair in self.post_hashes],
-            "text_patch_kind": self.text_patch_kind,
-            "text_selector_text": self.text_selector_text,
-            "text_selector_occurrence": self.text_selector_occurrence,
-            "text_patch_replacement": self.text_patch_replacement,
-            "expected_apply_count": self.expected_apply_count,
-            "source_anchor_present": self.source_anchor_present,
-            "typed_table_payload": self.typed_table_payload,
-        }
+                    else ""
+                ),
+                "pre_hashes": [list(pair) for pair in self.pre_hashes],
+                "post_hashes": [list(pair) for pair in self.post_hashes],
+                "text_patch_kind": self.text_patch_kind,
+                "text_selector_text": self.text_selector_text,
+                "text_selector_occurrence": self.text_selector_occurrence,
+                "text_patch_replacement": self.text_patch_replacement,
+                "expected_apply_count": self.expected_apply_count,
+                "source_anchor_present": self.source_anchor_present,
+                "typed_table_payload": self.typed_table_payload,
+            },
+            path="FiFiOperationOccurrence",
+        )
 
 
 @dataclass(frozen=True, slots=True)
