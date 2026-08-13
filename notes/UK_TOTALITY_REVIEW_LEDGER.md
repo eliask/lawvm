@@ -3387,3 +3387,36 @@ Evidence and gates:
 This closes the deterministic occurrence-scope ownership gap; it does not
 broaden definition targets or infer an occurrence where the source does not
 state one.
+
+### v385 UK amendment-program admission order and typed-carrier identity (2026-08-13)
+
+The existing UK amendment-program projection recorded semantic operation keys
+and dependency edges, but its accepted lane was key-sorted rather than a
+dependency-topological order.  That made the evidence report weaker than the
+ordering it claimed to explain.  The projection now computes a deterministic
+Kahn order over admitted keys (semantic-key tie-break only), emits a typed
+coverage account, and preserves a blocking missing-target-version conflict.
+The dependency family now includes MOVE destination edits and compares
+rootless legacy body addresses with explicit ``root="body"`` addresses while
+keeping supplements isolated.
+
+The operation digest and projection now retain typed anchor, text-patch,
+applicability, parameter-update, and text-split carriers.  These fields remain
+evidence/projection only; the existing replay preparation and apply seams stay
+the sole execution owners.  Input permutation therefore cannot change the
+program account root or admitted dependency order, and a carrier change cannot
+silently collide with the previous operation identity.
+
+Evidence and gates:
+
+- amendment-program and replay-ordering production-path tests: 13 passed;
+- carrier-identity, rooted dependency, legacy-body alias, conflict/cycle, and
+  conservation witnesses: 12 passed;
+- Ruff and Ty checks for the touched UK module/tests: green;
+- the full RAM-capped affected gate before the final body-root compatibility
+  follow-up: UK shard 6022 passed, 3 skipped; boundary 47 passed; release
+  hygiene green.  The follow-up itself has the focused ordering suite green.
+
+This closes the W5 admission-accounting gap.  It does not grant the projection
+replay authority, implement UK MOVE execution, or resolve source-missing,
+chronology/preimage, temporal, extent, or manual-compilation frontiers.
