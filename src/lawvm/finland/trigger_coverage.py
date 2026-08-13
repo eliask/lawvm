@@ -32,6 +32,11 @@ from enum import Enum
 from typing import Optional
 
 from lawvm.contracts import WireValue
+from lawvm.core.temporal import (
+    ActivationRule,
+    PENDING_CONDITION_KIND,
+    PENDING_DECREE_KIND,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -449,7 +454,7 @@ def produce_certificates_for_activation_rules(
     *,
     statute_id: str,
     amendment_id: str,
-    activation_rules: tuple[object, ...] | list[object],
+    activation_rules: tuple[ActivationRule, ...] | list[ActivationRule],
     amendment_children: tuple[str, ...],
     as_of: dt.date,
 ) -> CertificateProductionResult:
@@ -481,17 +486,17 @@ def produce_certificates_for_activation_rules(
     CertificateProductionResult
         All certificates and any search failures.
     """
-    from lawvm.core.temporal import (
-        PENDING_DECREE_KIND,
-        PENDING_CONDITION_KIND,
-    )
-
     certificates: list[TriggerCoverage] = []
     failures: list[TriggerCoverageSearchFailure] = []
 
     contingent_sequence = 0
     for rule in activation_rules:
-        rule_kind = getattr(rule, "kind", None)
+        if not isinstance(rule, ActivationRule):
+            raise TypeError(
+                "trigger_coverage.activation_rules must contain only "
+                "core.temporal.ActivationRule values"
+            )
+        rule_kind = rule.kind
         if rule_kind not in (PENDING_DECREE_KIND, PENDING_CONDITION_KIND):
             continue
 
