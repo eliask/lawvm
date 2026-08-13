@@ -4998,7 +4998,7 @@ def test_divergence_partition_preserves_filtered_rule_evidence() -> None:
         DivergencePartition(primary=(), filtered=cast(Any, ("not-a-filtered-record",)))
 
 
-def test_evidence_summary_to_dict_preserves_tuple_fields() -> None:
+def test_evidence_summary_to_dict_projects_tuple_fields_as_wire_arrays() -> None:
     summary = EvidenceSummary(
         jurisdiction="fi",
         base_id="1991/1707",
@@ -5013,8 +5013,8 @@ def test_evidence_summary_to_dict_preserves_tuple_fields() -> None:
     data = summary.to_dict()
 
     assert data["primary_tier"] == "oracle_ready"
-    assert data["tiers"] == ("oracle_ready", "strict_fail")
-    assert data["claim_kinds"] == ("oracle_stale", "html_xml_drift")
+    assert data["tiers"] == ["oracle_ready", "strict_fail"]
+    assert data["claim_kinds"] == ["oracle_stale", "html_xml_drift"]
 
 
 def test_corpus_operation_evidence_row_to_dict_preserves_unsupported_status() -> None:
@@ -5033,7 +5033,7 @@ def test_corpus_operation_evidence_row_to_dict_preserves_unsupported_status() ->
     data = row.to_dict()
 
     assert data["evidence_status"] == "unsupported"
-    assert data["finding_ids"] == ("open_law_expire_lifecycle_not_replayed",)
+    assert data["finding_ids"] == ["open_law_expire_lifecycle_not_replayed"]
     assert validate_corpus_operation_evidence_row(data) == ()
 
 
@@ -5054,8 +5054,59 @@ def test_corpus_finding_evidence_row_to_dict_is_json_friendly() -> None:
     data = row.to_dict()
 
     assert data["rule_id"] == "open_law_expire_lifecycle_not_replayed"
-    assert data["evidence"] == {"path": ("a", "b")}
+    assert data["evidence"] == {"path": ["a", "b"]}
     assert validate_corpus_finding_evidence_row(data) == ()
+
+
+def test_evidence_contract_wire_projections_reject_unsupported_detail_values() -> None:
+    summary = EvidenceSummary(
+        jurisdiction="fi",
+        base_id="1991/1707",
+        detail={"unsupported": object()},
+    )
+    operation = CorpusOperationEvidenceRow(
+        row_id="row-1",
+        frontend_id="starter",
+        source_artifact_id="act.xml",
+        strict_disposition="record",
+        quirks_disposition=QuirksDisposition.RECORD,
+        detail={"supported": "until replaced"},
+    )
+    finding = CorpusFindingEvidenceRow(
+        finding_id="row-1:finding",
+        frontend_id="starter",
+        family="unsupported",
+        rule_id="starter.rule",
+        phase="parse",
+        message="recorded",
+        strict_disposition="record",
+        quirks_disposition=QuirksDisposition.RECORD,
+        evidence={"supported": "until replaced"},
+    )
+
+    with pytest.raises(TypeError, match=r"EvidenceSummary\.detail\.unsupported"):
+        summary.to_dict()
+    with pytest.raises(TypeError, match=r"CorpusOperationEvidenceRow\.detail\.unsupported"):
+        CorpusOperationEvidenceRow(
+            row_id=operation.row_id,
+            frontend_id=operation.frontend_id,
+            source_artifact_id=operation.source_artifact_id,
+            strict_disposition=operation.strict_disposition,
+            quirks_disposition=operation.quirks_disposition,
+            detail={"unsupported": object()},
+        )
+    with pytest.raises(TypeError, match=r"CorpusFindingEvidenceRow\.evidence\.unsupported"):
+        CorpusFindingEvidenceRow(
+            finding_id=finding.finding_id,
+            frontend_id=finding.frontend_id,
+            family=finding.family,
+            rule_id=finding.rule_id,
+            phase=finding.phase,
+            message=finding.message,
+            strict_disposition=finding.strict_disposition,
+            quirks_disposition=finding.quirks_disposition,
+            evidence={"unsupported": object()},
+        )
 
 
 def test_evidence_contracts_freeze_detail_lanes() -> None:

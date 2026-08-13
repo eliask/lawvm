@@ -289,6 +289,16 @@ def test_target_resolution_coverage_normalizes_candidates_and_detail() -> None:
     )
 
 
+def test_target_resolution_wire_projection_rejects_unsupported_detail_values() -> None:
+    candidate = TargetResolutionCandidate(
+        target="section:5",
+        detail={"unsupported": object()},
+    )
+    with pytest.raises(TypeError, match=r"TargetResolutionCandidate\.unsupported"):
+        candidate.to_dict()
+
+
+
 def test_target_resolution_coverage_rejects_malformed_detail_lanes() -> None:
     with pytest.raises(ValueError, match="candidates must contain TargetResolutionCandidate"):
         TargetResolutionCoverage(

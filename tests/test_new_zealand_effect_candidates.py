@@ -1240,14 +1240,14 @@ def test_build_effect_candidate_surface_keeps_non_repeal_rows_blocked() -> None:
     evidence_row = report.operation_evidence_rows()[0].to_dict()
     assert evidence_row["evidence_status"] == "unsupported"
     assert evidence_row["blocking"] is True
-    assert evidence_row["detail"]["payload_match_headings"] == ("Amend",)
+    assert evidence_row["detail"]["payload_match_headings"] == ["Amend"]
     assert evidence_row["detail"]["payload_semantics_status"] == "amending_provision_witness_not_enacted_payload"
     assert evidence_row["detail"]["payload_instruction_shape"] == "direct_amended_by_instruction"
     assert evidence_row["detail"]["payload_instruction_safety"] == "candidate_only_semantic_classification"
     assert evidence_row["detail"]["instruction_semantic_candidate_status"] == "candidate_only_instruction_semantics"
     assert evidence_row["detail"]["instruction_semantic_candidate_family"] == "amend_instruction"
     assert evidence_row["detail"]["instruction_semantic_rule_id"] == "nz_instruction_semantics_candidate_direct_instruction"
-    assert evidence_row["detail"]["payload_match_texts"] == ("Section 1 is amended by replacing Old with New.",)
+    assert evidence_row["detail"]["payload_match_texts"] == ["Section 1 is amended by replacing Old with New."]
     assert evidence_row["detail"]["payload_structural_subfamily"] == "direct_amend_payload"
     assert (
         evidence_row["detail"]["payload_structural_subfamily_rule_id"]

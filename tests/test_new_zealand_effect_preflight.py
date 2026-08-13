@@ -245,7 +245,7 @@ def test_effect_candidate_preflight_blocks_source_change_only_text_replace_candi
     assert operation_row["detail"]["candidate_operation_missing"] is False
     assert validate_corpus_operation_evidence_row(operation_row) == ()
     assert finding_row["rule_id"] == "nz_effect_preflight_source_change_only_candidates_not_dry_run_replayable"
-    assert finding_row["related_row_ids"] == ("nz-effect-candidate-1",)
+    assert finding_row["related_row_ids"] == ["nz-effect-candidate-1"]
     assert validate_corpus_finding_evidence_row(finding_row) == ()
 
 
@@ -336,7 +336,7 @@ def test_effect_candidate_preflight_blocks_target_recovery_text_replace_candidat
     assert operation_row["detail"]["latest_oracle_target_resolution_status"] == "via_unlabeled_source_carrier"
     assert validate_corpus_operation_evidence_row(operation_row) == ()
     assert finding_row["rule_id"] == "nz_effect_preflight_target_recovery_candidates_not_dry_run_replayable"
-    assert finding_row["related_row_ids"] == ("nz-effect-candidate-1",)
+    assert finding_row["related_row_ids"] == ["nz-effect-candidate-1"]
     assert validate_corpus_finding_evidence_row(finding_row) == ()
 
 
@@ -391,7 +391,7 @@ def test_effect_candidate_preflight_labels_mixed_non_replayable_candidate_set() 
     }
     assert report.operations_for_dry_run_replay() == ()
     assert finding_row["rule_id"] == "nz_effect_preflight_non_replayable_candidates_not_dry_run_replayable"
-    assert finding_row["related_row_ids"] == ("nz-effect-candidate-1", "nz-effect-candidate-2")
+    assert finding_row["related_row_ids"] == ["nz-effect-candidate-1", "nz-effect-candidate-2"]
     assert validate_corpus_finding_evidence_row(finding_row) == ()
 
 
@@ -439,11 +439,11 @@ def test_effect_candidate_preflight_counts_candidate_with_two_non_replayable_tra
     assert operation_row["detail"]["reason"] == (
         "nz_effect_preflight_non_replayable_candidates_not_dry_run_replayable"
     )
-    assert operation_row["detail"]["row_blocking_rule_ids"] == (
+    assert operation_row["detail"]["row_blocking_rule_ids"] == [
         "nz_effect_preflight_source_change_only_candidates_not_dry_run_replayable",
         "nz_effect_preflight_target_recovery_candidates_not_dry_run_replayable",
-    )
-    assert finding_row["related_row_ids"] == ("nz-effect-candidate-1",)
+    ]
+    assert finding_row["related_row_ids"] == ["nz-effect-candidate-1"]
     assert validate_corpus_operation_evidence_row(operation_row) == ()
     assert validate_corpus_finding_evidence_row(finding_row) == ()
 
@@ -531,7 +531,7 @@ def test_effect_candidate_preflight_blocks_empty_candidate_report_with_distinct_
     finding_rows = [row.to_dict() for row in report.finding_evidence_rows()]
     assert len(finding_rows) == 1
     assert finding_rows[0]["rule_id"] == "nz_effect_preflight_no_candidate_rows"
-    assert finding_rows[0]["related_row_ids"] == ()
+    assert finding_rows[0]["related_row_ids"] == []
     assert finding_rows[0]["strict_disposition"] == "block"
     assert validate_corpus_finding_evidence_row(finding_rows[0]) == ()
 
@@ -576,7 +576,7 @@ def test_effect_candidate_preflight_blocks_emitted_candidate_without_operation()
     assert validate_corpus_operation_evidence_row(operation_rows[0]) == ()
     finding_rows = [row.to_dict() for row in report.finding_evidence_rows()]
     assert finding_rows[0]["rule_id"] == "nz_effect_preflight_candidate_operation_missing"
-    assert finding_rows[0]["related_row_ids"] == ("nz-effect-candidate-1",)
+    assert finding_rows[0]["related_row_ids"] == ["nz-effect-candidate-1"]
     assert validate_corpus_finding_evidence_row(finding_rows[0]) == ()
 
 

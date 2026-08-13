@@ -1017,7 +1017,7 @@ def test_build_instruction_workqueue_records_latest_oracle_text_witness_for_text
         "selected_target_differs_from_source": True,
         "scope_confidence": "explicit_source",
         "jurisdiction_status": "exact_source_path",
-        "source_path": ("prov:21",),
+        "source_path": ["prov:21"],
     }
 
 

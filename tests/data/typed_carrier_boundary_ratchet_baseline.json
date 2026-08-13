@@ -1,6 +1,6 @@
 {
   "_doc": "Typed-carrier phase-boundary ratchet baseline (FW-09). Per-file total untyped-carrier signatures in PUBLIC functions of core/finland; may only fall. XP-01 plane-noncollapse has no baseline (must be 0 always). Regenerate: uv run python tests/test_typed_carrier_boundary_ratchet.py --update-baseline",
-  "total_untyped_carriers": 323,
+  "total_untyped_carriers": 319,
   "untyped_carrier_counts": {
     "src/lawvm/core/adjudication_evidence.py": 2,
     "src/lawvm/core/apply_seam.py": 8,
@@ -8,7 +8,6 @@
     "src/lawvm/core/compile_result.py": 2,
     "src/lawvm/core/diagnostic_records.py": 1,
     "src/lawvm/core/effect_lifecycle.py": 5,
-    "src/lawvm/core/evidence_contracts.py": 3,
     "src/lawvm/core/evidence_policy.py": 4,
     "src/lawvm/core/frontier_work_item.py": 1,
     "src/lawvm/core/invariant_surface_matrix.py": 1,
@@ -22,7 +21,7 @@
     "src/lawvm/core/public_claim_evaluation/__init__.py": 3,
     "src/lawvm/core/source_lane.py": 1,
     "src/lawvm/core/stage_result_ledger.py": 4,
-    "src/lawvm/core/target_resolution.py": 2,
+    "src/lawvm/core/target_resolution.py": 1,
     "src/lawvm/core/temporal_resolution.py": 1,
     "src/lawvm/core/timeline_invariants.py": 1,
     "src/lawvm/core/timeline_materialization.py": 1,
