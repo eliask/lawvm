@@ -612,6 +612,8 @@ def _typed_divergence_failure_reason(receipt: WriteReceipt) -> str | None:
 def _landed_state_hash_account_failure_reason(
     receipt: WriteReceipt,
     evidence: AppliedGroupMemberEvidence,
+    *,
+    allow_exact_target_covering_direct_write: bool = False,
 ) -> str | None:
     """Bind every captured path state to the producer receipt hash account."""
 
@@ -648,15 +650,41 @@ def _landed_state_hash_account_failure_reason(
         if matching:
             if len(matching) != 1 or matching[0] != exact:
                 return "landed_write_exact_target_state_mismatch"
-        elif not _exact_target_matches_unique_covering_state(
-            exact,
-            states,
-            allow_omission_removal=(
-                receipt.recovery_rule_ids
-                == (RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK.value,)
-            ),
-        ):
-            return "landed_write_exact_target_state_mismatch"
+        else:
+            direct_target_state = (
+                states[0]
+                if allow_exact_target_covering_direct_write
+                and len(states) == 1
+                and states[0].path[: len(exact.path)] == exact.path
+                and len(states[0].path) > len(exact.path)
+                else None
+            )
+            direct_write_proved = (
+                direct_target_state is not None
+                and evidence.full_tree_before is not None
+                and evidence.full_tree_after is not None
+                and _proves_exact_full_tree_transition(
+                    evidence.full_tree_before,
+                    evidence.full_tree_after,
+                    # The legacy source tree may encode the old intro as a
+                    # CONTENT node while the replacement is INTRO.  Prove the
+                    # containing subsection transition (whose sibling/tail
+                    # conservation is still exact) rather than asking the
+                    # canonical path resolver to find an ``intro`` node in the
+                    # pre-state.
+                    target_path=direct_target_state.path[:-1],
+                    action=receipt.action.upper(),
+                )
+            )
+            if not direct_write_proved and not _exact_target_matches_unique_covering_state(
+                exact,
+                states,
+                allow_omission_removal=(
+                    receipt.recovery_rule_ids
+                    == (RecoveryKind.SUBSECTION_REPLACE_OMISSION_MERGE_FALLBACK.value,)
+                ),
+            ):
+                return "landed_write_exact_target_state_mismatch"
     category_reason = _landed_write_category_failure_reason(
         receipt,
         evidence,
@@ -1815,11 +1843,44 @@ def _canonical_exact_section_intro_payload(
     )
 
 
+def _canonical_exact_section_intro_direct_payload(
+    rop: ResolvedOp,
+    target_state: AppliedPathState,
+) -> IRNode | None:
+    """Build the direct intro leaf, retaining an unowned structural tail.
+
+    The source expression owns the new intro text, while the apply seam may
+    preserve source/document children (for example a table) below the old
+    CONTENT carrier.  Carry that tail only when the exact landed before-state
+    witnesses it; do not project a whole subsection from the source payload.
+    """
+
+    canonical = _canonical_exact_section_intro_payload(rop)
+    before = target_state.before_node
+    if canonical is None or before is None:
+        return None
+    if before.kind not in {IRNodeKind.INTRO, IRNodeKind.CONTENT}:
+        return None
+    if not before.children:
+        return canonical
+    return dc_replace(
+        canonical,
+        children=(*canonical.children, *before.children),
+    )
+
+
 def _section_intro_carrier_target_path(
     host_path: tuple[tuple[str, str], ...],
     matching_evidence: tuple[AppliedGroupMemberEvidence, ...],
 ) -> tuple[tuple[str, str], ...]:
-    """Return only an immediate subsection carrier named by landed evidence."""
+    """Return the exact physical section-intro landing named by evidence.
+
+    The FI IR normally stores a section-level ``johd`` inside the first
+    subsection.  Older apply paths replaced the whole subsection carrier,
+    while the typed facet dispatcher can prove a narrower direct
+    ``.../subsection:N/intro`` write.  Both are source-owned physical
+    representations; never widen the latter back to its carrier.
+    """
 
     if len(matching_evidence) != 1:
         return host_path
@@ -1828,10 +1889,14 @@ def _section_intro_carrier_target_path(
         return host_path
     landed = receipt.landed_primary_path
     if (
-        len(landed) != len(host_path) + 1
+        len(landed) not in {len(host_path) + 1, len(host_path) + 2}
         or landed[: len(host_path)] != host_path
-        or landed[-1][0] != "subsection"
-        or not landed[-1][1]
+        or landed[len(host_path)][0] != "subsection"
+        or not landed[len(host_path)][1]
+        or (
+            len(landed) == len(host_path) + 2
+            and landed[-1] != ("intro", "")
+        )
     ):
         return host_path
     return landed
@@ -9974,13 +10039,20 @@ def _exact_section_intro_carrier_export_evidence_failure_reason(
         return f"{prefix}_write_evidence_missing_or_ambiguous"
     evidence = matching_evidence[0]
     receipt = evidence.write_receipt
-    if (
-        receipt is None
-        or len(target_path) != len(host_path) + 1
-        or target_path[: len(host_path)] != host_path
-        or target_path[-1][0] != "subsection"
-        or not target_path[-1][1]
-    ):
+    direct_landing = (
+        len(target_path) == len(host_path) + 2
+        and target_path[: len(host_path)] == host_path
+        and target_path[-2][0] == "subsection"
+        and bool(target_path[-2][1])
+        and target_path[-1] == ("intro", "")
+    )
+    carrier_landing = (
+        len(target_path) == len(host_path) + 1
+        and target_path[: len(host_path)] == host_path
+        and target_path[-1][0] == "subsection"
+        and bool(target_path[-1][1])
+    )
+    if receipt is None or not (carrier_landing or direct_landing):
         return f"{prefix}_landing_account_mismatch"
     exact_host = evidence.exact_target_state
     if (
@@ -9995,6 +10067,32 @@ def _exact_section_intro_carrier_export_evidence_failure_reason(
     target_state = _unique_path_state(evidence, target_path)
     if target_state is None:
         return f"{prefix}_carrier_occupancy_mismatch"
+    if direct_landing:
+        # A direct intro write is narrower than the legacy carrier projection.
+        # The canonical parser-owned payload and the write receipt prove that
+        # only the physical intro node changed, so it can use the ordinary
+        # intrinsic-facet account without inventing a subsection replacement.
+        direct_reason = _exact_intrinsic_text_facet_export_evidence_failure_reason(
+            rop,
+            host_path=host_path,
+            target_path=target_path,
+            matching_evidence=matching_evidence,
+            source=source,
+            amendment_id=amendment_id,
+            path_hint=path_hint,
+            reason_prefix="exact_section_intro_direct",
+            facet=FacetKind.INTRO,
+            node_kind=IRNodeKind.INTRO,
+            canonical_payload=_canonical_exact_section_intro_direct_payload(
+                rop,
+                target_state,
+            ),
+            allow_exact_target_covering_direct_write=True,
+            accepted_before_node_kinds=frozenset(
+                {IRNodeKind.INTRO, IRNodeKind.CONTENT}
+            ),
+        )
+        return direct_reason
     canonical_payload = _canonical_exact_section_intro_carrier_payload(
         rop,
         target_state,
@@ -10056,6 +10154,8 @@ def _exact_intrinsic_text_facet_export_evidence_failure_reason(
     facet: FacetKind,
     node_kind: IRNodeKind,
     canonical_payload: IRNode | None,
+    allow_exact_target_covering_direct_write: bool = False,
+    accepted_before_node_kinds: frozenset[IRNodeKind] | None = None,
 ) -> str | None:
     """Authorize one intrinsic text facet from its exact landed write."""
 
@@ -10128,6 +10228,9 @@ def _exact_intrinsic_text_facet_export_evidence_failure_reason(
     state_hash_reason = _landed_state_hash_account_failure_reason(
         receipt,
         evidence,
+        allow_exact_target_covering_direct_write=(
+            allow_exact_target_covering_direct_write
+        ),
     )
     if state_hash_reason is not None:
         return f"{reason_prefix}_{state_hash_reason}"
@@ -10152,7 +10255,13 @@ def _exact_intrinsic_text_facet_export_evidence_failure_reason(
         target_state is None
         or target_state.before_node is None
         or target_state.after_node is None
-        or target_state.before_node.kind is not node_kind
+        or (
+            target_state.before_node.kind is not node_kind
+            and (
+                accepted_before_node_kinds is None
+                or target_state.before_node.kind not in accepted_before_node_kinds
+            )
+        )
         or target_state.after_node.kind is not node_kind
     ):
         return f"{reason_prefix}_occupancy_mismatch"

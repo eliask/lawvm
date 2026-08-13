@@ -4593,6 +4593,102 @@ def test_build_subsection_slot_assignment_shares_plain_and_item_ops_on_same_mome
     assert got.unassigned_payload_slots == ("2:2",)
 
 
+def test_build_subsection_slot_assignment_keeps_flat_compound_items_in_own_slots() -> None:
+    """Flat ``2 a)``/``13 b)`` rows must not alias a later item slot.
+
+    The Swedish body lane carries the same Finnish structural slots as the FI
+    lane.  In the historical source shape the item labels live in
+    content-only subsection text, with omission markers between the rows.
+    Item ownership therefore comes from the shared flat-row lexer, not from
+    positional sharing of another item operation's slot.
+    """
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        children=(
+            IRNode(kind=IRNodeKind.OMISSION),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="2 a) first item body"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="13 b) second item body"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="3",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="20) third item body"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="4",
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="45) fourth item body"),),
+            ),
+            IRNode(kind=IRNodeKind.OMISSION),
+        ),
+    )
+    ops = [
+        AmendmentOp(
+            op_type=OpType.INSERT,
+            target_kind=TargetKind.SECTION,
+            target_section="2",
+            target_paragraph=1,
+            target_item=item,
+        )
+        for item in ("2a", "13b", "20", "45")
+    ]
+
+    assignment = _build_subsection_slot_assignment(muutos_ir, ops)
+
+    assert [assignment.for_op(op).label if assignment.for_op(op) is not None else None for op in ops] == [
+        "1",
+        "2",
+        "3",
+        "4",
+    ]
+    assert [irnode_to_text(assignment.for_op(op)) for op in ops] == [
+        "2 a) first item body",
+        "13 b) second item body",
+        "20) third item body",
+        "45) fourth item body",
+    ]
+    assert assignment.unassigned_payload_slots == ()
+
+
+def test_build_subsection_slot_assignment_does_not_alias_distinct_item_ops() -> None:
+    """An item op without its own witness stays unresolved, not duplicated."""
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="3", children=(IRNode(kind=IRNodeKind.CONTENT, text="20) owned body"),)),
+        ),
+    )
+    op_owned = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="2",
+        target_paragraph=1,
+        target_item="20",
+    )
+    op_unproved = AmendmentOp(
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.SECTION,
+        target_section="2",
+        target_paragraph=1,
+        target_item="2a",
+    )
+
+    assignment = _build_subsection_slot_assignment(muutos_ir, [op_owned, op_unproved])
+
+    assert assignment.for_op(op_owned) is not None
+    assert assignment.for_op(op_unproved) is None
+    assert assignment.unassigned_payload_slots == ()
+
+
 def test_assign_subsection_slots_tracks_unassigned_payload_slots() -> None:
     muutos_ir = IRNode(
         kind=IRNodeKind.SECTION,

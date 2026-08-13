@@ -10228,6 +10228,90 @@ def test_replay_xml_1995_370_does_not_leave_stale_cross_chapter_23_snapshots() -
     assert "chapter:6/section:23" in section_paths
 
 
+def test_replay_xml_1995_370_projects_heading_and_section_intro_facets() -> None:
+    """The shared FI–SV body lane keeps the two explicit section facets exact.
+
+    Amendment 2010/1138 names ``6 §:n otsikko, johdantokappale ja 5 kohta``.
+    The source payload is a sparse full-section expression, but the typed
+    parser owns three distinct operations.  Timeline export must therefore
+    retain the heading, section-intro carrier, and item rows independently;
+    no root-section authority gap is a valid fallback.
+    """
+    lo_ops: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    pinned_replay(
+        "1995/370",
+        mode="legal_pit",
+        quiet=True,
+        lo_ops_out=lo_ops,
+        source_pathologies_out=pathologies,
+    )
+
+    rows = [
+        op
+        for op in lo_ops
+        if op.source is not None
+        and op.source.statute_id == "2010/1138"
+        and op.target.path[:2] == (("chapter", "2"), ("section", "6"))
+    ]
+    assert [op.target.path for op in rows] == [
+        (("chapter", "2"), ("section", "6"), ("heading", "")),
+        (("chapter", "2"), ("section", "6"), ("subsection", "1"), ("intro", "")),
+        (("chapter", "2"), ("section", "6"), ("subsection", "1"), ("paragraph", "5")),
+    ]
+    assert [op.payload.kind if op.payload is not None else None for op in rows] == [
+        IRNodeKind.HEADING,
+        IRNodeKind.INTRO,
+        IRNodeKind.PARAGRAPH,
+    ]
+    assert not any(
+        row.source_statute == "2010/1138"
+        and (row.detail or {}).get("target_path")
+        == (("chapter", "2"), ("section", "6"))
+        for row in pathologies
+        if row.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+    )
+
+
+def test_replay_xml_2009_1686_keeps_flat_compound_item_payloads_distinct() -> None:
+    """The shared FI structural lane binds each flat item row to its own op.
+
+    Amendment 2021/670 supplies content-only subsection payloads beginning
+    ``2 a)``, ``13 b)``, ``20)`` and ``45)``.  Before the flat-prefix matcher
+    accepted internal source whitespace, the first two item ops shared the
+    ``20)`` slot and later failed exact-item payload export.
+    """
+    lo_ops: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    replay_xml_for_test(
+        "2009/1686",
+        mode="legal_pit",
+        quiet=True,
+        lo_ops_out=lo_ops,
+        source_pathologies_out=pathologies,
+    )
+
+    source_paths = {
+        (('chapter', '1'), ('section', '2'), ('subsection', '1'), ('paragraph', item))
+        for item in ("2a", "13b", "20", "45")
+    }
+    rows = [
+        op
+        for op in lo_ops
+        if op.source is not None
+        and op.source.statute_id == "2021/670"
+        and op.target.path in source_paths
+    ]
+    assert {op.target.path for op in rows} == source_paths
+    assert all(op.payload is not None and op.payload.kind is IRNodeKind.PARAGRAPH for op in rows)
+    assert not any(
+        row.source_statute == "2021/670"
+        and (row.detail or {}).get("target_path") in source_paths
+        for row in pathologies
+        if row.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+    )
+
+
 def test_replay_xml_1997_1339_anaphoric_pykala_ill_with_provenance_qualifier(
     replay_1997_1339_finlex_oracle_full_products: ReplayResult,
 ) -> None:

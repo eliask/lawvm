@@ -22162,6 +22162,42 @@ def test_restore_heading_facet_preserves_explicit_heading_only_clause() -> None:
     assert findings == []
 
 
+def test_restore_heading_facet_ignores_explicit_intro_when_scoping_heading() -> None:
+    parse_result = parse_clause(
+        "muutetaan 6 §:n otsikko, johdantokappale ja 5 kohta"
+    )
+    heading_op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="6",
+        target_special="otsikko",
+    )
+    intro_op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="6",
+        target_special="johd",
+    )
+    item_op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="6",
+        target_paragraph=1,
+        target_item="5",
+    )
+
+    patched, findings = _restore_heading_facet_for_mixed_scope_section_replaces(
+        [heading_op, intro_op, item_op],
+        parse_result=parse_result,
+        amendment_id="2010/1138",
+    )
+
+    assert patched[0].preserve_explicit_heading_facet is True
+    assert patched[1].preserve_explicit_heading_facet is False
+    assert patched[2].preserve_explicit_heading_facet is False
+    assert findings == []
+
+
 def test_restore_heading_facet_aligns_canonical_action_with_source_replace() -> None:
     parse_result = parse_clause("muutetaan 8 §:n otsikko ja 1 momentti")
     source = OperationSource(statute_id="2023/1132")

@@ -2124,7 +2124,13 @@ def _restore_heading_facet_for_mixed_scope_section_replaces(
         facet = getattr(parsed, "facet", None)
         if facet == FacetKind.HEADING:
             heading_keys.add(key)
-        elif momentti > 0 or item:
+        elif facet is not None or momentti > 0 or item:
+            # An explicit non-heading facet (currently the section intro)
+            # narrows the same section; it is not a whole-section operation.
+            # Treating ``johd`` as an un-faceted section here made the
+            # heading-vs-body candidate set empty for clauses such as
+            # ``otsikko, johdantokappale ja 5 kohta`` and silently lost the
+            # typed heading-facet preservation proof.
             descendant_keys.add(key)
         else:
             whole_section_keys.add(key)

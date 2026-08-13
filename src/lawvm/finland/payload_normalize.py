@@ -91,6 +91,11 @@ _EXACT_SUBSECTION_TRAILING_OMISSION_COMPLETE_RULE = (
 )
 _PRESERVE_IMPLICIT_PARAGRAPH_NUMBER_ATTR = "lawvm_preserve_implicit_paragraph_numbering"
 _CONTINUATION_ROW_PREFIX_RE = re.compile(r"^(\d+)\.\s+")
+# A content-only amendment subsection can carry an item row directly in its
+# text (``2 a) ...``).  Keep this one lexer-shaped predicate shared by item
+# slot matching and the later prefix-routing pass; it is not an operation
+# recognizer and therefore cannot authorize replay by itself.
+_FLAT_ITEM_PREFIX_RE = re.compile(r"^(\d+\s*[a-zA-Z]*)\)")
 
 _SPARSE_COMPLETENESS_OBSERVATION_KINDS = frozenset(
     {
@@ -1123,9 +1128,40 @@ def _slot_ir_has_item(node: IRNode, target: str) -> bool:
     if compound_parent_seen and compound_flat_subitem_seen:
         return True
     sub_text = (node.text or " ".join(child.text or "" for child in node.children)).strip()
-    # lawvm-regex: owning_parser P-item-prefix flat ``N)`` item-label predicate over IR sub text; lexer-shaped, drives slot assignment, no op
-    m = re.match(r"^(\d+[a-zA-Z]*)\)", sub_text)
-    return bool(m and leaf_label_identity_key(m.group(1)) == target_key)
+    # P-item-prefix is a source lexer predicate only.  Normalize the optional
+    # source whitespace in compound labels (``2 a`` → ``2a``) before comparing
+    # against the typed target identity.
+    match = _FLAT_ITEM_PREFIX_RE.match(sub_text)
+    return bool(
+        match
+        and leaf_label_identity_key("".join(match.group(1).split())) == target_key
+    )
+
+
+def _item_slot_share_is_authorized(
+    op: AmendmentOp,
+    owner: AmendmentOp,
+    shared: IRNode,
+    *,
+    allow_plain_owner: bool = False,
+) -> bool:
+    """Keep item-targeted slots from aliasing a different item body.
+
+    A plain subsection operation and an item operation for the same moment are
+    an established source shape: the positional fallback may explicitly allow
+    that carrier sharing.  The sparse item-sharing pass is narrower: two item
+    operations may share only when the carrier proves the requested item (or
+    explicitly carries an omission marker).  Without this ownership check a
+    content-only ``20)`` slot can be reused for ``2 a)`` and ``13 b)`` before
+    the item-prefix matcher sees their own slots.
+    """
+
+    target_item = str(op.target_cols.target_item or "").strip()
+    if not target_item:
+        return True
+    if not owner.target_cols.target_item:
+        return allow_plain_owner
+    return _slot_ir_has_omission(shared) or _slot_ir_has_item(shared, target_item)
 
 
 def payload_slot_contains_typed_item(node: IRNode, target: str) -> bool:
@@ -1691,7 +1727,10 @@ def _assign_shared_sparse_item_slot_ops(
             if other is op:
                 continue
             shared = state.subsec_map.for_op(other)
-            if shared is not None and (_slot_ir_has_omission(shared) or _slot_ir_has_item(shared, str(op.target_cols.target_item))):
+            if (
+                shared is not None
+                and _item_slot_share_is_authorized(op, other, shared)
+            ):
                 state.subsec_map.assign(op, shared)
                 break
 
@@ -2039,11 +2078,17 @@ def _assign_fallback_plain_slot_ops(
             continue
         shared = next(
             (
-                state.subsec_map.for_op(other)
+                candidate
                 for other in slot_inputs.payload_subsec_ops
                 if other is not op
                 and other.target_cols.target_paragraph == op.target_cols.target_paragraph
-                and state.subsec_map.for_op(other) is not None
+                and (candidate := state.subsec_map.for_op(other)) is not None
+                and _item_slot_share_is_authorized(
+                    op,
+                    other,
+                    candidate,
+                    allow_plain_owner=True,
+                )
             ),
             None,
         )
@@ -2361,8 +2406,12 @@ def _assign_item_prefix_slot_ops(
             # in the source (``8 a)``) — normalize it away before comparing to the
             # addressed item label.
             # lawvm-regex: owning_parser P-item-prefix flat ``N)`` item-label
-            m = re.match(r"^(\d+\s*[a-zA-Z]*)\)", sub_text)
-            if m and leaf_label_identity_key("".join(m.group(1).split())) == item_norm:
+            match = _FLAT_ITEM_PREFIX_RE.match(sub_text)
+            if (
+                match
+                and leaf_label_identity_key("".join(match.group(1).split()))
+                == item_norm
+            ):
                 state.subsec_map.assign(op, sub)
                 state.used_subs.add(idx)
                 break

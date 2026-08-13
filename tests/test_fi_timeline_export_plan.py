@@ -11447,6 +11447,7 @@ def _emit_exact_intro_projection(
 def _section_intro_carrier_projection_fixture(
     *,
     semantic_attr: bool = False,
+    direct_intro_landing: bool = False,
 ) -> tuple[
     ResolvedOp,
     AppliedGroupMemberEvidence,
@@ -11534,27 +11535,34 @@ def _section_intro_carrier_projection_fixture(
         ),
         op_source=source,
     )
+    landed_path = (
+        (*carrier_path, ("intro", ""))
+        if direct_intro_landing
+        else carrier_path
+    )
     receipt = WriteReceipt(
         op_id=op.op_id,
         helper="fi.test.exact_section_intro",
         action="replace",
         bound_target_path=host_path,
-        landed_primary_path=carrier_path,
-        replaced_paths=(carrier_path,),
+        landed_primary_path=landed_path,
+        replaced_paths=(landed_path,),
         pre_hashes={
-            receipt_address_string(carrier_path):
-                structural_subtree_hash(before_carrier)
+            receipt_address_string(landed_path): structural_subtree_hash(
+                before_carrier.children[0] if direct_intro_landing else before_carrier
+            )
         },
         post_hashes={
-            receipt_address_string(carrier_path):
-                structural_subtree_hash(after_carrier)
+            receipt_address_string(landed_path): structural_subtree_hash(
+                after_carrier.children[0] if direct_intro_landing else after_carrier
+            )
         },
         divergence_kind=DivergenceKind.PREFIX_OF_LANDED,
     )
     audit = ObservedWriteAudit(
         op_id=op.op_id,
-        observed_changed_paths=(carrier_path,),
-        receipt_declared_paths=(carrier_path,),
+        observed_changed_paths=(landed_path,),
+        receipt_declared_paths=(landed_path,),
         undeclared_paths=(),
         unobserved_declared_paths=(),
         audit_status="clean",
@@ -11567,9 +11575,17 @@ def _section_intro_carrier_projection_fixture(
         write_audit=audit,
         path_states=(
             AppliedPathState(
-                carrier_path,
-                before_carrier,
-                after_carrier,
+                landed_path,
+                (
+                    before_carrier.children[0]
+                    if direct_intro_landing
+                    else before_carrier
+                ),
+                (
+                    after_carrier.children[0]
+                    if direct_intro_landing
+                    else after_carrier
+                ),
             ),
         ),
         exact_target_state=AppliedPathState(
@@ -11578,6 +11594,8 @@ def _section_intro_carrier_projection_fixture(
             after_host,
         ),
         apply_sequence=3,
+        full_tree_before=_body(before_host),
+        full_tree_after=_body(after_host),
     )
     return rop, evidence, ReplayState(ir=_body(after_host))
 
@@ -11676,6 +11694,27 @@ def test_section_intro_refuses_unproved_semantic_carrier_attrs() -> None:
     assert [row.detail["reason_code"] for row in pathologies] == [
         "exact_section_intro_carrier_semantic_projection_attrs_unproved"
     ]
+
+
+def test_section_intro_projects_exact_direct_intro_landing() -> None:
+    rop, evidence, state = _section_intro_carrier_projection_fixture(
+        direct_intro_landing=True,
+    )
+
+    emitted, pathologies = _emit_section_intro_carrier_projection(
+        rop,
+        evidence,
+        state,
+    )
+
+    assert pathologies == []
+    assert len(emitted) == 1
+    assert emitted[0].target.path == (
+        ("section", "17"),
+        ("subsection", "1"),
+        ("intro", ""),
+    )
+    assert emitted[0].payload == evidence.path_states[0].after_node
 
 
 def test_exact_intro_projects_intrinsic_child_without_parent_snapshot() -> None:
