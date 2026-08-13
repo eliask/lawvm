@@ -143,6 +143,20 @@ def test_source_version_window_reports_missing_witnesses_as_null_details() -> No
     assert detail["on_or_after"] is None
 
 
+def test_source_version_window_wire_projection_rejects_unsupported_witness_detail() -> None:
+    window = select_source_version_date_window(
+        (_Witness("v1", "2026-01-01"),),
+        requested_version_date="2026-05-29",
+        version_date=_date,
+    )
+
+    with pytest.raises(TypeError, match=r"SourceVersionWindow\.witness_detail\.unsupported"):
+        source_version_date_window_diagnostic_detail(
+            window,
+            witness_detail=lambda _witness: {"unsupported": object()},
+        )
+
+
 def test_source_version_window_rejects_invalid_requested_date() -> None:
     with pytest.raises(ValueError, match="requested_version_date"):
         select_source_version_date_window(
