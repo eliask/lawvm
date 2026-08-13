@@ -2641,6 +2641,36 @@
       "proposition": "a resolved container repeal removes the named part without emitting an absent-target pathology",
       "independence": "the mutation and quiet pathology account follow the typed container apply contract without an oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSameEffectiveContainerRepealShadow::test_same_effective_prior_replacement_blocks_destructive_chapter_repeal",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a same-effective prior chapter INSERT is supplied to a destructive chapter REPEAL",
+      "source_or_reviewer": "E1 FI container-precedence review inspected by complexity-reduction/test-evidence",
+      "proposition": "same-effective prior replacement shadows destructive repeal, preserves the chapter, and emits typed pathology detail",
+      "independence": "the unchanged state and pathology follow the typed same-effective precedence contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSameEffectiveContainerRepealShadow::test_different_effective_prior_replacement_does_not_block_chapter_repeal",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a prior chapter INSERT with a different effective date is supplied to the same destructive repeal",
+      "source_or_reviewer": "E1 FI container-precedence review inspected by complexity-reduction/test-evidence",
+      "proposition": "a different-effective prior replacement does not shadow repeal, which removes the chapter without pathology",
+      "independence": "the state transition follows the typed effective-date precedence contract and does not derive from oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSameEffectiveContainerRepealShadow::test_uncovered_kumotaan_container_repeal_respects_same_effective_shadow",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the uncovered kumotaan recovery seam receives a same-effective prior chapter operation and typed pathology sink",
+      "source_or_reviewer": "E1 FI container-precedence review inspected by complexity-reduction/test-evidence",
+      "proposition": "uncovered container repeal recovery preserves the same-effective shadow rule and does not append a destructive operation",
+      "independence": "the unchanged state, operation conservation, and pathology follow the typed recovery contract without oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
