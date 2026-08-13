@@ -2795,7 +2795,9 @@ def test_agreement_residual_classifies_without_replay_promotion() -> None:
     assert data["family"] == "non_commensurable_surface"
     assert data["agreement_residual_status"] == "frontier"
     assert data["missing_proofs"] == ["commensurable_oracle_surface"]
-    assert "oracle_score_as_source_truth" in data["forbidden_shortcuts"]
+    shortcuts = data["forbidden_shortcuts"]
+    assert isinstance(shortcuts, list)
+    assert "oracle_score_as_source_truth" in shortcuts
 
 
 def test_agreement_surface_report_projects_residuals_without_replay_claims() -> None:
