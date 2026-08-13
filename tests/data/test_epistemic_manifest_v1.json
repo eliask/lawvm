@@ -981,6 +981,216 @@
       "proposition": "an unclassified contingent commencement remains pending_decree rather than being treated as immediate",
       "independence": "the conservative fallback is asserted from the typed lowering contract, not replay, an oracle, or a rival parser",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_admits_strict_rejects_recovered_admits_parsed",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "typed parsed and recovered provenance values exercise strict and quirks admission directly",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict admission accepts parsed provenance but rejects recovered provenance while quirks admission accepts both",
+      "independence": "the expected admission matrix follows the typed provenance contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_mode_for_none_profile_is_quirks",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the mode resolver is exercised with an absent strict profile and both provenance variants",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "an absent profile conservatively selects quirks mode without inventing a strictness decision",
+      "independence": "the expected mode is stated from the resolver contract and is not derived from a second implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_mode_for_parsed_is_always_quirks_equivalent",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a typed Parsed provenance witness is passed through the strict Finland profile",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "parsed provenance remains admitted and quirks-equivalent even under the strict Finland profile",
+      "independence": "the expected result follows the acceptance-mode contract without replay, an oracle, or a rival recognizer",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_mode_for_default_finland_profile_blocks_recovery_surfaces",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "each recovery surface is exercised against the default Finland strict profile",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "the default Finland profile blocks every exercised recovered body, title, scope, and payload surface",
+      "independence": "the expected blocking matrix is read from named profile channels, not from replay output or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_mode_for_lenient_profile_admits_recovery",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic profile with all recovery channels enabled exercises the recovered-surface admission path",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "explicitly enabled recovery channels admit each exercised recovered surface in quirks mode",
+      "independence": "the expected result follows the typed profile contract and does not use a second compiler",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_mode_for_is_keyed_per_surface",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a profile that forbids only target guessing distinguishes recovery decisions by surface",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "profile channels govern only their named recovery surfaces and do not widen or narrow unrelated surfaces",
+      "independence": "the expected partition is stated from the profile-to-surface contract without replay or oracle comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_confidence_tiers_are_discrete_string_enum",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the closed ConfidenceTier vocabulary and its string wire values are inspected directly",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "confidence tiers remain a distinct string-valued enum with no float or duplicate-value fallback",
+      "independence": "this is a vocabulary/schema pin, not an oracle-derived semantic result",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_recognition_coverage_totality",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "typed recognized and skipped span fixtures exercise the coverage totality predicate",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage is total only when no skipped source spans remain",
+      "independence": "the expected predicate follows the coverage carrier contract and does not use replay or a second implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_provenance_records_are_frozen_and_hashable",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "equal typed provenance records are compared and hashed as durable operation evidence",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "equal provenance records remain immutable value carriers with stable equality and hashing",
+      "independence": "the expected value semantics are asserted from the carrier contract, not from a rendered oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_recognizer_id_values_are_distinct_strings",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the closed RecognizerId namespace is checked for string-valued, non-aliased members",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "every recognizer identity has a distinct string value suitable for typed provenance serialization",
+      "independence": "this is a closed vocabulary pin and does not claim independent legal interpretation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_recognizer_id_values_match_existing_literals",
+      "phase": "apply",
+      "categories": ["static_implementation_pin", "public_contract"],
+      "basis": "representative typed recognizer members are checked against the existing serialized and write-site literals",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed recognizer migration preserves established provenance tag spellings byte-for-byte",
+      "independence": "this is a compatibility pin over existing literals, not a second semantic implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_recovered_recognizer_ids_are_composable",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "co-occurring typed recovery markers exercise set membership and order-independent equality",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "multiple recovery recognizers compose without loss and their set semantics do not depend on insertion order",
+      "independence": "the expected set algebra follows the typed carrier contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_blocks_in_strict_typed_method_matches_disposition",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the typed recovery-rule arbiter is checked across its closed registry and named blocking/non-blocking examples",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed blocks_in_strict method faithfully exposes each registered rule's blocking disposition",
+      "independence": "the expected polarity is the registry contract and is not inferred from replay behavior",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_recognizer_id_namespace_is_exhaustive_over_serialized_tag_bags",
+      "phase": "apply",
+      "categories": ["public_contract", "static_implementation_pin"],
+      "basis": "the complete serialized provenance tag population is pinned against the typed RecognizerId namespace",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "every serialized provenance tag has exactly one typed identity and no typed identity silently disappears",
+      "independence": "this is a reviewed schema/identity census, not an independent replay implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_recognizer_bag_classification_is_total_and_partitions_namespace",
+      "phase": "apply",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "each typed recognizer is classified into exactly one serialized bag or the explicit non-serialized bucket",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "recognizer-to-bag classification is total, disjoint, and round-trippable across the closed namespace",
+      "independence": "the partition is checked from the typed registry contract rather than replay output or a rival codec",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_derive_op_provenance_folds_every_serialized_bag_tag",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the canonical operation-provenance derivation is fed every closed serialized bag tag and stamped marker",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "operation provenance folds every authorized serialized tag without silent loss or guessed recovery",
+      "independence": "the expected set is reconstructed from the typed namespace and does not use a second operation compiler",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_bag_tags_reconstructs_each_serialized_column",
+      "phase": "apply",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a mixed typed recognizer set is projected back into each serialized provenance column",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "bag projection retains each recognized tag in its owning column and excludes non-serialized markers",
+      "independence": "expected columns are stated from the named bag contract, not another serializer",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_representative_scope_tag_is_deterministic_and_order_free",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "competing scope recognizers exercise the explicit precedence key without relying on set iteration order",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "representative scope display selects the named precedence winner and never uses ambient collection order",
+      "independence": "the precedence is asserted from the typed scope policy and does not derive from replay text",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_amendment_op_provenance_is_replace_durable",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the live AmendmentOp carrier is copied and marker-mutated to exercise provenance preservation and re-derivation",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "dataclasses.replace carries provenance across unrelated edits and re-derives it when authoritative markers change",
+      "independence": "the expected lineage follows the op-carrier contract and does not compare rendered text or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_serialized_provenance_wire_carrier_round_trips_bag_views",
+      "phase": "apply",
+      "categories": ["public_contract", "independent_semantic"],
+      "basis": "a typed recovered provenance value is serialized and decoded while checking every derived bag view",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named provenance wire carrier round-trips identity, coverage, and all serialized bag projections losslessly",
+      "independence": "the expected wire fields follow the explicit codec contract and do not come from a second serializer",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_serialized_provenance_reader_fails_closed_for_malformed_wire",
+      "phase": "apply",
+      "categories": ["public_contract", "independent_semantic"],
+      "basis": "missing and malformed serialized provenance values exercise the fail-closed reader boundary",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "malformed provenance wire input remains absent rather than becoming guessed or partially authorized provenance",
+      "independence": "the negative result follows the codec contract and is not derived from replay or an oracle",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
