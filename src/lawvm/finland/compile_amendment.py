@@ -259,10 +259,7 @@ def _scope_recovered_ops_for_shadow_pruning(
     source_model: AmendmentSourceModel,
     johto: str,
     strict_profile: Optional[StrictProfile],
-    recovery_results_out: dict[
-        GroupTargetKey,
-        PhaseResult[CompileGroupScopeRecoveryResult],
-    ] | None = None,
+    recovery_results_out: dict[GroupTargetKey, PhaseResult[CompileGroupScopeRecoveryResult]] | None = None,
 ) -> list[AmendmentOp]:
     recovered_ops: list[AmendmentOp] = []
     amendment_group_ops = tuple(op for group_ops in section_groups.values() for op in group_ops)
