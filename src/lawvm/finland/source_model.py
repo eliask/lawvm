@@ -1988,7 +1988,13 @@ class AmendmentSourceModel:
         # adapter never emits or rewrites an executable op.
         from lawvm.finland.johtolause import extract_legal_ops_from_parse_result
         from lawvm.finland.johtolause.api import parse_clause
-        from lawvm.core.clause_ast import LabelAmend, RefAmend, ScopedBlock, TextAmend
+        from lawvm.core.clause_ast import (
+            ClauseNode,
+            LabelAmend,
+            RefAmend,
+            ScopedBlock,
+            TextAmend,
+        )
 
         parsed = parse_clause(johto, statute_id=self.source_ref)
         if parsed.parse_error is not None:
@@ -2020,7 +2026,7 @@ class AmendmentSourceModel:
                 )
             )
 
-        def visit(node: object) -> None:
+        def visit(node: ClauseNode) -> None:
             if isinstance(node, ScopedBlock):
                 for child in node.children:
                     visit(child)
