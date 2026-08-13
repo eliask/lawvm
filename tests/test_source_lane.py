@@ -94,6 +94,17 @@ def test_source_lane_selection_normalizes_attempts_and_detail() -> None:
     )
 
 
+def test_source_lane_attempt_wire_projection_rejects_unsupported_detail_values() -> None:
+    attempt = SourceLaneAttempt(
+        lane="legacy",
+        lane_attempt_status="selected",
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(TypeError, match=r"SourceLaneAttempt\.detail\.unsupported"):
+        attempt.to_dict()
+
+
 def test_source_lane_selection_rejects_unowned_selection_shape() -> None:
     with pytest.raises(ValueError, match="selected_lane"):
         SourceLaneSelectionEvidence(
