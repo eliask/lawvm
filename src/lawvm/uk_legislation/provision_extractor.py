@@ -355,16 +355,21 @@ def _build_extraction_context(
     exact_id_map: dict[str, ET._Element] = {}
     sequence_map: dict[tuple[str, ...], ET._Element] = {}
     raw_id_map: dict[str, list[ET._Element]] = {}
-    # ``root.iter()`` is a C-level document-order traversal.  Only ordinary
-    # elements participate in the ID indexes; comments and processing
-    # instructions remain visible through ``_DirectParentMap`` exactly as they
-    # were in the old eager dict.
-    for el in root.iter():
+    # XPath performs the same document-order selection in C while skipping the
+    # text-only/metadata nodes that cannot populate either index. Keep all
+    # three attribute spellings: the raw sidecar accepts ``id``/``eId`` and
+    # the exact/sequence maps accept ``id``/``Id``. The predicate is therefore
+    # a traversal optimization only; first-wins insertion order and every map
+    # key remain unchanged. Comments/PIs remain visible through
+    # ``_DirectParentMap`` exactly as they were in the old eager dict.
+    indexed_elements = cast(
+        Iterator[ET._Element],
+        root.xpath("descendant-or-self::*[@id or @eId or @Id]"),
+    )
+    for el in indexed_elements:
         raw_el_id = el.get("id") or el.get("eId")
         if raw_el_id:
             raw_id_map.setdefault(str(raw_el_id), []).append(el)
-        if not isinstance(el.tag, str):
-            continue
         el_id = el.get("id") or el.get("Id")
         if el_id:
             norm_el_id = _norm_prov_ref(el_id)

@@ -257,6 +257,30 @@ def test_extraction_context_preserves_direct_parent_and_first_wins_indexes() -> 
     )
 
 
+def test_extraction_context_attribute_selector_preserves_all_index_spellings() -> None:
+    """The indexed traversal is a routing optimization, not a map contract change."""
+    root = ET.fromstring(
+        """
+        <Body>
+          <P1 id="ukpga-2001-1-section-1" />
+          <P1 id="ukpga-2001-1-section-1" />
+          <P1 Id="ukpga-2001-1-section-2" />
+          <P1 eId="ukpga-2001-1-section-3" />
+          <P1><P2 id="ukpga-2001-1-section-4" /></P1>
+        </Body>
+        """
+    )
+
+    ctx = _build_extraction_context(root)
+    first, duplicate, uppercase, eid_only, nested = list(root)
+    assert ctx.exact_id_map["ukpga20011section1"] is first
+    assert ctx.exact_id_map["ukpga20011section2"] is uppercase
+    assert "ukpga20011section3" not in ctx.exact_id_map
+    assert ctx.exact_id_map["ukpga20011section4"] is nested[0]
+    assert _source_elements_by_id(root)["ukpga-2001-1-section-3"] == (eid_only,)
+    assert _source_elements_by_id(root)["ukpga-2001-1-section-1"] == (first, duplicate)
+
+
 def test_direct_parent_view_has_exact_root_scope_for_mapping_operations() -> None:
     """The zero-copy view matches dict scope, including attached roots."""
     root = ET.fromstring("<Body><P1><P2 /></P1></Body>")
