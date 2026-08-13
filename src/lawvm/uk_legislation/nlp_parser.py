@@ -2981,10 +2981,28 @@ def _parse_leading_substitutions(text: str, subs: list[FragmentSubstitutionDict]
         re.I | re.S,
     )
     for m in matches_mixed_body_heading_all_occurrences_substituted:
+        # The archived drafting family uses both ``in the heading`` and
+        # ``including the heading`` (often after ``in each place it appears``).
+        # They carry the same typed mixed body/heading scope; treating the
+        # latter as an unrelated parenthetical all-occurrences patch leaves a
+        # deterministic source instruction unlowered.
         heading_scope = r"\bin\s+(?:the\s+)?(?:italic\s+)?heading\b"
+        including_heading_scope = (
+            r"\bincluding\s+(?:in\s+)?(?:the\s+)?(?:italic\s+)?heading\b"
+        )
+        excluded_heading_scope = (
+            r"\bexcept\s+(?:in\s+)?(?:the\s+)?(?:italic\s+)?heading\b"
+        )
+        scope_text = m.group("scope")
+        if re.search(excluded_heading_scope, scope_text, re.I):
+            # ``except in the heading`` is an exclusion, not evidence that the
+            # same replacement owns the heading facet.
+            continue
         if not (
-            re.search(heading_scope, m.group("scope"), re.I)
+            re.search(heading_scope, scope_text, re.I)
+            or re.search(including_heading_scope, scope_text, re.I)
             or re.search(heading_scope, text[: m.start()], re.I)
+            or re.search(including_heading_scope, text[: m.start()], re.I)
         ):
             continue
         subs.append(

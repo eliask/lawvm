@@ -4453,6 +4453,29 @@ typed manual-compilation frontier: source text supplies rows but no ordering
 anchor or authored claim, so replay correctly remains blocked rather than
 inferring a live table position.
 
+### v439 UK mixed body/heading all-occurrence substitutions are source-complete (2026-08-13)
+
+The canonical UK substitution recognizer previously missed the archived form
+``for “retained EU” (in each place it appears, including the heading)
+substitute “assimilated”``.  Its parenthesized all-occurrences recognizer only
+treated ``in the heading`` as heading evidence, so the deterministic
+``ukpga/2023/28`` Sch. 2 para. 11(4) operation was left as the blocking
+``uk_effect_overlap_substitution_unlowered`` residual.  The parser now admits
+the equivalent ``including (in) the heading`` wording into the existing typed
+mixed body/heading rule.  An explicit ``except in the heading`` remains an
+exclusion and is not promoted into that family.
+
+Evidence and gates:
+
+- parser positive and negative witnesses: 288 UK NLP parser tests pass;
+- real archive-backed compile → replay witness in
+  ``tests/test_uk_2023_28_source_first.py``: section 17 body and heading both
+  change from ``retained EU`` to ``assimilated``;
+- source-first ``ukpga/2023/28`` bench: 99.5% enacted, 100.0% replay, six
+  operations (previously five), and the one blocking overlap residual is gone;
+  the 189 typed lowering records remain conserved and nonblocking;
+- targeted Ruff and Ty are green; no new rule id or authority path was added.
+
 ### v438 UK one-sided comparison collisions remain total (2026-08-13)
 
 The rooted comparison engine previously treated a key colliding on only one
