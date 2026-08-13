@@ -97,11 +97,10 @@ class ChapterPartMoveTimelineOps:
 class _ExecutedRelabelSignature:
     """Parsed relabel coordinates reused by the migration emitter.
 
-    The emitter must preserve the incumbent exact suffix predicate and its
-    ambiguity behavior, but parsing each executed relabel for every migration
-    event needlessly repeats work.  This carrier keeps the parsed coordinates
-    alongside the original execution record without changing its identity or
-    authority.
+    The old emitter parsed every executed relabel once per migration event.
+    Keeping the parsed coordinates beside the original execution preserves the
+    suffix-match proof while making the operation-to-event join linear in the
+    number of events and relabels.
     """
 
     executed: ExecutedOp
@@ -381,8 +380,8 @@ def emit_restructure_plan_renumber_legal_operations(
         if executed.op.kind is TransformOpKind.RELABEL
     )
 
-    # Migration events name complete legal paths, while a transform plan may
-    # intentionally omit enclosing wrappers (for example ``section:73``
+    # A migration event names the complete legal path, while a transform plan
+    # may intentionally omit enclosing wrappers (for example ``section:73``
     # matching ``chapter:7/section:73``).  Index every non-empty suffix of the
     # parsed coordinates so the old suffix predicate remains exact without
     # scanning every relabel for every event.
