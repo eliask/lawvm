@@ -300,8 +300,8 @@ class SourcePathology:
                 f"SourcePathology.target_unit_kind must be explicit neutral scope, got {self.target_unit_kind!r}"
             )
 
-    def scope_detail(self) -> dict[str, Any]:
-        detail: dict[str, Any] = {
+    def scope_detail(self) -> dict[str, str]:
+        detail: dict[str, str] = {
             "target_unit_kind": str(self.target_unit_kind),
         }
         if self.target_label:
@@ -561,7 +561,7 @@ class CompileFailure:
         if self.target_unit_kind not in {"section", "chapter", "part"}:
             raise ValueError(f"CompileFailure.target_unit_kind must be explicit neutral scope, got {self.target_unit_kind!r}")
 
-    def scope_detail(self) -> dict[str, Any]:
+    def scope_detail(self) -> dict[str, str]:
         return {
             "target_unit_kind": self.target_unit_kind,
             "target_section": self.target_section,
