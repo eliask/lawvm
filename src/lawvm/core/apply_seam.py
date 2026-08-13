@@ -106,6 +106,7 @@ from lawvm.core.operation_calculus import (
     OperationOutcomeResidual,
     OperationStateCarrier,
     derive_operation_outcome,
+    project_operation_identity,
 )
 from lawvm.core.operation_closure import (
     ClosureRequirements,
@@ -131,6 +132,7 @@ from lawvm.core.statute_tree_paths import (
     rooted_tree_path_from_legal_address,
 )
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
+from lawvm.substrate.canonical_json import JsonValue
 
 __all__ = [
     "State",

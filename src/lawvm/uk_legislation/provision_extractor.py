@@ -6,7 +6,7 @@ from lxml import etree as ET
 from functools import lru_cache
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import NamedTuple, Optional, cast
+from typing import Any, NamedTuple, Optional, cast
 
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.uk_legislation.xml_helpers import _RootScopedCache, _tag, _text_content
@@ -327,18 +327,8 @@ def _build_extraction_context(
     parent_map: Mapping[ET._Element, ET._Element] = _DirectParentMap(root)
     exact_id_map: dict[str, ET._Element] = {}
     sequence_map: dict[tuple[str, ...], ET._Element] = {}
-    # ``root.iter()`` is a C-level document-order traversal.  Asking each
-    # yielded node for its direct parent avoids the Python event/stack loop
-    # that previously dominated large affecting-act roots.  It also includes
-    # comments and processing instructions, matching the old iterwalk event
-    # set; only ordinary elements participate in the parent map.
-    for el in root.iter():
-        parent = el.getparent()
-        if parent is not None:
-            parent_map[el] = parent
-
     # ID-bearing elements are a sparse subset of a source tree.  Keep the
-    # parent-map traversal above intact (comments/PIs are part of its contract)
+    # direct-parent view's complete mapping contract (including comments/PIs),
     # but let libxml2's XPath engine select only elements that can populate the
     # two semantic indexes.  This is a traversal optimization only: document
     # order and first-wins insertion semantics remain unchanged, and ``eId`` is

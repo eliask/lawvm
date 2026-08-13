@@ -16,11 +16,8 @@ from __future__ import annotations
 
 import time
 from lxml import etree as ET
-import pytest
-
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
-    _DirectParentMap,
     _build_extraction_context,
     extract_provision_element_from_bytes,
 )
