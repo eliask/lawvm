@@ -1006,6 +1006,14 @@ RULE_SIBLING_SUBSECTION_EFFECTIVE_SCOPE = (
 RULE_APPLICATION_BEGINNING_SCOPE = (
     "us_amendatory_application_beginning_scope"
 )
+# A small drafting variant says ``effective as of the date that is N days after
+# enactment`` rather than ``effective on the date ...``.  It is the same typed
+# future-effective construction, but remains named evidence so the parser
+# extension cannot silently turn a previously immediate operation into a
+# different temporal state.
+RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT = (
+    "us_amendatory_effective_as_of_after_enactment"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1579,7 +1587,8 @@ def _maybe_retarget_title_scope_each_place(
 # synonymous drafting verbs). These extract the date when the instruction
 # is in force for the requested point-in-time.
 _EFFECTIVE_OR_TAKE_EFFECT_AFTER_RE = re.compile(
-    r"(?:effective|take\s+effect)\s+(?:on\s+)?(?:the\s+date\s+that\s+is\s+)?"
+    r"(?:effective|take\s+effect)\s+(?:(?:on|as\s+of)\s+)?"
+    r"(?:the\s+date\s+that\s+is\s+)?"
     r"(?P<n>\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
     r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
     r"eighteen|nineteen|twenty)\s+(?P<unit>year|month|day)s?\s+after\s+"
@@ -1588,7 +1597,7 @@ _EFFECTIVE_OR_TAKE_EFFECT_AFTER_RE = re.compile(
     re.IGNORECASE,
 )
 _EFFECTIVE_OR_TAKE_EFFECT_ON_RE = re.compile(
-    r"(?:effective|take\s+effect)\s+(?:on\s+)?(?:the\s+)?date\s+of\s+(?:the\s+)?enactment\s+of\s+this\s+Act",
+    r"(?:effective|take\s+effect)\s+(?:(?:on|as\s+of)\s+)?(?:the\s+)?date\s+of\s+(?:the\s+)?enactment\s+of\s+this\s+Act",
     re.IGNORECASE,
 )
 # "shall take effect on, and shall apply beginning on, the date of enactment of
@@ -1818,7 +1827,7 @@ _LEGAL_PERIOD_NUMBER_WORDS = {
 # that is N year(s)/month(s)/day(s) after the date of enactment of this Act" as
 # the *expires* value.
 _SUNSET_AFTER_ENACTMENT_RE = re.compile(
-    r"effective\s+on\s+(?:the\s+date\s+that\s+is\s+)?"
+    r"effective\s+(?:(?:on|as\s+of)\s+)?(?:the\s+date\s+that\s+is\s+)?"
     r"(?P<n>\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|"
     r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
     r"eighteen|nineteen|twenty)\s+(?P<unit>year|month|day)s?\s+after\s+"
@@ -6385,7 +6394,7 @@ _STRIKE_ORDINAL_TIEBREAKER_PREFIX_RE = compile_classifier_regex(
 # §2.4). The bare ``effective``/``on the date``/``sunset``/``expires`` literals
 # anchor the prefilter; the trailing alternations are all bounded literal words.
 _FUTURE_EFFECTIVE_RE = compile_classifier_regex(
-    r"effective\s+(?:on\s+the\s+date|[A-Z][a-z]+\s+\d|\w+\s+\d{1,2},\s*\d{4})"
+    r"effective\s+(?:on\s+the\s+date|as\s+of\s+the\s+date|[A-Z][a-z]+\s+\d|\w+\s+\d{1,2},\s*\d{4})"
     r"|on\s+the\s+date\s+that\s+is\b"
     r"|(?:^|\W)(?:sunset|expires?|terminates?)\s+(?:on|after)\b"
     r"|shall\s+take\s+effect\b",
@@ -12635,6 +12644,14 @@ def _lower_instruction(
         enacted,
         cross_act_effective_dates,
     )
+    effective_after_match = _EFFECTIVE_OR_TAKE_EFFECT_AFTER_RE.search(
+        effective_scope_text
+    )
+    effective_as_of_after_enactment = (
+        effective != ""
+        and effective_after_match is not None
+        and effective_after_match.group(0).casefold().startswith("effective as of")
+    )
     if effective:
         applicability_scope_applied = False
     cross_act_effective_date = _cross_act_effective_date(
@@ -17921,6 +17938,14 @@ def _lower_instruction(
                 "into temporal metadata rather than guessed at enactment; "
                 f"witness={effective_scope_text[:400]!r}",
             )
+        elif effective_as_of_after_enactment and finding is None:
+            finding = _finding(
+                RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT,
+                "the typed effective-as-of date is resolved from the source's "
+                "enactment-relative period; the operation is not applied at "
+                "enactment; "
+                f"witness={effective_scope_text[:400]!r}",
+            )
         elif has_conditional_no_force_scope and finding is None:
             finding = _finding(
                 CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID,
@@ -18008,6 +18033,20 @@ def _lower_instruction(
                 provenance_tags=(
                     *op_obj.provenance_tags,
                     LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
+                ),
+            )
+            for op_obj in (op, *extra_ops)
+        )
+        op = stamped[0]
+        extra_ops = list(stamped[1:])
+
+    if effective_as_of_after_enactment and op is not None:
+        stamped = tuple(
+            _dc_replace(
+                op_obj,
+                provenance_tags=(
+                    *op_obj.provenance_tags,
+                    RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT,
                 ),
             )
             for op_obj in (op, *extra_ops)

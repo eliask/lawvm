@@ -34,6 +34,7 @@ from lawvm.us_federal.amendatory import (
     CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID,
     RULE_SIBLING_SUBSECTION_EFFECTIVE_SCOPE,
     RULE_APPLICATION_BEGINNING_SCOPE,
+    RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT,
     LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
     CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
@@ -12454,6 +12455,47 @@ def test_effective_date_scope_does_not_leak_across_subsections_at_different_leve
     assert len(accepted) == 1, report
     instr = accepted[0]
     assert instr.target_address == LegalAddress(path=(("title", "11"), ("section", "322"), ("subsection", "a")))
+
+
+def test_effective_as_of_after_enactment_resolves_and_is_witnessed():
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a" role="instruction">'
+        '<num value="a">(a)</num><content><ref href="/us/usc/t10/s2282">Section '
+        '2282 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>”.</content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/b">'
+        '<num value="b">(b)</num><heading>Effective Date.</heading>'
+        '<content>The amendments made by this section shall be effective as of '
+        'the date that is 270 days after the date of the enactment of this Act.'
+        '</content></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    operations = report.operations()
+    assert len(operations) == 1
+    operation = operations[0]
+    assert operation.source is not None
+    assert operation.source.effective == "2020-09-27"
+    assert RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT in operation.provenance_tags
+    assert any(
+        finding.rule_id == RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT
+        for finding in report.findings
+    )
+
+    ordinary_spelling = body.replace("effective as of", "take effect on")
+    ordinary = lower_plaw_amendatory(
+        _synthetic_plaw(ordinary_spelling), proof_title="10"
+    )
+    ordinary_operation = ordinary.operations()[0]
+    assert ordinary_operation.source is not None
+    assert ordinary_operation.source.effective == "2020-09-27"
+    assert RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT not in ordinary_operation.provenance_tags
+    assert not any(
+        finding.rule_id == RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT
+        for finding in ordinary.findings
+    )
 
 
 def test_section_level_effective_date_scope_handles_date_of_the_enactment():

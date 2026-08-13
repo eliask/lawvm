@@ -37,6 +37,7 @@ from lawvm.us_federal.amendatory import (
     APPLICABILITY_AT_ENACTMENT_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     RULE_DEFINITION_BODY_ANCHOR_OCCURRENCE,
+    RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT,
     RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE,
     RULE_APPLICATION_BEGINNING_SCOPE,
     RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE,
@@ -6369,6 +6370,43 @@ def test_real_title10_3222_duplicate_through_tail_operand_replays() -> None:
         if item.instruction_id.endswith("/s806/b/3/B")
     )
     assert finding.rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="USC 2014/2016 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2282_effective_as_of_repeal_is_deferred() -> None:
+    """PL 114-328 §1241(d)(5) must not repeal §2282 before 270 days elapse."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={"PL 114-328": plaw_locator(114, 328)},
+        )
+    finally:
+        archive.close()
+
+    assert "10:2282" not in report.claimed_sections
+    assert not any(row.section_key == "10:2282" for row in report.rows)
+    refusal = next(
+        item
+        for item in report.refusals
+        if item.op_id.endswith("/s1241/d/5")
+    )
+    assert refusal.rule_id == US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID
+    finding = next(
+        item
+        for item in report.lowering_findings
+        if item.instruction_id.endswith("/s1241/d/5")
+    )
+    assert finding.rule_id == RULE_EFFECTIVE_AS_OF_AFTER_ENACTMENT
 
 
 @pytest.mark.skipif(
