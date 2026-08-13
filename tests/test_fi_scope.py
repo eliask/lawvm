@@ -25,6 +25,7 @@ from lawvm.finland.ops import (
     lo_scope_confidence,
     lo_with_scope_confidence,
 )
+from lawvm.finland.statute import ReplayState
 
 
 def test_clear_scope_caches_releases_replay_root_references() -> None:
@@ -1068,6 +1069,64 @@ def test_assign_scope_from_renumber_destinations_repairs_jolloin_companion_scope
     (amendment_op,) = AmendmentOp.from_lo(scoped[0], 0)
     assert amendment_op.scope_confidence == witness
     assert scoped[1].target.path == insert.target.path
+
+
+def test_assign_scope_from_renumber_destinations_preserves_immutable_base_identity() -> None:
+    """An unbound synthetic companion cannot override the base chapter proof."""
+
+    base_ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="3",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="11",
+                        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="2"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    live = ReplayState(ir=base_ir)
+    renumber = LegalOperation(
+        op_id="renumber_11_2_to_3",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(("section", "11"), ("subsection", "2")),
+        ),
+        destination=LegalAddress(
+            path=(("section", "11"), ("subsection", "3")),
+        ),
+        witness_rule_id="fi.jolloin_renumber",
+    )
+    synthetic_companion = LegalOperation(
+        op_id="insert_11_2_synthetic",
+        sequence=2,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(
+            path=(("chapter", "5"), ("section", "11"), ("subsection", "2")),
+        ),
+    )
+
+    scoped = assign_chapter_scope_from_johtolause(
+        [renumber, synthetic_companion],
+        "",
+        live,
+        base_ir=base_ir,
+    )
+    scoped = assign_scope_from_renumber_destinations(scoped)
+
+    assert scoped[0].target.path == (
+        ("chapter", "3"),
+        ("section", "11"),
+        ("subsection", "2"),
+    )
+    assert "chapter_scope_from_base_unique_descendant" in scoped[0].provenance_tags
+    assert "jolloin_renumber_scope_from_companion_target" not in scoped[0].provenance_tags
 
 
 def test_assign_scope_from_renumber_destinations_witnesses_exact_jolloin_pair() -> None:
