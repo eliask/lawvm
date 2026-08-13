@@ -196,6 +196,7 @@ from lawvm.finland.scope import (
     assign_scope_from_renumber_destinations as _assign_scope_from_renumber_destinations,
 )
 from lawvm.finland.cited_scope_artifact import (
+    CitedScopeQueryBatch,
     CitedVersionScopeArtifact,
     project_cited_scope_artifact,
 )
@@ -3083,10 +3084,12 @@ def _cited_scope_artifact_projection(
     # this prevents an incomplete map from silently becoming a negative fact.
     if required_sections is None:
         return None
-    required = {_norm_num_token(section) for section in required_sections}
-    if not required or not required.issubset(projection.scope_map):
-        return None
-    if required.intersection(projection.unresolved_sections):
+    query_batch = CitedScopeQueryBatch.from_projection(
+        artifact,
+        projection,
+        required_sections,
+    )
+    if not query_batch.all_resolved:
         return None
     return projection.scope_map
 

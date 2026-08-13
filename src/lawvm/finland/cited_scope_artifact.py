@@ -34,6 +34,13 @@ ScopeFactDependence = Literal[
     "source_body_unique",
 ]
 ScopeProjectionStatus = Literal["complete", "partial", "declined"]
+ScopeQueryStatus = Literal[
+    "resolved",
+    "ambiguous",
+    "missing",
+    "conflicting",
+    "blocked",
+]
 
 _SOURCE_EXPLICIT_RULE_ID = "fi_cited_scope_source_explicit"
 _LIVE_UNIQUE_RULE_ID = "fi_cited_scope_live_unique"
@@ -683,6 +690,190 @@ class CitedScopeProjection:
         return dict(self.scopes)
 
 
+@dataclass(frozen=True, slots=True)
+class CitedScopeQueryRow:
+    """Ownership receipt for one exact cited-section query.
+
+    The row is deliberately separate from ``CitedScopeProjection``: a
+    projection describes the artifact/topology result, while this carrier
+    accounts for every subject requested by a parent.  A missing or blocked
+    subject therefore cannot disappear merely because another subject in the
+    same batch resolved.
+    """
+
+    section: str
+    status: ScopeQueryStatus
+    scope: tuple[str | None, str | None] | None = None
+    reason: str | None = None
+    dependence: ScopeFactDependence | None = None
+
+    def __post_init__(self) -> None:
+        section = _norm_num_token(self.section)
+        if not section:
+            raise ValueError("cited scope query row requires a normalized section")
+        object.__setattr__(self, "section", section)
+        if self.status not in {
+            "resolved",
+            "ambiguous",
+            "missing",
+            "conflicting",
+            "blocked",
+        }:
+            raise ValueError(f"unknown cited scope query status: {self.status!r}")
+        if self.scope is not None:
+            if (
+                type(self.scope) is not tuple
+                or len(self.scope) != 2
+                or any(value is not None and type(value) is not str for value in self.scope)
+            ):
+                raise TypeError("cited scope query row scope must be a part/chapter tuple")
+        if self.status == "resolved":
+            if self.scope is None or self.reason is not None:
+                raise ValueError("resolved cited scope query rows require scope only")
+        elif self.scope is not None:
+            raise ValueError("unresolved cited scope query rows may not carry scope")
+        if self.status != "resolved" and (
+            type(self.reason) is not str or not self.reason
+        ):
+            raise ValueError("unresolved cited scope query rows require a reason")
+        if self.dependence is not None and self.dependence not in {
+            "source_explicit",
+            "state_bound_live_unique",
+            "source_body_unique",
+        }:
+            raise ValueError(f"unknown cited scope query dependence: {self.dependence!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class CitedScopeQueryBatch:
+    """Complete coverage table for one ordered cited-scope request batch."""
+
+    cited_id: str
+    artifact_digest: str
+    rows: tuple[CitedScopeQueryRow, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.cited_id) is not str or not self.cited_id:
+            raise ValueError("cited scope query batch requires cited_id")
+        if type(self.artifact_digest) is not str or len(self.artifact_digest) != 64:
+            raise ValueError("cited scope query batch requires an artifact digest")
+        if type(self.rows) is not tuple or not self.rows:
+            raise ValueError("cited scope query batch requires at least one row")
+        if not all(isinstance(row, CitedScopeQueryRow) for row in self.rows):
+            raise TypeError("cited scope query batch rows must be typed query rows")
+
+    @property
+    def all_resolved(self) -> bool:
+        return all(row.status == "resolved" for row in self.rows)
+
+    @property
+    def scope_map(self) -> dict[str, tuple[str | None, str | None]]:
+        """Return only admitted rows; callers must check ``all_resolved``."""
+
+        return {
+            row.section: row.scope
+            for row in self.rows
+            if row.status == "resolved" and row.scope is not None
+        }
+
+    @classmethod
+    def from_projection(
+        cls,
+        artifact: CitedVersionScopeArtifact,
+        projection: CitedScopeProjection,
+        requested_sections: Iterable[str],
+    ) -> "CitedScopeQueryBatch":
+        """Attach exact subject-coverage rows to an existing projection.
+
+        This method intentionally consumes, rather than re-runs, the
+        projection.  The artifact/topology proof remains the single semantic
+        owner; the batch only makes the admission/receipt contract explicit.
+        """
+
+        if not isinstance(artifact, CitedVersionScopeArtifact):
+            raise TypeError("cited scope query batch requires a cited scope artifact")
+        if not isinstance(projection, CitedScopeProjection):
+            raise TypeError("cited scope query batch requires a cited scope projection")
+        requested = tuple(_norm_num_token(section) for section in requested_sections)
+        if not requested or any(not section for section in requested):
+            raise ValueError("cited scope query batch requires non-empty sections")
+        grouped: dict[str, list[CitedScopeFact]] = {}
+        for fact in artifact.facts:
+            grouped.setdefault(fact.section, []).append(fact)
+        facts_by_section: dict[str, tuple[CitedScopeFact, ...]] = {
+            section: tuple(facts) for section, facts in grouped.items()
+        }
+        scope_map = projection.scope_map
+        rows: list[CitedScopeQueryRow] = []
+        for section in requested:
+            if section in scope_map:
+                facts = facts_by_section.get(section, ())
+                dependences = {fact.dependence for fact in facts}
+                rows.append(
+                    CitedScopeQueryRow(
+                        section=section,
+                        status="resolved",
+                        scope=scope_map[section],
+                        dependence=(
+                            next(iter(dependences))
+                            if len(dependences) == 1
+                            else None
+                        ),
+                    )
+                )
+                continue
+            if section in projection.unresolved_sections:
+                rows.append(
+                    CitedScopeQueryRow(
+                        section=section,
+                        status="blocked",
+                        reason=(
+                            artifact.declined_reason
+                            or projection.reason
+                            or "cited scope query is unresolved"
+                        ),
+                    )
+                )
+                continue
+            facts = facts_by_section.get(section, ())
+            reason = projection.reason or artifact.declined_reason
+            if not facts:
+                rows.append(
+                    CitedScopeQueryRow(
+                        section=section,
+                        status="missing",
+                        reason=reason or "cited artifact has no fact for requested section",
+                    )
+                )
+                continue
+            lowered_reason = (reason or "").lower()
+            if projection.status == "declined" and (
+                "conflict" in lowered_reason
+                or "conflicts" in lowered_reason
+            ):
+                status: ScopeQueryStatus = "conflicting"
+            elif projection.status == "declined" and (
+                "missing" in lowered_reason
+                or "ambiguous" in lowered_reason
+                or "chapter path" in lowered_reason
+            ):
+                status = "ambiguous"
+            else:
+                status = "blocked"
+            rows.append(
+                CitedScopeQueryRow(
+                    section=section,
+                    status=status,
+                    reason=reason or "cited scope query is blocked by artifact residuals",
+                )
+            )
+        return cls(
+            cited_id=artifact.cited_id,
+            artifact_digest=artifact.digest,
+            rows=tuple(rows),
+        )
+
+
 def project_cited_scope_artifact(
     artifact: CitedVersionScopeArtifact,
     *,
@@ -806,6 +997,8 @@ __all__ = [
     "CitedScopeArtifactCodec",
     "CitedScopeFact",
     "CitedScopeProjection",
+    "CitedScopeQueryBatch",
+    "CitedScopeQueryRow",
     "CitedVersionScopeArtifact",
     "project_cited_scope_artifact",
 ]
