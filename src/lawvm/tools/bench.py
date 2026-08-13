@@ -2735,6 +2735,43 @@ def _score_one(
         return sid, -1.0, str(e)
 
 
+def _collect_bench_semantic_event_evidence(
+    sid: str,
+    master: Any,
+    *,
+    text_scores: bool,
+    lang: str,
+    semantic_event_rows_out: List[BenchSemanticDiffEventRow],
+    warning_counts: Counter[str],
+) -> tuple[_BenchSemanticScore, Counter[str]]:
+    """Collect comparison evidence without granting it scoring authority.
+
+    A Swedish row can be deliberately excluded from the accuracy denominator
+    when its oracle checkpoint or terminal source-effect account is not
+    commensurate.  The exclusion must not make the row disappear from the
+    evidence ledger: when the caller requested the semantic sidecar, still run
+    the typed comparison and retain its events, causes, and structural event
+    counts.  The returned score remains observational; callers keep the
+    exclusion status and never use these events to authorize replay.
+    """
+
+    semantic_score = _semantic_section_score(
+        sid,
+        master,
+        text_scores=text_scores,
+        lang=lang,
+        collect_event_rows=True,
+    )
+    semantic_event_rows_out.extend(semantic_score.event_rows)
+    merged = _merge_bench_structural_diagnostics(
+        warning_counts,
+        semantic_score.event_counts,
+    )
+    if lang == "sv":
+        merged = _merge_sv_attribution_diagnostics(merged, semantic_score)
+    return semantic_score, merged
+
+
 def _score_one_with_warning_summary(
     sid: str,
     mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
@@ -2772,32 +2809,39 @@ def _score_one_with_warning_summary(
         finally:
             if replay_elapsed_out is not None:
                 replay_elapsed_out.append(time.perf_counter() - replay_started)
+        non_scored_status: str | None = None
         if lang == "sv":
             coverage_status, warning_counts = _sv_terminal_coverage(
                 master,
                 warning_counts,
             )
             if coverage_status is not None:
-                return sid, -1.0, coverage_status, -1.0, warning_counts
-            stale_status, warning_counts = _sv_oracle_commensurability(
-                master,
-                warning_counts,
-            )
-            if stale_status is not None:
-                return sid, -1.0, stale_status, -1.0, warning_counts
+                non_scored_status = coverage_status
+            else:
+                non_scored_status, warning_counts = _sv_oracle_commensurability(
+                    master,
+                    warning_counts,
+                )
+            if non_scored_status is not None and semantic_event_rows_out is None:
+                return sid, -1.0, non_scored_status, -1.0, warning_counts
         if fast:
+            # Fast mode has no semantic comparison from which to produce event
+            # rows.  Preserve the historical non-scored disposition exactly.
+            if non_scored_status is not None:
+                return sid, -1.0, non_scored_status, -1.0, warning_counts
             lev_sim = _lev_sim_fast(sid, master, lang=lang) if text_scores else -1.0
             # Use lev as primary metric too; skip structural diff
             if lev_sim < 0:
                 return sid, -1.0, "NO_TRUTH", lev_sim, warning_counts
             return sid, lev_sim, "OK", lev_sim, warning_counts
         if semantic_event_rows_out is not None:
-            semantic_score = _semantic_section_score(
+            semantic_score, warning_counts = _collect_bench_semantic_event_evidence(
                 sid,
                 master,
                 text_scores=text_scores,
                 lang=lang,
-                collect_event_rows=True,
+                semantic_event_rows_out=semantic_event_rows_out,
+                warning_counts=warning_counts,
             )
         else:
             semantic_score = _semantic_section_score(
@@ -2806,8 +2850,17 @@ def _score_one_with_warning_summary(
                 text_scores=text_scores,
                 lang=lang,
             )
-        if semantic_event_rows_out is not None:
-            semantic_event_rows_out.extend(semantic_score.event_rows)
+        if semantic_event_rows_out is None:
+            warning_counts = _merge_bench_structural_diagnostics(
+                warning_counts,
+                semantic_score.event_counts,
+            )
+            if lang == "sv":
+                warning_counts = _merge_sv_attribution_diagnostics(
+                    warning_counts, semantic_score
+                )
+        if non_scored_status is not None:
+            return sid, -1.0, non_scored_status, -1.0, warning_counts
         if semantic_score.comparison_status != "OK":
             return (
                 sid,
@@ -2818,14 +2871,6 @@ def _score_one_with_warning_summary(
             )
         sim = semantic_score.structural_similarity
         lev_sim = semantic_score.adjusted_levenshtein_similarity
-        warning_counts = _merge_bench_structural_diagnostics(
-            warning_counts,
-            semantic_score.event_counts,
-        )
-        if lang == "sv":
-            warning_counts = _merge_sv_attribution_diagnostics(
-                warning_counts, semantic_score
-            )
         if sim < 0:
             return sid, -1.0, "NO_TRUTH", lev_sim, warning_counts
         return sid, sim, "OK", lev_sim, warning_counts
@@ -3186,19 +3231,33 @@ def _section_score_with_warning_summary(
             if replay_elapsed_out is not None:
                 replay_elapsed_out.append(time.perf_counter() - replay_started)
 
+        non_scored_status: str | None = None
         if lang == "sv":
             coverage_status, warning_counts = _sv_terminal_coverage(
                 master,
                 warning_counts,
             )
             if coverage_status is not None:
-                return sid, -1.0, -1.0, coverage_status, warning_counts
-            stale_status, warning_counts = _sv_oracle_commensurability(
-                master,
-                warning_counts,
-            )
-            if stale_status is not None:
-                return sid, -1.0, -1.0, stale_status, warning_counts
+                non_scored_status = coverage_status
+            else:
+                non_scored_status, warning_counts = _sv_oracle_commensurability(
+                    master,
+                    warning_counts,
+                )
+            if non_scored_status is not None:
+                if semantic_event_rows_out is None:
+                    return sid, -1.0, -1.0, non_scored_status, warning_counts
+                _semantic_score, warning_counts = (
+                    _collect_bench_semantic_event_evidence(
+                        sid,
+                        master,
+                        text_scores=False,
+                        lang=lang,
+                        semantic_event_rows_out=semantic_event_rows_out,
+                        warning_counts=warning_counts,
+                    )
+                )
+                return sid, -1.0, -1.0, non_scored_status, warning_counts
 
         c_res = _clean(_levenshtein_comparison_text(master))
         c_truth = _clean_pre_normalized_oracle(
