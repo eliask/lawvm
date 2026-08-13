@@ -8,6 +8,7 @@ from lawvm.core.diagnostic_records import (
     BLOCKING_STRICT_DISPOSITIONS,
     DIAGNOSTIC_DETAIL_ENVELOPE_KEYS,
     DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID,
+    DiagnosticDetail,
     diagnostic_detail,
     validate_blocking_disposition,
     validate_diagnostic_detail,
@@ -17,7 +18,9 @@ from lawvm.core.quirks_disposition import QuirksDisposition
 
 
 def test_diagnostic_detail_defaults_strict_and_quirks_dispositions() -> None:
-    assert diagnostic_detail(rule_id="rule", phase="replay", blocking=True) == {
+    detail = diagnostic_detail(rule_id="rule", phase="replay", blocking=True)
+    assert isinstance(detail, DiagnosticDetail)
+    assert detail == {
         "rule_id": "rule",
         "phase": "replay",
         "blocking": True,

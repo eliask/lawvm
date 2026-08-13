@@ -8,6 +8,7 @@ frontend-local finding/adjudication classes.
 from __future__ import annotations
 
 from typing import Any, Mapping, Optional
+
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.frozen_values import (
     require_frozen_diagnostic_mapping,
@@ -30,6 +31,18 @@ DIAGNOSTIC_DETAIL_ENVELOPE_KEYS = frozenset(
 DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID = "diagnostic_records.required_string"
 
 
+class DiagnosticDetail(dict[str, Any]):
+    """Legacy mutable diagnostic envelope with a validated initial payload.
+
+    The shared builder freezes and validates every value it creates, but a few
+    older frontend adapters append one explicitly owned projection field after
+    construction.  Naming that compatibility waist keeps the mutation visible
+    without pretending those adapters already share a final fixed-field detail
+    schema.  The carrier is evidence/projection only and never grants replay
+    authority.
+    """
+
+
 def diagnostic_detail(
     *,
     rule_id: str,
@@ -42,7 +55,7 @@ def diagnostic_detail(
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD,
     detail: Optional[Mapping[str, Any]] = None,
     **extra: Any,
-) -> dict[str, Any]:
+) -> DiagnosticDetail:
     """Build a standard diagnostic detail dictionary.
 
     The envelope is a projection contract only. Source-pathology, replay, and
@@ -80,7 +93,7 @@ def diagnostic_detail(
     # recursively frozen above; core carriers that own the frozen boundary
     # cast this result to ``dict[str, FrozenDiagnosticValue]``.
     frozen = require_frozen_diagnostic_mapping(payload, path="diagnostic_detail")
-    return dict(frozen)
+    return DiagnosticDetail(frozen)
 
 
 def _reject_envelope_overrides(source: str, values: Mapping[str, Any]) -> None:
