@@ -248,6 +248,61 @@ def _part_container_scope_rebind_prefix(
         prefixes.add(path[: len(target_path) + 1])
     return next(iter(prefixes)) if len(prefixes) == 1 else None
 
+
+def _part_container_scope_repeal_target(
+    rop: ResolvedOp,
+    *,
+    target_path: TreePath,
+    observed_paths: TreePaths,
+) -> TreePath | None:
+    """Prove a whole-section repeal whose diff is only its enclosing host.
+
+    Removing the only changed section child leaves the identity-pruned diff at
+    the enclosing ``part/chapter`` host.  That host is the recovery boundary;
+    the returned path is the *typed* qualified section target that a later
+    receipt refinement may publish.  This is deliberately limited to explicit
+    whole-section REPEAL scope and one exact host path, so a parent diff cannot
+    authorize a sibling or an inferred section.
+    """
+
+    scope = rop.resolved_scope_confidence
+    if (
+        scope is None
+        or scope.rung_id == "fallback"
+        or rop.resolved_action_type != "REPEAL"
+        or not target_path
+        or target_path[0][0] == "part"
+        or target_path[-1][0] != "section"
+        or len(observed_paths) != 1
+    ):
+        return None
+    observed = _normalize_receipt_path_for_comparison(observed_paths[0])
+    if (
+        len(observed) != len(target_path)
+        or not observed
+        or observed[0][0] != "part"
+        or not observed[0][1]
+        or observed[1:] != target_path[:-1]
+    ):
+        return None
+    return (*observed, target_path[-1])
+
+
+def _part_container_scope_repeal_host(
+    rop: ResolvedOp,
+    *,
+    target_path: TreePath,
+    observed_paths: TreePaths,
+) -> TreePath | None:
+    """Return the observed host path for a typed section-repeal rebind."""
+
+    target = _part_container_scope_repeal_target(
+        rop,
+        target_path=target_path,
+        observed_paths=observed_paths,
+    )
+    return target[:-1] if target is not None else None
+
 if TYPE_CHECKING:
     from lawvm.finland.ordinary_candidate_population import (
         FiOrdinaryCandidateDossier,
@@ -2693,6 +2748,11 @@ def _gate_mutation_boundary_at_op(
         target_path=comparison_target_path,
         observed_paths=boundary_observed_paths,
     )
+    part_rebind_prefix = part_rebind_prefix or _part_container_scope_repeal_host(
+        rop,
+        target_path=comparison_target_path,
+        observed_paths=boundary_observed_paths,
+    )
     verdict = verify_per_op(
         prev_state.ir,
         new_state.ir,
@@ -4788,7 +4848,15 @@ def _collect_op_write_receipt(
         target_path=normalized_bound_path or (),
         observed_paths=normalized_observed_paths_for_rebind,
     )
-    if part_rebind_prefix is not None and not recovery_rule_ids:
+    part_repeal_target = _part_container_scope_repeal_target(
+        rop,
+        target_path=normalized_bound_path or (),
+        observed_paths=normalized_observed_paths_for_rebind,
+    )
+    if (
+        (part_rebind_prefix is not None or part_repeal_target is not None)
+        and not recovery_rule_ids
+    ):
         recovery_rule_ids = (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
 
     _rop_source = rop.resolved_op_source
@@ -4953,9 +5021,13 @@ def _collect_op_write_receipt(
             else None
         )
     )
-    if part_rebind_prefix is not None:
+    if (
+        part_rebind_prefix is not None
+        or part_repeal_target is not None
+    ):
         if (
-            rop.effective_target_special in {
+            part_rebind_prefix is not None
+            and rop.effective_target_special in {
                 "otsikko",
                 "heading",
                 "johd",
@@ -4970,6 +5042,15 @@ def _collect_op_write_receipt(
             # hash/path-state account does not compare a chapter/section host
             # against a heading child.
             exact_target_path = normalized_observed_paths[0]
+        elif part_repeal_target is not None and exact_target_path in {
+            None,
+            normalized_bound_path,
+        }:
+            # A section repeal removes the target itself, so the observed
+            # identity-pruned host is one level shorter than the qualified
+            # target.  The typed repeal proof supplies that final section
+            # coordinate; it is never inferred from the host's remaining text.
+            exact_target_path = part_repeal_target
         elif exact_target_path in {None, normalized_bound_path}:
             # Ordinary descendants are still owned by the canonical target,
             # but their physical node is under the source-backed part frame.
@@ -5165,6 +5246,8 @@ def _collect_op_write_receipt(
             not recovery_rule_ids
             or recovery_rule_ids
             == ("section_insert_chapter_merge_absorb",)
+            or recovery_rule_ids
+            == (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
             or typed_shifted_subsection_replace_projection
             or typed_sparse_omission_item_merge_projection
         )

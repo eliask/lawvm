@@ -163,6 +163,9 @@ FI_SOURCE_COMPLETE_CHAPTER_REPLACE_PARENT_LANDING_RULE_ID = (
 FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID = (
     "fi.timeline.unscoped_chapter_repeal_parent_landing.v1"
 )
+FI_PART_REBOUND_SECTION_REPEAL_PROJECTION_RULE_ID = (
+    "fi.timeline.part_rebound_section_repeal_projection.v1"
+)
 FI_SOURCE_COMPLETE_CHAPTER_REPLACE_OMISSION_REPEAL_RULE_ID = (
     "fi.timeline.source_complete_chapter_replace_omission_repeal.v1"
 )
@@ -507,6 +510,18 @@ class _UnscopedChapterRepealProof:
     apply_sequence: int
 
     rule_id: str = FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID
+
+
+@dataclass(frozen=True, slots=True)
+class _PartReboundSectionRepealProjectionProof:
+    """Typed proof for a whole-section repeal observed at its part host."""
+
+    target_path: tuple[tuple[str, str], ...]
+    source: OperationSource
+    template: _LegalOperation
+    apply_sequence: int
+
+    rule_id: str = FI_PART_REBOUND_SECTION_REPEAL_PROJECTION_RULE_ID
 
 
 def _stamp_complete_chapter_payload(payload: IRNode) -> IRNode:
@@ -4048,6 +4063,8 @@ def emit_landed_recovery_timeline_ops(
         evidence = matching[0]
         receipt = evidence.write_receipt
         audit = evidence.write_audit
+        if receipt is None:
+            continue
         defer_exact_descendant = (
             defer_failed_exact_descendant
             and resolve_exact_descendant_target(rop) is not None
@@ -4100,6 +4117,71 @@ def emit_landed_recovery_timeline_ops(
                     ),
                     witness_rule_id=FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,
                     execution_authorization=None,
+                )
+            )
+            if rop.op_id:
+                owned.add(rop.op_id)
+            continue
+        part_rebound_section_repeal, part_rebound_section_repeal_reason = (
+            _part_rebound_section_repeal_projection(
+                rop,
+                evidence,
+                receipt=receipt,
+                audit=audit,
+                source=source,
+                amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+        )
+        if part_rebound_section_repeal_reason is not None:
+            if source_pathologies_out is not None:
+                source_pathologies_out.append(
+                    build_timeline_export_authority_unresolved_pathology(
+                        source_statute=source.statute_id,
+                        target_path=(
+                            receipt.landed_primary_path or ()
+                        ),
+                        op_id=rop.op_id or "",
+                        reason_code=part_rebound_section_repeal_reason,
+                        source_clause=source.raw_text,
+                    )
+                )
+            continue
+        if part_rebound_section_repeal is not None:
+            proof = part_rebound_section_repeal
+            template = rop.op.lo
+            if template is None:
+                raise RuntimeError(
+                    "FI_PART_REBOUND_SECTION_REPEAL_EXPORT_TEMPLATE_LOST"
+                )
+            lo_ops_out.append(
+                dc_replace(
+                    template,
+                    op_id=(
+                        "part_rebound_section_repeal_timeline_"
+                        f"{rop.op_id or group_sequence}"
+                    ),
+                    sequence=proof.apply_sequence,
+                    action=StructuralAction.REPEAL,
+                    target=LegalAddress(path=proof.target_path),
+                    payload=None,
+                    anchor=None,
+                    destination=None,
+                    move_destination=None,
+                    source=proof.source,
+                    group_id=f"finland-johto:{amendment_id}",
+                    provenance_tags=tuple(
+                        dict.fromkeys(
+                            (
+                                *template.provenance_tags,
+                                FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,
+                                proof.rule_id,
+                            )
+                        )
+                    ),
+                    witness_rule_id=proof.rule_id,
+                    execution_authorization=None,
+                    target_version_dependency=None,
                 )
             )
             if rop.op_id:
@@ -5476,6 +5558,28 @@ def _is_landed_recovery_projection_candidate(
                 FI_RENUMBER_DESTINATION_PAYLOAD_ABSENT_SOURCE_RULE_ID,
             )
         )
+    )
+
+
+def _is_part_rebound_section_repeal_candidate(
+    rop: ResolvedOp,
+    matching_evidence: tuple[AppliedGroupMemberEvidence, ...],
+) -> bool:
+    """Identify the exact section-repeal recovery lane owned below."""
+
+    if len(matching_evidence) != 1:
+        return False
+    receipt = matching_evidence[0].write_receipt
+    address = rop.resolved_target_address
+    return bool(
+        receipt is not None
+        and receipt.recovery_rule_ids
+        == (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
+        and rop.resolved_action_type == "REPEAL"
+        and address is not None
+        and address.special is None
+        and bool(address.path)
+        and address.path[-1][0] == "section"
     )
 
 
@@ -7065,6 +7169,140 @@ def _unscoped_chapter_repeal_projection(
     )
 
 
+def _part_rebound_section_repeal_projection(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    *,
+    receipt: WriteReceipt | None,
+    audit: ObservedWriteAudit | None,
+    source: OperationSource,
+    amendment_id: str,
+    path_hint: tuple[tuple[str, str], ...] | None,
+) -> tuple[_PartReboundSectionRepealProjectionProof | None, str | None]:
+    """Prove a whole-section REPEAL whose apply diff is its part/chapter host.
+
+    The canonical FI operation remains the unscoped chapter/section address.
+    Apply owns the explicit-scope part-container rebind marker; this projector
+    consumes that marker plus the exact before/after tree transition to publish
+    the qualified physical target.  No target is recovered from Swedish text,
+    the oracle, or the remaining parent node.
+    """
+
+    if receipt is None or audit is None:
+        return None, "part_rebound_section_repeal_apply_evidence_invalid"
+    address = rop.resolved_target_address
+    template = rop.op.lo
+    candidate = (
+        rop.resolved_action_type == "REPEAL"
+        and rop.targets_whole_unit("section")
+        and address is not None
+        and address.special is None
+        and bool(address.path)
+        and address.path[-1][0] == "section"
+        and template is not None
+        and template.action is StructuralAction.REPEAL
+        and template.parse_witness is not None
+        and receipt.recovery_rule_ids
+        == (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
+    )
+    if not candidate:
+        return None, None
+
+    target_path = _normalize_receipt_path_for_comparison(tuple(address.path))
+    qualified_path = receipt.bound_target_path
+    if (
+        qualified_path is None
+        or len(qualified_path) != len(target_path) + 1
+        or qualified_path[0][0] != "part"
+        or not qualified_path[0][1]
+        or qualified_path[1:] != target_path
+    ):
+        return None, "part_rebound_section_repeal_target_binding_invalid"
+    if (
+        evidence.disposition != "APPLIED"
+        or evidence.migration_events
+        or _mutation_boundary_failure_reason(evidence) is not None
+        or evidence.full_tree_before is None
+        or evidence.full_tree_after is None
+    ):
+        return None, "part_rebound_section_repeal_apply_evidence_invalid"
+    binding_reason = _canonical_lo_binding_failure_reason(
+        rop,
+        expected_target_path=target_path,
+        source=source,
+        expected_amendment_id=amendment_id,
+        path_hint=path_hint,
+        expected_template_action=StructuralAction.REPEAL,
+    )
+    if binding_reason is not None:
+        return None, f"part_rebound_section_repeal_{binding_reason}"
+    if (
+        receipt.op_id != (rop.op_id or "")
+        or audit.op_id != receipt.op_id
+        or receipt.action != "repeal"
+        or receipt.bound_target_path != qualified_path
+        or receipt.landed_primary_path != qualified_path
+        or receipt.declared_footprint != (qualified_path,)
+        or receipt.created_paths
+        or receipt.replaced_paths
+        or receipt.removed_paths
+        or (
+            receipt.consumed_paths != (qualified_path,)
+            and receipt.placeholder_created_paths != (qualified_path,)
+        )
+        or (
+            receipt.consumed_paths == (qualified_path,)
+            and receipt.placeholder_created_paths
+        )
+        or receipt.renumbered_paths
+        or receipt.placeholder_consumed_paths
+        or receipt.migration_rule_ids
+        or receipt.fallback_rule_ids
+        or audit.observed_changed_paths != (qualified_path,)
+        or audit.receipt_declared_paths != (qualified_path,)
+        or audit.undeclared_paths
+        or audit.unobserved_declared_paths
+        or audit.matched_rule_ids
+        or audit.audit_status != "clean"
+    ):
+        return None, "part_rebound_section_repeal_receipt_account_invalid"
+    if _landed_state_hash_account_failure_reason(receipt, evidence) is not None:
+        return None, "part_rebound_section_repeal_state_hash_invalid"
+    if _landed_audit_account_failure_reason(
+        receipt,
+        audit,
+        authorized_rule_ids=frozenset({FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID}),
+    ) is not None:
+        return None, "part_rebound_section_repeal_audit_account_invalid"
+    placeholder_landed = receipt.placeholder_created_paths == (qualified_path,)
+    after_target = _resolve_canonical_ir_path(
+        evidence.full_tree_after,
+        qualified_path,
+    )
+    if placeholder_landed and (
+        after_target is None
+        or after_target.attrs.get("lawvm_repeal_placeholder") != "1"
+    ):
+        return None, "part_rebound_section_repeal_placeholder_witness_invalid"
+    if not _proves_exact_full_tree_transition(
+        evidence.full_tree_before,
+        evidence.full_tree_after,
+        target_path=qualified_path,
+        action="REPEAL",
+        repeal_placeholder_landed=placeholder_landed,
+    ):
+        return None, "part_rebound_section_repeal_full_tree_delta_invalid"
+    return (
+        _PartReboundSectionRepealProjectionProof(
+            target_path=qualified_path,
+            source=source,
+            template=template,
+            apply_sequence=evidence.apply_sequence,
+        ),
+        None,
+    )
+
+
 def _root_reparent_heading_projection(
     rop: ResolvedOp,
     evidence: AppliedGroupMemberEvidence,
@@ -7534,6 +7772,17 @@ def emit_landed_exact_timeline_ops(
                 and not matching[0].write_receipt.recovery_rule_ids
             )
             or (
+                matching[0].write_receipt is not None
+                and matching[0].write_audit is not None
+                and matching[0].write_receipt.recovery_rule_ids
+                == (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
+                and rop.resolved_action_type == "REPEAL"
+                and rop.resolved_target_address is not None
+                and rop.resolved_target_address.special is None
+                and rop.resolved_target_address.path
+                and rop.resolved_target_address.path[-1][0] == "section"
+            )
+            or (
                 matching[0].disposition == "NO_APPLY_PASS"
                 and matching[0].full_tree_before is not None
                 and matching[0].full_tree_after is not None
@@ -7570,7 +7819,9 @@ def emit_landed_exact_timeline_ops(
             if address is not None and address.path
             else ()
         )
-        if _is_landed_recovery_projection_candidate(matching):
+        if _is_landed_recovery_projection_candidate(matching) and not (
+            _is_part_rebound_section_repeal_candidate(rop, matching)
+        ):
             continue
         if len(matching) != 1:
             failures.append(
@@ -7617,6 +7868,63 @@ def emit_landed_exact_timeline_ops(
                     target_path=resolved_path,
                     source=source,
                     reason_code="landed_exact_member_write_proof_missing",
+                )
+            )
+            continue
+        part_rebound_section_repeal_proof, part_rebound_section_repeal_reason = (
+            _part_rebound_section_repeal_projection(
+                rop,
+                evidence,
+                receipt=receipt,
+                audit=audit,
+                source=source,
+                amendment_id=amendment_id,
+                path_hint=path_hint,
+            )
+        )
+        if part_rebound_section_repeal_reason is not None:
+            failures.append(
+                _TimelineExportFailure(
+                    op_id=rop.op_id or "",
+                    target_path=(
+                        receipt.bound_target_path or resolved_path
+                    ),
+                    source=source,
+                    reason_code=part_rebound_section_repeal_reason,
+                )
+            )
+            continue
+        if part_rebound_section_repeal_proof is not None:
+            proof = part_rebound_section_repeal_proof
+            rows.append(
+                dc_replace(
+                    proof.template,
+                    op_id=(
+                        "part_rebound_section_repeal_timeline_"
+                        f"{rop.op_id or group_sequence}"
+                    ),
+                    sequence=proof.apply_sequence,
+                    action=StructuralAction.REPEAL,
+                    target=LegalAddress(path=proof.target_path),
+                    payload=None,
+                    anchor=None,
+                    destination=None,
+                    move_destination=None,
+                    text_patch=None,
+                    source=proof.source,
+                    group_id=f"finland-johto:{amendment_id}",
+                    witness_rule_id=proof.rule_id,
+                    provenance_tags=tuple(
+                        dict.fromkeys(
+                            (
+                                *proof.template.provenance_tags,
+                                FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,
+                                proof.rule_id,
+                            )
+                        )
+                    ),
+                    execution_authorization=proof.template.execution_authorization,
+                    target_version_dependency=None,
                 )
             )
             continue

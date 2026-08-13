@@ -92,6 +92,7 @@ from lawvm.finland.replay_history_emission import (
     FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID,
     FI_SECTION_INSERT_CHAPTER_MERGE_ABSORB_PROJECTION_RULE_ID,
     FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID,
+    FI_PART_REBOUND_SECTION_REPEAL_PROJECTION_RULE_ID,
     _has_unproved_semantic_projection_attrs,
     _has_unproved_native_positional_witness,
     _exact_recovery_semantic_failure_reason,
@@ -103,6 +104,10 @@ from lawvm.finland.replay_history_emission import (
     emit_landed_exact_timeline_ops,
     emit_landed_migration_timeline_ops,
     emit_landed_recovery_timeline_ops,
+)
+from lawvm.finland.apply_resolved_op import (
+    _part_container_scope_repeal_host,
+    _part_container_scope_repeal_target,
 )
 from lawvm.finland.compile_group_elaboration import (
     FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID,
@@ -1644,6 +1649,281 @@ def test_unscoped_chapter_repeal_parent_landing_rejects_sibling_touch() -> None:
     assert any(
         pathology.detail.get("reason_code")
         == "unscoped_chapter_repeal_full_tree_delta_invalid"
+        for pathology in pathologies
+    )
+
+
+def _part_rebound_section_repeal_fixture() -> tuple[
+    ResolvedOp,
+    AppliedGroupMemberEvidence,
+    tuple[tuple[str, str], ...],
+    IRNode,
+    IRNode,
+]:
+    """Build a whole-section repeal whose diff is the part/chapter host."""
+
+    target_path = (("chapter", "20"), ("section", "9"))
+    qualified_path = (("part", "6"), *target_path)
+    before_section = _section("9", _content("live section"))
+    placeholder = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    before_tree = _body(
+        IRNode(
+            kind=IRNodeKind.PART,
+            label="6",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="20",
+                    children=(before_section,),
+                ),
+            ),
+        )
+    )
+    after_tree = _body(
+        IRNode(
+            kind=IRNodeKind.PART,
+            label="6",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="20",
+                    children=(placeholder,),
+                ),
+            ),
+        )
+    )
+    source = OperationSource(
+        statute_id="2099/section-repeal",
+        effective="2099-01-01",
+        raw_text="kumotaan 20 luvun 9 §",
+    )
+    op = AmendmentOp(
+        op_id="part-rebound-section-repeal",
+        op_type=OpType.REPEAL,
+        target_unit_kind="section",
+        target_section="9",
+        target_chapter="20",
+        scope_provenance_tags=("chapter_scope_from_explicit_chunk",),
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=target_path),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.section_repeal"),
+        witness_rule_id="fi.test.section_repeal",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="9",
+        target_chapter="20",
+        target_address=LegalAddress(path=target_path),
+        op_source=source,
+    )
+    rule = "fi.timeline.part_container_scope_rebind.v1"
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.apply.resolved_op_write",
+        action="repeal",
+        bound_target_path=qualified_path,
+        landed_primary_path=qualified_path,
+        placeholder_created_paths=(qualified_path,),
+        recovery_rule_ids=(rule,),
+        pre_hashes={
+            receipt_address_string(qualified_path): structural_subtree_hash(
+                before_section
+            )
+        },
+        post_hashes={
+            receipt_address_string(qualified_path): structural_subtree_hash(
+                placeholder
+            )
+        },
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=(qualified_path,),
+            receipt_declared_paths=(qualified_path,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+        path_states=(
+            AppliedPathState(qualified_path, before_section, placeholder),
+        ),
+        exact_target_state=AppliedPathState(
+            qualified_path,
+            before_section,
+            placeholder,
+        ),
+        apply_sequence=1,
+        full_tree_before=before_tree,
+        full_tree_after=after_tree,
+    )
+    return rop, evidence, qualified_path, before_tree, after_tree
+
+
+def test_part_rebound_section_repeal_projects_typed_placeholder() -> None:
+    rop, evidence, qualified_path, _before_tree, after_tree = (
+        _part_rebound_section_repeal_fixture()
+    )
+    observed_host = (("part", "6"), ("chapter", "20"))
+    assert _part_container_scope_repeal_target(
+        rop,
+        target_path=tuple(rop.resolved_target_address.path),
+        observed_paths=(observed_host,),
+    ) == qualified_path
+    assert _part_container_scope_repeal_host(
+        rop,
+        target_path=tuple(rop.resolved_target_address.path),
+        observed_paths=(observed_host,),
+    ) == observed_host
+
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    emitted = emit_landed_recovery_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        "2099/section-repeal",
+        "Section repeal",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert emitted == frozenset({rop.op_id})
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].action is StructuralAction.REPEAL
+    assert rows[0].target.path == qualified_path
+    assert rows[0].payload is None
+    assert rows[0].witness_rule_id == (
+        FI_PART_REBOUND_SECTION_REPEAL_PROJECTION_RULE_ID
+    )
+    assert after_tree is not None
+
+
+def test_part_rebound_section_repeal_rejects_host_sibling_change() -> None:
+    rop, evidence, qualified_path, before_tree, after_tree = (
+        _part_rebound_section_repeal_fixture()
+    )
+    assert evidence.write_receipt is not None
+    assert before_tree.kind is after_tree.kind
+    hostile_chapter = dc_replace(
+        after_tree.children[0].children[0],
+        children=(
+            after_tree.children[0].children[0].children[0],
+            _section("10", _content("unowned sibling")),
+        ),
+    )
+    hostile_placeholder = hostile_chapter.children[0]
+    hostile_part = dc_replace(
+        after_tree.children[0],
+        children=(hostile_chapter,),
+    )
+    hostile_after = _body(hostile_part)
+    hostile_receipt = dc_replace(
+        evidence.write_receipt,
+        post_hashes={
+            receipt_address_string(qualified_path): structural_subtree_hash(
+                hostile_placeholder
+            )
+        },
+    )
+    hostile_evidence = dc_replace(
+        evidence,
+        write_receipt=hostile_receipt,
+        path_states=(
+            AppliedPathState(
+                qualified_path,
+                evidence.path_states[0].before_node,
+                hostile_placeholder,
+            ),
+        ),
+        exact_target_state=AppliedPathState(
+            qualified_path,
+            evidence.path_states[0].before_node,
+            hostile_placeholder,
+        ),
+        full_tree_after=hostile_after,
+    )
+    pathologies: list[SourcePathology] = []
+    rows: list[LegalOperation] = []
+    emitted = emit_landed_recovery_timeline_ops(
+        [rop],
+        (hostile_evidence,),
+        rows,
+        "2099/section-repeal",
+        "Section repeal",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert emitted == frozenset({rop.op_id})
+    assert rows == []
+    assert any(
+        item.detail.get("reason_code")
+        == "part_rebound_section_repeal_full_tree_delta_invalid"
+        for item in pathologies
+    )
+
+
+def test_real_1994_674_part_rebound_section_repeals_reach_timeline() -> None:
+    operations: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    pinned_replay(
+        "1994/674",
+        mode="official_consolidation",
+        quiet=True,
+        lo_ops_out=operations,
+        source_pathologies_out=pathologies,
+    )
+
+    expected_targets = {
+        (
+            ("part", "1"),
+            ("chapter", "1"),
+            ("section", label),
+        )
+        for label in ("8", "8a", "8b", "8c")
+    } | {
+        (("part", "6"), ("chapter", "20"), ("section", "9")),
+    }
+    emitted_targets = {
+        operation.target.path
+        for operation in operations
+        if operation.source is not None
+        and operation.source.statute_id == "2009/1688"
+        and operation.action is StructuralAction.REPEAL
+    }
+    assert expected_targets <= emitted_targets
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "2009/1688"
+        and pathology.detail.get("op_id") in {
+            "op_0",
+            "op_1",
+            "op_2",
+            "op_3",
+            "op_5",
+        }
         for pathology in pathologies
     )
 
