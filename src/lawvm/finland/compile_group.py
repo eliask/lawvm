@@ -116,7 +116,16 @@ def compile_group_typed(
             blocking=True,
         )
         for finding in surface_result.findings()
-        if finding.kind == _PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION
+        if (
+            finding.kind == _PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION
+            # A proved projection is the typed source/elaboration proof that
+            # the paired payload has been carried onto the FI operation
+            # structure.  Promote only an unresolved projection to a blocking
+            # profile obligation; treating the proof itself as a rejection
+            # manufactures one canonical-op residual for every successful
+            # FI–SV projection.
+            and finding.detail.get("projection_status") != "proved"
+        )
     )
 
     elab_result = elaborate_group(
