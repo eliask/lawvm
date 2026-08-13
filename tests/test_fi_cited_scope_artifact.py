@@ -11,6 +11,7 @@ from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.cited_scope_artifact import (
     CITED_SCOPE_ARTIFACT_SCHEMA,
+    CITED_SCOPE_COMPILED_LAYER_ID,
     CITED_SCOPE_DEPENDENCY_CERTIFICATE_SCHEMA,
     CitedScopeArtifactCodec,
     CitedScopeDependencyCertificate,
@@ -106,6 +107,60 @@ def test_cited_scope_artifact_projects_one_unique_live_chapter() -> None:
     assert projection.topology_digest == cited_scope_topology_digest(
         _master().provision_index
     )
+
+
+def test_complete_fi_scope_artifact_adapts_to_layered_source_manifest() -> None:
+    source_bytes = b"source"
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=source_bytes,
+        operations=(
+            LegalOperation(
+                op_id="replace-9",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(path=(("section", "9"),)),
+            ),
+        ),
+    )
+
+    manifest = artifact.compiled_source_manifest(
+        source_ref="fi:cited:2018/575",
+        source_byte_length=len(source_bytes),
+    )
+
+    assert manifest.complete
+    layer = manifest.layer(CITED_SCOPE_COMPILED_LAYER_ID)
+    assert layer.source_sha256 == artifact.source_sha256
+    assert layer.layer_schema == CITED_SCOPE_ARTIFACT_SCHEMA
+    assert layer.payload_length == len(artifact.canonical_bytes())
+    assert layer.payload_digest == f"sha256:{artifact.digest}"
+    assert type(layer.semantic_root) is str
+    assert manifest.from_bytes(manifest.canonical_bytes()) == manifest
+
+
+def test_partial_fi_scope_artifact_cannot_be_promoted_to_required_layer() -> None:
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(
+            LegalOperation(
+                op_id="replace-9",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(path=(("section", "9"),)),
+            ),
+            LegalOperation(
+                op_id="insert-10",
+                sequence=2,
+                action=StructuralAction.INSERT,
+                target=LegalAddress(path=(("section", "10"),)),
+            ),
+        ),
+    )
+    assert artifact.partial
+    with pytest.raises(ValueError, match="complete FI cited-scope artifact"):
+        artifact.compiled_source_layer_ref()
 
 
 def test_cited_scope_query_batch_accounts_for_resolved_and_missing_subjects() -> None:

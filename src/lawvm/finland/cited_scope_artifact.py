@@ -54,7 +54,6 @@ _LIVE_UNIQUE_RULE_ID = "fi_cited_scope_live_unique"
 _SOURCE_BODY_UNIQUE_RULE_ID = "fi_body_chapter_scope_from_source_body"
 CITED_SCOPE_ARTIFACT_SCHEMA = "lawvm.fi.cited_scope_artifact.v2"
 CITED_SCOPE_COMPILED_LAYER_ID = "fi.cited_scope.syntax"
-CITED_SCOPE_SOURCE_ACCOUNT_SCHEMA = "lawvm.fi.cited_scope_source_account.v1"
 
 # These are the only source-stage declines that may retain a usable subset of
 # facts.  Every other decline is treated as opaque by the projection seam;
@@ -1512,6 +1511,7 @@ def project_cited_scope_artifact(
 
 __all__ = [
     "CITED_SCOPE_ARTIFACT_SCHEMA",
+    "CITED_SCOPE_COMPILED_LAYER_ID",
     "CITED_SCOPE_DEPENDENCY_CERTIFICATE_SCHEMA",
     "CitedScopeArtifactCodec",
     "CitedScopeDependencyCertificate",
