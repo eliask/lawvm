@@ -11836,6 +11836,498 @@
       "proposition": "the synthetic telos classifier case checks that all canonical headings require section 1",
       "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_section_key_extractors_preserve_duplicate_section_numbers_across_chapters",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that section key extractors preserve duplicate section numbers across chapters",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_section_key_filter_supports_full_path_and_leaf_section_matching",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that section key filter supports full path and leaf section matching",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_section_key_from_target_dict_uses_chapter_when_present",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that section key from target dict uses chapter when present",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_section_key_sort_text_orders_numerically_before_lexically",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that section key sort text orders numerically before lexically",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_normalize_address_filter_normalizes_roman_numerals_beyond_twenty",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that normalize address filter normalizes roman numerals beyond twenty",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_normalize_address_filter_normalizes_roman_suffix_part_label",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that normalize address filter normalizes roman suffix part label",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_normalize_address_filter_strips_swedish_container_markers_idempotently",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that normalize address filter strips swedish container markers idempotently",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_normalize_address_filter_strips_prefix_container_markers_too",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that normalize address filter strips prefix container markers too",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_strips_inline_prior_wording_duplicates",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections strips inline prior wording duplicates",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_prefers_highest_section_level_version_variant",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections prefers highest section level version variant",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_keeps_versioned_current_section_when_it_is_the_only_current_copy",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections keeps versioned current section when it is the only current copy",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_does_not_select_future_repeal_overlay",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections does not select future repeal overlay",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_reconcile_unique_unscoped_aliases_maps_identical_unscoped_section_to_scoped_oracle",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that reconcile unique unscoped aliases maps identical unscoped section to scoped oracle",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_reconcile_unique_unscoped_aliases_aligns_unique_scoped_mismatches_for_comparison",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that reconcile unique unscoped aliases aligns unique scoped mismatches for comparison",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_normalizes_part_labels_without_osa_suffix",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections normalizes part labels without osa suffix",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_normalizes_roman_suffix_part_label",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections normalizes roman suffix part label",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_dedup_versioned_children_preserves_distinct_provisions_sharing_eid_slot",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that dedup versioned children preserves distinct provisions sharing eid slot",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_dedup_versioned_children_removes_genuine_versioned_duplicates",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that dedup versioned children removes genuine versioned duplicates",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_dedup_versioned_children_preserves_unnumbered_subsections_with_different_content",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that dedup versioned children preserves unnumbered subsections with different content",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_dedup_versioned_children_removes_unnumbered_subsection_duplicates_with_similar_content",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that dedup versioned children removes unnumbered subsection duplicates with similar content",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_dedup_versioned_children_preserves_same_slot_subsection_with_distinct_live_content",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that dedup versioned children preserves same slot subsection with distinct live content",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_dedup_versioned_children_preserves_both_original_version_same_slot_live_subsections",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that dedup versioned children preserves both original version same slot live subsections",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_dedup_versioned_children_drops_both_original_version_prior_shadow_without_section_version",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that dedup versioned children drops both original version prior shadow without section version",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_dedup_versioned_children_prefers_versioned_same_slot_subsection_over_plain_shadow",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that dedup versioned children prefers versioned same slot subsection over plain shadow",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_dedup_versioned_children_drops_adjacent_plain_shadow_with_dissimilar_text",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that dedup versioned children drops adjacent plain shadow with dissimilar text",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_dedup_versioned_children_preserves_adjacent_plain_live_tail_without_next_slot",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that dedup versioned children preserves adjacent plain live tail without next slot",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_dedup_versioned_children_preserves_plain_then_versioned_insertion",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that dedup versioned children preserves plain then versioned insertion",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_prefers_versioned_same_slot_subsection_for_2016_768_section_35",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections prefers versioned same slot subsection for 2016 768 section 35",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_materializes_1976_562_bench_comparable_versions",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections materializes 1976 562 bench comparable versions",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_excludes_kumottu_tombstone_without_original_version",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections excludes kumottu tombstone without original version",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_excludes_swedish_har_upphavts_tombstone",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections excludes swedish har upphavts tombstone",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_excludes_kumottu_tombstone_with_original_version",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections excludes kumottu tombstone with original version",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_keeps_2017_519_section_28_live_replacement_subsection",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections keeps 2017 519 section 28 live replacement subsection",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_keeps_future_repeal_overlay_section",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections keeps future repeal overlay section",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_excludes_future_overlay_insert_siblings",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections excludes future overlay insert siblings",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_excludes_valiaikaisesti_tombstone",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections excludes valiaikaisesti tombstone",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_keeps_active_valiaikaisesti_section",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections keeps active valiaikaisesti section",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_extract_oracle_sections_keeps_short_live_section_with_only_content",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that extract oracle sections keeps short live section with only content",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_reconcile_unique_unscoped_aliases_aligns_unique_extra_part_prefix",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that reconcile unique unscoped aliases aligns unique extra part prefix",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_reconcile_unique_unscoped_aliases_does_not_alias_same_depth_different_chapter",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that reconcile unique unscoped aliases does not alias same depth different chapter",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_section_keys.py::test_reconcile_unique_unscoped_aliases_does_not_alias_same_depth_different_part",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish section-key fixture checks the typed key, oracle-selection, or deduplication contract",
+      "source_or_reviewer": "E1 FI section-key family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic section-key case checks that reconcile unique unscoped aliases does not alias same depth different part",
+      "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
