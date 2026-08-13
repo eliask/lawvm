@@ -415,12 +415,14 @@ def test_table_selector_normalized_text_cache_evicts_with_source_root() -> None:
 
 
 def test_table_context_boundary_detail_cache_evicts_with_source_root() -> None:
-    """Observation-only table detail is root-scoped and explicitly evictable."""
+    """Observation-only table context memo is root-scoped and evictable."""
     root = _make_root()
     other_root = _make_root(_ANOTHER_XML)
     child = next(iter(root))
     other_child = next(iter(other_root))
 
+    # Both fixtures take the conservative no-detail branch, which exercises
+    # the negative-result cache entry as well as the root ownership.
     assert source_table_context_boundary_detail(
         extracted_el=child,
         source_root=root,

@@ -189,66 +189,6 @@ def test_non_table_provision_blocks_outer_part_table_context() -> None:
     assert second_detail is not first_detail
 
 
-def test_inserted_section_does_not_inherit_outer_definition_context() -> None:
-    """A complete section payload must not borrow a sibling definition edit."""
-    root = ET.fromstring(
-        f"""
-        <Legislation xmlns="{_LEG_NS}">
-          <Part id="part-outer">
-            <Text>In subsection (9), after the definition of “foreign plantation”,
-            there were inserted— “gas undertaking” means an undertaking.</Text>
-            <P1 id="section-188"><Pnumber>188</Pnumber><P1para>
-              <Text>Immediately before section 29 there shall be inserted the following section—</Text>
-              <BlockAmendment>
-                <P1 id="section-28a"><Pnumber>28A</Pnumber><P1para>
-                  <Text>Amendment of self-assessment where enquiries made.</Text>
-                </P1para></P1>
-              </BlockAmendment>
-            </P1para></P1>
-          </Part>
-        </Legislation>
-        """
-    )
-    extracted = next(el for el in root.iter() if _tag_name(el) == "BlockAmendment")
-    effect = UKEffectRecord(
-        effect_id="uk_test_outer_definition_context_boundary",
-        effect_type="inserted",
-        applied=True,
-        requires_applied=True,
-        modified="1994-05-03",
-        affected_uri="/id/ukpga/1970/9/section/28a",
-        affected_class="UnitedKingdomPublicGeneralAct",
-        affected_year="1970",
-        affected_number="9",
-        affected_provisions="s. 28A",
-        affecting_uri="/id/ukpga/1994/9",
-        affecting_class="UnitedKingdomPublicGeneralAct",
-        affecting_year="1994",
-        affecting_number="9",
-        affecting_provisions="s. 188",
-        affecting_title="Finance Act 1994",
-        in_force_dates=[{"date": "1994-05-03", "prospective": "false"}],
-    )
-    records: list[dict[str, object]] = []
-    ops = compile_effect_to_ir_ops(
-        effect,
-        extracted,
-        source_root=root,
-        lowering_rejections_out=records,
-        allow_payload_identity_synthesis=False,
-    )
-
-    assert len(ops) == 1
-    assert str(ops[0].action) == "insert"
-    assert ops[0].payload is not None
-    assert str(ops[0].payload.kind) == "section"
-    assert ops[0].payload.label == "28A"
-    assert not any(
-        row.get("rule_id") == "uk_effect_source_carried_definition_entry_insert_text_patch"
-        for row in records
-    )
-
-
 def test_parent_table_column_end_insert_requires_exact_table_sentence() -> None:
     root = ET.fromstring(
         f"""

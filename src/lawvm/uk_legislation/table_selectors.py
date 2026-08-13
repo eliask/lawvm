@@ -470,9 +470,10 @@ _UK_RELATING_ENTRY_NUMBER_RE = re.compile(
 # lxml _Element objects do not support weak references; use _RootScopedCache
 # so eviction is O(keys-for-this-root) via evict_source_root_caches() (§2.7).
 _NORMALIZED_ELEMENT_TEXT_CACHE: _RootScopedCache = _RootScopedCache()
-# Observation-only table-boundary details are root-scoped because their keys
-# and values retain source elements through the nested result map.  Keep this
-# cache on the same explicit eviction seam as normalized element text.
+# ``source_table_context_boundary_detail`` is an observation-only projection
+# of one immutable source root/element pair.  Keep its nested cache root-scoped
+# so repeated lowering of the same carried child does not rescan all ancestors,
+# while the normal source-root eviction seam still releases every lxml key.
 _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE: _RootScopedCache = _RootScopedCache()
 
 
@@ -762,7 +763,6 @@ def _source_table_context_boundary_detail_uncached(
     source_root: Optional[ET._Element],
 ) -> dict[str, str] | None:
     """Compute the blocked outer table context for one source pair."""
-
     carried_text = ""
     if extracted_el is not None:
         carried_text = " ".join(_text_content(extracted_el).split()).strip()
