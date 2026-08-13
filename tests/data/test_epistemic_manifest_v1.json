@@ -2941,6 +2941,136 @@
       "proposition": "inserting over the matching repeal placeholder replaces it in place without cascading later item labels",
       "independence": "the final labels and live-placeholder distinction follow typed identity-preserving insert semantics without oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemInsert::test_insert_item_after_predecessor",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic item INSERT adds item 3 to a resolved subsection containing items 1 and 2",
+      "source_or_reviewer": "E1 FI item-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "item insertion appends the addressed item without changing the resolved subsection's sibling items",
+      "independence": "the resulting paragraph count follows typed item insertion without oracle text or collection-order authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemInsert::test_insert_item_absorbs_duplicate_subsection_wrapup",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item INSERT carries a duplicate subsection wrap-up marker and a pathology sink",
+      "source_or_reviewer": "E1 FI item-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named tail-wrap-up recovery moves the duplicate tail into the inserted item and emits destructive-shape-loss evidence",
+      "independence": "the moved wrap-up and pathology rule follow typed recovery ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemInsert::test_insert_item_strict_blocks_duplicate_subsection_wrapup_absorb",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the duplicate subsection wrap-up recovery is repeated under the strict Finland profile",
+      "source_or_reviewer": "E1 FI item-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode rejects duplicate-tail absorption while retaining its typed pathology receipt",
+      "independence": "the rejected result follows the named strict recovery gate and does not authorize a fallback mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemInsert::test_insert_strict_blocks_sparse_alakohta_insert_merge",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a sparse subparagraph-shaped item INSERT is supplied under the strict profile",
+      "source_or_reviewer": "E1 FI item-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode rejects sparse alakohta merge and emits the named destructive-shape-loss recovery detail",
+      "independence": "the fail-closed result follows typed sparse-payload validation without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemInsert::test_insert_item_on_intro_list_shape_emits_rebound_pathology",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an intro-list subsection shape receives an item INSERT with a source-pathology sink",
+      "source_or_reviewer": "E1 FI item-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "intro-list item insertion resolves to the numbered subsection and emits SUBSECTION_TARGET_REBOUND with its named shape",
+      "independence": "the rebound and resulting labels follow typed target recovery without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemInsert::test_insert_item_on_intro_list_shape_is_rejected_in_strict_mode",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the intro-list target rebound is repeated under the strict Finland profile",
+      "source_or_reviewer": "E1 FI item-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode rejects intro-list target rebound while preserving the typed SUBSECTION_TARGET_REBOUND pathology",
+      "independence": "the rejection follows the strict target-recovery gate without a guessed item mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemInsert::test_insert_item_renumbers_existing_numeric_suffixes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a numeric item INSERT lands before existing numeric suffixes and records the recovery pathology",
+      "source_or_reviewer": "E1 FI item-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "suffix renumbering inserts the new item at its address, shifts later numeric labels, and emits the named recovery rule",
+      "independence": "the labels and pathology detail follow typed insertion recovery rather than accidental list order",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemInsert::test_insert_strict_blocks_item_insert_suffix_renumber",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "numeric suffix renumbering is repeated with the strict Finland profile",
+      "source_or_reviewer": "E1 FI item-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode rejects item suffix renumbering and retains the named destructive-shape-loss pathology",
+      "independence": "the fail-closed result follows the strict recovery contract without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemInsert::test_insert_compound_item_can_append_subparagraph_recovery",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a compound item INSERT adds subparagraph b to an existing item carrying subparagraph a",
+      "source_or_reviewer": "E1 FI item-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "compound item recovery appends the declared subparagraph to the existing item and emits its named pathology",
+      "independence": "the subparagraph labels follow typed compound-item recovery without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemInsert::test_insert_compound_item_can_append_flat_sibling_subparagraph_recovery",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a flat sibling subparagraph payload is supplied for compound item insertion",
+      "source_or_reviewer": "E1 FI item-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "flat sibling recovery appends the new subparagraph under the existing compound item and records the named pathology",
+      "independence": "the nested result follows typed payload normalization/recovery without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemInsert::test_insert_strict_blocks_compound_item_append_recovery",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "compound item append recovery is repeated under the strict Finland profile",
+      "source_or_reviewer": "E1 FI item-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode rejects compound-item append recovery and preserves its typed destructive-shape-loss pathology",
+      "independence": "the rejected result follows the strict recovery gate without a guessed subparagraph mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemInsert::test_not_applicable_for_subsection_op",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection-granularity INSERT is passed to the item insertion helper as a negative dispatch witness",
+      "source_or_reviewer": "E1 FI item-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "the item insertion helper declines a subsection operation rather than escalating granularity",
+      "independence": "the no-result expectation follows typed action/target dispatch without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemInsert::test_sparse_item_insert_uses_resolved_op_effective_target_fields",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a sparse item INSERT payload is applied through an operation whose effective target fields are resolved at the seam",
+      "source_or_reviewer": "E1 FI item-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "sparse item insertion uses the typed effective target and materializes the missing item between its neighboring labels",
+      "independence": "the resulting labels and payload ownership follow the resolved operation waist without raw-text or oracle fallback",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
