@@ -55,6 +55,7 @@ from lawvm.finland.replay_request import (
 )
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.group_ops import (
+    BodyRootReplaceGroupRemap,
     remap_body_root_replace_group_before_terminal_voimaantulo,
     sort_group_ops_for_apply,
 )
@@ -1476,12 +1477,15 @@ class TestNormalizeAndCompileOps:
             )
         ]
 
-        remapped_target, remapped_muutos_ir, remapped_ops = remap_body_root_replace_group_before_terminal_voimaantulo(
+        remap_result = remap_body_root_replace_group_before_terminal_voimaantulo(
             target_ctx,
             lookups,
             muutos_ir,
             group_ops,
         )
+        assert isinstance(remap_result, BodyRootReplaceGroupRemap)
+        assert remap_result.target_norm == "3a"
+        remapped_target, remapped_muutos_ir, remapped_ops = remap_result
 
         assert remapped_target == "3a"
         assert remapped_muutos_ir is not None
