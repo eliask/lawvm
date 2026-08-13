@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace as dc_replace
 from itertools import pairwise
-from typing import Any, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, TypedDict
+from typing import Any, Dict, List, Literal, Mapping, NamedTuple, Optional, Sequence, TypedDict, cast
 
 
 from lawvm.core.frozen_values import freeze_mapping
@@ -49,6 +49,7 @@ from lawvm.core.ir import (
 from lawvm.core.ir_helpers import _kind_str
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.mutation_boundary import TreePath
+from lawvm.core.phase_result import Finding
 from lawvm.core.provenance import ExpiryOverride
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline import (
@@ -1851,17 +1852,20 @@ def timeline_invariant_violation_row(violation: TimelineInvariantViolation) -> d
 
 
 def collect_apply_phase_shadow_paths(
-    findings: Sequence[Any],
+    findings: Sequence[Mapping[str, Any] | Finding],
 ) -> frozenset[str]:
     """Collect descendant paths already witnessed by apply-phase transition detectors."""
     paths: set[str] = set()
     for finding in findings:
         if isinstance(finding, Mapping):
-            kind = str(finding.get("kind") or "")
-            detail = finding.get("detail") or {}
+            mapping_finding = cast(Mapping[str, Any], finding)
+            kind = str(mapping_finding.get("kind") or "")
+            detail = mapping_finding.get("detail") or {}
+        elif isinstance(finding, Finding):
+            kind = finding.kind
+            detail = finding.detail
         else:
-            kind = str(getattr(finding, "kind", "") or "")
-            detail = getattr(finding, "detail", None) or {}
+            continue
         if kind != "REPLAY.TRANSITION_DETECTOR":
             continue
         if not isinstance(detail, Mapping):

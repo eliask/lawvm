@@ -7,6 +7,7 @@ from lawvm.core.timeline_invariants import (
     filter_promotable_timeline_invariant_rows,
     is_promotable_timeline_invariant_row,
 )
+from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 
 
 def test_promotable_row_requires_robust_tier_when_present() -> None:
@@ -69,6 +70,20 @@ def test_collect_apply_phase_shadow_paths_reads_transition_detector_findings() -
         },
     ]
     assert collect_apply_phase_shadow_paths(findings) == frozenset({"section:12/item:3"})
+
+
+def test_collect_apply_phase_shadow_paths_reads_typed_findings() -> None:
+    finding = Finding(
+        kind="REPLAY.TRANSITION_DETECTOR",
+        role=OBSERVATION_ROLE,
+        stage="replay_apply",
+        detail={
+            "detector": "same_source_descendant_snapshot_shadow",
+            "path": "section:12/item:4",
+        },
+    )
+
+    assert collect_apply_phase_shadow_paths([finding]) == frozenset({"section:12/item:4"})
 
 
 def test_overlapping_permanent_is_robust_but_not_evidence_promotable() -> None:
