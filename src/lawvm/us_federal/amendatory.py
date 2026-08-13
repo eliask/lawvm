@@ -17960,6 +17960,13 @@ def _lower_plaw_amendatory_body(
     for section in main.iter():
         if _localname(section.tag) != "section":
             continue
+        # The scope/reference projections below only have owners when this
+        # section contains an amendatory action.  Keep the action-presence
+        # predicate as the routing gate: short-title and editorial sections
+        # must not pay for parent/sibling maps or text-reference walks they
+        # cannot contribute to an emitted instruction.
+        if not any(_localname(a.tag) == "amendingAction" for a in section.iter()):
+            continue
         applicability_scope = _section_applicability_at_enactment_scope(section)
         if applicability_scope is not None:
             applicability_scopes[section] = applicability_scope
@@ -17968,9 +17975,6 @@ def _lower_plaw_amendatory_body(
             section,
             exclude=_amendatory_unit_children(section),
         )
-        # Skip pure short-title / non-amendatory sections.
-        if not any(_localname(a.tag) == "amendingAction" for a in section.iter()):
-            continue
 
         reference_mappings.extend(
             _collect_act_section_reference_mappings(
