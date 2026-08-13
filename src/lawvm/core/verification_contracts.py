@@ -11,9 +11,10 @@ Stable reporting contract. Keep additive where possible.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
-from typing import Any, Literal, Mapping, cast
+from dataclasses import dataclass, field
+from typing import Any, Literal, Mapping, TypedDict, cast
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_string_key_mapping
 
@@ -52,6 +53,65 @@ VERIFY_ISSUE_DETAIL_RULE_ID = "verification_contracts.issue_detail_mapping"
 DIVERGENCE_RECORD_DETAIL_RULE_ID = "verification_contracts.divergence_detail_mapping"
 COVERAGE_ATTRIBUTION_DETAIL_RULE_ID = "verification_contracts.coverage_detail_mapping"
 VERIFY_SUMMARY_DETAIL_RULE_ID = "verification_contracts.summary_detail_mapping"
+
+
+class CurrentTextVerificationMatrixWire(TypedDict):
+    current_body_text_contains_target_phrase: CurrentTextGateStatus
+    current_status_page_check: CurrentTextGateStatus
+    source_explicitly_omits_or_repeals_same_text: CurrentTextGateStatus
+    commencement_in_force: CurrentTextGateStatus
+    same_territorial_extent: CurrentTextGateStatus
+    no_later_reinsertion_revival_or_replacement_found: CurrentTextGateStatus
+    target_phrase_in_operative_text_not_commentary: CurrentTextGateStatus
+    blocking_gate_names: list[str]
+    is_email_safe: bool
+    detail: dict[str, WireValue]
+
+
+class VerifyIssueWire(TypedDict):
+    code: str
+    message: str
+    stage: str
+    severity: VerifySeverity
+    context: str
+    detail: dict[str, WireValue]
+
+
+class DivergenceRecordWire(TypedDict):
+    address: str
+    kind: str
+    replay_text: str
+    oracle_text: str
+    score: float | None
+    touched: bool | None
+    source_signal: str
+    detail: dict[str, WireValue]
+
+
+class CoverageAttributionWire(TypedDict):
+    touched_path_count: int
+    touched_source_count: int
+    touched_op_count: int
+    touched_divergence_count: int
+    untouched_divergence_count: int
+    detail: dict[str, WireValue]
+
+
+class VerifySummaryWire(TypedDict):
+    jurisdiction: str
+    base_id: str
+    as_of: str
+    verify_status: str
+    error: str | None
+    consistent: bool | None
+    issue_count: int
+    divergence_count: int
+    op_count: int
+    source_signal: str
+    issues: list[VerifyIssueWire]
+    divergences: list[DivergenceRecordWire]
+    coverage: CoverageAttributionWire | None
+    detail: dict[str, WireValue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,7 +225,7 @@ class CurrentTextVerificationMatrix:
     def is_email_safe(self) -> bool:
         return not self.blocking_gate_names
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> CurrentTextVerificationMatrixWire:
         return {
             "current_body_text_contains_target_phrase": self.current_body_text_contains_target_phrase,
             "current_status_page_check": self.current_status_page_check,
@@ -182,7 +242,10 @@ class CurrentTextVerificationMatrix:
             ),
             "blocking_gate_names": list(self.blocking_gate_names),
             "is_email_safe": self.is_email_safe,
-            "detail": dict(self.detail),
+            "detail": _wire_mapping(
+                self.detail,
+                path="CurrentTextVerificationMatrix.detail",
+            ),
         }
 
 
@@ -245,10 +308,15 @@ class VerifyIssue:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
-        data = asdict(self)
-        data["detail"] = dict(self.detail)
-        return data
+    def to_dict(self) -> VerifyIssueWire:
+        return {
+            "code": self.code,
+            "message": self.message,
+            "stage": self.stage,
+            "severity": self.severity,
+            "context": self.context,
+            "detail": _wire_mapping(self.detail, path="VerifyIssue.detail"),
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,10 +345,17 @@ class DivergenceRecord:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
-        data = asdict(self)
-        data["detail"] = dict(self.detail)
-        return data
+    def to_dict(self) -> DivergenceRecordWire:
+        return {
+            "address": self.address,
+            "kind": self.kind,
+            "replay_text": self.replay_text,
+            "oracle_text": self.oracle_text,
+            "score": self.score,
+            "touched": self.touched,
+            "source_signal": self.source_signal,
+            "detail": _wire_mapping(self.detail, path="DivergenceRecord.detail"),
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,10 +418,15 @@ class CoverageAttribution:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
-        data = asdict(self)
-        data["detail"] = dict(self.detail)
-        return data
+    def to_dict(self) -> CoverageAttributionWire:
+        return {
+            "touched_path_count": self.touched_path_count,
+            "touched_source_count": self.touched_source_count,
+            "touched_op_count": self.touched_op_count,
+            "touched_divergence_count": self.touched_divergence_count,
+            "untouched_divergence_count": self.untouched_divergence_count,
+            "detail": _wire_mapping(self.detail, path="CoverageAttribution.detail"),
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -411,13 +491,32 @@ class VerifySummary:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
-        data = asdict(self)
-        data["issues"] = [issue.to_dict() for issue in self.issues]
-        data["divergences"] = [divergence.to_dict() for divergence in self.divergences]
-        data["coverage"] = self.coverage.to_dict() if self.coverage is not None else None
-        data["detail"] = dict(self.detail)
-        return data
+    def to_dict(self) -> VerifySummaryWire:
+        return {
+            "jurisdiction": self.jurisdiction,
+            "base_id": self.base_id,
+            "as_of": self.as_of,
+            "verify_status": self.verify_status,
+            "error": self.error,
+            "consistent": self.consistent,
+            "issue_count": self.issue_count,
+            "divergence_count": self.divergence_count,
+            "op_count": self.op_count,
+            "source_signal": self.source_signal,
+            "issues": [issue.to_dict() for issue in self.issues],
+            "divergences": [divergence.to_dict() for divergence in self.divergences],
+            "coverage": (
+                self.coverage.to_dict() if self.coverage is not None else None
+            ),
+            "detail": _wire_mapping(self.detail, path="VerifySummary.detail"),
+        }
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 def _require_field(value: str, name: str) -> None:

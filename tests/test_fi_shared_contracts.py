@@ -4935,6 +4935,33 @@ def test_verify_contracts_freeze_detail_and_normalize_lanes() -> None:
     assert summary.detail["summary"]["ids"] == ("base",)
 
 
+def test_verify_contracts_reject_unsupported_wire_detail_values() -> None:
+    matrix = CurrentTextVerificationMatrix(
+        current_body_text_contains_target_phrase="yes",
+        current_status_page_check="yes",
+        source_explicitly_omits_or_repeals_same_text="yes",
+        commencement_in_force="yes",
+        same_territorial_extent="yes",
+        no_later_reinsertion_revival_or_replacement_found="yes",
+        target_phrase_in_operative_text_not_commentary="yes",
+    )
+    issue = VerifyIssue(code="parse.bad", message="bad parse")
+    divergence = DivergenceRecord(address="section:1", kind="MISMATCH")
+    coverage = CoverageAttribution()
+    summary = VerifySummary(jurisdiction="ee", base_id="base")
+
+    cases = (
+        (matrix, r"CurrentTextVerificationMatrix\.detail\.unsupported"),
+        (issue, r"VerifyIssue\.detail\.unsupported"),
+        (divergence, r"DivergenceRecord\.detail\.unsupported"),
+        (coverage, r"CoverageAttribution\.detail\.unsupported"),
+        (summary, r"VerifySummary\.detail\.unsupported"),
+    )
+    for carrier, pattern in cases:
+        with pytest.raises(TypeError, match=pattern):
+            replace(carrier, detail=cast(Any, {"unsupported": object()})).to_dict()
+
+
 def test_divergence_partition_preserves_filtered_rule_evidence() -> None:
     divergence = DivergenceRecord(address="section:1", kind="MISMATCH")
     primary = [divergence]
