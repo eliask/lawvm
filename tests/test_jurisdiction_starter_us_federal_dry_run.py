@@ -138,6 +138,8 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_SOURCE_PARENT_PATH_BODY_PROJECTION_RULE_ID,
     US_DRY_RUN_RENUMBER_PENDING_DESTINATION_ACTIVATED_RULE_ID,
     US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID,
+    US_DRY_RUN_SECTION_RENUMBER_CREATED_DESTINATION_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_CREATED_SECTION_DASH_PROJECTION_RULE_ID,
     US_DRY_RUN_SECTION_AGREES_RULE_ID,
     US_DRY_RUN_TARGET_RECOVERY_DUPLICATE_OBSERVATION_RULE_ID,
     US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID,
@@ -166,6 +168,7 @@ from lawvm.us_federal.dry_run import (
     _has_source_truncated_headingless_subsection_payload,
     _has_oracle_typed_insert_quote_wrapper_projection,
     _has_oracle_redesignated_subsection_catchline_projection,
+    _has_oracle_created_section_dash_projection,
     _index_node_text,
     _locate_subsection_text,
     _locate_subsection_text_resolved,
@@ -6196,6 +6199,65 @@ def test_real_title10_2330a_section_terminal_payload_replays_in_window() -> None
     )
     assert "Logistics management services." in row.materialized_text
     assert row.oracle_changed is True
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="USC 2014/2016 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_383_cross_act_renumber_moves_inserted_section_body() -> None:
+    """PL 114-92 §1082(a)'s new §383 follows PL 114-328's §283 rekey."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={
+                "PL 114-92": plaw_locator(114, 92),
+                "PL 114-328": plaw_locator(114, 328),
+            },
+        )
+    finally:
+        archive.close()
+
+    rows = {item.section_key: item for item in report.rows}
+    row = rows["10:283"]
+    # The moved source body is byte-for-byte source-faithful; the annual edition
+    # re-renders two typographic details (curly quote marks and a hyphenated
+    # compound). Keep that comparison residual on the oracle-suspect lane rather
+    # than mutating the enacted payload to make it look identical.
+    assert row.op_id.endswith("@destination")
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert (
+        row.rule_id
+        == US_DRY_RUN_RESIDUAL_ORACLE_CREATED_SECTION_DASH_PROJECTION_RULE_ID
+    )
+    assert row.target_address == "title:10/section:283"
+    assert row.materialized_text.startswith("(a) In General.—Upon the request")
+    assert "10:283" in report.claimed_sections
+    assert "10:383" not in rows
+    migration = [
+        observation
+        for observation in report.migration_observations
+        if observation.from_address == "title:10/section:383"
+        and observation.to_address == "title:10/section:283"
+    ]
+    assert len(migration) == 1
+    assert (
+        migration[0].rule_id
+        == US_DRY_RUN_SECTION_RENUMBER_CREATED_DESTINATION_RULE_ID
+    )
+    assert not any(
+        refusal.op_id.endswith("/s1241/a/2#s21")
+        and refusal.rule_id == US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID
+        for refusal in report.refusals
+    )
 
 
 @pytest.mark.skipif(
@@ -13438,6 +13500,44 @@ def test_norm_editorial_undoes_hyphenated_compound_line_wrap_space() -> None:
     assert _norm_editorial(faithful) != _norm_editorial(other)
 
 
+def test_created_section_dash_projection_is_typed_and_bounded() -> None:
+    source = OperationSource(
+        statute_id="PL 114-92",
+        enacted="2015-11-25",
+        raw_text="inserting the following new section: propellant– actuated devices",
+    )
+    operation = LegalOperation(
+        op_id="created-section-dash",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("title", "10"), ("section", "383"))),
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="383",
+            text="§ 383. Heading“propellant– actuated devices.",
+        ),
+        source=source,
+    )
+    faithful = "propellant– actuated devices."
+    published = "propellant-actuated devices."
+    assert _has_oracle_created_section_dash_projection(
+        insert_operation=operation,
+        materialized=faithful,
+        oracle=published,
+    )
+    # A numeric range is not this intra-word compound family; a dash glyph alone
+    # must not acquire a blanket comparison fold.
+    range_operation = replace(
+        operation,
+        payload=replace(operation.payload, text="§ 383. Heading“2014– 2016."),
+    )
+    assert not _has_oracle_created_section_dash_projection(
+        insert_operation=range_operation,
+        materialized="2014– 2016.",
+        oracle="2014-2016.",
+    )
+
+
 def test_norm_editorial_folds_straight_and_curly_quote_shapes() -> None:
     # The enacted USLM amendment wraps a defined term in curly quotes; the OLRC
     # consolidated Code re-renders it with straight quotes. Folding quote SHAPE
@@ -15478,6 +15578,117 @@ def test_section_renumber_vacated_destination_is_source_witnessed_and_scoped(
     assert negative.migration_observations == ()
     assert any(
         refusal.rule_id == US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID
+        for refusal in negative.refusals
+    )
+
+
+def test_same_wave_inserted_section_follows_typed_section_renumber(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A newly inserted section can move once, only with an exact pair witness.
+
+    This is the section-level analogue of the running-node rekey lane: the
+    source section is absent from the before edition, so a generic structural
+    RENUMBER must not be applied. The typed INSERT body may move only when the
+    destination is vacant and no competing operation touches either identity.
+    """
+
+    def _htm(section_bodies: dict[str, str]) -> bytes:
+        sections = []
+        for number, body in section_bodies.items():
+            sections.append(
+                f"<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. {number} -->"
+                '<!-- field-start:head --><h3 class="section-head">'
+                f"&sect;{number}. Test section</h3><!-- field-end:head -->"
+                '<!-- field-start:statute --><p class="statutory-body">'
+                f"{body}</p><!-- field-end:statute -->"
+                '<!-- field-start:sourcecredit --><p class="source-credit">'
+                "(Pub. L. 99&ndash;1, Jan. 1, 2020, 100 Stat. 1.)"
+                "</p><!-- field-end:sourcecredit -->"
+            )
+        return (
+            '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T99 created rekey'
+            "</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            + "".join(sections)
+            + "</div></body></html>"
+        ).encode("utf-8")
+
+    source = OperationSource(statute_id="PL 99-402", enacted="2024-01-01")
+    source_address = LegalAddress(
+        path=(("title", "99"), ("section", "40"))
+    )
+    destination_address = LegalAddress(
+        path=(("title", "99"), ("section", "41"))
+    )
+    insert = LegalOperation(
+        op_id="PL 99-402#insert-40",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=source_address,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="40",
+            text="§ 40. Created section heading“Created body.",
+        ),
+        source=source,
+    )
+    renumber = LegalOperation(
+        op_id="PL 99-402#renumber-40-to-41",
+        sequence=2,
+        action=StructuralAction.RENUMBER,
+        target=source_address,
+        destination=destination_address,
+        source=source,
+    )
+
+    class _Report:
+        enacted = "2024-01-01"
+        instructions = ()
+
+        def operations(self) -> tuple[LegalOperation, ...]:
+            return (insert, renumber)
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *a, **k: _Report(),
+    )
+    positive = build_us_dry_run(
+        before_htm=_htm({}),
+        after_htm=_htm({"41": "Created body."}),
+        plaw_blobs={"PL 99-402": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    rows = {row.section_key: row for row in positive.rows}
+    assert set(rows) == {"99:41"}
+    assert rows["99:41"].row_status is USDryRunRowStatus.AGREE
+    assert rows["99:41"].target_address == str(destination_address)
+    assert rows["99:41"].materialized_text == "Created body."
+    assert not positive.refusals
+    assert [observation.rule_id for observation in positive.migration_observations] == [
+        US_DRY_RUN_SECTION_RENUMBER_CREATED_DESTINATION_RULE_ID
+    ]
+    assert positive.migration_observations[0].from_address == str(source_address)
+    assert positive.migration_observations[0].to_address == str(destination_address)
+
+    # A populated destination is not a created-source migration witness. The
+    # INSERT may still land at its named source section, but the structural
+    # RENUMBER stays visible and cannot overwrite the incumbent destination.
+    negative = build_us_dry_run(
+        before_htm=_htm({"41": "Occupied body."}),
+        after_htm=_htm({"40": "Created body.", "41": "Occupied body."}),
+        plaw_blobs={"PL 99-402": b"<uslm/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+    )
+    negative_rows = {row.section_key: row for row in negative.rows}
+    assert negative_rows["99:40"].row_status is USDryRunRowStatus.AGREE
+    assert negative.migration_observations == ()
+    assert any(
+        refusal.rule_id == US_DRY_RUN_REFUSED_STRUCTURAL_NOT_SECTION_REPRESENTABLE_RULE_ID
+        and refusal.op_id == renumber.op_id
         for refusal in negative.refusals
     )
 

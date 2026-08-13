@@ -468,6 +468,15 @@ US_DRY_RUN_RENUMBER_PENDING_DESTINATION_ACTIVATED_RULE_ID = (
 US_DRY_RUN_SECTION_RENUMBER_VACATED_DESTINATION_RULE_ID = (
     "us_dry_run_section_renumber_vacated_destination"
 )
+# A same-window section INSERT can create a section under a temporary label
+# before a later Public Law explicitly renumbers that newly-created section. The
+# source-level RENUMBER is structural, but the section-text comparison surface
+# can carry the typed inserted body to the proven destination when the exact
+# INSERT→RENUMBER pair is unambiguous. This is evidence only; replay authority
+# remains with the typed operations and core migration semantics.
+US_DRY_RUN_SECTION_RENUMBER_CREATED_DESTINATION_RULE_ID = (
+    "us_dry_run_section_renumber_same_wave_inserted_section"
+)
 # The USC annual edition's source tree does not expose the structural level the
 # amendment names: the target level is absent from the parsed section (e.g. a
 # non-positive-law title that omits subsection/paragraph markers but renders
@@ -768,6 +777,14 @@ US_DRY_RUN_SOURCE_PARENT_PATH_BODY_PROJECTION_RULE_ID = (
 # exact comparison projection as oracle-suspect; never case-fold replay itself.
 US_DRY_RUN_RESIDUAL_ORACLE_CASE_PROJECTION_RULE_ID = (
     "us_dry_run_residual_oracle_case_projection_after_source_patch"
+)
+# The annual Code may normalize one source-owned compound dash spelling while a
+# same-wave inserted section is moved across identities (PL 114-92 §1082(a)'s
+# ``propellant– actuated`` → ``propellant-actuated``). Admit only the complete,
+# typed INSERT payload projection with exactly one witnessed dash-space token;
+# replay keeps the enacted glyph and spacing.
+US_DRY_RUN_RESIDUAL_ORACLE_CREATED_SECTION_DASH_PROJECTION_RULE_ID = (
+    "us_dry_run_residual_oracle_created_section_dash_projection"
 )
 
 
@@ -1219,6 +1236,62 @@ def _norm_editorial(text: str) -> str:
         respaced, (EDITORIAL_HYPHEN_WRAP_SPACE_RULE,)
     ).text
     return _norm(respaced)
+
+
+def _has_oracle_created_section_dash_projection(
+    *,
+    insert_operation: LegalOperation,
+    materialized: str,
+    oracle: str,
+) -> bool:
+    """Prove one typed inserted-section dash projection on the comparison plane.
+
+    This is deliberately not part of the global editorial normalizer: a lone
+    dash glyph can be legally meaningful elsewhere. Admission requires the
+    exact typed whole-section INSERT payload, exactly one source/materialized
+    dash-plus-space token, and complete equality after changing only that token
+    (with the existing quote/editorial projection). The helper never mutates the
+    materialized text or grants replay authority.
+    """
+    if (
+        insert_operation.action is not StructuralAction.INSERT
+        or insert_operation.payload is None
+        or insert_operation.source is None
+        or not materialized
+        or not oracle
+        or _norm(materialized) == _norm(oracle)
+    ):
+        return False
+    payload_text = insert_operation.payload.text
+    if not payload_text:
+        return False
+    source_witness = insert_operation.source.raw_text
+    if not source_witness:
+        return False
+    dash_variants = ("‐", "‑", "‒", "–", "—", "―", "−")
+    for dash in dash_variants:
+        token = f"{dash} "
+        if (
+            payload_text.count(token) != 1
+            or source_witness.count(token) != 1
+            or materialized.count(token) != 1
+        ):
+            continue
+        token_start = materialized.find(token)
+        token_end = token_start + len(token)
+        if (
+            token_start <= 0
+            or token_end >= len(materialized)
+            or not materialized[token_start - 1].isalpha()
+            or not materialized[token_end].isalpha()
+        ):
+            continue
+        projected = materialized.replace(token, "-", 1)
+        if _norm_editorial(materialized) == _norm_editorial(oracle):
+            return False
+        if _norm_editorial(projected) == _norm_editorial(oracle):
+            return True
+    return False
 
 
 def _norm_olrc_grammar_cleanup(text: str) -> str:
@@ -4123,6 +4196,148 @@ def _section_renumber_reinsert_plans(
     return tuple(plans)
 
 
+def _section_renumber_created_plans(
+    operations: Sequence[LegalOperation],
+    *,
+    title: int,
+    before_section_by_number: Mapping[str, UscSection],
+    original_before_section_by_number: Mapping[str, UscSection],
+) -> tuple[_SectionRenumberCreatedPlan, ...]:
+    """Admit a source-witnessed INSERT→RENUMBER pair for a new section.
+
+    A section created by one window law can be renumbered by a later law in the
+    same window (PL 114-92 §1082(a) creates §383, then PL 114-328 §1241(a)(2)
+    renumbers it to §283). The ordinary section-text RENUMBER lane correctly
+    refuses structural moves, but leaving this exact typed pair at the source
+    label loses the legal identity migration and bills a deterministic gap.
+
+    This recognizer is intentionally strict. It requires the source label to be
+    absent from the pristine before edition but present in the typed synthetic
+    before map seeded from an INSERT; the destination must be vacant in the
+    pristine edition; exactly one earlier whole-section INSERT must carry the
+    source catchline; and no other operation may target either section (at any
+    descendant level or as a destination). The inserted body is materialized by
+    :func:`_materialize_one`, so this helper never derives legal text from raw
+    source prose. Anything outside this proof remains a visible structural
+    refusal rather than a guessed migration.
+    """
+
+    plans: list[_SectionRenumberCreatedPlan] = []
+    planned_sources: set[str] = set()
+    planned_destinations: set[str] = set()
+
+    def _section_touches(operation: LegalOperation, section: str) -> bool:
+        for address in (operation.target, operation.destination):
+            if address is None:
+                continue
+            key = _section_key_from_address(address)
+            if key is None or int(key[0]) != int(title):
+                continue
+            if US_LABEL_ALGEBRA.collides(
+                US_LABEL_ALGEBRA.parse(key[1]),
+                (US_LABEL_ALGEBRA.parse(section),),
+            ):
+                return True
+        return False
+
+    for renumber_index, operation in enumerate(operations):
+        if operation.action is not StructuralAction.RENUMBER:
+            continue
+        if operation.destination is None:
+            continue
+        source_section = _exact_title_section_target(operation.target, title=title)
+        destination_section = _exact_title_section_target(
+            operation.destination, title=title
+        )
+        if (
+            source_section is None
+            or destination_section is None
+            or US_LABEL_ALGEBRA.collides(
+                US_LABEL_ALGEBRA.parse(source_section),
+                (US_LABEL_ALGEBRA.parse(destination_section),),
+            )
+        ):
+            continue
+        if (
+            source_section in original_before_section_by_number
+            or destination_section in original_before_section_by_number
+            or source_section not in before_section_by_number
+            or source_section in planned_sources
+            or destination_section in planned_destinations
+        ):
+            continue
+        # The migration is only admitted when the source operation itself carries
+        # a typed source footing. A source-less synthetic RENUMBER must stay on
+        # the ordinary structural-refusal lane.
+        if operation.source is None:
+            continue
+
+        insert_candidates: list[tuple[int, LegalOperation]] = []
+        for insert_index, candidate in enumerate(operations[:renumber_index]):
+            if candidate.action is not StructuralAction.INSERT:
+                continue
+            if _exact_title_section_target(candidate.target, title=title) != source_section:
+                continue
+            if candidate.source is None or candidate.payload is None:
+                continue
+            payload_section = _insert_payload_catchline_section_number(
+                candidate.payload.text
+            )
+            if payload_section is None or not US_LABEL_ALGEBRA.collides(
+                US_LABEL_ALGEBRA.parse(payload_section),
+                (US_LABEL_ALGEBRA.parse(source_section),),
+            ):
+                continue
+            insert_candidates.append((insert_index, candidate))
+        if len(insert_candidates) != 1:
+            continue
+        _insert_index, insert_operation = insert_candidates[0]
+
+        # Any additional source/destination operation would make the running
+        # composition a different family (and could make source order matter).
+        # Preserve that ambiguity rather than letting this narrow projection pick
+        # a winner by list order.
+        if any(
+            _section_touches(other, source_section)
+            or _section_touches(other, destination_section)
+            for other_index, other in enumerate(operations)
+            if other_index not in {_insert_index, renumber_index}
+        ):
+            continue
+
+        # Reuse the canonical typed INSERT materializer to obtain the body that
+        # moves to the destination. A synthetic empty source section provides the
+        # target context without making the inserted text a semantic authority.
+        inserted_before = synthetic_usc_section(
+            title=title,
+            section=source_section,
+            text="",
+        )
+        materialized = _materialize_one(
+            insert_operation,
+            "",
+            before_section=inserted_before,
+            node_overrides={},
+        )
+        if isinstance(materialized, USDryRunRefusal):
+            continue
+        source_text, signal_rule_id, _signal_disposition = materialized
+        if signal_rule_id:
+            continue
+        plans.append(
+            _SectionRenumberCreatedPlan(
+                operation=operation,
+                insert_operation=insert_operation,
+                source_section=source_section,
+                destination_section=destination_section,
+                source_text=source_text,
+            )
+        )
+        planned_sources.add(source_section)
+        planned_destinations.add(destination_section)
+    return tuple(plans)
+
+
 def _section_tree_path(title: str, section: str) -> TreePath:
     return tree_path_from_legal_address(
         LegalAddress(path=(("title", title), ("section", section)))
@@ -6647,6 +6862,25 @@ class _SectionRenumberReinsertPlan:
     destination_section: str
     source_text: str
     source_heading: str
+
+
+@dataclass(frozen=True, slots=True)
+class _SectionRenumberCreatedPlan:
+    """A typed section INSERT followed by an exact same-wave section RENUMBER.
+
+    The source section is absent from the before edition and is present only
+    because the earlier typed INSERT in this window created it. Admission is
+    deliberately narrower than a general migration resolver: one INSERT, one
+    exact section RENUMBER, a vacant destination, and no competing operation
+    may touch either section. ``source_text`` is obtained by the canonical
+    section INSERT materializer, not by re-scanning source prose.
+    """
+
+    operation: LegalOperation
+    insert_operation: LegalOperation
+    source_section: str
+    destination_section: str
+    source_text: str
 
 
 def _activate_pending_node_rekeys(
@@ -11259,6 +11493,22 @@ def build_us_dry_run(
             )
         )
 
+    # Phase 1a.2: a same-wave INSERT→RENUMBER pair can now be recognized because
+    # Phase 1a has seeded the synthetic source section from the typed INSERT. The
+    # source label exists only in that synthetic map; remove its queue from
+    # ordinary composition so the structural RENUMBER cannot be refused after
+    # the INSERT has already landed at the temporary label. The typed plan
+    # publishes the destination row below and keeps both source operations in the
+    # evidence ledger.
+    section_created_rekey_plans = _section_renumber_created_plans(
+        active_ops,
+        title=title,
+        before_section_by_number=before_section_by_number,
+        original_before_section_by_number=original_before_section_by_number,
+    )
+    for plan in section_created_rekey_plans:
+        section_ops.pop(plan.source_section, None)
+
     # Phase 1b: Refuse ops on sections still absent from the before edition and not
     # created by a window-level INSERT.
     for section, operations in list(section_ops.items()):
@@ -12329,6 +12579,104 @@ def build_us_dry_run(
                     section_key=destination_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    before_text=destination_before,
+                    materialized_text=destination_materialized,
+                    oracle_text=destination_oracle,
+                    oracle_changed=destination_changed,
+                )
+            )
+        else:
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=destination_op_id,
+                    action=plan.operation.action.value,
+                    target_address=str(plan.operation.destination),
+                    section_key=destination_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+                    disposition=DISPOSITION_LAWVM_WRONG,
+                    before_text=destination_before,
+                    materialized_text=destination_materialized,
+                    oracle_text=destination_oracle,
+                    oracle_changed=destination_changed,
+                )
+            )
+        claimed_sections.add(destination_key)
+
+    # A same-wave INSERT→RENUMBER migration has no old-edition source body to
+    # publish under the temporary label. Emit the moved inserted body only at its
+    # typed destination, with the migration observation as the operation-level
+    # witness. The comparison branches mirror the vacated-destination carrier;
+    # neither branch edits the source-faithful materialized text.
+    for plan in section_created_rekey_plans:
+        destination_key = f"{title}:{plan.destination_section}"
+        if destination_key in claimed_sections:
+            # The recognizer excludes competing destination operations, but keep
+            # this defensive guard so a future extension cannot overwrite a row.
+            continue
+        migration_observations.append(
+            USDryRunMigrationObservation(
+                op_id=plan.operation.op_id,
+                from_address=str(plan.operation.target),
+                to_address=str(plan.operation.destination),
+                state="materialized",
+                rule_id=US_DRY_RUN_SECTION_RENUMBER_CREATED_DESTINATION_RULE_ID,
+            )
+        )
+        destination_oracle = after_text_by_section.get(plan.destination_section, "")
+        destination_before = original_before_text_by_section.get(
+            plan.destination_section, ""
+        )
+        destination_materialized = plan.source_text
+        destination_changed = _norm(destination_before) != _norm(destination_oracle)
+        destination_op_id = f"{plan.operation.op_id}@destination"
+        if _norm(destination_materialized) == _norm(destination_oracle):
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=destination_op_id,
+                    action=plan.operation.action.value,
+                    target_address=str(plan.operation.destination),
+                    section_key=destination_key,
+                    row_status=USDryRunRowStatus.AGREE,
+                    rule_id=US_DRY_RUN_SECTION_AGREES_RULE_ID,
+                    before_text=destination_before,
+                    materialized_text=destination_materialized,
+                    oracle_text=destination_oracle,
+                    oracle_changed=destination_changed,
+                )
+            )
+        elif _norm_editorial(destination_materialized) == _norm_editorial(
+            destination_oracle
+        ):
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=destination_op_id,
+                    action=plan.operation.action.value,
+                    target_address=str(plan.operation.destination),
+                    section_key=destination_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    before_text=destination_before,
+                    materialized_text=destination_materialized,
+                    oracle_text=destination_oracle,
+                    oracle_changed=destination_changed,
+                )
+            )
+        elif _has_oracle_created_section_dash_projection(
+            insert_operation=plan.insert_operation,
+            materialized=destination_materialized,
+            oracle=destination_oracle,
+        ):
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=destination_op_id,
+                    action=plan.operation.action.value,
+                    target_address=str(plan.operation.destination),
+                    section_key=destination_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_CREATED_SECTION_DASH_PROJECTION_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     before_text=destination_before,
                     materialized_text=destination_materialized,
