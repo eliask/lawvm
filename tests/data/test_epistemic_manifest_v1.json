@@ -9507,6 +9507,654 @@
       "proposition": "the reference_v1 generator preserves the explicitly enumerated supported morphology cases",
       "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_clear_scope_caches_releases_replay_root_references",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that clear scope caches releases replay root references",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_master_section_scope_defaults_to_cached_index",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that master section scope defaults to cached index",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_unique_section_scope_defaults_to_cached_index",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that unique section scope defaults to cached index",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_section_host_address_uses_canonical_structural_chapter_label",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that section host address uses canonical structural chapter label",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_unjustified_chapter_scope_keeps_explicit_chapters_when_master_is_flat",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip unjustified chapter scope keeps explicit chapters when master is flat",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_flat_master_descendant_replace_drops_spurious_chapter_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip flat master descendant replace drops spurious chapter scope",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_flat_master_descendant_replace_keeps_direct_chapter_phrase",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip flat master descendant replace keeps direct chapter phrase",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_unjustified_chapter_scope_keeps_grouped_insert_chunk_binding",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip unjustified chapter scope keeps grouped insert chunk binding",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_unjustified_chapter_scope_strips_facet_insert_from_carried_wrong_chapter",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip unjustified chapter scope strips facet insert from carried wrong chapter",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_unjustified_chapter_scope_keeps_explicit_chaptered_facet_insert",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip unjustified chapter scope keeps explicit chaptered facet insert",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_unjustified_chapter_scope_keeps_explicit_renumber_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip unjustified chapter scope keeps explicit renumber scope",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_johtolause_explicitly_binds_does_not_treat_plain_luku_as_section_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that johtolause explicitly binds does not treat plain luku as section scope",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_johtolause_explicitly_binds_range_interior_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that johtolause explicitly binds range interior section",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_johtolause_scope_prefilter_reuses_pure_query_result",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that johtolause scope prefilter reuses pure query result",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_johtolause_explicitly_mentions_chaptered_section_target_requires_direct_pairing",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that johtolause explicitly mentions chaptered section target requires direct pairing",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_unjustified_chapter_scope_keeps_inline_same_label_move_targets",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip unjustified chapter scope keeps inline same label move targets",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_unjustified_chapter_scope_keeps_singular_same_label_move_target",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip unjustified chapter scope keeps singular same label move target",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_chapter_chunks_accept_genitive_luvun_form",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that chapter chunks accept genitive luvun form",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_chapter_chunks_parse_comitative_letter_suffixed_chapter",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that chapter chunks parse comitative letter suffixed chapter",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_chapter_chunks_digit_only_form_unchanged_by_comitative_relaxation",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that chapter chunks digit only form unchanged by comitative relaxation",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_comitative_lettered_range_covers_interior_sections",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that comitative lettered range covers interior sections",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_chapter_scope_stamps_comitative_chapter_on_interior_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign chapter scope stamps comitative chapter on interior section",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_chapter_scope_from_explicit_chunk_for_unique_sections",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign chapter scope from explicit chunk for unique sections",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_chapter_scope_from_johtolause_respects_part_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign chapter scope from johtolause respects part scope",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_scope_confidence_from_tags_classifies_preamble_tag_and_rejects_unknown",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that scope confidence from tags classifies preamble tag and rejects unknown",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_scope_keeps_explicit_chunk_whole_section_target_for_later_body_backed_rewrite",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip scope keeps explicit chunk whole section target for later body backed rewrite",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_scope_keeps_explicit_chunk_whole_section_target_from_scope_confidence",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip scope keeps explicit chunk whole section target from scope confidence",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_chapter_scope_prefers_plain_section_chunk_over_subsection_mention",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign chapter scope prefers plain section chunk over subsection mention",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_chapter_scope_does_not_bind_plain_section_to_subsection_only_genitive",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign chapter scope does not bind plain section to subsection only genitive",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_carries_section_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations carries section scope",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_consumes_carry_forward_once",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations consumes carry forward once",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_repairs_jolloin_companion_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations repairs jolloin companion scope",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_preserves_immutable_base_identity",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations preserves immutable base identity",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_witnesses_exact_jolloin_pair",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations witnesses exact jolloin pair",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_uses_typed_jolloin_parse_witness",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations uses typed jolloin parse witness",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_does_not_witness_cross_parent_pair",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations does not witness cross parent pair",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_scans_past_unrelated_same_source_ops",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations scans past unrelated same source ops",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_does_not_use_non_insert_jolloin_witness",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations does not use non insert jolloin witness",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_stops_at_same_leaf_non_insert",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations stops at same leaf non insert",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_stops_at_same_scope_insert",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations stops at same scope insert",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_preserves_live_unique_jolloin_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations preserves live unique jolloin scope",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_skips_multi_jolloin_sources",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations skips multi jolloin sources",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_scope_from_renumber_destinations_does_not_cross_source_for_jolloin_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign scope from renumber destinations does not cross source for jolloin scope",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_unjustified_chapter_scope_keeps_insert_when_section_absent_from_stated_chapter",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip unjustified chapter scope keeps insert when section absent from stated chapter",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_subsection_insert_with_chapter_carryforward_different_chapter",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip subsection insert with chapter carryforward different chapter",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_subsection_insert_keeps_direct_chaptered_section_phrase",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip subsection insert keeps direct chaptered section phrase",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_whole_section_insert_with_chapter_carryforward_preserves_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip whole section insert with chapter carryforward preserves scope",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_whole_section_insert_drops_stale_letter_suffix_stem_wrapper_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip whole section insert drops stale letter suffix stem wrapper scope",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_strip_unjustified_chapter_scope_requires_same_batch_chapter_anchor",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that strip unjustified chapter scope requires same batch chapter anchor",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_duplicate_label_scope_without_chapter_anchor_is_not_stripped",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that duplicate label scope without chapter anchor is not stripped",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_chapter_scope_from_johtolause_scopes_unique_insert_without_chapter_chunk",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign chapter scope from johtolause scopes unique insert without chapter chunk",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_chapter_scope_from_johtolause_scopes_letter_suffix_replace_from_stem_host",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign chapter scope from johtolause scopes letter suffix replace from stem host",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_chapter_scope_from_johtolause_does_not_steal_root_stem_suffix_into_later_chapter",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign chapter scope from johtolause does not steal root stem suffix into later chapter",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope.py::test_assign_chapter_scope_from_johtolause_scopes_unique_replace_without_chapter_chunk",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish scope-family fixture checks the named target-resolution rule",
+      "source_or_reviewer": "E1 FI scope-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic FI scope case checks that assign chapter scope from johtolause scopes unique replace without chapter chunk",
+      "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
