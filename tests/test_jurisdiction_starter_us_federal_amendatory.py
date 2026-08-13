@@ -42,6 +42,7 @@ from lawvm.us_federal.amendatory import (
     extract_codification_text_references,
     LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
     CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
+    CONTEXTUAL_STRIKE_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
     EACH_PLACE_APPLIES_RULE_ID,
@@ -158,6 +159,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_UNQUOTED_SECTION_LIST,
     RULE_STRIKE_UNQUOTED_ITEM_ANCHOR,
     RULE_STRIKE_INSERT_CONTEXTUAL,
+    RULE_STRIKE_CONTEXTUAL,
     RULE_STRIKE_DUPLICATE_PUNCT,
     RULE_STRIKE_SECOND_PERIOD_AT_END,
     RULE_STRIKE_INSERT_END_PUNCT,
@@ -13263,6 +13265,50 @@ def test_contextual_strike_insert_binds_selector_to_quoted_after_anchor():
     assert op.text_patch.selector.match_text == "Army or"
     assert op.text_patch.replacement == "Army, the Navy, the Marine Corps,"
     assert RULE_STRIKE_INSERT_CONTEXTUAL in op.provenance_tags
+
+
+def test_contextual_strike_binds_pure_strike_to_typed_before_anchor():
+    """A pure ``strike X before Y`` keeps the context in its typed selector."""
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num>1.</num><content>'
+        '<ref href="/us/usc/t99/s80">Section 80 of title 99, United States Code</ref>, '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>Regular</quotedText>” before '
+        '“<quotedText>Space Force</quotedText>” each place it appears.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="99")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_CONTEXTUAL
+    assert instr.operation is not None
+    patch = instr.operation.text_patch
+    assert patch is not None
+    assert patch.selector.match_text == "Regular Space Force"
+    assert patch.selector.occurrence == -1
+    assert patch.replacement == "Space Force"
+    assert RULE_STRIKE_CONTEXTUAL in instr.operation.provenance_tags
+
+
+def test_contextual_strike_operand_mismatch_stays_typed_residual():
+    """An extra quoted operand cannot fall through to a bare-token strike."""
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num>1.</num><content>'
+        '<ref href="/us/usc/t99/s80">Section 80 of title 99, United States Code</ref>, '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>Regular</quotedText>” before '
+        '“<quotedText>Space Force</quotedText>” and '
+        '“<quotedText>unrelated</quotedText>”.'
+        "</content></section>"
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="99")
+    instr = report.instructions[0]
+    assert instr.instruction_status == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == CONTEXTUAL_STRIKE_UNPARSED_FINDING_RULE_ID
 
 
 def test_contextual_strike_insert_before_anchor_replaces_boundary_in_place():

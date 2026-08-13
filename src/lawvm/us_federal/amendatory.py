@@ -134,6 +134,11 @@ RULE_STRIKE_INSERT_UNQUOTED_SECTION_LIST = (
 # ``X`` elsewhere in the target cannot be silently hijacked by the generic
 # two-operand strike/insert lowering.
 RULE_STRIKE_INSERT_CONTEXTUAL = "us_amend_strike_insert_contextual_anchor"
+# ``striking "X" before/after "Y"`` is the pure-strike counterpart of the
+# boundary replacement above.  The typed context remains in the selector and the
+# replacement retains only ``Y``; a bare ``X`` selector would delete unrelated
+# occurrences elsewhere in the resolved target (PL 118-31 §1716(b)(2)/(4)).
+RULE_STRIKE_CONTEXTUAL = "us_amend_strike_contextual_anchor"
 RULE_STRIKE = "us_amend_strike"
 RULE_INSERT_AFTER = "us_amend_insert_after_anchor"
 RULE_INSERT_BEFORE = "us_amend_insert_before_anchor"
@@ -794,6 +799,13 @@ COMPOUND_STRIKE_INSERT_FINDING_RULE_ID = "us_amendatory_compound_strike_insert_n
 # falling through to the generic two-operand branch (§1.11 / §1.12).
 CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID = (
     "us_amendatory_contextual_strike_insert_unparsed"
+)
+# A pure contextual strike matched the bounded surface grammar, but its two
+# quoted operands did not match extraction-owned source operands.  Keep the
+# candidate visible and strict-rejectable rather than letting the generic strike
+# lane delete the first/every occurrence of the struck token.
+CONTEXTUAL_STRIKE_UNPARSED_FINDING_RULE_ID = (
+    "us_amendatory_contextual_strike_unparsed"
 )
 # Witness on a member op that carries the purpose-built atomic ``group_id`` for a
 # US compound instruction that lowers to >1 member op (a node-restructure
@@ -8436,6 +8448,18 @@ _CONTEXTUAL_STRIKE_INSERT_RE = compile_classifier_regex(
     classifier_id="us.amendatory.contextual_strike_insert_re",
 )
 
+# Pure contextual strike: ``striking "X" before/after "Y"``.  This is only a
+# classifier prefilter.  The typed parser below requires exactly two extracted
+# ``<quotedText>`` operands in the same order before lowering can construct the
+# composite selector.  The operands and the bounded prose shape are deliberately
+# shared with the strike/insert lane, but the pure strike has no replacement quote.
+_CONTEXTUAL_STRIKE_RE = compile_classifier_regex(
+    r"\bstriking\s+[\"“”'](?P<struck>[^\"“”']{1,400})[\"“”']\s+"
+    r"(?P<direction>after|before)\s+[\"“”'](?P<context>[^\"“”']{1,400})[\"“”']",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.contextual_strike_re",
+)
+
 
 @dataclass(frozen=True, slots=True)
 class _ContextualStrikeInsert:
@@ -8444,6 +8468,15 @@ class _ContextualStrikeInsert:
     struck: str
     context: str
     inserted: str
+    direction: Literal["after", "before"]
+
+
+@dataclass(frozen=True, slots=True)
+class _ContextualStrike:
+    """Typed operands for a pure contextual strike boundary."""
+
+    struck: str
+    context: str
     direction: Literal["after", "before"]
 
 
@@ -8565,6 +8598,38 @@ def _parse_contextual_strike_insert(
         struck=captured[0],
         context=captured[1],
         inserted=captured[2],
+        direction=normalized_direction,
+    )
+
+
+def _parse_contextual_strike(
+    match: re.Match[str], quoted: list[str]
+) -> _ContextualStrike | None:
+    """Validate a pure contextual strike against typed source operands.
+
+    The surface match never grants replay authority on its own.  An exact
+    two-operand match against extraction-owned ``quotedText`` children is
+    required; otherwise the caller preserves the instruction as a typed finding
+    instead of falling through to a bare first/every-occurrence strike.
+    """
+    if len(quoted) != 2:
+        return None
+    captured = tuple(
+        _collapse_inner_ws(match.group(name) or "")
+        for name in ("struck", "context")
+    )
+    if captured != tuple(quoted):
+        return None
+    direction = (match.group("direction") or "").lower()
+    if direction == "after":
+        normalized_direction: Literal["after", "before"] = "after"
+    elif direction == "before":
+        normalized_direction = "before"
+    else:
+        return None
+    return _ContextualStrike(
+        struck=captured[0],
+        context=captured[1],
         direction=normalized_direction,
     )
 # Positional END anchor for the through-tail form ("striking 'X' and all that
@@ -15367,6 +15432,38 @@ def _lower_instruction(
                 "through-tail / tail strike carries future-effective language; "
                 "owned by the temporal layer, not lowered as immediate",
             )
+        elif (contextual_match := _CONTEXTUAL_STRIKE_RE.search(raw_text)) is not None:
+            contextual = _parse_contextual_strike(contextual_match, quoted)
+            if contextual is None:
+                finding = _finding(
+                    CONTEXTUAL_STRIKE_UNPARSED_FINDING_RULE_ID,
+                    "contextual strike matched the bounded surface grammar but its "
+                    "two quoted operands did not match the extracted <quotedText> "
+                    "sequence; held out instead of applying a generic token strike",
+                )
+            else:
+                if contextual.direction == "after":
+                    selector_text = _join_insert_after(
+                        contextual.context, contextual.struck
+                    )
+                else:
+                    selector_text = _join_insert_before(
+                        contextual.context, contextual.struck
+                    )
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_STRIKE_CONTEXTUAL,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(selector_text),
+                        replacement=contextual.context,
+                    ),
+                    target=_text_strike_target,
+                    extra_provenance_tags=_selector_provenance(
+                        (RULE_STRIKE_CONTEXTUAL,)
+                    ),
+                )
+                witness_rule_id = RULE_STRIKE_CONTEXTUAL
         elif _THROUGH_TAIL_STRIKE_RE.search(raw_text) and len(quoted) >= 2:
             old, end = quoted[0], quoted[1]
             op = _make_op(

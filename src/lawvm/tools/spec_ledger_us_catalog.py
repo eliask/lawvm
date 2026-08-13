@@ -141,6 +141,17 @@ _US_RULE_SPECS: Dict[str, str] = {
         "elsewhere in the target cannot be hijacked by a generic first-occurrence "
         "replacement."
     ),
+    "us_amend_strike_contextual_anchor": (
+        "A pure 'strike <old> before/after <context>' instruction replaces only the "
+        "quoted old token at the explicitly quoted context boundary; the selector "
+        "carries the adjacent context and the replacement retains that context, so "
+        "unrelated occurrences of the old token remain unchanged."
+    ),
+    "us_amendatory_contextual_strike_unparsed": (
+        "A pure contextual strike whose bounded surface operands do not match the "
+        "two extraction-owned quoted operands remains a typed strict-rejectable "
+        "finding instead of falling through to a generic token strike."
+    ),
     "us_amend_reconstituted_target_label": (
         "A structural strike-and-insert payload that omits the repeated label of the "
         "target provision (common in SBRA redesignations) has the target's canonical "
@@ -2595,6 +2606,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_strike_insert_unquoted_reference": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_unquoted_section_list": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_insert_contextual_anchor": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_contextual_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_reconstituted_target_label": US_CONFIDENCE_HEURISTIC,
     "us_amend_to_read_typed_child_scope": US_CONFIDENCE_CERTAIN,
     "us_amend_strike_insert_tail": US_CONFIDENCE_HEURISTIC,

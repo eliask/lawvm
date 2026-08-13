@@ -73,6 +73,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_TAIL,
     RULE_STRIKE_INSERT_END_PUNCT,
     RULE_STRIKE_INSERT_CONTEXTUAL,
+    RULE_STRIKE_CONTEXTUAL,
     RULE_STRIKE_INSERT_UNIT_LIST,
     RULE_STRIKE_INSERT_UNIT_RANGE,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
@@ -722,6 +723,49 @@ def test_contextual_strike_insert_lowers_and_replays_against_running_section():
     assert signal_rule_id == ""
     assert disposition == ""
     assert materialized == "Army, the Navy, the Marine Corps, Air Force, or the Space Force."
+
+
+def test_contextual_strike_lowers_and_replays_only_before_named_context():
+    """A pure each-place strike removes ``Regular`` only before ``Space Force``."""
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction">'
+        "<num>(1)</num><content>"
+        '<ref href="/us/usc/t99/s80">Section 80 of title 99, United States Code</ref>, '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>Regular</quotedText>” before '
+        '“<quotedText>Space Force</quotedText>” each place it appears.'
+        "</content></section>"
+    )
+    xml = (
+        '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm">'
+        "<meta><congress>116</congress><docNumber>900</docNumber>"
+        "<approvedDate>2020-01-01</approvedDate></meta>"
+        f"<main>{body}</main></lawDoc>"
+    ).encode()
+    lowered = lower_plaw_amendatory(
+        xml, statute_id="PL 116-900", enacted="2020-01-01", proof_title="99"
+    )
+    instr = lowered.instructions[0]
+    assert instr.witness_rule_id == RULE_STRIKE_CONTEXTUAL
+    assert instr.operation is not None
+    section = synthetic_usc_section(
+        title=99,
+        section="80",
+        text="Regular Army, Regular Air Force, Regular Space Force, and Regular Navy.",
+    )
+    outcome = _materialize_one(
+        instr.operation,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert materialized == (
+        "Regular Army, Regular Air Force, Space Force, and Regular Navy."
+    )
 
 
 def test_structural_compound_group_composes_child_patches_and_insert():
@@ -6996,6 +7040,45 @@ def test_real_title10_1558_each_place_punctuation_replays() -> None:
     assert ",," not in row.materialized_text
     assert ",," not in row.oracle_text
     assert "/us/pl/118/159/dA/tXVII/s1701/a/23/A" in row.op_id
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2022, 2023), 10),
+    reason="USC 2022/2023 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_pl118_31_contextual_space_force_strikes_preserve_other_services() -> None:
+    """PL 118-31's ``Regular`` strikes are scoped to the named Space Force phrase."""
+
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2022,
+            after_year=2023,
+            plaw_locators={"PL 118-31": plaw_locator(118, 31)},
+            enacted="2023-12-22",
+        )
+    finally:
+        archive.close()
+
+    rows = {item.section_key: item for item in report.rows}
+    for section_key in ("10:531", "10:533", "10:9344", "10:9138", "10:9160", "10:9252"):
+        row = rows[section_key]
+        assert row.row_status is USDryRunRowStatus.AGREE
+        assert row.disposition == ""
+        assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+        assert row.materialized_text == row.oracle_text
+        if section_key in {"10:531", "10:533"}:
+            assert "Regular Army" in row.materialized_text
+        elif section_key in {"10:9138", "10:9160", "10:9252"}:
+            assert "Regular Air Force" in row.materialized_text
+        assert "Regular Space Force" not in row.materialized_text
+    assert "/us/pl/118/31/dA/tXVII/stA/s1716/b/2" in rows["10:531"].op_id
+    assert "/us/pl/118/31/dA/tXVII/stA/s1716/b/4" in rows["10:533"].op_id
 
 
 @pytest.mark.skipif(
