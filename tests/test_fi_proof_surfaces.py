@@ -375,6 +375,7 @@ def test_finland_bench_run_evidence_surface_declares_agreement_only_boundary() -
     assert report["summary"]["status_counts"] == {"OK": 2}
     assert report["written_paths"] == ["data/bench_runs/demo.csv", "data/benchmark_history.csv"]
     assert "bench_score_as_replay_authorization" in report["forbidden_shortcuts"]
+    assert to_wire_jsonable(report) == report
 
 
 def test_finland_bench_run_evidence_surface_exposes_typed_manifest_rows() -> None:
@@ -404,6 +405,7 @@ def test_finland_bench_run_evidence_surface_exposes_typed_manifest_rows() -> Non
     assert report["rows"][0]["surface"] == "bench_disposition"
     assert report["written_paths"][-1].endswith("demo.manifest.json")
     assert report["manifest_rule_id"] == "fi.bench.run_manifest.v2"
+    assert to_wire_jsonable(report) == report
 
 
 def test_finland_corrigendum_open_manual_evidence_surface_is_frontier_listing_only() -> None:
@@ -552,6 +554,7 @@ def test_finland_evidence_bundle_projects_passive_shared_report() -> None:
     assert pathology_row["pathology_kind"] == "SPARSE_ITEM_BODY_MISSING"
     assert pathology_row["suggested_lane"] == "source_pathology"
     assert "proof_claim_as_mutation_instruction" in report["forbidden_shortcuts"]
+    assert to_wire_jsonable(report) == report
 
 
 def test_finland_frontier_proof_report_projects_shared_envelope() -> None:
@@ -597,6 +600,7 @@ def test_finland_frontier_proof_report_projects_shared_envelope() -> None:
     assert report["summary"]["proof_kinds"] == {"no_strong_claim": 1}
     assert report["rows"][0]["surface"] == "frontier_proof_row"
     assert "frontier_rank_as_replay_authorization" in report["forbidden_shortcuts"]
+    assert to_wire_jsonable(report) == report
 
 
 def test_finland_he_branch_evidence_surface_keeps_proposals_non_enacted() -> None:
