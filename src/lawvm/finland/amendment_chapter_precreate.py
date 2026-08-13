@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, List, Optional
 
 import lxml.etree as etree
 
+from lawvm.contracts import WireValue
 from lawvm.core import tree_ops as _tops
 from lawvm.core.ir import IRNode
 from lawvm.core.mutation_boundary import TreePath
@@ -66,7 +67,7 @@ class ChapterMembershipMigration:
     from_legal_path: TreePath
     to_legal_path: TreePath
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": FI_CHAPTER_MEMBERSHIP_MIGRATION_RULE_ID,
             "family": "ontology_normalization",
