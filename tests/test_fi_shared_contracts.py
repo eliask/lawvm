@@ -586,7 +586,7 @@ def test_source_completeness_status_is_passive_authorization_row() -> None:
         dates_available=4,
     )
 
-    data = status.to_dict()
+    data = cast(dict[str, Any], status.to_dict())
 
     assert data["row_status"] == "incomplete"
     assert data["row_id"] == "fi:2001/1234:source-completeness"
