@@ -2441,6 +2441,46 @@
       "proposition": "an explicitly marked in-place merge updates subsection 1 without renumbering or corrupting subsection 2",
       "independence": "the two-subsection invariant and merged item count follow the typed in-place merge contract, not an oracle projection",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSubsectionMigrationRebinding::test_non_insert_subsection_replace_follows_same_wave_migration",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a typed same-wave subsection renumber ledger is supplied to a non-INSERT replacement",
+      "source_or_reviewer": "E1 FI migration-rebinding review inspected by complexity-reduction/test-evidence",
+      "proposition": "a non-INSERT replacement follows the declared same-wave destination while preserving the source slot and labels",
+      "independence": "the before/after labels and replacement text follow the typed migration contract and do not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSubsectionMigrationRebinding::test_insert_does_not_follow_same_wave_migration",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a typed same-wave renumber ledger is supplied to a new subsection INSERT",
+      "source_or_reviewer": "E1 FI migration-rebinding review inspected by complexity-reduction/test-evidence",
+      "proposition": "an INSERT does not hijack the migrated source identity and creates the requested new subsection in its declared slot",
+      "independence": "the exact five-label result follows the action-family/migration boundary without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSubsectionMigrationRebinding::test_shifted_replace_rebase_does_not_follow_same_wave_migration",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a shifted-replace rebase provenance tag is paired with a same-wave migration ledger",
+      "source_or_reviewer": "E1 FI migration-rebinding review inspected by complexity-reduction/test-evidence",
+      "proposition": "shifted-rebase recovery remains at its explicitly resolved address and does not acquire an unowned migration follow",
+      "independence": "the unchanged address and provenance tags follow the typed recovery firewall without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSubsectionMigrationRebinding::test_replaced_renumber_source_rebase_does_not_follow_same_wave_migration",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a replaced-renumber-source rebase provenance tag is paired with a same-wave migration ledger",
+      "source_or_reviewer": "E1 FI migration-rebinding review inspected by complexity-reduction/test-evidence",
+      "proposition": "replaced-renumber-source recovery does not silently follow a same-wave migration outside its declared provenance",
+      "independence": "the unchanged address and absence of migration-follow provenance follow the typed recovery rule without an oracle",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
