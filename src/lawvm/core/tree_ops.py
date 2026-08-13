@@ -362,7 +362,9 @@ def _run_aware_sort_key_fn(
 def _insert_child_sorted(
     parent: IRNode,
     content: IRNode,
-    sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]],
+    sort_key_fn: Callable[
+        [Optional[str]], DefaultLabelSortKey | Tuple[int, str, int]
+    ],
 ) -> IRNode:
     """Insert content among parent's children at sorted position."""
     target_key = sort_key_fn(content.label)

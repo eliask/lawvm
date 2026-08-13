@@ -22,6 +22,7 @@ from __future__ import annotations
 import ast
 import re
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -173,7 +174,7 @@ def test_coerce_quirks_disposition_fails_loud_on_unregistered_member() -> None:
 
 def test_coerce_quirks_disposition_rejects_non_string_wire_values() -> None:
     with pytest.raises(InvalidQuirksDispositionType, match="must be a string"):
-        coerce_quirks_disposition(1)  # type: ignore[arg-type]
+        coerce_quirks_disposition(cast(Any, 1))
 
 
 def test_unknown_quirks_disposition_raises_through_production_deserialize_path() -> None:

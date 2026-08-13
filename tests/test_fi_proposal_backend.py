@@ -9,6 +9,7 @@ Covers:
 from __future__ import annotations
 
 import hashlib
+from typing import Any, cast
 from lawvm.core.manual_claims.proposal_backend import (
     ClaimSchema,
     MockProposalBackend,
@@ -126,7 +127,7 @@ class TestMockProposalBackend:
         source = _make_quoted_source()
 
         try:
-            backend.propose(object(), schema, source)  # type: ignore[arg-type]
+            backend.propose(cast(Any, object()), schema, source)
         except TypeError as exc:
             assert "manual_claims.proposal_frontier_row_shape" in str(exc)
         else:

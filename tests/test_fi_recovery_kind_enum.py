@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import re
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -123,7 +124,7 @@ def test_coerce_recovery_kind_fails_loud_on_unregistered_member() -> None:
 
 def test_coerce_recovery_kind_rejects_non_string_wire_values() -> None:
     with pytest.raises(InvalidRecoveryKindType, match="must be a string"):
-        coerce_recovery_kind(1)  # type: ignore[arg-type]
+        coerce_recovery_kind(cast(Any, 1))
 
 
 def test_known_recovery_path_still_allowed_by_consumer() -> None:
