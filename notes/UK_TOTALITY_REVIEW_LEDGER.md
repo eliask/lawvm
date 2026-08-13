@@ -1020,3 +1020,29 @@ This closes one nested schedule-range source grammar only.  It does not widen
 repeal scope, authorize sibling paragraph 66, alter replay ordering, or
 promote any crosswalk, currentness, publication, replay, authority, or
 six-algebra gate.
+
+### v452 UK ambiguous text-preimage chains are conserved (2026-08-14)
+
+The replay preparation seam now treats a same-target exact text-replacement
+preimage graph as a typed dependency rather than a caller-order preference.
+Branching and cyclic chains are rejected as one aligned blocking adjudication
+per physical input operation; unique chains are ordered through the existing
+canonical lowering helper before the remaining replay dependency graph is
+topologically ordered.  Duplicate operation IDs remain position-accounted and
+are never collapsed into one rejection.
+
+Evidence and gates:
+
+- the production-shaped branch witness supplies three operations and reaches
+  the real ``replay_uk_ops`` seam: all three are conserved as blocking
+  ``uk_replay_text_patch_preimage_chain_blocked`` adjudications, with no writes
+  or mutation events;
+- the unique-chain witness still orders the earlier preimage before its
+  dependent replacement;
+- the full UK replay-adjudication suite passes (416), source-adjudication
+  classification passes (366), the replay action/recursive/root slices pass
+  (24), the UK rule-catalog gate passes (5), and Ruff/Ty are green.
+
+This closes an ordering-authority gap only.  It does not infer a winner for a
+branching chain; those source programs remain explicitly blocked until a typed
+source ordering or claim exists, and no six-algebra authority gate is promoted.

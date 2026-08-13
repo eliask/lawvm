@@ -528,6 +528,7 @@ UK_REPLAY_SOURCE_SHAPE_ADJUDICATION_KINDS = frozenset(
         "uk_replay_crossheading_structural_anchor_mismatch",
         "uk_replay_crossheading_structural_anchor_unresolved",
         "uk_replay_crossheading_structural_identity_gap",
+        "uk_replay_text_patch_preimage_chain_blocked",
         "uk_replay_crossheading_structural_insert_conflict",
         "uk_replay_crossheading_structural_insert_failed",
         "uk_replay_crossheading_structural_source_target_mismatch",
@@ -1002,6 +1003,10 @@ _UK_REPLAY_SOURCE_SHAPE_RESIDUAL_KIND_PRIORITY: tuple[tuple[str, str], ...] = (
     (
         "uk_replay_text_patch_preimage_drift_multi_prior_same_target",
         "uk_text_patch_preimage_drift_multi_prior_same_target",
+    ),
+    (
+        "uk_replay_text_patch_preimage_chain_blocked",
+        "uk_text_patch_preimage_chain_gap",
     ),
     ("uk_replay_repealed_target_gap", "uk_repealed_target_gap"),
 )

@@ -15520,6 +15520,112 @@ def test_order_ops_by_before_edges_respects_renumber_insert_edges() -> None:
     assert ordered_ids == ["renumber-section-262", "insert-subsection-2", "insert-subsection-3"]
 
 
+def test_replay_prepare_blocks_ambiguous_text_preimage_chain_instead_of_input_order() -> None:
+    """A branching exact chain is conserved and cannot choose a caller-order winner."""
+
+    statute = IRStatute(
+        statute_id="ukpga/1988/1",
+        title="Text chain test",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old amount"),),
+        ),
+        supplements=(),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    source = _source()
+
+    def patch(op_id: str, match_text: str, replacement: str) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=0,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text=match_text),
+                replacement=replacement,
+            ),
+            source=source,
+        )
+
+    first = patch("chain-first", "old amount", "shared amount")
+    second = patch("chain-second", "shared amount", "second amount")
+    third = patch("chain-third", "shared amount", "third amount")
+    ops = (second, third, first)
+
+    prepared = _prepare_replay_uk_ops(ops, base_ir=statute)
+
+    assert prepared.accepted_ops == ()
+    assert prepared.rejected_input_indices == (0, 1, 2)
+    assert [item.kind for item in prepared.rejected_adjudications] == [
+        "uk_replay_text_patch_preimage_chain_blocked",
+    ] * 3
+    assert all(
+        item.detail["reason"] == "same_target_text_patch_preimage_chain_not_unique"
+        for item in prepared.rejected_adjudications
+    )
+    assert (
+        classify_uk_replay_adjudication_bucket(
+            "uk_replay_text_patch_preimage_chain_blocked"
+        )
+        == "source_shape"
+    )
+
+    adjudications: list[CompileAdjudication] = []
+    mutation_events: list[MutationEvent] = []
+    replayed = replay_uk_ops(
+        statute,
+        list(ops),
+        adjudications_out=adjudications,
+        mutation_events_out=mutation_events,
+    )
+    assert replayed.body.children[0].text == "old amount"
+    assert mutation_events == []
+    assert [item.kind for item in adjudications] == [
+        "uk_replay_text_patch_preimage_chain_blocked",
+    ] * 3
+
+
+def test_replay_prepare_keeps_unique_text_preimage_chain_orderable() -> None:
+    statute = IRStatute(
+        statute_id="ukpga/1988/1",
+        title="Text chain test",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old amount"),),
+        ),
+        supplements=(),
+    )
+    target = LegalAddress(path=(("section", "1"),))
+    source = _source()
+
+    def patch(op_id: str, match_text: str, replacement: str) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=0,
+            action=StructuralAction.TEXT_PATCH,
+            target=target,
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text=match_text),
+                replacement=replacement,
+            ),
+            source=source,
+        )
+
+    earlier = patch("chain-earlier", "old amount", "shared amount")
+    later = patch("chain-later", "shared amount", "final amount")
+
+    prepared = _prepare_replay_uk_ops((later, earlier), base_ir=statute)
+
+    assert [op.op_id for op in prepared.accepted_ops] == [
+        "chain-earlier",
+        "chain-later",
+    ]
+    assert prepared.rejected_ops == ()
+
+
 def test_prepare_replay_orders_renumber_before_descendant_inserts() -> None:
     """Full prepare_replay_uk_ops reorders source-late renumber before descendant inserts."""
     statute = IRStatute(
