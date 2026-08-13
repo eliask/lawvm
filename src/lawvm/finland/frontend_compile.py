@@ -2998,17 +2998,6 @@ def _compiled_cited_section_scopes(
         return cached
     topology_cache = _CITED_SCOPE_TOPOLOGY_SCOPE.get()
     topology_key: _CitedScopeTopologyCacheKey | None = None
-    if topology_cache is not None:
-        topology_key = _CitedScopeTopologyCacheKey(
-            parent_id=parent_id,
-            cited_id=cited_id,
-            topology=topology_cache.topology_for(master),
-            parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
-        )
-        cached = topology_cache.get(topology_key)
-        if cached is not None:
-            _store_cited_scope_cache(cache_key, cached)
-            return cached
 
     cs = get_corpus()
     xml_bytes = cs.read_source(cited_id)
@@ -3049,8 +3038,6 @@ def _compiled_cited_section_scopes(
     )
     if direct_scopes is not None:
         _store_cited_scope_cache(cache_key, direct_scopes)
-        if topology_cache is not None and topology_key is not None:
-            topology_cache.put(topology_key, direct_scopes)
         return direct_scopes
     artifact_scopes = _cited_scope_artifact_projection(
         cited_id=cited_id,
@@ -3067,9 +3054,22 @@ def _compiled_cited_section_scopes(
     )
     if artifact_scopes is not None:
         _store_cited_scope_cache(cache_key, artifact_scopes)
-        if topology_cache is not None and topology_key is not None:
-            topology_cache.put(topology_key, artifact_scopes)
         return artifact_scopes
+
+    # Direct and detached-artifact projections above either own the answer or
+    # decline without consulting the live topology cache.  Only the recursive
+    # fallback needs the exact topology key; defer this state walk until then.
+    if topology_cache is not None:
+        topology_key = _CitedScopeTopologyCacheKey(
+            parent_id=parent_id,
+            cited_id=cited_id,
+            topology=topology_cache.topology_for(master),
+            parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+        )
+        cached = topology_cache.get(topology_key)
+        if cached is not None:
+            _store_cited_scope_cache(cache_key, cached)
+            return cached
     cited_tree = parse_corpus_xml(xml_bytes)
     cited_title = _tree_title(cited_tree)
     # Build the call-local source-model waist before preflight so any typed
