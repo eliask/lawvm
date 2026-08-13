@@ -4221,6 +4221,96 @@
       "proposition": "heading facet lowering produces a LabelAmend with HEADING_REPLACE and a special heading address",
       "independence": "the facet/action mapping follows typed lowering semantics without oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestRenumberDest::test_renumber_dest_produces_label_amend",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a whole-section target carries an explicit renumber destination",
+      "source_or_reviewer": "E1 FI lowering-AST renumber review inspected by complexity-reduction/test-evidence",
+      "proposition": "renumber destination lowering produces a LabelAmend with the declared new label",
+      "independence": "the carrier follows typed renumber lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestRenumberDest::test_siirtaa_verb_with_dest",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a SIIRTAA target carries section and chapter destination fields",
+      "source_or_reviewer": "E1 FI lowering-AST renumber review inspected by complexity-reduction/test-evidence",
+      "proposition": "SIIRTAA lowering preserves the destination chapter context and new label in LabelAmend",
+      "independence": "the destination path follows typed address construction without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestRenumberDest::test_siirtaa_preserves_source_and_destination",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a same-chapter SIIRTAA target carries explicit source and destination section labels",
+      "source_or_reviewer": "E1 FI lowering-AST renumber review inspected by complexity-reduction/test-evidence",
+      "proposition": "move lowering keeps source in target and destination in destination without swapping identity",
+      "independence": "the from/to carrier follows typed migration semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestRenumberDest::test_cross_part_move_preserves_from_to",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a cross-part SIIRTAA target carries distinct source and destination part fields",
+      "source_or_reviewer": "E1 FI lowering-AST renumber review inspected by complexity-reduction/test-evidence",
+      "proposition": "cross-part move lowering preserves source part in target and destination part in destination",
+      "independence": "the cross-container from/to identity follows typed migration semantics without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestResolvedInsertion::test_section_insertion",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a ResolvedInsertion names a section target",
+      "source_or_reviewer": "E1 FI lowering-AST insertion review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved section insertion lowers to RefAmend INSERT at the explicit section address",
+      "independence": "the action/target carrier follows typed lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestResolvedInsertion::test_momentti_insertion",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a ResolvedInsertion names a section and a momentti sub-target",
+      "source_or_reviewer": "E1 FI lowering-AST insertion review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved momentti insertion lowers to a section/subsection RefAmend INSERT path",
+      "independence": "the descendant target follows typed insertion lowering without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestResolvedHeadingPlacement::test_heading_placement",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a ResolvedHeadingPlacement names section 53 under chapter 3",
+      "source_or_reviewer": "E1 FI lowering-AST heading review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading placement lowers to LabelAmend HEADING_REPLACE with chapter context and heading facet",
+      "independence": "the facet/path carrier follows typed lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestResolvedScopeBlock::test_scope_block_produces_scoped_block",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a ResolvedScopeBlock groups two section targets under chapter 3",
+      "source_or_reviewer": "E1 FI lowering-AST scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "scope lowering preserves the chapter scope as a ScopedBlock and retains both children",
+      "independence": "the grouping carrier follows typed scope semantics without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestResolvedScopeBlock::test_scope_block_children_are_ref_amends",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter-scoped block carries two typed repeal targets",
+      "source_or_reviewer": "E1 FI lowering-AST scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "scope-block children lower to RefAmend nodes with the parent action preserved",
+      "independence": "the child action propagation follows typed scope lowering without oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
