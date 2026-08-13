@@ -87,6 +87,11 @@ the architecture, keep it explanatory.
   non-normative implementation handoff for three independent DE/FR/IT
   expression lanes, n-ary alignment/admission, source-corpus repair, staged dry-run
   promotion, and agent ownership boundaries; it makes no replay or corpus-coverage claim
+- [POLAND_FRONTEND_START_2026-08-11.md](POLAND_FRONTEND_START_2026-08-11.md) — Poland source-first frontend status and handoff
+  acquisition, typed v1 clause/lowering/replay vertical, and residual frontier
+- [POLAND_IMPLEMENTATION_PLAN.md](POLAND_IMPLEMENTATION_PLAN.md) — active
+  execution tracker for the Poland blueprint, archive-account evidence, pilot
+  identifiers, gates, and remaining source/grammar frontier
 - [UK_FRONTEND_ELABORATION_ARCHITECTURE.md](UK_FRONTEND_ELABORATION_ARCHITECTURE.md)
 - [UK_REPLAY_REGIME_CONTRACT.md](UK_REPLAY_REGIME_CONTRACT.md)
 - [UK_TOTALITY_REVIEW_LEDGER.md](UK_TOTALITY_REVIEW_LEDGER.md) — descriptive,

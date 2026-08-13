@@ -1,0 +1,608 @@
+from __future__ import annotations
+
+import json
+
+from lawvm.poland.eli_api import official_journal_landing_locator
+from lawvm.poland.identifiers import PLPublicationRef
+from lawvm.poland.archive_pilot import (
+    PLArchivePilotDisposition,
+    PLExtractionUnitDisposition,
+    _publication_citation_matches,
+    compile_poland_archive_pilot,
+    extract_poland_amendment_clauses,
+    extract_poland_amendment_clauses_from_archive,
+)
+from lawvm.poland.structural_source import parse_poland_structure_bytes
+
+
+class _Archive:
+    def __init__(self, payloads: dict[str, bytes]) -> None:
+        self.payloads = payloads
+
+    def get(self, locator: str) -> bytes | None:
+        return self.payloads.get(locator)
+
+
+def _metadata(
+    publication_id: str,
+    *,
+    target_id: str | None = None,
+    target_ids: tuple[str, ...] = (),
+    title: str = "Ustawa testowa",
+) -> bytes:
+    publisher, year, position = publication_id.split("/")
+    row: dict[str, object] = {
+        "ELI": publication_id,
+        "address": f"W{publisher}{year}{int(position):05d}",
+        "announcementDate": "2024-01-01",
+        "changeDate": "2024-01-02",
+        "displayAddress": f"Dz.U. {year} poz. {position}",
+        "pos": int(position),
+        "publisher": publisher,
+        "promulgation": "2024-01-03",
+        "title": title,
+        "type": "Ustawa",
+        "year": int(year),
+        "texts": [{"fileName": "text.html", "type": "H"}],
+    }
+    related = target_ids or ((target_id,) if target_id is not None else ())
+    if related:
+        row["references"] = {"Akty zmienione": [{"id": item} for item in related]}
+    return json.dumps(row, ensure_ascii=False).encode("utf-8")
+
+
+def _structure(*, amendment: bool) -> bytes:
+    if amendment:
+        rows = [
+            {
+                "id": "part_1",
+                "type": "part",
+                "title": "Treść ustawy",
+                "children": [
+                    {
+                        "id": "arti_1",
+                        "type": "arti",
+                        "name": "1",
+                        "title": "Art. 1.",
+                        "children": [
+                            {
+                                "id": "arti_1-pint_1",
+                                "type": "pint",
+                                "name": "1",
+                                "title": "1)",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ]
+    else:
+        rows = [
+            {
+                "id": "part_1",
+                "type": "part",
+                "title": "Treść ustawy",
+                "children": [
+                    {
+                        "id": "arti_2",
+                        "type": "arti",
+                        "name": "2",
+                        "title": "Art. 2.",
+                        "children": [],
+                    }
+                ],
+            }
+        ]
+    return json.dumps(rows, ensure_ascii=False).encode("utf-8")
+
+
+def _archive(*, with_pdf: bool = True, related: bool = True) -> _Archive:
+    source = "DU/2011/676"
+    target = "DU/2000/718"
+    source_base = f"https://api.sejm.gov.pl/eli/acts/{source}"
+    target_base = f"https://api.sejm.gov.pl/eli/acts/{target}"
+    clause = "1) po art. 2 dodaje się art. 2a w brzmieniu: „ Art. 2a. inserted ”;"
+    source_html = (
+        "<div id='arti_1'>Art. 1. Ustawa testowa. "
+        "<div id='arti_1-pint_1'>"
+        + clause
+        + "</div></div>"
+    ).encode("utf-8")
+    target_html = b"<div id='arti_2'>Art. 2. Existing.</div>"
+    source_landing = official_journal_landing_locator(PLPublicationRef.parse(source))
+    source_official_pdf = f"{source_landing}/D2011117067601.pdf"
+    payloads = {
+        source_base: _metadata(source, target_id=target if related else None),
+        source_base + "/struct": _structure(amendment=True),
+        source_base + "/text.html": source_html,
+        target_base: _metadata(target),
+        target_base + "/struct": _structure(amendment=False),
+        target_base + "/text.html": target_html,
+        source_landing: f"<a href='{source_official_pdf}'>official</a>".encode("utf-8"),
+        source_official_pdf: b"%PDF-1.7 source",
+    }
+    if with_pdf:
+        payloads[source_base + "/text.pdf"] = b"%PDF-1.7 source"
+    return _Archive(payloads)
+
+
+def _position_part_archive() -> _Archive:
+    """Real-shaped ELI parts: § scope and the position list are siblings."""
+
+    source = "DU/2013/590"
+    target = "DU/2013/39"
+    source_base = f"https://api.sejm.gov.pl/eli/acts/{source}"
+    target_base = f"https://api.sejm.gov.pl/eli/acts/{target}"
+    clause = '1) po poz. 13 dodaje się poz. 13a w brzmieniu: „ 13a. Benazir YG ” ;'
+    source_structure = json.dumps(
+        [
+            {
+                "id": "part_1",
+                "type": "part",
+                "title": "Treść rozporządzenia",
+                "children": [
+                    {
+                        "id": "para_1",
+                        "type": "para",
+                        "name": "1",
+                        "title": "§ 1.",
+                        "children": [
+                            {"id": "pint_1", "type": "pint", "name": "1", "title": "1)"}
+                        ],
+                    }
+                ],
+            }
+        ],
+        ensure_ascii=False,
+    ).encode("utf-8")
+    target_structure = json.dumps(
+        [
+            {
+                "id": "part_1",
+                "type": "part",
+                "title": "Treść rozporządzenia",
+                "children": [
+                    {"id": "para_1", "type": "para", "name": "1", "title": "§ 1."}
+                ],
+            },
+            {
+                "id": "part_2",
+                "type": "part",
+                "title": "Załącznik",
+                "children": [
+                    {"id": "pass_13", "type": "pass", "name": "13", "title": "13."}
+                ],
+            },
+        ],
+        ensure_ascii=False,
+    ).encode("utf-8")
+    source_html = (
+        "<div id='para_1'>§ 1.<div id='pint_1'>" + clause + "</div></div>"
+    ).encode("utf-8")
+    target_html = (
+        "<div id='para_1'>§ 1.</div><div id='pass_13'>13. old</div>"
+    ).encode("utf-8")
+    source_landing = official_journal_landing_locator(PLPublicationRef.parse(source))
+    official_pdf = f"{source_landing}/D2013590076001.pdf"
+    payloads = {
+        source_base: _metadata(source, target_id=target),
+        source_base + "/struct": source_structure,
+        source_base + "/text.html": source_html,
+        source_base + "/text.pdf": b"%PDF-1.7 position-source",
+        target_base: _metadata(target),
+        target_base + "/struct": target_structure,
+        target_base + "/text.html": target_html,
+        target_base + "/text.pdf": b"%PDF-1.7 position-target",
+        source_landing: f"<a href='{official_pdf}'>official</a>".encode("utf-8"),
+        official_pdf: b"%PDF-1.7 position-source",
+    }
+    return _Archive(payloads)
+
+
+def _compound_target_archive() -> _Archive:
+    """Two source leaves cite different related acts (title and journal forms)."""
+
+    source = "DU/2020/100"
+    first_target = "DU/2019/1"
+    second_target = "DU/2019/2"
+    source_base = f"https://api.sejm.gov.pl/eli/acts/{source}"
+    first_base = f"https://api.sejm.gov.pl/eli/acts/{first_target}"
+    second_base = f"https://api.sejm.gov.pl/eli/acts/{second_target}"
+    source_structure = json.dumps(
+        [
+            {
+                "id": "arti_1",
+                "type": "arti",
+                "name": "1",
+                "children": [
+                    {"id": "arti_1-pass_1", "type": "pass", "name": "1"},
+                    {"id": "arti_1-pass_2", "type": "pass", "name": "2"},
+                ],
+            }
+        ],
+        ensure_ascii=False,
+    ).encode("utf-8")
+    source_html = (
+        "<div id='arti_1'><div id='arti_1-pass_1'>"
+        "1. W art. 2 ustawy z dnia 1 stycznia 2019 r. o pierwszym celu "
+        "otrzymuje brzmienie: „ 2. First. ”"
+        "</div><div id='arti_1-pass_2'>"
+        "2. W art. 3 instrumencie drugim (Dz. U. z 2019 r. Nr 2, poz. 2) "
+        "uchyla się wyrazy „old”."
+        "</div></div>"
+    ).encode("utf-8")
+    source_landing = official_journal_landing_locator(PLPublicationRef.parse(source))
+    official_pdf = f"{source_landing}/D2020010000001.pdf"
+    payloads = {
+        source_base: _metadata(
+            source,
+            target_ids=(first_target, second_target),
+            title="Ustawa źródłowa",
+        ),
+        source_base + "/struct": source_structure,
+        source_base + "/text.html": source_html,
+        source_base + "/text.pdf": b"%PDF-1.7 compound-source",
+        first_base: _metadata(
+            first_target,
+            title="Ustawa z dnia 1 stycznia 2019 r. o pierwszym celu",
+        ),
+        first_base + "/struct": _structure(amendment=False),
+        first_base + "/text.html": b"<div id='arti_2'>Art. 2. Existing.</div>",
+        second_base: _metadata(second_target, title="Instrument drugi"),
+        second_base + "/struct": _structure(amendment=False),
+        second_base + "/text.html": b"<div id='arti_3'>Art. 3. Existing.</div>",
+        source_landing: f"<a href='{official_pdf}'>official</a>".encode("utf-8"),
+        official_pdf: b"%PDF-1.7 compound-source",
+    }
+    return _Archive(payloads)
+
+
+def test_archive_pilot_extracts_leaf_units_and_preserves_context() -> None:
+    report = extract_poland_amendment_clauses_from_archive(
+        _archive(),
+        source_work_id="DU/2011/676",
+        target_work_id="DU/2000/718",
+    )
+
+    assert report.relation_target_confirmed
+    assert len(report.clauses) == 1
+    assert not any(
+        residual.rule_id == "POLAND.EXTRACTION.ARTICLE_TARGET_SCOPE_UNRESOLVED"
+        for residual in report.residuals
+    )
+    assert any(
+        unit.disposition is PLExtractionUnitDisposition.CONTEXT
+        for unit in report.units
+    )
+    assert report.official_pdf_present
+    assert report.official_pdf_locator.endswith("D2011117067601.pdf")
+    assert report.pdf_correspondence_status == "api_pdf_matches_official_pdf_bytes"
+    assert report.to_jsonable()["replay_authorized"] is False
+
+
+def test_archive_pilot_resolves_compound_leaf_target_citations() -> None:
+    archive = _compound_target_archive()
+
+    first = extract_poland_amendment_clauses_from_archive(
+        archive,
+        source_work_id="DU/2020/100",
+        target_work_id="DU/2019/1",
+    )
+    second = extract_poland_amendment_clauses_from_archive(
+        archive,
+        source_work_id="DU/2020/100",
+        target_work_id="DU/2019/2",
+    )
+
+    assert first.target_scope_resolved
+    assert first.target_element_ids == ("arti_1-pass_1",)
+    assert len(first.clauses) == 1
+    assert second.target_scope_resolved
+    assert second.target_element_ids == ("arti_1-pass_2",)
+    assert len(second.clauses) == 1
+    assert not any(
+        residual.rule_id.endswith("TARGET_SCOPE_UNRESOLVED")
+        for residual in (*first.residuals, *second.residuals)
+    )
+
+
+def test_publication_target_witness_requires_the_target_year() -> None:
+    assert _publication_citation_matches(
+        "Dz. U. z 2019 r. Nr 2, poz. 2",
+        target_work_id="DU/2019/2",
+    )
+    assert not _publication_citation_matches(
+        "Dz. U. z 2018 r. Nr 2, poz. 2",
+        target_work_id="DU/2019/2",
+    )
+
+
+def test_paragraph_heading_is_propagated_to_nested_leaf_units() -> None:
+    structure = json.dumps(
+        [
+            {
+                "id": "arti_1",
+                "type": "arti",
+                "name": "1",
+                "children": [
+                    {
+                        "id": "para_3",
+                        "type": "para",
+                        "name": "3",
+                        "children":[
+                            {
+                                "id": "pint_1",
+                                "type": "pint",
+                                "name": "1",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ]
+    ).encode("utf-8")
+    html = (
+        "<div id='arti_1'><div id='para_3'><div id='pint_1'>"
+        "w art. 42 dodaje się ust. 3 w brzmieniu: „ 3. Nowa treść. ”"
+        "</div></div></div>"
+    ).encode("utf-8")
+    document = parse_poland_structure_bytes(
+        structure,
+        publication_id="DU/1966/151",
+        structure_locator="https://example.test/struct",
+        html_bytes=html,
+    )
+
+    units = extract_poland_amendment_clauses(
+        document,
+        source_work_id="DU/1966/151",
+        target_work_id="DU/1960/121",
+    )
+    clause = next(unit for unit in units if unit.disposition is PLExtractionUnitDisposition.CLAUSE)
+    assert clause.source_heading is not None
+    assert clause.source_heading.kind.value == "section"
+    assert clause.source_heading.label == "3"
+
+
+def test_archive_pilot_reaches_shared_replay_with_wrapper_projection() -> None:
+    report = compile_poland_archive_pilot(
+        _archive(),
+        source_work_id="DU/2011/676",
+        target_work_id="DU/2000/718",
+    )
+
+    assert report.disposition is PLArchivePilotDisposition.COMPILED
+    assert report.compilation is not None
+    assert report.operation_count == 1
+    assert report.replay_applied_count == 1
+    assert [node.label for node in report.compilation.replay.state.children] == ["2", "2a"]
+    assert report.replay_authorized is False
+
+
+def test_archive_pilot_binds_position_across_sibling_eli_parts() -> None:
+    report = compile_poland_archive_pilot(
+        _position_part_archive(),
+        source_work_id="DU/2013/590",
+        target_work_id="DU/2013/39",
+        strict=True,
+    )
+
+    assert report.disposition is PLArchivePilotDisposition.COMPILED
+    assert report.compilation is not None
+    assert report.replay_applied_count == 1
+    assert [node.label for node in report.compilation.replay.state.children] == [
+        "1",
+        "13",
+        "13a",
+    ]
+    assert any(
+        finding.rule_id == "POLAND.TARGET.POSITION_PART_CONTEXT"
+        for finding in report.compilation.binding.findings
+    )
+
+
+def test_archive_pilot_keeps_nonblocking_metadata_candidate_out_of_error_disposition() -> None:
+    archive = _archive()
+    source = "https://api.sejm.gov.pl/eli/acts/DU/2011/676"
+    metadata = json.loads(archive.payloads[source].decode("utf-8"))
+    metadata["entryIntoForce"] = "2024-02-01"
+    archive.payloads[source] = json.dumps(metadata).encode("utf-8")
+
+    report = compile_poland_archive_pilot(
+        archive,
+        source_work_id="DU/2011/676",
+        target_work_id="DU/2000/718",
+    )
+
+    assert report.disposition is PLArchivePilotDisposition.COMPILED
+    assert any(
+        item.rule_id == "POLAND.PILOT.METADATA_EFFECTIVE_DATE_CANDIDATE"
+        and not item.blocking
+        for item in report.residuals
+    )
+
+
+def test_archive_pilot_blocks_html_only_source_admission() -> None:
+    report = compile_poland_archive_pilot(
+        _archive(with_pdf=False),
+        source_work_id="DU/2011/676",
+        target_work_id="DU/2000/718",
+    )
+
+    assert report.disposition is PLArchivePilotDisposition.PARTIAL
+    assert report.compilation is None
+    assert any(item.rule_id == "POLAND.PILOT.PDF_CORROBORATION_PENDING" for item in report.residuals)
+
+
+def test_archive_pilot_blocks_api_official_pdf_byte_disagreement() -> None:
+    archive = _archive()
+    source_landing = official_journal_landing_locator(PLPublicationRef.parse("DU/2011/676"))
+    archive.payloads[f"{source_landing}/D2011117067601.pdf"] = b"%PDF-different"
+
+    report = compile_poland_archive_pilot(
+        archive,
+        source_work_id="DU/2011/676",
+        target_work_id="DU/2000/718",
+    )
+
+    assert report.extraction is not None
+    assert report.extraction.official_pdf_present is False
+    assert any(
+        item.rule_id == "POLAND.EXTRACTION.API_OFFICIAL_PDF_DISAGREEMENT"
+        for item in report.residuals
+    )
+
+
+def test_archive_pilot_selects_unique_api_match_among_auxiliary_official_pdfs() -> None:
+    archive = _archive()
+    source = PLPublicationRef.parse("DU/2011/676")
+    source_landing = official_journal_landing_locator(source)
+    auxiliary_pdf = f"{source_landing}/D2011117067602.pdf"
+    archive.payloads[source_landing] = (
+        f"<a href='{source_landing}/D2011117067601.pdf'>body</a>"
+        f"<a href='{auxiliary_pdf}'>cover</a>"
+    ).encode("utf-8")
+    archive.payloads[auxiliary_pdf] = b"%PDF-1.7 auxiliary-cover"
+
+    report = compile_poland_archive_pilot(
+        archive,
+        source_work_id="DU/2011/676",
+        target_work_id="DU/2000/718",
+    )
+
+    assert report.extraction is not None
+    assert report.extraction.official_pdf_present
+    assert report.extraction.official_pdf_locator.endswith("D2011117067601.pdf")
+    assert report.extraction.pdf_correspondence_status == (
+        "api_pdf_matches_official_pdf_bytes"
+    )
+    auxiliary = [
+        item
+        for item in report.residuals
+        if item.rule_id == "POLAND.EXTRACTION.OFFICIAL_PDF_AUXILIARY"
+    ]
+    assert len(auxiliary) == 1
+    assert not auxiliary[0].blocking
+
+
+def test_archive_pilot_preserves_structural_parse_rule_on_duplicate_ids() -> None:
+    archive = _archive()
+    source_base = "https://api.sejm.gov.pl/eli/acts/DU/2011/676"
+    archive.payloads[source_base + "/struct"] = json.dumps(
+        [
+            {"id": "part_1", "type": "part", "children": []},
+            {"id": "part_1", "type": "part", "children": []},
+        ]
+    ).encode()
+
+    report = compile_poland_archive_pilot(
+        archive,
+        source_work_id="DU/2011/676",
+        target_work_id="DU/2000/718",
+    )
+
+    assert report.disposition is PLArchivePilotDisposition.BLOCKED
+    assert report.compilation is None
+    assert len(report.residuals) == 1
+    residual = report.residuals[0]
+    assert residual.rule_id == "POLAND.STRUCT.DUPLICATE_ELEMENT_ID"
+    assert "path=$[1].id" in residual.reason
+    assert residual.snippet == "part_1"
+
+
+def test_archive_pilot_preserves_target_structural_parse_rule_on_duplicate_ids() -> None:
+    archive = _archive()
+    target_base = "https://api.sejm.gov.pl/eli/acts/DU/2000/718"
+    archive.payloads[target_base + "/struct"] = json.dumps(
+        [
+            {"id": "part_1", "type": "part", "children": []},
+            {"id": "part_1", "type": "part", "children": []},
+        ]
+    ).encode()
+
+    report = compile_poland_archive_pilot(
+        archive,
+        source_work_id="DU/2011/676",
+        target_work_id="DU/2000/718",
+    )
+
+    assert report.disposition is PLArchivePilotDisposition.BLOCKED
+    assert report.compilation is None
+    residual = next(
+        item for item in report.residuals if item.locator == target_base + "/struct"
+    )
+    assert residual.rule_id == "POLAND.STRUCT.DUPLICATE_ELEMENT_ID"
+    assert "path=$[1].id" in residual.reason
+    assert residual.snippet == "part_1"
+
+
+def test_archive_pilot_does_not_infer_unrelated_target_from_relations() -> None:
+    report = compile_poland_archive_pilot(
+        _archive(related=False),
+        source_work_id="DU/2011/676",
+        target_work_id="DU/2000/718",
+    )
+
+    assert report.disposition is PLArchivePilotDisposition.PARTIAL
+    assert report.compilation is None
+    assert any(item.rule_id == "POLAND.EXTRACTION.TARGET_NOT_RELATION" for item in report.residuals)
+
+
+def test_extraction_preserves_ambiguous_context_scope_and_visits_children() -> None:
+    source = "DU/1996/350"
+    target = "DU/1980/1"
+    structure = json.dumps(
+        [
+            {
+                "id": "chpt_1",
+                "type": "chpt",
+                "title": "Rozdział 1",
+                "children": [
+                    {
+                        "id": "arti_1",
+                        "type": "arti",
+                        "name": "1",
+                        "title": "Art. 1.",
+                        "children": [
+                            {
+                                "id": "arti_1-pint_1",
+                                "type": "pint",
+                                "name": "1",
+                                "title": "1)",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+        ensure_ascii=False,
+    ).encode("utf-8")
+    html = (
+        "<div id='chpt_1'>w art. 5 i art. 6: przepisy grupowe"
+        "<div id='arti_1'>Art. 1."
+        "<div id='arti_1-pint_1'>"
+        "1) w art. 5 wyrazy „stare” zastępuje się wyrazami „nowe”."
+        "</div></div></div>"
+    ).encode("utf-8")
+    from lawvm.poland.structural_source import parse_poland_structure_bytes
+
+    document = parse_poland_structure_bytes(
+        structure,
+        publication_id=source,
+        structure_locator="https://example.test/struct",
+        html_bytes=html,
+    )
+
+    units = extract_poland_amendment_clauses(
+        document,
+        source_work_id=source,
+        target_work_id=target,
+    )
+
+    ambiguous = next(unit for unit in units if unit.element_id == "chpt_1")
+    assert ambiguous.disposition is PLExtractionUnitDisposition.RESIDUAL
+    assert ambiguous.rule_id == "POLAND.AST.DECLARED_SCOPE_AMBIGUOUS"
+    assert "art. 5 i art. 6" in ambiguous.reason
+    child = next(unit for unit in units if unit.element_id == "arti_1-pint_1")
+    assert child.disposition is PLExtractionUnitDisposition.CLAUSE
+    assert child.scope is None

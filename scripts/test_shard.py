@@ -241,6 +241,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_new_zealand_payload_surface.py",
         "test_new_zealand_spec_ledger.py",
     ),
+    # Poland owns a source-first frontend with a conservative semantic v1.
+    # Keep its tests on a dedicated bounded shard without advertising it as a
+    # complete corpus replay frontend in the broader ``frontends`` group.
+    "poland": (
+        "test_poland_*.py",
+    ),
     "sweden_fetch": (
         "test_sweden_fetch.py",
     ),
@@ -2067,6 +2073,7 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/lawvm/ingest/", ("finland", "core", "tools_runtime_io")),
     ("src/lawvm/new_zealand/", ("new_zealand",)),
     ("src/lawvm/korea/", ("korea_sources",)),
+    ("src/lawvm/poland/", ("poland",)),
     ("src/lawvm/norway/", ("norway",)),
     ("src/lawvm/open_law/", ("starter",)),
     ("src/lawvm/switzerland/", ("starter",)),
@@ -2078,6 +2085,7 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/lawvm/core/", ("all",)),
     ("src/lawvm/jurisdiction_starter/", ("starter",)),
     ("src/lawvm/substrate/", ("substrate",)),
+    ("tests/fixtures/poland/", ("poland",)),
 )
 
 TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
@@ -2167,6 +2175,24 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # the UK shard instead of leaving ``--affected`` unable to classify them.
     "scripts/uk_fetch_effects.py": ("uk",),
     "scripts/test_shard.py": ("tools_audit_release",),
+    "scripts/import_poland_eli.py": ("poland",),
+    "scripts/acquire_poland_source_stack.py": ("poland",),
+    "scripts/census_poland_sources.py": ("poland",),
+    "scripts/census_poland_amendments.py": ("poland",),
+    "scripts/audit_poland_relations.py": ("poland",),
+    "scripts/audit_poland_amendment_completeness.py": ("poland",),
+    "scripts/plan_poland_history_closure.py": ("poland",),
+    "scripts/execute_poland_history_closure.py": ("poland",),
+    "scripts/execute_poland_checkpoint_acquisition.py": ("poland",),
+    "scripts/audit_poland_checkpoint_preamble.py": ("poland",),
+    "scripts/build_poland_checkpoint_index.py": ("poland",),
+    "scripts/attach_poland_checkpoint.py": ("poland",),
+    "scripts/rebuild_poland_source_account.py": ("poland",),
+    "scripts/census_poland_eu_relations.py": ("poland",),
+    "scripts/benchmark_poland_replay.py": ("poland",),
+    "scripts/acquire_poland_official_pdfs.py": ("poland",),
+    "scripts/classify_poland_farchive.py": ("poland",),
+    "scripts/repack_poland_farchive.py": ("poland",),
     "scripts/test_shard.sh": ("tools_audit_release",),
     # The Korean full-run launcher is an acquisition entry point; changes to
     # its safety gates must exercise the hermetic lane-accounting tests.
@@ -2199,6 +2225,14 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
     ("starter",): (
         "src/lawvm/tools/switzerland.py",
         "src/lawvm/tools/switzerland_census.py",
+    ),
+    ("poland",): (
+        "src/lawvm/tools/pl_source_census.py",
+        "src/lawvm/tools/pl_amendment_census.py",
+        "src/lawvm/tools/pl_checkpoint_census.py",
+        "src/lawvm/tools/pl_relation_audit.py",
+        "src/lawvm/tools/pl_checkpoint_compare.py",
+        "src/lawvm/tools/pl_self_consistency.py",
     ),
     # Finnish source-document invariant audit owns the projection test seam;
     # keep the tool on the same bounded compile/projection shard.
@@ -2678,6 +2712,10 @@ TOOLING_BLOCKED_PREFIXES = (
     "src/lawvm/tools/",
 )
 SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
+    # Directory selectors are accepted as well as individual Poland files so
+    # the bounded gate can be invoked with the natural package path.
+    "src/lawvm/poland": ("poland",),
+    "tests/fixtures/poland": ("poland",),
     # This shared projection carrier is imported by every frontend and by the
     # core/evidence/tooling consumers that serialize adjudication.  Keep its
     # affected closure explicit: without this exact mapping a change to the

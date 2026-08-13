@@ -815,6 +815,16 @@ def test_test_shard_maps_changed_tests_to_explicit_shards() -> None:
     ]
 
 
+def test_test_shard_maps_poland_inventory_paths_to_bounded_shard() -> None:
+    module = _load_test_shard_module()
+
+    assert module.affected_shards(["src/lawvm/poland"]) == ["poland"]
+    assert module.affected_shards(["tests/fixtures/poland"]) == ["poland"]
+    assert module.affected_shards(["tests/test_poland_sources.py"]) == ["poland"]
+    assert module.affected_shards(["src/lawvm/tools/pl_source_census.py"]) == ["poland"]
+    assert module.affected_shards(["scripts/census_poland_amendments.py"]) == ["poland"]
+
+
 def test_test_shard_maps_source_modules_to_frontend_shards() -> None:
     module = _load_test_shard_module()
 
