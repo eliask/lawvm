@@ -3221,6 +3221,46 @@
       "proposition": "the special-target helper declines a regular operation instead of escalating or hijacking its granularity",
       "independence": "the no-result expectation follows typed action/target dispatch without oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestKohtaSubsectionFallbackNoDuplicate::test_replace_kohta_content_only_no_duplicate_subsection",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a content-only kohta REPLACE is passed to the special-target seam with an amendment subsection label that differs from the target",
+      "source_or_reviewer": "E1 FI kohta-dispatch review inspected by complexity-reduction/test-evidence",
+      "proposition": "the special-target helper declines a content-only item operation instead of creating a duplicate subsection",
+      "independence": "the no-result boundary follows typed dispatch ownership and does not claim downstream item replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestKohtaSubsectionFallbackNoDuplicate::test_insert_kohta_same_label_as_target_no_duplicate_subsection",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a content-only kohta INSERT has the same subsection label as its item target and enters the special-target seam",
+      "source_or_reviewer": "E1 FI kohta-dispatch review inspected by complexity-reduction/test-evidence",
+      "proposition": "same-label content-only item insertion is not routed through special-target fallback that could create a duplicate subsection",
+      "independence": "the dispatch boundary follows typed granularity ownership without oracle or rendered-text authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestKohtaSubsectionFallbackNoDuplicate::test_replace_kohta_content_only_preserves_target_label",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a content-only kohta REPLACE names a target subsection whose label differs from the amendment wrapper",
+      "source_or_reviewer": "E1 FI kohta-dispatch review inspected by complexity-reduction/test-evidence",
+      "proposition": "the special-target seam declines the mismatched content-only item operation rather than relabeling or duplicating a subsection",
+      "independence": "the no-result expectation preserves target-label ownership without claiming the downstream item seam",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestKohtaSubsectionFallbackNoDuplicate::test_insert_kohta_different_label_still_inserts",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a content-only kohta INSERT with a distinct amendment subsection label enters the special-target seam",
+      "source_or_reviewer": "E1 FI kohta-dispatch review inspected by complexity-reduction/test-evidence",
+      "proposition": "the special-target seam declines the regular item operation and leaves its distinct-label insertion to the owning item path",
+      "independence": "the dispatch result follows typed granularity routing without oracle authority or sibling mutation",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
