@@ -509,7 +509,9 @@ def _expr_to_dict(e: PolicyExpr) -> dict[str, Any]:
     return {"op": e.op, "args": dict(e.args)}
 
 
-def registry_from_dict(d: dict[str, Any]) -> EvidencePolicyRegistry:
+def registry_from_dict(
+    d: Mapping[str, FrozenDiagnosticValue],
+) -> EvidencePolicyRegistry:
     payload = _policy_mapping(d, field_name="registry")
     predicates = tuple(
         _predicate_from_dict(
