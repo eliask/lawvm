@@ -2341,6 +2341,106 @@
       "proposition": "strict mode preserves the rebound pathology, emits the named failed operation, and leaves legal state unchanged",
       "independence": "the refusal and diagnostics follow the typed strict apply contract and are witnessed on the production seam without oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_insert_new_subsection",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic subsection INSERT is applied through the typed insertion helper and inspected for the new structural child",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "a new subsection INSERT creates exactly the addressed subsection without unrelated structure changes",
+      "independence": "the expected child count follows the direct structural insertion contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_insert_new_first_subsection_renumbers_existing_head",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic permanent INSERT at subsection 1 exercises named existing-head renumbering and pathology emission",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "a permanent first-subsection INSERT shifts the old head to label 2 and records the destructive-shape recovery",
+      "independence": "the labels, texts, and pathology follow the typed insertion/renumber contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_permanent_insert_same_payload_still_renumbers_existing_head",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a permanent first-subsection INSERT repeats the existing payload text to distinguish action family from text equality",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "text equality does not convert a permanent INSERT into an in-place replacement; the existing head is still renumbered",
+      "independence": "the expected duplicate text and labels follow the typed action-family contract, not an oracle or equality heuristic",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_routed_duplicate_same_payload_overwrites_existing_slot",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a typed ResolvedOp slot assignment routes a duplicate subsection INSERT to its existing slot",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "an explicitly routed duplicate occupies the assigned slot without creating a duplicate subsection",
+      "independence": "the exact two-subsection result follows the typed slot-assignment contract and does not derive from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_not_applicable_without_amend_sub",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection INSERT without an amendment payload exercises the helper's typed applicability boundary",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "missing payload returns no helper result rather than inventing subsection content",
+      "independence": "the no-result contract is asserted directly from the typed helper and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_not_applicable_for_item_op",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item-granularity operation is passed to the subsection INSERT helper as a negative granularity witness",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "the subsection helper declines an item operation instead of escalating or widening its target",
+      "independence": "the expected no-result follows the typed granularity dispatch contract and does not use an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_insert_duplicate_label_replaces_not_duplicates",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic temporary duplicate-label INSERT exercises the named in-place replacement recovery and emitted pathology",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporary duplicate labels replace the existing slot exactly once and never create duplicate legal subsections",
+      "independence": "the labels, text ownership, and recovery rule follow the typed temporary-insert contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_subsection_insert_temporary_duplicate_label_replace_strict_blocks",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the temporary duplicate-label recovery is passed a strict profile at the insertion helper boundary",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode blocks the named destructive-shape recovery rather than applying a silent duplicate replacement",
+      "independence": "the no-result and pathology contract is asserted at the typed helper seam without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_subsection_insert_replaces_repeal_placeholder_slot_without_renumber",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic repeal-placeholder subsection is targeted by INSERT beside a live later sibling",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "INSERT consumes the repeal placeholder in place, preserves the later sibling label, and emits the named recovery pathology",
+      "independence": "the exact labels and pathology follow the typed placeholder-slot contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_in_place_merge_insert_replaces_existing_subsection_without_renumber",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic in-place-merge payload is inserted into subsection 1 beside a live subsection 2",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "an explicitly marked in-place merge updates subsection 1 without renumbering or corrupting subsection 2",
+      "independence": "the two-subsection invariant and merged item count follow the typed in-place merge contract, not an oracle projection",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
