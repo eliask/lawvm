@@ -1143,6 +1143,50 @@ def test_source_acquisition_contracts_reject_untyped_detail_keys() -> None:
         )
 
 
+def test_source_acquisition_wire_projection_rejects_unsupported_detail_values() -> None:
+    assertion = SourceAcquisitionAssertion(
+        assertion_id="assertion-wire",
+        jurisdiction="fi",
+        artifact_id="2024/1",
+        source_lane="official_xml",
+        assertion_kind="source_artifact_available",
+        acquisition_status="observed",
+        detail={"unsupported": object()},
+    )
+    attestation = SourceAcquisitionAttestation(
+        attestation_id="attestation-wire",
+        assertion_id="assertion-wire",
+        attestation_kind="artifact_digest_verified",
+        producer_id="lawvm-test",
+        attestation_status="verified",
+        detail={"unsupported": object()},
+    )
+    admission = SourceBundleAdmission(
+        assertion_id="assertion-wire",
+        admitted=False,
+        admission_status="source_lane_blocked",
+        policy_id="fi.source_bundle.v1",
+        source_lane="official_xml",
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"SourceAcquisitionAssertion\.detail\.unsupported",
+    ):
+        assertion.to_dict()
+    with pytest.raises(
+        TypeError,
+        match=r"SourceAcquisitionAttestation\.detail\.unsupported",
+    ):
+        attestation.to_dict()
+    with pytest.raises(
+        TypeError,
+        match=r"SourceBundleAdmission\.detail\.unsupported",
+    ):
+        admission.to_dict()
+
+
 def test_source_acquisition_contracts_reject_untyped_or_blank_identifiers() -> None:
     with pytest.raises(TypeError, match=SOURCE_ACQUISITION_STRING_RULE_ID):
         SourceAcquisitionAssertion(
