@@ -3588,6 +3588,186 @@ def test_compile_after_paragraph_single_label_insert_lowers_structural_sibling()
     )
 
 
+def test_compile_after_paragraph_single_label_normalizes_display_case_only() -> None:
+    """A source's ``9A`` display case must not block its canonical target.
+
+    The affected-target parser canonicalizes section labels case-insensitively,
+    while the source-parent carrier preserves the publisher's uppercase
+    spelling.  Only that representation difference is recoverable; the
+    lowering observation records it explicitly and keeps the typed target,
+    anchor, root, and payload ownership unchanged.
+    """
+    extracted_el = ET.fromstring(
+        f"""
+        <P3 xmlns="{_LEG_NS}" id="section-9a-4-c">
+          <Pnumber>c</Pnumber>
+          <P3para>
+            <Text>c after paragraph (b) insert— c a case-preserved paragraph.</Text>
+          </P3para>
+        </P3>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_after_paragraph_single_label_casefolded_section",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2024-08-01",
+        affected_uri="/id/ukpga/1970/9/section/9A/subsection/4/paragraph/c",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1970",
+        affected_number="9",
+        affected_provisions="s. 9A(4)(c)",
+        affecting_uri="/id/ukpga/2005/7",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2005",
+        affecting_number="7",
+        affecting_provisions="s. 88(1)",
+        affecting_title="Test Amendment Act",
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        lowering_rejections_out=lowering_records,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].target.path == (
+        ("section", "9a"),
+        ("subsection", "4"),
+        ("paragraph", "c"),
+    )
+    assert ops[0].payload is not None
+    assert ops[0].payload.label == "c"
+    assert ops[0].payload.text == "a case-preserved paragraph"
+    normalized = next(
+        record
+        for record in lowering_records
+        if record["rule_id"] == "uk_effect_after_paragraph_insert_single_label_lowered"
+    )
+    assert normalized["reason_code"] == (
+        "after_paragraph_insert_single_label_target_case_normalized"
+    )
+    assert normalized["source_parent_path"] == (
+        ("section", "9A"),
+        ("subsection", "4"),
+    )
+    assert normalized["typed_parent_target"] == (
+        "section:9a/subsection:4"
+    )
+    assert normalized["target_path_case_normalized"] is True
+    assert not any(record.get("blocking") for record in lowering_records)
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_1970_9_case_only_after_paragraph_inserts_lower_to_typed_ops() -> None:
+    """The production 1970/9 rows preserve source-case witnesses without blocking.
+
+    These seven rows were previously rejected solely because the source-parent
+    carrier retained display-case labels (``9A``, ``12AC``, ``59E``, ``107A``)
+    while the affected-target parser canonicalized those labels.  The replay
+    target remains the parsed LegalAddress; only the representation mismatch is
+    recorded as a nonblocking lowering observation.
+    """
+    from farchive import Farchive
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    expected_paths = {
+        "key-f9ed5eed1dc922ce56104adf03e7e2a6": (
+            ("section", "9a"),
+            ("subsection", "4"),
+            ("paragraph", "c"),
+        ),
+        "key-575a4f3776c235e15aa4643735bf862f": (
+            ("section", "12ac"),
+            ("subsection", "2"),
+            ("paragraph", "d"),
+        ),
+        "key-8d6a27f97b0ab170c0c7e32dfa2de706": (
+            ("section", "59e"),
+            ("subsection", "11"),
+            ("paragraph", "d"),
+        ),
+        "key-af51e1e002b94b7b29a220e718f6f147": (
+            ("section", "59e"),
+            ("subsection", "11"),
+            ("paragraph", "e"),
+        ),
+        "key-38f3586dc9ff4fcd5ec7a9b9b04d28bd": (
+            ("section", "59e"),
+            ("subsection", "11"),
+            ("paragraph", "f"),
+        ),
+        "key-46e92a5236ed36d25d160947a7443e89": (
+            ("section", "107a"),
+            ("subsection", "3"),
+            ("paragraph", "d"),
+        ),
+        "key-ed5fddaa095821d17603aeb82435a247": (
+            ("section", "107a"),
+            ("subsection", "3"),
+            ("paragraph", "e"),
+        ),
+    }
+    extraction_cache: dict[str, UKAffectingSourceContext] = {}
+    enacted_extraction_cache: dict[str, UKAffectingSourceContext] = {}
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/1970/9", archive)
+        }
+        try:
+            for effect_id, expected_path in expected_paths.items():
+                effect = effects[effect_id]
+                selection = select_source_for_effect(
+                    effect=effect,
+                    archive=archive,
+                    applicability_mode="effective_date_plus_feed_applied",
+                    extraction_cache=extraction_cache,
+                    enacted_extraction_cache=enacted_extraction_cache,
+                    effect_diagnostics_out=[],
+                )
+                lowering_records: list[dict[str, object]] = []
+                ops = compile_effect_to_ir_ops(
+                    effect,
+                    selection.extracted_el,
+                    source_root=selection.source_context.root,
+                    lowering_rejections_out=lowering_records,
+                    allow_payload_identity_synthesis=False,
+                )
+                assert len(ops) == 1
+                assert ops[0].target.path == expected_path
+                assert not [row for row in lowering_records if row.get("blocking")]
+                observations = [
+                    row
+                    for row in lowering_records
+                    if row.get("rule_id")
+                    == "uk_effect_after_paragraph_insert_single_label_lowered"
+                ]
+                assert len(observations) == 1
+                assert observations[0]["reason_code"] == (
+                    "after_paragraph_insert_single_label_target_case_normalized"
+                )
+                assert observations[0]["target_path_case_normalized"] is True
+        finally:
+            roots = [
+                context.root
+                for context in (
+                    *extraction_cache.values(),
+                    *enacted_extraction_cache.values(),
+                )
+            ]
+            for root in roots:
+                evict_source_root_caches(root)
+
+
 def test_after_paragraph_single_label_preserves_typed_target_frame(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -170,6 +170,48 @@ def _typed_parent_coordinate(
     )
 
 
+def _casefolded_parent_coordinate(
+    target: LegalAddress | None,
+    parent_path: tuple[tuple[str, str], ...],
+) -> LegalAddress | None:
+    """Recover only a label-case spelling difference in a source parent.
+
+    UK provision labels such as ``9A`` are canonicalized case-insensitively by
+    the effect-target parser, while the source-parent carrier preserves the
+    publisher's display case.  This helper admits that representation-only
+    difference *only* when kinds and every label case-fold to the exact parsed
+    target prefix; it never broadens a path, drops a root, or resolves a
+    different label.  The caller emits the named lowering observation so the
+    recovery remains visible to strict/evidence consumers.
+    """
+
+    if target is None or target.special is not None:
+        return None
+    if len(target.path) < len(parent_path) or not parent_path:
+        return None
+    canonical_prefix = target.path[: len(parent_path)]
+    if all(
+        target_component[0] == source_component[0]
+        and target_component[1].casefold() == source_component[1].casefold()
+        for target_component, source_component in zip(
+            canonical_prefix, parent_path, strict=True
+        )
+    ):
+        if canonical_prefix == parent_path:
+            return None
+        parent_ordinals = tuple(
+            (index, ordinal)
+            for index, ordinal in target.ordinals
+            if index < len(parent_path)
+        )
+        return LegalAddress(
+            path=canonical_prefix,
+            ordinals=parent_ordinals,
+            root=target.root,
+        )
+    return None
+
+
 def _typed_root_compatible(left: str | None, right: str | None) -> bool:
     """Treat an omitted body root as the explicit body compartment only."""
 
@@ -2005,37 +2047,52 @@ def lower_uk_after_paragraph_insert_single_label(
         ("section", str(after_paragraph_insert["section"])),
         ("subsection", str(after_paragraph_insert["subsection"])),
     )
+    parent_path_case_normalized = False
+    source_parent_path = parent_path
     try:
         parent_coordinate = _typed_parent_coordinate(target, parent_path)
     except ValueError as exc:
-        _append_uk_effect_lowering_rejection(
-            lowering_rejections_out,
-            rule_id=UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_CARRIER_SHAPE_REJECTED_RULE_ID,
-            family="source_context_elaboration",
-            reason_code=str(exc),
-            reason=(
-                "The source-proved single-label carrier could not be paired with "
-                "the canonical affected LegalAddress; no path-only parent or "
-                "compartment-crossing target may acquire replay authority."
-            ),
-            effect=effect,
-            extracted_el=extracted_el,
-            extracted_text=extracted_text,
-            detail={
-                "carrier_field": "target",
-                "carrier_field_type": type(target).__name__,
-                "carrier_field_witness": (
-                    legal_address_identity_token(target) if target is not None else ""
-                ),
-                "expected_parent_path": parent_path,
-            },
+        recovered_parent = (
+            _casefolded_parent_coordinate(target, parent_path)
+            if str(exc) == "typed_target_carrier_scope_mismatch"
+            else None
         )
-        return []
+        if recovered_parent is None:
+            _append_uk_effect_lowering_rejection(
+                lowering_rejections_out,
+                rule_id=UK_AFTER_PARAGRAPH_INSERT_SINGLE_LABEL_CARRIER_SHAPE_REJECTED_RULE_ID,
+                family="source_context_elaboration",
+                reason_code=str(exc),
+                reason=(
+                    "The source-proved single-label carrier could not be paired with "
+                    "the canonical affected LegalAddress; no path-only parent or "
+                    "compartment-crossing target may acquire replay authority."
+                ),
+                effect=effect,
+                extracted_el=extracted_el,
+                extracted_text=extracted_text,
+                detail={
+                    "carrier_field": "target",
+                    "carrier_field_type": type(target).__name__,
+                    "carrier_field_witness": (
+                        legal_address_identity_token(target) if target is not None else ""
+                    ),
+                    "expected_parent_path": parent_path,
+                },
+            )
+            return []
+        parent_coordinate = recovered_parent
+        parent_path = recovered_parent.path
+        parent_path_case_normalized = True
     _append_uk_effect_lowering_observation(
         lowering_rejections_out,
         rule_id=rule_id,
         family="source_context_elaboration",
-        reason_code="after_paragraph_insert_single_label",
+        reason_code=(
+            "after_paragraph_insert_single_label_target_case_normalized"
+            if parent_path_case_normalized
+            else "after_paragraph_insert_single_label"
+        ),
         reason=(
             "UK source row inserts one labelled paragraph after an existing "
             "paragraph; lowering emits a typed sibling insert instead of "
@@ -2051,6 +2108,8 @@ def lower_uk_after_paragraph_insert_single_label(
                 if key != "rule_id"
             },
             "typed_parent_target": legal_address_identity_token(parent_coordinate),
+            "source_parent_path": source_parent_path,
+            "target_path_case_normalized": parent_path_case_normalized,
         },
     )
     src = OperationSource(

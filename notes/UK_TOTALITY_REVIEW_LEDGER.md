@@ -3300,3 +3300,42 @@ Evidence and gates:
 
 This closes the deterministic classification for the remaining canary residual;
 it does not invent an Act-wide mutation from an unrelated definitions article.
+
+### v382 UK case-only source-parent target normalization (2026-08-13)
+
+Seven archived `ukpga/1970/9` paragraph-insert rows were blocked by a
+representation-only mismatch: the source-parent carrier preserved publisher
+display labels such as `9A`, `12AC`, `59E`, and `107A`, while the affected-target
+parser's canonical `LegalAddress` stored those labels case-insensitively.  The
+typed single-label paragraph lowerer now admits this difference only after its
+normal scope check reports `typed_target_carrier_scope_mismatch` and a dedicated
+case-folded coordinate proof confirms identical path kinds, labels, prefix
+length, and root.  It retains the canonical parsed target and emits the
+nonblocking `after_paragraph_insert_single_label_target_case_normalized`
+observation with both source and canonical parent paths.  Different labels,
+levels, roots, or malformed carriers continue to block; no path-only widening
+or raw-text fallback is introduced.
+
+The archive-backed regression covers all seven motivating rows:
+`key-f9ed5eed1dc922ce56104adf03e7e2a6`,
+`key-575a4f3776c235e15aa4643735bf862f`,
+`key-8d6a27f97b0ab170c0c7e32dfa2de706`,
+`key-af51e1e002b94b7b29a220e718f6f147`,
+`key-38f3586dc9ff4fcd5ec7a9b9b04d28bd`,
+`key-46e92a5236ed36d25d160947a7443e89`, and
+`key-ed5fddaa095821d17603aeb82435a247`.  All lower to one typed operation,
+emit the named observation, and have no blocking lowering residual.  A bounded
+real-corpus rescan reduced the paragraph-insert blocking set from 22 to 15:
+the seven case-only rows are closed; 13 missing-payload rows and two
+unsupported-action rows remain conserved for the next source-family tranche.
+
+Evidence and gates:
+
+- synthetic and archive-backed case-normalization regression: 11 passed;
+- bounded 1970/9 paragraph-insert rescan: seven former scope-mismatch rows
+  resolved, 15 independent blocking residuals retained;
+- targeted Ruff/Ty/byte-compile gates: pending final tranche run.
+
+This closes the deterministic case-only carrier spelling family; it does not
+authorize a different target, root, or structural scope and does not claim the
+remaining source-missing/action residuals are compiler bugs.
