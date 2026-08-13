@@ -81,6 +81,15 @@ from lawvm.finland.proof_surfaces import (
 )
 
 
+JsonObject = dict[str, Any]
+
+
+def _json_object(value: object) -> JsonObject:
+    """Narrow a production wire mapping for typed nested test assertions."""
+    assert isinstance(value, dict)
+    return cast(JsonObject, value)
+
+
 def finland_strict_report_ownership_closure_coverage(
     payload: Mapping[str, Any],
 ) -> dict[str, Any]:
@@ -265,6 +274,7 @@ def test_v1_source_pathology_rules_have_claim_templates() -> None:
             },
             statute_id="1999/1",
         ).to_dict()
+        item = _json_object(item)
 
         assert item["suggested_claim_template_status"] == "available"
         assert item["suggested_claim_template"]["claim_kind"] == rule.required_claim_kind
@@ -308,7 +318,9 @@ def test_consolidated_artifact_source_witness_uses_embedded_artifact_identity() 
     xml = _consolidated_xml()
     locator = "finlex://sd-cons-old/2014/1429/fin@20251497/main.xml"
 
-    witness = consolidated_artifact_source_witness(locator=locator, xml_bytes=xml).to_dict()
+    witness = _json_object(
+        consolidated_artifact_source_witness(locator=locator, xml_bytes=xml).to_dict()
+    )
 
     assert witness["source_role"] == "finlex_consolidated_oracle"
     assert witness["artifact_id"] == "2014/1429"
@@ -340,7 +352,7 @@ def test_corrigendum_source_witness_carries_pdf_digest_and_preview() -> None:
         "size_bytes": 51642,
     }
 
-    witness = corrigendum_source_witness(row).to_dict()
+    witness = _json_object(corrigendum_source_witness(row).to_dict())
 
     assert witness["source_role"] == "finland_corrigendum_pdf"
     assert witness["artifact_id"] == row["source_pdf"]
@@ -355,7 +367,7 @@ def test_corrigendum_source_witness_carries_pdf_digest_and_preview() -> None:
 
 
 def test_finland_bench_run_evidence_surface_declares_agreement_only_boundary() -> None:
-    report = finland_bench_run_evidence_surface(
+    report = _json_object(finland_bench_run_evidence_surface(
         {
             "label": "demo",
             "timestamp": "2026-06-06T12:00",
@@ -381,7 +393,7 @@ def test_finland_bench_run_evidence_surface_declares_agreement_only_boundary() -
             "fast_mode": False,
             "diagnostic_replay": False,
         }
-    )
+    ))
 
     assert report["report_kind"] == "finland_bench_run"
     assert report["agreement_claims"] is True
@@ -395,7 +407,7 @@ def test_finland_bench_run_evidence_surface_declares_agreement_only_boundary() -
 
 
 def test_finland_bench_run_evidence_surface_exposes_typed_manifest_rows() -> None:
-    report = finland_bench_run_evidence_surface(
+    report = _json_object(finland_bench_run_evidence_surface(
         {
             "label": "demo",
             "mode": "official_consolidation",
@@ -415,7 +427,7 @@ def test_finland_bench_run_evidence_surface_exposes_typed_manifest_rows() -> Non
                 },
             ],
         }
-    )
+    ))
 
     assert report["summary"]["disposition_count"] == 2
     assert report["rows"][0]["surface"] == "bench_disposition"
@@ -425,7 +437,7 @@ def test_finland_bench_run_evidence_surface_exposes_typed_manifest_rows() -> Non
 
 
 def test_finland_corrigendum_open_manual_evidence_surface_is_frontier_listing_only() -> None:
-    report = finland_corrigendum_open_manual_evidence_surface(
+    report = _json_object(finland_corrigendum_open_manual_evidence_surface(
         {
             "rows": [
                 {
@@ -440,7 +452,7 @@ def test_finland_corrigendum_open_manual_evidence_surface_is_frontier_listing_on
             "limit": 20,
             "include_all": False,
         }
-    )
+    ))
 
     assert report["report_kind"] == "finland_corrigendum_open_manual"
     assert report["replay_claims"] is False
@@ -480,7 +492,9 @@ def test_finlex_html_topology_source_witness_is_preview_only() -> None:
         "html_url": "https://www.finlex.fi/fi/laki/ajantasa/1999/19990132",
     }
 
-    witness = finlex_html_topology_source_witness(row, statute_id="1999/132").to_dict()
+    witness = _json_object(
+        finlex_html_topology_source_witness(row, statute_id="1999/132").to_dict()
+    )
 
     assert witness["source_role"] == "finlex_html_topology_audit"
     assert witness["artifact_id"] == "1999/132"
@@ -495,7 +509,7 @@ def test_finlex_html_topology_source_witness_is_preview_only() -> None:
 
 
 def test_finland_evidence_bundle_projects_passive_shared_report() -> None:
-    html_witness = finlex_html_topology_source_witness(
+    html_witness = _json_object(finlex_html_topology_source_witness(
         {
             "mismatch": True,
             "missing_from_xml": ["4 a §"],
@@ -505,8 +519,8 @@ def test_finland_evidence_bundle_projects_passive_shared_report() -> None:
             "html_url": "https://www.finlex.fi/fi/laki/ajantasa/1999/19990132",
         },
         statute_id="1999/132",
-    ).to_dict()
-    corrigendum_witness = corrigendum_source_witness(
+    ).to_dict())
+    corrigendum_witness = _json_object(corrigendum_source_witness(
         {
             "source_pdf": "akn/fi/act/statute-consolidated/1999/132/media/corrigenda/sk20140041_1.pdf",
             "pdf_name": "sk20140041_1.pdf",
@@ -516,9 +530,9 @@ def test_finland_evidence_bundle_projects_passive_shared_report() -> None:
             "correction_item_count": 1,
             "sha256": "d97b0330313cd3cd12358381380c216a696d520df7205e8e0247492c7c03f97e",
         }
-    ).to_dict()
+    ).to_dict())
 
-    report = finland_evidence_bundle_evidence_surface(
+    report = _json_object(finland_evidence_bundle_evidence_surface(
         {
             "statute_id": "1999/132",
             "mode": "legal_pit",
@@ -535,7 +549,7 @@ def test_finland_evidence_bundle_projects_passive_shared_report() -> None:
             "proof_tiers": ["PROVED_ORACLE_INCORRECT"],
             "primary_proof_tier": "PROVED_ORACLE_INCORRECT",
         }
-    )
+    ))
 
     assert report["jurisdiction"] == "fi"
     assert report["report_kind"] == "finland_evidence_bundle"
@@ -574,7 +588,7 @@ def test_finland_evidence_bundle_projects_passive_shared_report() -> None:
 
 
 def test_finland_frontier_proof_report_projects_shared_envelope() -> None:
-    report = finland_frontier_proof_evidence_surface(
+    report = _json_object(finland_frontier_proof_evidence_surface(
         rows=(
             {
                 "statute_id": "1999/132",
@@ -596,7 +610,7 @@ def test_finland_frontier_proof_report_projects_shared_envelope() -> None:
         mode="legal_pit",
         top=30,
         bucket_filter="candidate",
-    )
+    ))
 
     assert report["jurisdiction"] == "fi"
     assert report["report_kind"] == "finland_frontier_proof_report"
@@ -666,7 +680,7 @@ def test_finland_he_branch_evidence_surface_keeps_proposals_non_enacted() -> Non
         clauses_succeeded=1,
     )
 
-    report = finland_he_branch_evidence_surface(parsed)
+    report = _json_object(finland_he_branch_evidence_surface(parsed))
 
     assert report["report_kind"] == "finland_he_branch"
     assert report["replay_claims"] is False
@@ -713,7 +727,7 @@ def test_finland_he_branch_evidence_surface_keeps_proposals_non_enacted() -> Non
 
 
 def test_finland_corrigendum_review_projects_source_diagnostic_envelope() -> None:
-    witness = corrigendum_source_witness(
+    witness = _json_object(corrigendum_source_witness(
         {
             "source_pdf": "akn/fi/act/statute-consolidated/1999/132/media/corrigenda/sk20140041_1.pdf",
             "pdf_name": "sk20140041_1.pdf",
@@ -723,9 +737,9 @@ def test_finland_corrigendum_review_projects_source_diagnostic_envelope() -> Non
             "correction_item_count": 1,
             "sha256": "d97b0330313cd3cd12358381380c216a696d520df7205e8e0247492c7c03f97e",
         }
-    ).to_dict()
+    ).to_dict())
 
-    report = finland_corrigendum_review_evidence_surface(
+    report = _json_object(finland_corrigendum_review_evidence_surface(
         {
             "statute_id": "1999/132",
             "mode": "legal_pit",
@@ -744,7 +758,7 @@ def test_finland_corrigendum_review_projects_source_diagnostic_envelope() -> Non
             ],
             "unblamed_sections": [{"section": "section:4", "diagnosis": "REPLAY_MISSING"}],
         }
-    )
+    ))
 
     assert report["jurisdiction"] == "fi"
     assert report["report_kind"] == "finland_corrigendum_review"
@@ -779,7 +793,7 @@ def test_finland_corrigendum_review_projects_source_diagnostic_envelope() -> Non
 
 
 def test_finland_corrigendum_provenance_projects_source_diagnostic_envelope() -> None:
-    witness = corrigendum_source_witness(
+    witness = _json_object(corrigendum_source_witness(
         {
             "source_pdf": "akn/fi/act/statute-consolidated/2016/442/media/corrigenda/sk20160442_1.pdf",
             "pdf_name": "sk20160442_1.pdf",
@@ -789,9 +803,9 @@ def test_finland_corrigendum_provenance_projects_source_diagnostic_envelope() ->
             "correction_item_count": 2,
             "sha256": "b" * 64,
         }
-    ).to_dict()
+    ).to_dict())
 
-    report = finland_corrigendum_provenance_evidence_surface(
+    report = _json_object(finland_corrigendum_provenance_evidence_surface(
         {
             "amendment_id": "442/2016",
             "verified_count": 1,
@@ -813,7 +827,7 @@ def test_finland_corrigendum_provenance_projects_source_diagnostic_envelope() ->
                 },
             ],
         }
-    )
+    ))
 
     assert report["jurisdiction"] == "fi"
     assert report["report_kind"] == "finland_corrigendum_provenance"
@@ -840,7 +854,7 @@ def test_finland_corrigendum_provenance_projects_source_diagnostic_envelope() ->
 
 
 def test_finland_corrigendum_overview_projects_corpus_diagnostic_envelope() -> None:
-    report = finland_corrigendum_overview_evidence_surface(
+    report = _json_object(finland_corrigendum_overview_evidence_surface(
         {
             "mode": "live",
             "limit": 10,
@@ -861,7 +875,7 @@ def test_finland_corrigendum_overview_projects_corpus_diagnostic_envelope() -> N
             "top_open_manual_amendments": [{"amendment_id": "442/2016", "item_count": 2}],
             "top_attachment_only_amendments": [{"amendment_id": "700/2020", "item_count": 1}],
         }
-    )
+    ))
 
     assert report["jurisdiction"] == "fi"
     assert report["report_kind"] == "finland_corrigendum_overview"
@@ -900,7 +914,7 @@ def test_finland_corrigendum_overview_projects_corpus_diagnostic_envelope() -> N
 
 
 def test_finland_corrigendum_manual_template_projects_frontier_work_item() -> None:
-    witness = corrigendum_source_witness(
+    witness = _json_object(corrigendum_source_witness(
         {
             "source_pdf": "akn/fi/act/statute-consolidated/2012/991/media/corrigenda/sk20120991_1.pdf",
             "pdf_name": "sk20120991_1.pdf",
@@ -910,7 +924,7 @@ def test_finland_corrigendum_manual_template_projects_frontier_work_item() -> No
             "correction_item_count": 1,
             "sha256": "c" * 64,
         }
-    ).to_dict()
+    ).to_dict())
     entry = {
         "amendment_id": "991/2012",
         "wrong_text": "old",
@@ -920,12 +934,12 @@ def test_finland_corrigendum_manual_template_projects_frontier_work_item() -> No
         "verified": "",
     }
 
-    item = finland_corrigendum_manual_template_frontier_item(
+    item = _json_object(finland_corrigendum_manual_template_frontier_item(
         amendment_id="991/2012",
         entry_index=0,
         entry=entry,
         source_witness=witness,
-    ).to_dict()
+    ).to_dict())
 
     assert item["jurisdiction"] == "fi"
     assert item["frontier_family"] == "fi_corrigendum_manual_override"
@@ -939,7 +953,7 @@ def test_finland_corrigendum_manual_template_projects_frontier_work_item() -> No
 
 
 def test_finland_corrigendum_unsupported_patch_projects_frontier_work_item() -> None:
-    witness = corrigendum_source_witness(
+    witness = _json_object(corrigendum_source_witness(
         {
             "source_pdf": "akn/fi/act/statute-consolidated/2013/23/media/corrigenda/sk20160442_1.pdf",
             "pdf_name": "sk20160442_1.pdf",
@@ -949,7 +963,7 @@ def test_finland_corrigendum_unsupported_patch_projects_frontier_work_item() -> 
             "correction_item_count": 1,
             "sha256": "e" * 64,
         }
-    ).to_dict()
+    ).to_dict())
     patch = {
         "amendment_id": "2016/442",
         "sequence": 1,
@@ -961,10 +975,10 @@ def test_finland_corrigendum_unsupported_patch_projects_frontier_work_item() -> 
         "source_statute": "corr/442/2016",
     }
 
-    item = finland_corrigendum_unsupported_patch_frontier_item(
+    item = _json_object(finland_corrigendum_unsupported_patch_frontier_item(
         patch=patch,
         source_witness=witness,
-    ).to_dict()
+    ).to_dict())
 
     assert item["jurisdiction"] == "fi"
     assert item["frontier_family"] == "fi_corrigendum_add_unsupported"
@@ -996,7 +1010,7 @@ def test_finland_corrigendum_unsupported_patch_projects_frontier_work_item() -> 
 
 
 def test_finland_corrigendum_unsupported_patch_evidence_surface_projects_frontier_envelope() -> None:
-    witness = corrigendum_source_witness(
+    witness = _json_object(corrigendum_source_witness(
         {
             "source_pdf": "akn/fi/act/statute-consolidated/2013/23/media/corrigenda/sk20160442_1.pdf",
             "pdf_name": "sk20160442_1.pdf",
@@ -1006,7 +1020,7 @@ def test_finland_corrigendum_unsupported_patch_evidence_surface_projects_frontie
             "correction_item_count": 1,
             "sha256": "f" * 64,
         }
-    ).to_dict()
+    ).to_dict())
     patch = {
         "amendment_id": "2016/442",
         "correction_type": "table",
@@ -1016,13 +1030,13 @@ def test_finland_corrigendum_unsupported_patch_evidence_surface_projects_frontie
         "reason": "FINLAND.CORRIGENDUM_TABLE_UNSUPPORTED",
     }
 
-    report = finland_corrigendum_unsupported_patch_evidence_surface(
+    report = _json_object(finland_corrigendum_unsupported_patch_evidence_surface(
         {
             "amendment_id": "2016/442",
             "patches": [patch],
             "source_witnesses": [witness],
         }
-    )
+    ))
 
     assert report["jurisdiction"] == "fi"
     assert report["report_kind"] == "finland_corrigendum_unsupported_patch"
@@ -1053,7 +1067,7 @@ def test_finland_corrigendum_unsupported_patch_evidence_surface_projects_frontie
 
 
 def test_finland_corrigendum_manual_template_projects_frontier_envelope() -> None:
-    witness = corrigendum_source_witness(
+    witness = _json_object(corrigendum_source_witness(
         {
             "source_pdf": "akn/fi/act/statute-consolidated/2012/991/media/corrigenda/sk20120991_1.pdf",
             "pdf_name": "sk20120991_1.pdf",
@@ -1063,7 +1077,7 @@ def test_finland_corrigendum_manual_template_projects_frontier_envelope() -> Non
             "correction_item_count": 1,
             "sha256": "c" * 64,
         }
-    ).to_dict()
+    ).to_dict())
     entry = {
         "amendment_id": "991/2012",
         "wrong_text": "old",
@@ -1072,14 +1086,14 @@ def test_finland_corrigendum_manual_template_projects_frontier_envelope() -> Non
         "notes": "current_verify=False",
         "verified": "",
     }
-    frontier = finland_corrigendum_manual_template_frontier_item(
+    frontier = _json_object(finland_corrigendum_manual_template_frontier_item(
         amendment_id="991/2012",
         entry_index=0,
         entry=entry,
         source_witness=witness,
-    ).to_dict()
+    ).to_dict())
 
-    report = finland_corrigendum_manual_template_evidence_surface(
+    report = _json_object(finland_corrigendum_manual_template_evidence_surface(
         {
             "amendment_id": "991/2012",
             "include_all": False,
@@ -1090,7 +1104,7 @@ def test_finland_corrigendum_manual_template_projects_frontier_envelope() -> Non
             "frontier_work_items": [frontier],
             "entries": [entry],
         }
-    )
+    ))
 
     assert report["jurisdiction"] == "fi"
     assert report["report_kind"] == "finland_corrigendum_manual_template"
@@ -1133,9 +1147,9 @@ def test_finland_corrigendum_sources_projects_source_manifest_envelope() -> None
         "sha256": "d" * 64,
         "size_bytes": 321,
     }
-    witness = corrigendum_source_witness(record).to_dict()
+    witness = _json_object(corrigendum_source_witness(record).to_dict())
 
-    report = finland_corrigendum_sources_evidence_surface(
+    report = _json_object(finland_corrigendum_sources_evidence_surface(
         {
             "mode": "stored",
             "limit": 1,
@@ -1147,7 +1161,7 @@ def test_finland_corrigendum_sources_projects_source_manifest_envelope() -> None
             "source_witnesses": [witness],
             "records": [record],
         }
-    )
+    ))
 
     assert report["jurisdiction"] == "fi"
     assert report["report_kind"] == "finland_corrigendum_sources"
@@ -1499,7 +1513,9 @@ def test_source_pathology_authorization_is_not_replay_authority() -> None:
         detail={"diagnostic_reason": "partial_body_only"},
     )
 
-    authorization = source_pathology_execution_authorization(pathology).to_dict()
+    authorization = _json_object(
+        source_pathology_execution_authorization(pathology).to_dict()
+    )
 
     assert authorization["executable"] is False
     assert authorization["effect_execution_authorization"] is False
@@ -1524,7 +1540,9 @@ def test_source_pathology_frontier_work_item_is_non_executable() -> None:
         },
     }
 
-    item = source_pathology_frontier_work_item(pathology, statute_id="1999/1").to_dict()
+    item = _json_object(
+        source_pathology_frontier_work_item(pathology, statute_id="1999/1").to_dict()
+    )
 
     assert item["jurisdiction"] == "fi"
     assert item["frontier_family"] == "fi_sparse_item_body_missing"
@@ -1573,7 +1591,9 @@ def test_real_fi_source_pathology_frontier_claim_closure_requires_phase_gate() -
             "target_item": "3",
         },
     }
-    item = source_pathology_frontier_work_item(pathology, statute_id="1999/1").to_dict()
+    item = _json_object(
+        source_pathology_frontier_work_item(pathology, statute_id="1999/1").to_dict()
+    )
     template = item["suggested_claim_template"]
     assertion_id = "claim-real-fi-sparse-1"
     assertion = {
@@ -1610,11 +1630,11 @@ def test_real_fi_source_pathology_frontier_claim_closure_requires_phase_gate() -
         evidence_bundle_hash="sha256:" + "d" * 64,
     )
 
-    passive = frontier_work_item_claim_closure_report(
+    passive = _json_object(frontier_work_item_claim_closure_report(
         item,
         assertion=assertion,
         authorization_result=result,
-    ).to_dict()
+    ).to_dict())
 
     assert passive["replay_claims"] is False
     assert passive["summary"]["closure_status_counts"] == {
@@ -1644,12 +1664,12 @@ def test_real_fi_source_pathology_frontier_claim_closure_requires_phase_gate() -
         candidate_operation_family=item["candidate_operation_family"],
         candidate_targets=tuple(item["candidate_targets"]),
     )
-    authorized = frontier_work_item_claim_closure_report(
+    authorized = _json_object(frontier_work_item_claim_closure_report(
         item,
         assertion=assertion,
         authorization_result=result,
         phase_replay_gate=gate,
-    ).to_dict()
+    ).to_dict())
 
     assert authorized["replay_claims"] is True
     assert authorized["summary"]["closure_status_counts"] == {
@@ -1776,7 +1796,7 @@ def test_finland_strict_report_evidence_surface_declares_claim_boundary() -> Non
         "target_label": "6 §",
         "detail": {"diagnostic_reason": "partial_body_only"},
     }
-    report = finland_strict_report_evidence_surface(
+    report = _json_object(finland_strict_report_evidence_surface(
         {
             "statute_id": "2001/1234",
             "profile": "FINLAND_INGESTION_V1",
@@ -1843,7 +1863,7 @@ def test_finland_strict_report_evidence_surface_declares_claim_boundary() -> Non
                 "APPLY.UNCOVERED_BODY_RECOVERY",
             ],
         }
-    )
+    ))
 
     assert report["jurisdiction"] == "fi"
     assert report["report_kind"] == "finland_strict_report"
@@ -1985,14 +2005,14 @@ def test_finland_strict_report_evidence_surface_includes_regex_recognition_cover
         required_proofs=("regex_skipped_span_classification",),
     )
 
-    report = finland_strict_report_evidence_surface(
+    report = _json_object(finland_strict_report_evidence_surface(
         {
             "statute_id": "2001/1234",
             "profile": "strict",
             "ops": {"canonical": 0, "failed": 0, "total": 0},
             "regex_recognition_coverage": [coverage.to_dict()],
         }
-    )
+    ))
 
     assert report["replay_claims"] is False
     assert report["summary"]["regex_recognition_coverage_count"] == 1
@@ -2013,7 +2033,7 @@ def test_finland_strict_report_evidence_surface_includes_regex_recognition_cover
 
 
 def test_source_completeness_status_row_records_counts_without_authority() -> None:
-    incomplete = source_completeness_status_row(
+    incomplete = _json_object(source_completeness_status_row(
         {
             "statute_id": "2001/1234",
             "source_completeness": {
@@ -2022,8 +2042,8 @@ def test_source_completeness_status_row_records_counts_without_authority() -> No
                 "dates_available": 4,
             },
         }
-    )
-    complete = source_completeness_status_row(
+    ))
+    complete = _json_object(source_completeness_status_row(
         {
             "statute_id": "2001/1234",
             "source_completeness": {
@@ -2032,7 +2052,7 @@ def test_source_completeness_status_row_records_counts_without_authority() -> No
                 "dates_available": 2,
             },
         }
-    )
+    ))
 
     assert incomplete["row_status"] == "incomplete"
     assert incomplete["counts"]["missing_sources"] == 1
@@ -2276,7 +2296,7 @@ def test_finland_strict_report_candidate_set_authorization_rows_have_scope_sensi
         for row in authorizations
     } == {"fi_strict_report_candidate_set_fi_strict_report_operation_cue_coverage"}
 
-    report = finland_strict_report_evidence_surface(
+    report = _json_object(finland_strict_report_evidence_surface(
         {
             "statute_id": "2001/1234",
             "profile": "strict",
@@ -2295,7 +2315,7 @@ def test_finland_strict_report_candidate_set_authorization_rows_have_scope_sensi
                 }
             ),
         }
-    )
+    ))
     assert report["summary"]["strict_report_candidate_set_coverage_count"] == 2
     assert report["summary"]["strict_report_candidate_set_status_counts"] == {
         "complete": 2,
@@ -2328,7 +2348,7 @@ def test_finland_strict_report_candidate_set_authorization_rows_have_scope_sensi
         "fi_strict_report_operation_cue_coverage_complete"
     }
     assert all("candidate_set_coverage_as_replay_authorization" in row["forbidden_shortcuts"] for row in candidate_set_rows)
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    proof_surface = _json_object(proof_surface_from_evidence_report(report).to_dict())
     candidate_authorization_rows = [
         row
         for row in report["rows"]
