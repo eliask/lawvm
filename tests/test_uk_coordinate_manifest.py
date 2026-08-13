@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -102,6 +102,38 @@ def test_manifest_round_trip_preserves_canonical_coordinate(tmp_path: Path) -> N
 
     assert entry.replay_coordinate.coordinate_digest == original.coordinate_digest
     assert entry.oracle_coordinate.to_dict() == original.to_dict()
+
+
+def test_manifest_entry_rejects_untyped_identity_or_coordinates() -> None:
+    coordinate = _coordinate()
+    with pytest.raises(TypeError, match="statute_id must be text"):
+        UKCoordinateManifestEntry(
+            statute_id=cast(Any, 17),
+            replay_coordinate=coordinate,
+            oracle_coordinate=coordinate,
+        )
+    with pytest.raises(TypeError, match="replay_coordinate"):
+        UKCoordinateManifestEntry(
+            statute_id=coordinate.statute_id,
+            replay_coordinate=cast(Any, coordinate.to_dict()),
+            oracle_coordinate=coordinate,
+        )
+
+
+def test_manifest_rejects_untyped_entries_and_lookup_ids() -> None:
+    with pytest.raises(TypeError, match="entries must be"):
+        UKCoordinateManifest((cast(Any, "not-an-entry"),))
+    manifest = UKCoordinateManifest(
+        (
+            UKCoordinateManifestEntry(
+                statute_id="ukpga/test/1",
+                replay_coordinate=_coordinate(),
+                oracle_coordinate=_coordinate(),
+            ),
+        )
+    )
+    with pytest.raises(UKCoordinateManifestError, match="lookup requires"):
+        manifest.for_statute(cast(Any, 42))
 
 
 def test_manifest_rejects_digest_tampering(tmp_path: Path) -> None:

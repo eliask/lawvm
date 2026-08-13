@@ -3721,3 +3721,19 @@ Evidence and gates:
 - focused rooted comparison/divergence/structural-review suite: 61 passed,
   4 skipped;
 - targeted Ruff and Ty checks: green.
+
+### v398 UK coordinate-manifest carrier validation (2026-08-13)
+
+The JSON decoder already rejected malformed manifest payloads, but callers
+could bypass that boundary and construct ``UKCoordinateManifestEntry`` or
+``UKCoordinateManifest`` with arbitrary values.  The typed manifest waist now
+checks entry identity and coordinate carrier types, rejects non-empty-invalid
+lookup IDs with the named manifest error, and refuses untyped entries before
+sorting or indexing them.  This keeps projection/CLI input validation from
+being the only protection around the legal-state coordinate query.
+
+Evidence and gates:
+
+- negative direct-constructor and lookup guard-liveness witnesses;
+- focused manifest/state/rooted-comparison suite: 49 passed;
+- targeted Ruff and Ty checks: green.

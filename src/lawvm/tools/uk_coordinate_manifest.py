@@ -316,6 +316,16 @@ class UKCoordinateManifestEntry:
     oracle_coordinate: UKLegalStateCoordinate
 
     def __post_init__(self) -> None:
+        if type(self.statute_id) is not str:
+            raise TypeError("coordinate manifest entry statute_id must be text")
+        if type(self.replay_coordinate) is not UKLegalStateCoordinate:
+            raise TypeError(
+                "coordinate manifest entry replay_coordinate must be UKLegalStateCoordinate"
+            )
+        if type(self.oracle_coordinate) is not UKLegalStateCoordinate:
+            raise TypeError(
+                "coordinate manifest entry oracle_coordinate must be UKLegalStateCoordinate"
+            )
         if not self.statute_id.strip():
             raise ValueError("coordinate manifest entry requires statute_id")
         if self.replay_coordinate.statute_id != self.statute_id:
@@ -332,6 +342,10 @@ class UKCoordinateManifest:
 
     def __post_init__(self) -> None:
         entries = tuple(self.entries)
+        if any(type(entry) is not UKCoordinateManifestEntry for entry in entries):
+            raise TypeError(
+                "coordinate manifest entries must be UKCoordinateManifestEntry values"
+            )
         if not entries:
             raise ValueError("coordinate manifest requires at least one entry")
         statute_ids = tuple(entry.statute_id for entry in entries)
@@ -340,6 +354,10 @@ class UKCoordinateManifest:
         object.__setattr__(self, "entries", tuple(sorted(entries, key=lambda item: item.statute_id)))
 
     def for_statute(self, statute_id: str) -> UKCoordinateManifestEntry:
+        if type(statute_id) is not str or not statute_id.strip():
+            raise UKCoordinateManifestError(
+                f"{UK_COORDINATE_MANIFEST_RULE_ID}: statute lookup requires non-empty text"
+            )
         for entry in self.entries:
             if entry.statute_id == statute_id:
                 return entry
