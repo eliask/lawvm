@@ -224,6 +224,10 @@ def test_closure_reports_unclassified_and_does_not_silently_filter() -> None:
     assert not report.passed
     assert report.excluded_event_ids == (ledger.event_rows[0].event_id,)
     assert any(blocker.code == "EVENT_PROFILE_EXCLUSION_RECEIPT" for blocker in report.blockers)
+    report_row = report.to_dict()
+    assert report_row["replay_authorized"] is False
+    assert report_row["summary"]["selected_event_count"] == 0
+    assert report_row["blockers"]
 
 
 def test_confirm_requires_exact_witness() -> None:
