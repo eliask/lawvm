@@ -300,11 +300,13 @@ def evict_source_root_caches(root: Optional[ET._Element]) -> None:
     from lawvm.uk_legislation.table_sources import (
         _REPEAL_EXTENT_TABLE_CACHE,
         _SOURCE_ID_ELEMENTS_CACHE,
+        _UK_FEE_TARGET_REFINEMENT_CACHE,
         _UK_TABLE_ROWSPAN_ROWS_CACHE,
         _UK_FEE_TABLE_INDEX_CACHE,
     )
     _REPEAL_EXTENT_TABLE_CACHE.evict_root(root)
     _SOURCE_ID_ELEMENTS_CACHE.evict_root(root)
+    _UK_FEE_TARGET_REFINEMENT_CACHE.evict_root(root)
     _UK_FEE_TABLE_INDEX_CACHE.evict_root(root)
     _UK_TABLE_ROWSPAN_ROWS_CACHE.evict_root(root)
     from lawvm.uk_legislation.table_selectors import (
@@ -347,10 +349,12 @@ def clear_all_source_root_caches() -> None:
 
     from lawvm.uk_legislation.table_sources import (
         _REPEAL_EXTENT_TABLE_CACHE,
+        _UK_FEE_TARGET_REFINEMENT_CACHE,
         _UK_TABLE_ROWSPAN_ROWS_CACHE,
         _UK_FEE_TABLE_INDEX_CACHE,
     )
     _REPEAL_EXTENT_TABLE_CACHE.clear()
+    _UK_FEE_TARGET_REFINEMENT_CACHE.clear()
     _UK_TABLE_ROWSPAN_ROWS_CACHE.clear()
     _UK_FEE_TABLE_INDEX_CACHE.clear()
 
