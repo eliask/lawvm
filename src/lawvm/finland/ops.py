@@ -963,12 +963,83 @@ def _last_path_label(
     return found
 
 
+def _canonical_path_depth(path: tuple[tuple[str, str], ...]) -> int | None:
+    """Return the deepest canonical path kind, or ``None`` for malformed paths."""
+
+    seen_mask = 0
+    depth = -1
+    for kind, _label in path:
+        try:
+            index = _PATH_KINDS.index(kind)
+        except ValueError:
+            return None
+        bit = 1 << index
+        if seen_mask & bit:
+            return None
+        seen_mask |= bit
+        depth = max(depth, index)
+    return depth
+
+
+def _path_updates_leave_path_unchanged(
+    path: tuple[tuple[str, str], ...],
+    updates: dict[str, object],
+    *,
+    max_depth: int | None = None,
+) -> bool:
+    """Check update identity using the incumbent last-value path semantics."""
+
+    for kind, raw_value in updates.items():
+        try:
+            index = _PATH_KINDS.index(kind)
+        except ValueError:
+            # Unknown update keys are already ignored by the canonical path
+            # projection below; preserve that behavior.
+            continue
+        if max_depth is not None and index > max_depth:
+            continue
+        current = _last_path_label(path, kind)
+        if raw_value is None:
+            if current is not None:
+                return False
+        elif str(raw_value) != current:
+            return False
+    return True
+
+
 def _lo_with_path_update(lo: _LegalOperation, target: Optional[LegalAddress] = None, **updates) -> _LegalOperation:
     """Return new LO with target path fields updated.
 
     Pass value=None to remove a kind.
     """
     base_target = target if target is not None else lo.target
+    target_is_canonical = _canonical_path_depth(base_target.path) is not None
+    dependency = lo.target_version_dependency
+    dependency_depth = (
+        _canonical_path_depth(dependency.target.path)
+        if dependency is not None
+        else None
+    )
+    if (
+        base_target == lo.target
+        and target_is_canonical
+        and _path_updates_leave_path_unchanged(base_target.path, updates)
+        and (
+            dependency is None
+            or (
+                dependency_depth is not None
+                and _path_updates_leave_path_unchanged(
+                    dependency.target.path,
+                    updates,
+                    max_depth=dependency_depth,
+                )
+            )
+        )
+    ):
+        stored_scope = cast(ScopeConfidence | None, lo.scope_confidence)
+        chapter = _last_path_label(lo.target.path, "chapter")
+        if stored_scope is None or stored_scope.resolved_chapter == chapter:
+            return lo
     fields: Dict[str, str] = {k: v for k, v in base_target.path}
     for k, v in updates.items():
         if v is None:
@@ -983,7 +1054,6 @@ def _lo_with_path_update(lo: _LegalOperation, target: Optional[LegalAddress] = N
         if base_target.path == new_path
         else dc_replace(base_target, path=new_path)
     )
-    dependency = lo.target_version_dependency
     if dependency is not None:
         dependency_fields: Dict[str, str] = {
             k: v for k, v in dependency.target.path
