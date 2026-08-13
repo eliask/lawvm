@@ -583,6 +583,9 @@ _CROSSHEADING_SOURCE_PARENT_REFERENCE_SUBSTITUTION_RULE = (
 _CROSSHEADING_SOURCE_PARENT_GOVERNING_WORDS_SUBSTITUTION_RULE = (
     "uk_effect_crossheading_source_parent_governing_words_substitution_text_patch"
 )
+_CROSSHEADING_SOURCE_PARENT_FOLLOWING_PROVISIONS_SUBSTITUTION_RULE = (
+    "uk_effect_crossheading_source_parent_following_provisions_substitution_text_patch"
+)
 _CROSSHEADING_SOURCE_PARENT_TAIL_SUBSTITUTION_RULE = (
     "uk_effect_crossheading_source_parent_tail_substitution_text_patch"
 )

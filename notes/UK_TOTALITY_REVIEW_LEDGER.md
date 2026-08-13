@@ -854,3 +854,40 @@ This closes one source-complete definition-child omission family.  It does
 not authorize generic omission text to mutate an arbitrary section: the
 definition term and target binding must still be owned by the typed source
 context and normalizer.
+
+### v446 UK cross-heading following-places substitution carrier (2026-08-14)
+
+The source-first ``ukpga/2006/52`` account exposed three modern cross-heading
+rows in Armed Forces Commissioner Act 2025 Sch. 2 paras. 10(d), 10(k), and
+19(b).  Each CLML child carries only ``the italic heading before section N``;
+the immediate parent owns the complete list instruction ``In each of the
+following places, for … substitute …``.  The cross-heading prelude rejected
+these rows before generic fragment lowering because none had an explicit
+heading-before-anchor payload, leaving
+``uk_effect_crossheading_replace_rejected`` residuals.
+
+The canonical cross-heading source-context recognizer now admits exactly the
+following-places/provisions parent list and the bounded heading-before-section
+child shape.  Curly double quotes delimit the quoted terms so an internal
+curly apostrophe is preserved.  The result is a typed heading-facet text
+patch with a source-parent witness; it never scans live body text, widens to a
+body target, or imports a broader ancestor without an owned parent instruction.
+
+Evidence and gates:
+
+- the synthetic production-path witness proves the parent list, heading
+  facet, exact section target, and curly-apostrophe preimage/replacement; the
+  existing unowned cross-heading negative remains rejected;
+- archive witnesses ``key-388a33a445da00ef955829b960f79a56`` (s. 340H),
+  ``key-8e0cf1d29e4c3f79b843941a89a03607`` (s. 340O), and
+  ``key-416dbb8add5c833699aeb7542d3c0c4b`` (s. 340N) each lower to one
+  heading ``TEXT_PATCH`` with no blocking lowering record;
+- focused synthetic/archive tests and targeted Ruff/Ty gates pass.  The
+  broader ``ukpga/2006/52`` source-first census remains the separate account
+  for the still-open cross-heading insertion and other table,
+  instruction-payload, placement, savings, schedule-note, and missing-payload
+  frontiers.
+
+This closes one parent-owned cross-heading substitution family.  A child that
+names a heading without a matching typed parent list remains a strict
+residual; the carrier does not authorize arbitrary heading text replacement.

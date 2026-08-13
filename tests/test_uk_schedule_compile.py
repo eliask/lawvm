@@ -21637,6 +21637,77 @@ def test_real_2006_52_definition_child_omission_lowers_sentencing_act_row() -> N
             evict_source_root_caches(selection.source_context.root)
 
 
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_2006_52_crossheading_following_places_substitutions_lower() -> None:
+    """Armed Forces Commissioner cross-heading children keep the parent wording."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    expected = {
+        "key-388a33a445da00ef955829b960f79a56": (
+            "340h",
+            "Service Complaints Ombudsman",
+            "Armed Forces Commissioner",
+        ),
+        "key-8e0cf1d29e4c3f79b843941a89a03607": (
+            "340o",
+            "Service Complaints Ombudsman",
+            "Armed Forces Commissioner",
+        ),
+        "key-416dbb8add5c833699aeb7542d3c0c4b": (
+            "340n",
+            "Service Complaints Ombudsman’s",
+            "Armed Forces Commissioner’s",
+        ),
+    }
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2006/52", archive)
+        }
+        for effect_id, (section_label, original, replacement) in expected.items():
+            effect = effects[effect_id]
+            selection = select_source_for_effect(
+                effect=effect,
+                archive=archive,
+                applicability_mode="effective_date_plus_feed_applied",
+                extraction_cache={},
+                enacted_extraction_cache={},
+                effect_diagnostics_out=[],
+            )
+            try:
+                lowering_records: list[dict[str, object]] = []
+                ops = compile_effect_to_ir_ops(
+                    effect,
+                    selection.extracted_el,
+                    source_root=selection.source_context.root,
+                    lowering_rejections_out=lowering_records,
+                    allow_payload_identity_synthesis=False,
+                )
+                assert len(ops) == 1
+                op = ops[0]
+                assert op.action is StructuralAction.TEXT_PATCH
+                assert op.target == LegalAddress(
+                    path=(("section", section_label),),
+                    special=FacetKind.HEADING,
+                )
+                assert op.text_patch is not None
+                assert op.text_patch.selector.match_text == original
+                assert op.text_patch.replacement == replacement
+                assert (
+                    f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_crossheading_source_parent_following_provisions_substitution_text_patch"
+                    in op.provenance_tags
+                )
+                assert not [row for row in lowering_records if row.get("blocking")]
+            finally:
+                evict_source_root_caches(selection.source_context.root)
+
+
 @pytest.mark.parametrize("payload_kind", [None, "mystery"])
 def test_compile_source_carried_structured_tail_rejects_unknown_payload_kind(
     monkeypatch: pytest.MonkeyPatch,
@@ -64600,6 +64671,75 @@ def test_compile_crossheading_child_row_uses_source_parent_reference_substitutio
     assert matching_observations[0]["source_parent_id"] == "schedule-paragraph-4"
     assert matching_observations[0]["strict_disposition"] == "record"
     assert not any(record["rule_id"] == "uk_effect_crossheading_replace_rejected" for record in observations)
+
+
+def test_compile_crossheading_child_row_uses_following_places_parent_substitution() -> None:
+    source_root = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="schedule-paragraph-10">
+          <P1para id="schedule-paragraph-10-para">
+            <Text>In each of the following places, for “Service Complaints Ombudsman’s” substitute “Armed Forces Commissioner’s”—</Text>
+            <P3 id="schedule-paragraph-10-d">
+              <Pnumber>d</Pnumber>
+              <Text>the italic heading before section 340H;</Text>
+            </P3>
+          </P1para>
+        </P1>
+        """
+    )
+    extracted_el = source_root.find(f".//{{{_LEG_NS}}}P3[@id='schedule-paragraph-10-d']")
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_crossheading_following_places_parent",
+        effect_type="words substituted",
+        applied=True,
+        requires_applied=True,
+        modified="2025-09-03",
+        affected_uri="/id/ukpga/2006/52/section/340H/heading",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2006",
+        affected_number="52",
+        affected_provisions="s. 340H cross-heading",
+        affecting_uri="/id/ukpga/2025/23/schedule/2/paragraph/10/d",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2025",
+        affecting_number="23",
+        affecting_provisions="Sch. 2 para. 10(d)",
+        affecting_title="Armed Forces Commissioner Act 2025",
+        in_force_dates=[{"date": "2025-09-03", "prospective": "false"}],
+    )
+    observations: list[dict[str, object]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=observations,
+        source_root=source_root,
+    )
+
+    assert len(ops) == 1
+    op = ops[0]
+    assert op.action is StructuralAction.TEXT_PATCH
+    assert op.target == LegalAddress(
+        path=(("section", "340h"),),
+        special=FacetKind.HEADING,
+    )
+    assert op.text_patch is not None
+    assert op.text_patch.selector.match_text == "Service Complaints Ombudsman’s"
+    assert op.text_patch.replacement == "Armed Forces Commissioner’s"
+    assert (
+        f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_crossheading_source_parent_following_provisions_substitution_text_patch"
+        in op.provenance_tags
+    )
+    assert any(
+        row.get("rule_id")
+        == "uk_effect_crossheading_source_parent_following_provisions_substitution_text_patch"
+        and row.get("source_parent_id") == "schedule-paragraph-10-para"
+        and row.get("blocking") is False
+        for row in observations
+    )
+    assert not any(row.get("rule_id") == "uk_effect_crossheading_replace_rejected" for row in observations)
 
 
 def test_compile_crossheading_child_row_uses_governing_words_substitution() -> None:
