@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from enum import StrEnum
 from math import isfinite
 from typing import Literal, cast, final
 
@@ -144,6 +145,11 @@ def to_wire_jsonable(value: object, *, path: str = "<root>") -> WireValue:
         if not isfinite(float_value):
             raise _wire_error(path, "non-finite float is not a wire value")
         return float_value
+    if isinstance(value, StrEnum):
+        # A declared string enum is a typed semantic scalar, not an arbitrary
+        # object.  Project its explicit wire value while keeping the exact
+        # codec boundary for all other enum/object types.
+        return to_wire_jsonable(value.value, path=path)
 
     codec = _WIRE_CODECS.get(value_type)
     if codec is not None:

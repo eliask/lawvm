@@ -6689,6 +6689,9 @@ _PRODUCTION_BUILDER_CALLS = (
     "admit_final_timeline_candidates(",
     "project_replay_products(",
     "compile_amendment_ops",
+    # The typed same-target compiler is the production deciding guard for
+    # profile-bound paired-expression structure obligations.
+    "compile_group_typed(",
     "elaborate_group",
     "elaborate_payload_against_live",
     # Consumer-visible production/debug bundle used by divergence triage; it

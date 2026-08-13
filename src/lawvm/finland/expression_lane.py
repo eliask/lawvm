@@ -27,6 +27,7 @@ import lxml.etree as etree
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.source_witness import DigestWitness
 from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.contracts import WireValue
 from lawvm.finland.citation_routing import (
     ExpressionCitationWitness,
     parse_source_citation_tokens,
@@ -173,7 +174,7 @@ class ExpressionStructureProjection:
     ambiguous_chapter_labels: tuple[str, ...] = ()
     missing_payload_section_shell_labels: tuple[str, ...] = ()
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": "fi.expression_lane.operation_structure_payload_text.v1",
             "operation_part_labels": list(self.operation_part_labels),

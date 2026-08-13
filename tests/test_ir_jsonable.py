@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from enum import StrEnum
 import pickle
 from operator import setitem
 from typing import Any, cast
@@ -170,6 +171,13 @@ def test_to_wire_jsonable_rejects_non_string_keys_and_non_finite_floats() -> Non
         to_wire_jsonable(cast(Any, {1: "not-a-wire-key"}))
     with pytest.raises(WireEncodingError, match="non-finite float"):
         to_wire_jsonable({"nan": float("nan")})
+
+
+def test_to_wire_jsonable_projects_declared_string_enum_values() -> None:
+    class DetailCode(StrEnum):
+        RECOVERED = "recovered"
+
+    assert to_wire_jsonable({"code": DetailCode.RECOVERED}) == {"code": "recovered"}
 
 
 def test_ir_statute_from_dict_rejects_schedules_payload() -> None:

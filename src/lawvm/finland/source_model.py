@@ -30,6 +30,7 @@ from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.core.source_witness import DigestWitness
 from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.contracts import WireValue
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef, extract_body_coverage
 from lawvm.finland.body_pairing import (
     ObservedBodyUnit,
@@ -403,7 +404,7 @@ class ExpressionPayloadStructureProjection:
     def proved(self) -> bool:
         return self.projection_status == "proved" and self.payload_ir is not None
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.projection_rule_id,
             "projection_status": self.projection_status,
@@ -418,9 +419,9 @@ class ExpressionPayloadStructureProjection:
                 if self.payload_source_address is not None
                 else ""
             ),
-            "proof_refs": self.proof_refs,
-            "before_shape": self.before_shape,
-            "after_shape": self.after_shape,
+            "proof_refs": list(self.proof_refs),
+            "before_shape": list(self.before_shape),
+            "after_shape": list(self.after_shape),
             "residual": self.residual,
             "strict_disposition": (
                 "record_exact_typed_structure"
