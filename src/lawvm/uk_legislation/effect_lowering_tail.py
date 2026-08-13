@@ -420,14 +420,16 @@ def augment_omission_extracted_text_with_instruction_context(
 ) -> Optional[str]:
     """Recover an omission lead-in from the exact source parent/child seam.
 
-    Some CLML rows extract only the first enumerated child of an omission
-    instruction.  The child is not an instruction by itself, but the immediate
-    parent carries a lead-in such as ``In section 196, omit—``.  Only the text
-    before that exact child is admitted: preceding/succeeding sibling rows and
-    broader ancestors are deliberately excluded so a sibling cannot smuggle
-    payload into the operation.  The dash/colon requirement is the source
-    witness that the parent is opening the child list, not merely mentioning an
-    omission elsewhere in the container.
+    Some CLML rows extract only the first enumerated child of a section-reference
+    omission instruction.  The child is not an instruction by itself, but the
+    immediate parent carries a lead-in such as ``In section 196, omit—``.  Only
+    the text before that exact child is admitted: preceding/succeeding sibling
+    rows and broader ancestors are deliberately excluded so a sibling cannot
+    smuggle payload into the operation.  The section-reference payload guard
+    keeps table-entry omission families on their existing typed table lane.
+    The dash/colon requirement is the source witness that the parent is opening
+    the child list, not merely mentioning an omission elsewhere in the
+    container.
     """
     payload_text = " ".join(str(extracted_text or "").split()).strip()
     if not payload_text or extracted_el is None or source_root is None:
@@ -463,6 +465,8 @@ def augment_omission_extracted_text_with_instruction_context(
         return None
     payload_part = _UK_ENUMERATED_ITEM_PREFIX_RE.sub("", payload_text, count=1)
     if not payload_part or payload_part == payload_text:
+        return None
+    if re.match(r"the\s+reference\s+to\s+sections?\b", payload_part, re.I) is None:
         return None
     candidate = " ".join(f"{prefix} {payload_part}".split())
     return candidate if candidate != payload_text else None
