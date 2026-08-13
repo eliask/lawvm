@@ -1482,6 +1482,46 @@ def test_complete_chapter_carrier_rejects_foreign_only_sibling_inventory() -> No
     )
 
 
+def test_complete_chapter_carrier_rejects_empty_sibling_inventory() -> None:
+    """A supplied inventory containing only the heading is not a census."""
+
+    rop, evidence, after_body = _source_complete_chapter_heading_fixture()
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emit_apply_group_snapshot_if_allowed(
+        ApplyGroupSnapshotRequest(
+            state=ReplayState(ir=after_body),
+            group=ApplyGroupState(
+                prev_group_key=rop.resolved_group_key_view,
+                group_rops=[rop],
+                group_path_hint=(("chapter", "7"),),
+                member_evidence=[evidence],
+            ),
+            amendment_id="2099/411",
+            source_title="Complete chapter",
+            amendment_issue_date=None,
+            amendment_effective_date=dt.date(2099, 1, 1),
+            migration_ledger=None,
+            amendment_rops=(rop,),
+        ),
+        ApplyGroupSnapshotSinks(
+            lo_ops_out=rows,
+            source_pathologies_out=pathologies,
+        ),
+    )
+
+    assert any(
+        pathology.detail.get("reason_code")
+        == "source_complete_chapter_omission_child_account_incomplete_member_inventory"
+        for pathology in pathologies
+    ), pathologies
+    assert not any(
+        row.witness_rule_id == FI_SOURCE_COMPLETE_CHAPTER_OMISSION_REPEAL_RULE_ID
+        for row in rows
+    )
+
+
 def test_complete_chapter_carrier_rejects_incomparable_child_sets() -> None:
     """A mixed add/remove set stays a typed refusal until separately owned."""
 

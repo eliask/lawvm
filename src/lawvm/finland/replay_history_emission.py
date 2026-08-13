@@ -459,23 +459,14 @@ def _source_complete_chapter_member_inventory_result(
     ):
         return FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON
     matched_labels = source_child_labels.intersection(parents_by_label)
-    if matched_labels and (
-        matched_labels != source_child_labels
-        or any(
-            len(parents_by_label.get(label, set())) != 1
-            or sibling_counts.get(label) != 1
-            for label in source_child_labels
-        )
-    ):
+    if not matched_labels:
         return FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON
-    if any(
+    if matched_labels != source_child_labels or any(
         len(parents_by_label.get(label, set())) != 1
         or sibling_counts.get(label) != 1
         for label in source_child_labels
     ):
-        return None
-    if not source_child_labels.issubset(parents_by_label):
-        return None
+        return FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON
     parents = {
         next(iter(parents_by_label[label])) for label in source_child_labels
     }
@@ -7428,7 +7419,12 @@ def emit_source_complete_chapter_omission_timeline_ops(
         proof, reason = _source_complete_chapter_omission_proof(
             rop,
             matching[0],
-            amendment_rops=amendment_rops or tuple(group_rops),
+            # An omitted amendment-local inventory is distinct from an
+            # explicitly supplied, incomplete inventory.  Preserve the empty
+            # value here so the proof helper can retain the legacy typed path
+            # only when no census was supplied; falling back to group_rops
+            # would make a heading-only group look like a partial census.
+            amendment_rops=amendment_rops,
             source=source,
             amendment_id=amendment_id,
             path_hint=path_hint,
