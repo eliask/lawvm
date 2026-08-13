@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -136,3 +137,10 @@ def test_frontier_work_item_keeps_valid_metadata_typed() -> None:
     assert item.work_item_id == "fi-frontier-1"
     assert item.candidate_targets == ("section:2",)
     assert item.authorization_status == "blocked_manual_claim_required"
+
+
+def test_frontier_work_item_rejects_unsupported_wire_detail_values() -> None:
+    item = _item()
+
+    with pytest.raises(TypeError, match=r"FrontierWorkItem\.detail\.unsupported"):
+        replace(item, detail=cast(Any, {"unsupported": object()})).to_dict()

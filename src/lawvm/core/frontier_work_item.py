@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping, TypedDict
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
@@ -46,6 +47,33 @@ _FRONTIER_CLAIM_TEMPLATE_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 
 _PLAIN_JSONABLE_SCALAR_TYPES = (str, int, float, bool, type(None))
 FRONTIER_WORK_ITEM_STRING_SEQUENCE_RULE_ID = "frontier_work_item.string_sequence"
+
+
+class FrontierWorkItemWire(TypedDict):
+    work_item_id: str
+    jurisdiction: str
+    source_artifact_id: str
+    source_unit_id: str
+    source_witness: dict[str, WireValue]
+    target_witness: dict[str, WireValue]
+    compare_witness: dict[str, WireValue]
+    owner_phase: str
+    frontier_family: str
+    frontier_status: str
+    candidate_operation_family: str
+    candidate_targets: list[str]
+    guidance_refs: list[str]
+    required_claim_kind: str
+    required_validator_checks: list[str]
+    required_proofs: list[str]
+    safe_default: str
+    forbidden_shortcuts: list[str]
+    executable: bool
+    effect_execution_authorization: bool
+    authorization_status: str
+    suggested_claim_template_status: str
+    suggested_claim_template: dict[str, WireValue]
+    detail: dict[str, WireValue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,15 +195,24 @@ class FrontierWorkItem:
         if issues:
             raise ValueError("; ".join(issues))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> FrontierWorkItemWire:
         return {
             "work_item_id": self.work_item_id,
             "jurisdiction": self.jurisdiction,
             "source_artifact_id": self.source_artifact_id,
             "source_unit_id": self.source_unit_id,
-            "source_witness": _plain_jsonable(self.source_witness),
-            "target_witness": _plain_jsonable(self.target_witness),
-            "compare_witness": _plain_jsonable(self.compare_witness),
+            "source_witness": _wire_mapping(
+                self.source_witness,
+                path="FrontierWorkItem.source_witness",
+            ),
+            "target_witness": _wire_mapping(
+                self.target_witness,
+                path="FrontierWorkItem.target_witness",
+            ),
+            "compare_witness": _wire_mapping(
+                self.compare_witness,
+                path="FrontierWorkItem.compare_witness",
+            ),
             "owner_phase": self.owner_phase,
             "frontier_family": self.frontier_family,
             "frontier_status": self.frontier_status,
@@ -191,8 +228,11 @@ class FrontierWorkItem:
             "effect_execution_authorization": self.effect_execution_authorization,
             "authorization_status": self.authorization_status,
             "suggested_claim_template_status": self.suggested_claim_template_status,
-            "suggested_claim_template": _plain_jsonable(self.suggested_claim_template),
-            "detail": _plain_jsonable(self.detail),
+            "suggested_claim_template": _wire_mapping(
+                self.suggested_claim_template,
+                path="FrontierWorkItem.suggested_claim_template",
+            ),
+            "detail": _wire_mapping(self.detail, path="FrontierWorkItem.detail"),
         }
 
 
@@ -999,6 +1039,13 @@ def _counts(values: Any) -> dict[str, int]:
         key = str(value or "__blank__")
         counts[key] = counts.get(key, 0) + 1
     return counts
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 def _plain_jsonable(value: Any) -> Any:
