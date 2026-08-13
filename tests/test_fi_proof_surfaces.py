@@ -1,5 +1,6 @@
 import ast
 import hashlib
+from collections.abc import Mapping
 from datetime import date
 from pathlib import Path
 from typing import Any, cast
@@ -54,7 +55,7 @@ from lawvm.finland.strict_report_evidence_projector import finland_strict_report
 from lawvm.finland.strict_report_proof_projector import (
     finland_strict_report_candidate_set_execution_authorizations,
     finland_strict_report_candidate_set_frontier_work_items,
-    finland_strict_report_ownership_closure_coverage,
+    finland_strict_report_ownership_closure_coverage as _strict_report_ownership_closure_coverage,
 )
 from lawvm.finland.source_witness_proof_projector import (
     consolidated_artifact_source_witness,
@@ -78,6 +79,21 @@ from lawvm.finland.proof_surfaces import (
     finland_he_branch_evidence_surface,
     mutation_boundary_proof_rows,
 )
+
+
+def finland_strict_report_ownership_closure_coverage(
+    payload: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Typed test view of the production wire projection.
+
+    The production function deliberately exposes ``WireValue``.  These tests
+    inspect named nested fields, so the local adapter keeps that assertion
+    ergonomics explicit without widening the production return waist.
+    """
+    return cast(
+        dict[str, Any],
+        _strict_report_ownership_closure_coverage(payload),
+    )
 
 
 def test_finland_proof_surface_required_claim_kinds_are_registered() -> None:
