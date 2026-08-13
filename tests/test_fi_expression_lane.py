@@ -3977,6 +3977,93 @@ def test_real_fi_sv_complete_section_payload_replaces_old_expression_shape() -> 
         store.close()
 
 
+def test_real_fi_sv_mixed_explicit_targets_export_canonical_effects() -> None:
+    """Mixed FI targets must retain Swedish body writes in timeline export.
+
+    2020/937 has one Finnish johtolause coordinating a descendant target with
+    four bare section targets.  The supplement owns those target claims and
+    the paired Swedish payload owns their text.  Once scope enrichment proves
+    each chapter, all four writes must cross the canonical operation waist;
+    otherwise PIT materialization can hide the active Swedish descendants and
+    emit ``landed_exact_canonical_operation_missing`` residuals.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "2007/174")
+            lane.source_pair(store, "2020/937")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 2007/174 FI/SV expression pair")
+
+        pathologies = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2007/174",
+                mode="legal_pit",
+                as_of="2026-08-10",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(source_pathologies_out=pathologies),
+        )
+
+        target_addresses = {
+            LegalAddress(path=(("chapter", "2"), ("section", "17"))),
+            LegalAddress(path=(("chapter", "2"), ("section", "19"))),
+            LegalAddress(path=(("chapter", "3"), ("section", "21"))),
+            LegalAddress(path=(("chapter", "3"), ("section", "27"))),
+        }
+        effect_targets = {
+            effect.target_address
+            for effect in result.products.source_effects
+            if effect.source_instrument.instrument_id == "2020/937"
+        }
+        assert target_addresses <= effect_targets
+
+        timelines = result.timelines
+        assert timelines is not None
+        for address in target_addresses:
+            timeline = timelines.get(address)
+            assert timeline is not None
+            assert any(
+                version.effective == "2020-11-25"
+                and version.source is not None
+                and version.source.statute_id == "2020/937"
+                and version.content is not None
+                for version in timeline.versions
+            )
+
+        assert not any(
+            pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and pathology.source_statute == "2020/937"
+            and pathology.detail.get("reason_code")
+            == "landed_exact_canonical_operation_missing"
+            and pathology.target_label
+            in {
+                "chapter:2/section:17",
+                "chapter:2/section:19",
+                "chapter:3/section:21",
+                "chapter:3/section:27",
+            }
+            for pathology in pathologies
+        )
+    finally:
+        store.close()
+
+
 def test_real_fi_sv_payload_free_chapter_replace_recovers_exact_children() -> None:
     """A payload-free FI chapter shell must not suppress Swedish child recovery.
 

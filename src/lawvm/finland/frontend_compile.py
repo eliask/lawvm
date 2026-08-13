@@ -179,6 +179,7 @@ from lawvm.finland.johtolause.dotted_target_resolution import (
     resolve_dotted_subprovision_operations,
 )
 from lawvm.finland.johtolause_supplements import (
+    _MIXED_EXPLICIT_TARGET_TAG,
     _NAMED_TABLE_ROW_SINGLE_RECOVERY_RULE_ID,
     _tag_explicit_item_shift_after_repeal_hints,
     _tag_numbered_table_target_clause_ops,
@@ -262,6 +263,9 @@ FI_BODY_ROOT_REPLACE_FALLBACK_RULE_ID = "fi.body_root_replace_fallback"
 FI_ENACTING_FORMULA_BODY_REPLACE_FALLBACK_RULE_ID = "fi.enacting_formula_body_replace_fallback"
 FI_ENACTING_FORMULA_BODY_INSERT_FALLBACK_RULE_ID = "fi.enacting_formula_body_insert_fallback"
 FI_TITLE_FALLBACK_RULE_ID = "fi.title_fallback"
+FI_MIXED_EXPLICIT_TARGET_CANONICAL_OPERATION_RULE_ID = (
+    "fi.mixed_explicit_target_canonical_operation.v1"
+)
 FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID = (
     "fi_body_part_scope_from_source_body"
 )
@@ -5929,6 +5933,7 @@ def _enrich_ops_from_amendment_tree(
     parent_id: str = "",
     metadata: _AmendmentTreeMetadata | None = None,
     source_model: "AmendmentSourceModel | None" = None,
+    target_version_binding_product: _TargetVersionBindingProduct | None = None,
     parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
 ) -> List[AmendmentOp]:
     """Stamp source-statute metadata (date, title, expiry) onto every op.
@@ -6461,6 +6466,30 @@ def _enrich_ops_from_amendment_tree(
             # version selector stage to reject.
             canonical_fallback_rule_id = (
                 _NAMED_TABLE_ROW_SINGLE_RECOVERY_RULE_ID
+            )
+        elif (
+            _MIXED_EXPLICIT_TARGET_TAG in enriched[-1].extraction_provenance_tags
+            and (
+                target_version_binding_product is None
+                or not target_version_binding_product.evidence_for(
+                    enriched[-1].target_cols.target_section or ""
+                )
+            )
+        ):
+            # The mixed explicit-target supplement is a typed extraction
+            # recovery: its source clause names each additional target, and
+            # scope enrichment above composes the chapter/part when the
+            # source-owned selector proves it. A parser-owned cited-version
+            # selector remains on the deferred-recovery lane: that lane
+            # deliberately requires ``lo is None`` so the body-recovery stage
+            # can rebind the exact historical target. Keep the original
+            # extraction witness on the AmendmentOp, but otherwise promote a
+            # complete selector to the canonical operation waist so
+            # timeline/source-effect export cannot mistake an applied
+            # operation for an unowned write. The binder remains fail-closed
+            # for unresolved selectors.
+            canonical_fallback_rule_id = (
+                FI_MIXED_EXPLICIT_TARGET_CANONICAL_OPERATION_RULE_ID
             )
         if enriched[-1].lo is None and canonical_fallback_rule_id is not None:
             enriched[-1] = _bind_fallback_canonical_operation(
@@ -8395,6 +8424,7 @@ def normalize_and_compile_ops(
         parent_id=parent_id or "",
         metadata=tree_metadata,
         source_model=source_model,
+        target_version_binding_product=target_version_binding_product,
         parse_totality_policy=resolved_parse_totality_policy,
     )
     ops, same_destination_move_findings = _normalize_same_destination_move_replace_riders(

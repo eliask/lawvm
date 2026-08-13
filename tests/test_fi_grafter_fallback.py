@@ -239,6 +239,7 @@ from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.frontend_compile import (
     FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON,
     FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID,
+    FI_MIXED_EXPLICIT_TARGET_CANONICAL_OPERATION_RULE_ID,
     FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
     _admit_additive_fallback_candidates,
     _attach_target_version_selectors,
@@ -252,6 +253,7 @@ from lawvm.finland.frontend_compile import (
     _extract_enacting_formula_body_replace_ops_fallback,
     normalize_and_compile_ops,
 )
+from lawvm.finland.johtolause_supplements import _MIXED_EXPLICIT_TARGET_TAG
 from lawvm.finland.fallback_op_ids import stamp_fallback_op_ids
 from lawvm.finland.apply_resolved_op import FI_APPLY_RESOLVED_OP_RULE_ID
 from lawvm.finland.future_repeal_prescan import (
@@ -9580,6 +9582,57 @@ def test_enrich_ops_mints_deterministic_ids_for_blank_fallback_ops() -> None:
 
     assert got[0].op_id
     assert got[0].op_id.startswith("fi:2024/1:")
+
+
+def test_enrich_ops_promotes_complete_mixed_explicit_target_to_canonical_operation() -> None:
+    """A proved mixed-target scope must reach the canonical timeline waist."""
+
+    muutos_tree = etree.fromstring("<akn><docTitle>Mixed target test</docTitle></akn>")
+    op = AmendmentOp(
+        op_id="mixed-17",
+        op_type=OpType.REPLACE,
+        target_section="17",
+        target_chapter="2",
+        target_unit_kind="section",
+        extraction_provenance_tags=(_MIXED_EXPLICIT_TARGET_TAG,),
+        witness_rule_id="fi.mixed_explicit_target_supplement.v1",
+        scope_confidence=ScopeConfidence(
+            tag="target_scope_from_mixed_explicit_clause",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="2",
+        ),
+    )
+
+    got = _enrich_ops_from_amendment_tree([op], "2020/937", muutos_tree, master=None)
+
+    assert got[0].lo is not None
+    assert got[0].lo.target == LegalAddress(
+        path=(("chapter", "2"), ("section", "17"))
+    )
+    assert got[0].lo.witness_rule_id == (
+        FI_MIXED_EXPLICIT_TARGET_CANONICAL_OPERATION_RULE_ID
+    )
+    assert got[0].lo.source is not None
+    assert got[0].lo.source.statute_id == "2020/937"
+
+
+def test_enrich_ops_keeps_unscoped_mixed_explicit_target_unbound() -> None:
+    """An incomplete selector cannot acquire canonical authority by tagging."""
+
+    muutos_tree = etree.fromstring("<akn><docTitle>Mixed target test</docTitle></akn>")
+    op = AmendmentOp(
+        op_id="mixed-unscoped",
+        op_type=OpType.REPLACE,
+        target_section="17",
+        target_unit_kind="section",
+        extraction_provenance_tags=(_MIXED_EXPLICIT_TARGET_TAG,),
+        witness_rule_id="fi.mixed_explicit_target_supplement.v1",
+    )
+
+    got = _enrich_ops_from_amendment_tree([op], "2020/937", muutos_tree, master=None)
+
+    assert got[0].lo is None
 
 
 def test_enrich_ops_preserves_johtolause_source_witness_on_legal_operation() -> None:
