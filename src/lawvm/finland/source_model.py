@@ -1679,7 +1679,13 @@ class AmendmentSourceModel:
         if self._observed_body_inventory is None:
             body = self._payload_body_with_orphans()
             self._observed_body_inventory = tuple(
-                build_observed_body_inventory(body) if body is not None else ()
+                build_observed_body_inventory(
+                    body,
+                    include_non_section_source_text=False,
+                    _body_view=body,
+                )
+                if body is not None
+                else ()
             )
         return self._observed_body_inventory
 
@@ -2334,7 +2340,10 @@ class AmendmentSourceModel:
 
         if self._operation_body_inventory is None:
             self._operation_body_inventory = tuple(
-                build_observed_body_inventory(self.muutos_tree)
+                build_observed_body_inventory(
+                    self.muutos_tree,
+                    include_non_section_source_text=False,
+                )
             )
         return self._operation_body_inventory
 

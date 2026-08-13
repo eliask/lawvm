@@ -147,6 +147,43 @@ class TestBuildObservedBodyInventory:
         assert wrapper is not None
         assert [child.tag.rsplit("}", 1)[-1] for child in wrapper] == ["section", "subsection", "section"]
 
+    def test_non_section_source_text_can_be_structurally_omitted(self) -> None:
+        xml = _make_amendment_xml(
+            """
+      <part>
+        <num>V osa</num>
+        <chapter>
+          <num>2 luku</num>
+          <section><num>5 §</num><content><p>Section payload.</p></content></section>
+        </chapter>
+      </part>"""
+        )
+
+        full = build_observed_body_inventory(xml)
+        structural = build_observed_body_inventory(
+            xml,
+            include_non_section_source_text=False,
+        )
+
+        full_by_kind = {unit.kind: unit.source_text for unit in full}
+        structural_by_kind = {unit.kind: unit.source_text for unit in structural}
+        assert full_by_kind[IRNodeKind.PART.value]
+        assert full_by_kind[IRNodeKind.CHAPTER.value]
+        assert structural_by_kind[IRNodeKind.PART.value] == ""
+        assert structural_by_kind[IRNodeKind.CHAPTER.value] == ""
+        assert structural_by_kind[IRNodeKind.SECTION.value] == full_by_kind[IRNodeKind.SECTION.value]
+
+    def test_supplied_body_view_is_used_without_recloning(self) -> None:
+        xml = _make_amendment_xml(_make_section("2"))
+        body = xml.find(".//{*}body")
+        assert body is not None
+        supplied = etree.fromstring(etree.tostring(body))
+
+        inventory = build_observed_body_inventory(body, _body_view=supplied)
+
+        assert [unit.label for unit in inventory] == ["2"]
+        assert supplied.find(".//{*}section") is not None
+
     def test_sections_in_chapters(self) -> None:
         xml = _make_amendment_xml(
             _make_chapter_with_sections("2", ["3", "4"]) + "\n" + _make_chapter_with_sections("5", ["10", "11"])
