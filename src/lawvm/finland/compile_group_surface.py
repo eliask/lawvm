@@ -26,6 +26,7 @@ from lawvm.finland.source_model import (
     FI_PRECEDING_CROSS_HEADING_PAYLOAD_RULE_ID,
     FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID,
     AmendmentSourceModel,
+    ExpressionPayloadStructureProjection,
 )
 from lawvm.finland.source_normalize import (
     SourceNormalizationProfile,
@@ -1188,14 +1189,23 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
             )
 
     projection_target_subsection = _single_plain_subsection_target(group_ops)
-    structure_projection = request.source_model.project_expression_payload_operation_structure(
-        target_unit_kind,
-        target_norm,
-        target_chapter,
-        target_part,
-        projection_target_subsection or "",
-        muutos_ir,
-    )
+    if any(op.op_type in {OpType.REPLACE, OpType.INSERT} for op in group_ops):
+        # A paired body projection is a replacement/insert payload seam.  A
+        # repeal, renumber, or metadata-only group may still have a Swedish
+        # source alias in the shared body inventory, but that text is not a
+        # replacement payload and must not trigger a structure residual.
+        structure_projection = request.source_model.project_expression_payload_operation_structure(
+            target_unit_kind,
+            target_norm,
+            target_chapter,
+            target_part,
+            projection_target_subsection or "",
+            muutos_ir,
+        )
+    else:
+        structure_projection = ExpressionPayloadStructureProjection(
+            projection_status="not_applicable"
+        )
     if structure_projection.projection_status != "not_applicable":
         surface_findings.append(
             Finding(
