@@ -7,6 +7,7 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.contracts import WireEncodingError
 from lawvm.core import frontier_work_item as frontier_work_item_module
 from lawvm.core.frontier_work_item import (
     FrontierWorkItem,
@@ -174,3 +175,14 @@ def test_frontier_work_item_rejects_unsupported_wire_detail_values() -> None:
 
     with pytest.raises(TypeError, match=r"FrontierWorkItem\.detail\.unsupported"):
         replace(item, detail=cast(Any, {"unsupported": object()})).to_dict()
+
+
+def test_frontier_claim_template_rejects_unsupported_wire_witness_values() -> None:
+    row = dict(cast(dict[str, object], _item().to_dict()))
+    row["source_witness"] = {"unsupported": object()}
+
+    with pytest.raises(
+        WireEncodingError,
+        match=r"FrontierWorkItem\.claim_template\.source_witness\.unsupported",
+    ):
+        frontier_work_item_claim_template(row)
