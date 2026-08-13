@@ -4311,6 +4311,166 @@
       "proposition": "scope-block children lower to RefAmend nodes with the parent action preserved",
       "independence": "the child action propagation follows typed scope lowering without oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestResolvedDescendantCoordination::test_coordination_expands",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a resolved descendant coordination carries two momentti arms",
+      "source_or_reviewer": "E1 FI lowering-AST coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "coordination expands into two independently addressed RefAmend nodes",
+      "independence": "the arm expansion follows typed coordination semantics without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestResolvedDescendantCoordination::test_coordination_johd_arm",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a resolved descendant coordination carries an intro-facet arm",
+      "source_or_reviewer": "E1 FI lowering-AST coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "coordination preserves the johd facet on the lowered descendant target",
+      "independence": "the facet propagation follows typed coordination lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestResolvedMetaClause::test_meta_clause",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a resolved commencement meta-clause enters lowering with source text",
+      "source_or_reviewer": "E1 FI lowering-AST meta-clause review inspected by complexity-reduction/test-evidence",
+      "proposition": "meta-clause lowering preserves MetaClauseKind.COMMENCEMENT and the raw witness text",
+      "independence": "the meta-plane carrier follows typed lowering without replay authority or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestResolvedTextAmend::test_text_amend_with_selector_lowers",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a resolved text amendment supplies non-empty old and new text selectors",
+      "source_or_reviewer": "E1 FI lowering-AST text-amend review inspected by complexity-reduction/test-evidence",
+      "proposition": "text amendment lowering produces a typed TextAmend with the section target and exact selector/replacement",
+      "independence": "the text-patch carrier follows typed lowering without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestResolvedTextAmend::test_inline_empty_selector_records_diagnostic",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an inline text amendment has an empty selector and a surface witness",
+      "source_or_reviewer": "E1 FI lowering-AST text-amend review inspected by complexity-reduction/test-evidence",
+      "proposition": "empty inline selector lowers to no TextAmend and emits the typed blocking/record diagnostic with witness span",
+      "independence": "the residual and strict disposition follow typed text-amend totality without guessed replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestResolvedTextAmend::test_supplementary_empty_selector_records_diagnostic",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a supplementary text amendment has an empty selector and a source witness",
+      "source_or_reviewer": "E1 FI lowering-AST text-amend review inspected by complexity-reduction/test-evidence",
+      "proposition": "empty supplementary selector remains a typed diagnostic with supplementary placement and witness span",
+      "independence": "the residual follows typed text-amend totality without a guessed patch or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestMultiVerbClause::test_replace_then_repeal",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a clause contains ordered MUUTTAA and KUMOTA verb groups",
+      "source_or_reviewer": "E1 FI lowering-AST multi-verb review inspected by complexity-reduction/test-evidence",
+      "proposition": "lowering preserves source order and maps the two verb groups to REPLACE then REPEAL",
+      "independence": "the order follows typed clause lowering without Python iteration authority or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestMultiVerbClause::test_insert_then_repeal_then_replace",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a clause contains ordered LISATA, KUMOTA, and MUUTTAA verb groups",
+      "source_or_reviewer": "E1 FI lowering-AST multi-verb review inspected by complexity-reduction/test-evidence",
+      "proposition": "lowering preserves all three source-ordered action groups as INSERT, REPEAL, and REPLACE",
+      "independence": "the order follows typed clause lowering without collection-order authority or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestEmptyClause::test_empty",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an empty resolved surface clause enters lower_to_clause_ast",
+      "source_or_reviewer": "E1 FI lowering-AST totality review inspected by complexity-reduction/test-evidence",
+      "proposition": "empty clause lowering returns an empty typed ClauseAST and preserves an empty source witness",
+      "independence": "the totality result follows typed lowering without silent drop or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestWitnessProvenance::test_witness_rule_id_carried",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a resolved target carries a SurfaceWitness rule id and source span",
+      "source_or_reviewer": "E1 FI lowering-AST provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "lowering carries witness rule id and source span onto the typed RefAmend node",
+      "independence": "the provenance carrier follows typed evidence threading without granting replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestMoveSemanticsPipeline::test_move_through_legal_operation_round_trip",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a LabelAmend move is converted to LegalOperation and back",
+      "source_or_reviewer": "E1 FI lowering-AST move review inspected by complexity-reduction/test-evidence",
+      "proposition": "move round-trip preserves source target, destination, action, and new label across typed carriers",
+      "independence": "the identity/result follows typed conversion semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestMoveSemanticsPipeline::test_cross_part_move_through_pipeline",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a cross-part SIIRTAA clause is lowered through ClauseAST to LegalOperation",
+      "source_or_reviewer": "E1 FI lowering-AST move review inspected by complexity-reduction/test-evidence",
+      "proposition": "cross-part move conversion preserves source and destination part paths in LegalOperation",
+      "independence": "the migration identity follows typed pipeline conversion without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestIsExceptionPropagation::test_exception_flag_reaches_ref_amend",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a resolved target carries is_exception=True through clause lowering",
+      "source_or_reviewer": "E1 FI lowering-AST exception review inspected by complexity-reduction/test-evidence",
+      "proposition": "is_exception=True reaches the lowered RefAmend node",
+      "independence": "the flag carrier follows typed lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestIsExceptionPropagation::test_non_exception_flag_default_false",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a normal resolved target omits the exception flag",
+      "source_or_reviewer": "E1 FI lowering-AST exception review inspected by complexity-reduction/test-evidence",
+      "proposition": "normal lowering defaults is_exception to False rather than an implicit truthy value",
+      "independence": "the typed default follows lowering construction without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestIsExceptionPropagation::test_exception_flag_with_sub_refs",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an exception-marked target expands through two sub-references",
+      "source_or_reviewer": "E1 FI lowering-AST exception review inspected by complexity-reduction/test-evidence",
+      "proposition": "is_exception=True propagates to every RefAmend produced by sub-reference expansion",
+      "independence": "the repeated flag follows typed expansion semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestIsExceptionPropagation::test_exception_flag_propagates_with_chapter_context",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an exception-marked target carries explicit chapter context",
+      "source_or_reviewer": "E1 FI lowering-AST exception review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter-scoped exception lowering retains the flag on the typed RefAmend target",
+      "independence": "the flag and chapter path follow typed lowering without oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
