@@ -2671,6 +2671,176 @@
       "proposition": "uncovered container repeal recovery preserves the same-effective shadow rule and does not append a destructive operation",
       "independence": "the unchanged state, operation conservation, and pathology follow the typed recovery contract without oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::test_real_he_candidate_frontier_is_fail_closed",
+      "phase": "lowering",
+      "categories": ["historical_corpus_witness", "independent_semantic"],
+      "basis": "five pinned real HE source fixtures exercise known unsupported target, commencement, and wrapper-boundary residuals through candidate lowering",
+      "source_or_reviewer": "E1 FI independent-lowering frontier review inspected by complexity-reduction/test-evidence",
+      "proposition": "real unsupported HE constructions remain named typed residuals and do not cross the candidate-to-proof boundary",
+      "independence": "the expected residual details come from reviewed source fixtures and the typed proposal contract; this is not full production replay liveness or oracle agreement",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_insert_creates_part_and_records_chapter_move_lineage",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic chapter INSERT carries a declared part hint and sibling chapter set into the container apply helper",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "part-scaffold chapter insertion creates the addressed part and emits move lineage for each declared sibling chapter",
+      "independence": "the resulting tree and migration events follow the typed container placement contract without oracle text or collection-order selection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_insert_consumes_non_base_same_numbered_chapter_scaffold_in_legal_pit",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a non-base chapter scaffold is supplied alongside the base IR to exercise the named scaffold-consume recovery",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "legal-PIT container insertion consumes the non-base same-numbered scaffold and preserves the inserted chapter payload under a named pathology",
+      "independence": "the consumed section labels and recovery code follow the typed source-pathology contract without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_insert_chapter_respects_target_part_when_same_label_exists_in_other_part",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "duplicate chapter labels are placed in separate parts and a scoped chapter INSERT names the destination part",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "a scoped chapter INSERT lands in its declared part and leaves the same-labeled chapter in another part unchanged",
+      "independence": "the resulting part-local labels follow typed target resolution rather than a global same-label fallback",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_container_insert_binding_not_found_when_part_scope_excludes_global_duplicate",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a resolver binding is captured when a global duplicate exists outside the declared part scope",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "part-scoped container binding reports not_found with the out-of-scope candidate count and does not reroute to the global duplicate",
+      "independence": "the binding status and fresh insertion follow the typed resolver contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_container_insert_records_binding_contract_error_without_rerouting",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the container resolver binding is deliberately made to raise so the apply seam must emit its contract error",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "a resolver-binding contract error becomes a blocked typed binding and does not trigger an unowned target reroute",
+      "independence": "the rejection code and unchanged scoped result follow the fail-closed binding contract without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_container_insert_binding_resolved_within_declared_part_scope",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a duplicate-label fixture places the requested chapter in the declared part and records the scoped resolver binding",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "container binding resolves through the scoped-find rung to the declared part and merges only that chapter",
+      "independence": "the binding path and resulting section labels follow the typed scope contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_fresh_chapter_insert_write_receipt_records_landed_footprint_and_hashes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a fresh scoped chapter INSERT is inspected through its WriteReceipt and observed-write audit",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "a fresh chapter receipt records the landed path, created footprint, write-time hashes, and named placement rule with a qualified audit",
+      "independence": "receipt fields and audit qualification follow the typed write-accounting contract without rendered-oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_fresh_chapter_insert_preserves_other_chapter_same_label_tombstone",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a fresh chapter INSERT is applied beside a same-labeled tombstoned section in another chapter",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "fresh chapter insertion preserves the other chapter's same-label tombstone and does not invent a child move recovery",
+      "independence": "the preserved placeholder and empty consumed-path account follow typed identity boundaries without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_part_scaffold_chapter_insert_receipt_declares_part_creation_and_sibling_moves",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a part-scaffold chapter INSERT is inspected through a receipt containing creation and sibling-move footprints",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "the part-scaffold receipt declares the created part, landed chapter, sibling renumber moves, and matching pre/post hashes",
+      "independence": "the migration and receipt fields follow typed placement accounting without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_container_insert_merge_receipt_records_replaced_target_with_named_rule",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a base chapter target is present and a container INSERT merge is inspected through its replacement receipt",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "a container merge receipt records the bound and landed target, replaced footprint, changed hashes, and named base-chapter merge rule",
+      "independence": "the receipt evidence follows typed mutation accounting without relying on an oracle projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_write_receipt_unexplained_divergence_is_visible_not_silent",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic WriteReceipt values contrast a bound-versus-landed divergence with and without a named recovery rule",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "write-receipt divergence is false when unexplained and becomes explained only through an explicit recovery rule",
+      "independence": "the visibility predicate follows the typed receipt contract and does not authorize legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_insert_chapter_keeps_child_when_shadow_target_exists_only_in_other_part",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a standalone section target is declared in another part while the requested chapter is freshly inserted in the scoped part",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "a shadow target outside the declared part does not cause the fresh chapter INSERT to drop its child section",
+      "independence": "child retention follows typed part scope and payload ownership rather than cross-part label coincidence",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_container_replace_fragmentary_heading_payload_merges_live_sections",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter REPLACE payload containing only a heading and one live section exercises fragmentary container merge",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "fragmentary container REPLACE overlays the heading and addressed section while preserving other live sections under a named pathology",
+      "independence": "the overlay and residual pathology follow typed payload elaboration/apply rules without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_insert_merges_into_existing_base_chapter_emits_pathology",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a same-labeled base chapter is present in both live state and base IR before container INSERT",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "base-chapter container INSERT merges the new section without deleting the inherited section and emits destructive-shape-loss-risk evidence",
+      "independence": "the preserved labels and pathology detail follow the named merge recovery contract without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_insert_clean_section_over_preexisting_duplicate_labels_materializes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the live chapter begins with an inherited duplicate label and the INSERT payload adds a distinct section",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "a clean section insert materializes beside inherited duplicate labels instead of treating those duplicates as merge-caused deletion evidence",
+      "independence": "the preserved duplicate and inserted section follow typed duplicate-boundary semantics without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyContainerInsert::test_fragmentary_replace_over_preexisting_duplicate_overlays_payload",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the live chapter begins with an inherited duplicate section label and a fragmentary REPLACE overlays its heading and another section",
+      "source_or_reviewer": "E1 FI container-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "fragmentary replacement overlays its declared payload while retaining inherited duplicates and emitting only the named merge pathology",
+      "independence": "the duplicate preservation and overlay result follow typed payload ownership without oracle or rendered-text authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
