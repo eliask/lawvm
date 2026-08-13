@@ -1851,6 +1851,86 @@
       "proposition": "typed shared-component lineage dependence blocks promotion despite distinct textual lowering ids",
       "independence": "the refusal follows the named lineage predicate and is driven through promotion; string inequality and oracle agreement are not authority",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestNonMaskingCertificationGate::test_tyon_antaja_wordboundary_split_is_masking_risk_not_exact",
+      "phase": "lowering",
+      "categories": ["independent_differential", "production_path_liveness"],
+      "basis": "a lexical word-boundary distinction is deliberately collapsed by the diagnostic fold set to exercise the masking-risk gate",
+      "source_or_reviewer": "E1 FI proof-firewall review inspected by complexity-reduction/test-evidence",
+      "proposition": "työnantaja versus työn antaja escalates as EQUIVALENCE_MASKING_RISK and never certifies a false ReferenceExact",
+      "independence": "the source/reference payload comparison and live promotion refusal are typed evidence; no oracle projection grants authority",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestNonMaskingCertificationGate::test_dash_run_deletion_is_masking_risk_not_exact",
+      "phase": "lowering",
+      "categories": ["independent_differential", "production_path_liveness"],
+      "basis": "a visible dash-run difference exercises the empirically known masking-risk branch of promotion",
+      "source_or_reviewer": "E1 FI proof-firewall review inspected by complexity-reduction/test-evidence",
+      "proposition": "dash-run deletion remains EQUIVALENCE_MASKING_RISK rather than becoming a certifying inert fold",
+      "independence": "the negative result is driven through independent payload comparison and the live certification gate, not oracle agreement",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestNonMaskingCertificationGate::test_whitespace_only_difference_now_escalates_not_certifies",
+      "phase": "lowering",
+      "categories": ["independent_differential", "production_path_liveness"],
+      "basis": "a whitespace-only payload difference exercises the strict non-masking certification boundary",
+      "source_or_reviewer": "E1 FI proof-firewall review inspected by complexity-reduction/test-evidence",
+      "proposition": "whitespace equivalence escalates as EQUIVALENCE_MASKING_RISK and cannot mint ReferenceExact",
+      "independence": "the independent comparison and fail-closed promotion guard are exercised directly without rendered oracle authority",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestNonMaskingCertificationGate::test_byte_identical_payload_still_certifies",
+      "phase": "lowering",
+      "categories": ["independent_differential"],
+      "basis": "a byte-identical synthetic source/reference payload exercises the surviving certifying control path",
+      "source_or_reviewer": "E1 FI proof-firewall review inspected by complexity-reduction/test-evidence",
+      "proposition": "byte-identical operation tuples still promote to ReferenceExact when no masking fold fires",
+      "independence": "the positive result follows the independent operation/payload equality contract and does not use an oracle projection",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestNonMaskingCertificationGate::test_certifying_fingerprint_is_distinct_from_full_fold_set",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the strict certifying fingerprint and full diagnostic fold fingerprint are compared as separate content addresses",
+      "source_or_reviewer": "E1 FI proof-firewall review inspected by complexity-reduction/test-evidence",
+      "proposition": "certification identity remains distinct from the broader diagnostic quotient and is embedded in the equivalence id",
+      "independence": "this is a static content-address pin, not an independent legal interpretation, replay proof, or oracle comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestIndependenceImportFirewall::test_never_imports_he_branch_parser",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "an AST import census checks that the independent AKN lowerer does not import the shared HE branch parser",
+      "source_or_reviewer": "E1 FI proof-firewall review inspected by complexity-reduction/test-evidence",
+      "proposition": "the independent lowerer retains a separate parser dependency graph and cannot collapse into the shared branch parser",
+      "independence": "this is an executable source-structure pin, not a second legal-state implementation or oracle witness",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestIndependenceImportFirewall::test_never_imports_shared_op_lowering_symbols",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "an AST import census checks that shared action/target lowering helpers and the comparison module stay outside the independent lowerer",
+      "source_or_reviewer": "E1 FI proof-firewall review inspected by complexity-reduction/test-evidence",
+      "proposition": "the independent AKN path owns its structural lowering helpers instead of importing shared operation semantics",
+      "independence": "this is a static import-firewall pin and carries no replay authority or oracle-derived expected value",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestIndependenceImportFirewall::test_behavior_version_id_reflects_the_chapter_aware_grammar",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the proof and candidate behavior-version identifiers are checked against the chapter-aware grammar declaration",
+      "source_or_reviewer": "E1 FI proof-firewall review inspected by complexity-reduction/test-evidence",
+      "proposition": "version identifiers remain explicit and distinguish the proof-qualified b3 lane from the candidate b5 lane",
+      "independence": "this is a static behavior-version contract, not an independent semantic comparison or replay result",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
