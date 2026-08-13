@@ -43430,7 +43430,7 @@ def test_commencement_eid_set_does_not_self_commence_when_only_undated_rows_exis
             "family": "temporal_recovery",
             "phase": "commencement_filter",
             "effect_count": 1,
-            "effect_types": ["Appointed Day(s)"],
+            "effect_types": ("Appointed Day(s)",),
             "reason": (
                 "UK source has commencement-style effect rows, but none "
                 "has a replay-applicable effective date; LawVM will not "
