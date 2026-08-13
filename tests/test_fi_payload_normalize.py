@@ -4642,14 +4642,16 @@ def test_build_subsection_slot_assignment_keeps_flat_compound_items_in_own_slots
     ]
 
     assignment = _build_subsection_slot_assignment(muutos_ir, ops)
+    mapped = tuple(assignment.for_op(op) for op in ops)
+    assert all(node is not None for node in mapped)
 
-    assert [assignment.for_op(op).label if assignment.for_op(op) is not None else None for op in ops] == [
+    assert [node.label for node in mapped if node is not None] == [
         "1",
         "2",
         "3",
         "4",
     ]
-    assert [irnode_to_text(assignment.for_op(op)) for op in ops] == [
+    assert [irnode_to_text(node) for node in mapped if node is not None] == [
         "2 a) first item body",
         "13 b) second item body",
         "20) third item body",
