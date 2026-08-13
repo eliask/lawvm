@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from typing_extensions import override
 from typing import Any, cast
@@ -2703,6 +2704,37 @@ def test_proof_obligation_coverage_records_blocked_promotion() -> None:
     assert data["missing_proofs"] == ["mutation_boundary_proof"]
     assert data["next_promotion_allowed"] is False
     assert data["proof_obligation_not_replay_authorization"] is True
+
+
+def test_proof_obligation_coverage_projects_exact_wire_detail() -> None:
+    certificate = ProofObligationCoverage(
+        scope_id="uk-frontier:eff-1:proofs",
+        phase="typed_elaboration",
+        rule_id="test_proof_boundary",
+        reason="typed proof boundary",
+        proof_status=PROOF_OBLIGATION_BLOCKED,
+        detail={"witnesses": ("target",), "ratio": 0.5},
+    )
+
+    data = certificate.to_dict()
+
+    assert data["witnesses"] == ["target"]
+    assert data["ratio"] == 0.5
+    assert json.dumps(data, sort_keys=True)
+
+
+def test_proof_obligation_coverage_rejects_unsupported_wire_detail() -> None:
+    certificate = ProofObligationCoverage(
+        scope_id="uk-frontier:eff-1:proofs",
+        phase="typed_elaboration",
+        rule_id="test_proof_boundary",
+        reason="typed proof boundary",
+        proof_status=PROOF_OBLIGATION_BLOCKED,
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(TypeError, match="ProofObligationCoverage.detail.unsupported"):
+        certificate.to_dict()
 
 
 def test_proof_obligation_coverage_complete_rejects_missing_proofs() -> None:

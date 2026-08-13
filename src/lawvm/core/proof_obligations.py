@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal, Mapping
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
 
 
@@ -102,8 +103,8 @@ class ProofObligationCoverage:
         object.__setattr__(self, "next_promotion_requires", next_requires)
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
-    def to_dict(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {
+    def to_dict(self) -> dict[str, WireValue]:
+        payload: dict[str, WireValue] = {
             "scope_id": self.scope_id,
             "phase": self.phase,
             "rule_id": self.rule_id,
@@ -115,7 +116,7 @@ class ProofObligationCoverage:
             "next_promotion_allowed": self.next_promotion_allowed,
             "next_promotion_requires": list(self.next_promotion_requires),
         }
-        payload.update(_plain_jsonable(self.detail))
+        payload.update(_wire_mapping(self.detail, path="ProofObligationCoverage.detail"))
         return payload
 
 
@@ -193,11 +194,10 @@ def _reject_reserved_detail_keys(values: Mapping[str, Any]) -> None:
         )
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project proof-detail evidence through the exact wire boundary."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
