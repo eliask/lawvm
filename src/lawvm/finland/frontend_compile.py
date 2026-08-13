@@ -6125,6 +6125,11 @@ def _infer_duplicate_section_scope_from_source_heading(
         return None
 
     section_norm = _norm_num_token(op.target_cols.target_section)
+    # This recovery owns only duplicate live labels.  A unique live section
+    # cannot be disambiguated by heading similarity, so avoid touching the
+    # source payload or running a SequenceMatcher for that shape.
+    if section_norm not in master.duplicate_section_labels:
+        return None
     cache = _FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
     cache_key = _DuplicateHeadingScopeCacheKey(
         source_model_identity=id(source_model),

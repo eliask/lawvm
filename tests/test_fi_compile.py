@@ -5285,6 +5285,60 @@ def test_duplicate_section_scope_from_source_heading_binds_unique_live_duplicate
     assert resolve() == ((None, "5"), (None, "5"), 1)
 
 
+def test_duplicate_section_scope_from_source_heading_skips_unique_live_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The heading recovery must not inspect source payload for unique labels."""
+    import lawvm.finland.frontend_compile as frontend_compile
+    from lawvm.finland.ops import AmendmentOp
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="4",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="17", children=()),),
+                ),
+            ),
+        )
+    )
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(
+            "<act><body><section><num>17 §</num><heading>Payload</heading></section></body></act>"
+        )
+    )
+    op = AmendmentOp(
+        op_id="replace-17",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="17",
+    )
+
+    def _payload_lookup_must_not_run(
+        _self: object,
+        *_args: object,
+        **_kwargs: object,
+    ) -> object:
+        raise AssertionError("unique live labels must not enter heading recovery")
+
+    monkeypatch.setattr(
+        AmendmentSourceModel,
+        "lookup_payload_ir",
+        _payload_lookup_must_not_run,
+    )
+    assert (
+        frontend_compile._infer_duplicate_section_scope_from_source_heading(
+            op=op,
+            master=master,
+            source_model=source_model,
+        )
+        is None
+    )
+
+
 def test_normalize_and_compile_ops_1993_1390_1995_64_scopes_duplicate_17_by_heading() -> None:
     from tests.corpus_pin_helpers import replay_xml_for_test
 
