@@ -46,7 +46,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, cast
+from typing import Any, Iterator, Protocol, cast, runtime_checkable
 
 from lxml import etree
 
@@ -516,6 +516,14 @@ class FreshnessReport:
 # ---------------------------------------------------------------------------
 # TransparentCorpusStore
 # ---------------------------------------------------------------------------
+
+
+@runtime_checkable
+class _ClosableArchive(Protocol):
+    """The optional lifecycle seam accepted by test/archive adapters."""
+
+    def close(self) -> None: ...
+
 
 class TransparentCorpusStore(CorpusStore):
     """Farchive-backed oracle CorpusStore for Finnish statutes.
@@ -1322,9 +1330,9 @@ class TransparentCorpusStore(CorpusStore):
 
     @override
     def close(self) -> None:
-        close = getattr(self._archive, "close", None)
-        if callable(close):
-            close()
+        archive = self._archive
+        if isinstance(archive, _ClosableArchive):
+            archive.close()
 
     # ------------------------------------------------------------------
     # Refresh one statute
