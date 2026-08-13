@@ -449,6 +449,7 @@ def test_finland_corrigendum_open_manual_evidence_surface_is_frontier_listing_on
     assert frontier["effect_execution_authorization"] is False
     assert frontier["authorization_status"] == "blocked_manual_claim_required"
     assert "open_manual_candidate_as_manual_claim" in report["forbidden_shortcuts"]
+    assert to_wire_jsonable(report) == report
 
 
 def test_finlex_html_topology_source_witness_is_preview_only() -> None:
@@ -754,6 +755,7 @@ def test_finland_corrigendum_review_projects_source_diagnostic_envelope() -> Non
     assert pathology_row["effect_execution_authorization"] is False
     assert pathology_row["pathology_kind"] == "DESTRUCTIVE_SHAPE_LOSS_RISK"
     assert "corrigendum_source_witness_as_patch_application" in report["forbidden_shortcuts"]
+    assert to_wire_jsonable(report) == report
 
 
 def test_finland_corrigendum_provenance_projects_source_diagnostic_envelope() -> None:
@@ -814,6 +816,7 @@ def test_finland_corrigendum_provenance_projects_source_diagnostic_envelope() ->
         "corrigendum_source_witness",
     }
     assert "corrigendum_provenance_as_replay_authorization" in report["forbidden_shortcuts"]
+    assert to_wire_jsonable(report) == report
 
 
 def test_finland_corrigendum_overview_projects_corpus_diagnostic_envelope() -> None:
@@ -873,6 +876,7 @@ def test_finland_corrigendum_overview_projects_corpus_diagnostic_envelope() -> N
     assert source_status["owner_phase"] == "source_acquisition"
     assert source_status["effect_execution_authorization"] is False
     assert "status_count_as_manual_claim" in report["forbidden_shortcuts"]
+    assert to_wire_jsonable(report) == report
 
 
 def test_finland_corrigendum_manual_template_projects_frontier_work_item() -> None:
@@ -1025,6 +1029,7 @@ def test_finland_corrigendum_unsupported_patch_evidence_surface_projects_frontie
         "corrigendum_unsupported_patch_frontier_work_item",
     }
     assert "unsupported_corrigendum_patch_as_replay_authorization" in report["forbidden_shortcuts"]
+    assert to_wire_jsonable(report) == report
 
 
 def test_finland_corrigendum_manual_template_projects_frontier_envelope() -> None:
@@ -1092,6 +1097,7 @@ def test_finland_corrigendum_manual_template_projects_frontier_envelope() -> Non
         "corrigendum_source_witness",
     }
     assert "manual_template_entry_as_manual_claim" in report["forbidden_shortcuts"]
+    assert to_wire_jsonable(report) == report
 
 
 def test_finland_corrigendum_sources_projects_source_manifest_envelope() -> None:
@@ -1173,6 +1179,7 @@ def test_finland_corrigendum_sources_projects_source_manifest_envelope() -> None
     assert source_status["execution_authorization"]["effect_execution_authorization"] is False
     assert "source_manifest_as_replay_authorization" in report["forbidden_shortcuts"]
     assert "source_bundle_admission_as_replay_authorization" in report["forbidden_shortcuts"]
+    assert to_wire_jsonable(report) == report
 
 
 def test_mutation_boundary_reports_project_shared_proof_rows() -> None:
