@@ -15253,6 +15253,74 @@ def test_compile_source_parent_following_enactments_reversed_substitution() -> N
     )
 
 
+def test_compile_source_parent_each_following_places_substitution_from_child_target_row() -> None:
+    """The CLML ``each of the following places`` list owns the child patch."""
+    source_root = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}" id="schedule-2-paragraph-11">
+          <Pnumber>11</Pnumber>
+          <P1para>
+            <Text>In each of the following places, for “Ombudsman” substitute “Commissioner”—</Text>
+            <P3 id="schedule-2-paragraph-11-e">
+              <Pnumber>e</Pnumber>
+              <P3para><Text>section 340K(2);</Text></P3para>
+            </P3>
+          </P1para>
+        </P1>
+        """
+    )
+    extracted_el = source_root.find(
+        f".//{{{_LEG_NS}}}P3[@id='schedule-2-paragraph-11-e']"
+    )
+    assert extracted_el is not None
+    effect = UKEffectRecord(
+        effect_id="uk_test_source_parent_each_following_places_substitution",
+        effect_type="word substituted",
+        applied=True,
+        requires_applied=True,
+        modified="2026-04-01",
+        affected_uri="/id/ukpga/2006/52",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2006",
+        affected_number="52",
+        affected_provisions="s. 340K(2)",
+        affecting_uri="/id/ukpga/2025/23",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2025",
+        affecting_number="23",
+        affecting_provisions="Sch. 2 para. 11(e)",
+        affecting_title="Armed Forces Commissioner Act 2025",
+        in_force_dates=[{"date": "2026-04-01", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect,
+        extracted_el,
+        sequence=0,
+        lowering_rejections_out=lowering_records,
+        source_root=source_root,
+    )
+
+    assert len(ops) == 1
+    assert ops[0].action is StructuralAction.TEXT_PATCH
+    assert ops[0].target.path == (("section", "340k"), ("subsection", "2"))
+    assert ops[0].text_patch is not None
+    assert ops[0].text_patch.selector.match_text == "Ombudsman"
+    assert ops[0].text_patch.replacement == "Commissioner"
+    assert (
+        f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_source_parent_following_provisions_substitution_text_patch"
+        in ops[0].provenance_tags
+    )
+    assert any(
+        record["rule_id"] == "uk_effect_source_parent_following_provisions_substitution_text_patch"
+        and record["reason_code"] == "text_substitution_resolved_from_following_provisions_parent"
+        and record["source_parent_id"] == "schedule-2-paragraph-11"
+        and record["blocking"] is False
+        for record in lowering_records
+    )
+
+
 def test_compile_source_parent_following_provisions_substitution_does_not_invent_without_parent() -> None:
     extracted_el = ET.fromstring(
         f"""
@@ -21096,6 +21164,64 @@ def test_real_2020_17_each_provision_after_anchor_insert_replays(
                 and row.kind in {"uk_replay_text_match_missing", "uk_replay_target_not_found"}
                 for row in adjudications
             )
+        finally:
+            evict_source_root_caches(selection.source_context.root)
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_2006_52_each_following_places_substitution_lowers_e73() -> None:
+    """The Armed Forces Commissioner Act's ``340K(2)`` child is source-complete."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    effect_id = "key-e73a83dad721e08915360140e89aedaa"
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2006/52", archive)
+        }
+        effect = effects[effect_id]
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            lowering_records: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_records,
+                allow_payload_identity_synthesis=False,
+            )
+            assert len(ops) == 1
+            op = ops[0]
+            assert op.action is StructuralAction.TEXT_PATCH
+            assert op.target.path == (("section", "340k"), ("subsection", "2"))
+            assert op.text_patch is not None
+            assert op.text_patch.selector.match_text == "Ombudsman"
+            assert op.text_patch.replacement == "Commissioner"
+            assert (
+                f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_source_parent_following_provisions_substitution_text_patch"
+                in op.provenance_tags
+            )
+            assert any(
+                row.get("rule_id")
+                == "uk_effect_source_parent_following_provisions_substitution_text_patch"
+                and row.get("source_parent_id") == "schedule-2-paragraph-11"
+                and row.get("blocking") is False
+                for row in lowering_records
+            )
+            assert not [row for row in lowering_records if row.get("blocking")]
         finally:
             evict_source_root_caches(selection.source_context.root)
 

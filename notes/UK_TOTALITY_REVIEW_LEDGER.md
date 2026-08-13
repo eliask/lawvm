@@ -4633,3 +4633,41 @@ Evidence and gates:
 This is a source-complete omission-list carrier, not a generic parent-text
 fallback: non-first children, detached elements, and parents without an
 explicit list introducer remain rejected.
+
+### v444 UK ``each of the following places`` substitution production (2026-08-14)
+
+The source-first ``ukpga/2006/52`` account exposed one deterministic child
+context in Armed Forces Commissioner Act 2025 Sch. 2 para. 11(e), effect
+``key-e73a83dad721e08915360140e89aedaa``.  The selected ``P3`` contains only
+``section 340K(2);`` while its immediate parent owns the complete instruction:
+``In each of the following places, for “Ombudsman” substitute “Commissioner”—``.
+The former parent-list recognizer accepted ``In the following
+provisions/enactments`` but did not model the equivalent ``each of the
+following places/provisions`` production, leaving a blocking
+``uk_effect_source_payload_without_instruction_context_rejected`` row.
+
+The canonical typed parent-list substitution recognizer now accepts only that
+bounded phrase-family variant and reuses the existing
+``uk_effect_source_parent_following_provisions_substitution_text_patch`` rule.
+The child remains target-only; the nearest parent supplies the two quoted
+strings; target resolution still comes from the effect's ``s. 340K(2)``
+metadata.  No body/schedule widening, raw-text replay fallback, or sibling
+inheritance was added.
+
+Evidence and gates:
+
+- synthetic production-path witness lowers the child to one ``TEXT_PATCH``
+  (``Ombudsman`` → ``Commissioner``) at ``section:340k/subsection:2`` and
+  emits the existing nonblocking source-context observation;
+- archive-backed witness ``key-e73a83dad721e08915360140e89aedaa`` now lowers
+  with the same typed operation and no blocking lowering record;
+- bounded source-first ``ukpga/2006/52`` rescan moved operations 1122→1123
+  and blocking residuals 16→15; the previous repeal-table, savings,
+  appropriate-place, schedule-note, overlap, and crossheading frontiers
+  remain conserved;
+- focused synthetic and archive tests are green.  The affected UK gate and
+  targeted Ruff/Ty checks remain the closure gate for this checkpoint.
+
+This closes one source-complete parent-list wording variant.  It does not
+claim that the target's intermediate amendment chain is present in the
+enacted base; replay still requires that chain or an owned source claim.
