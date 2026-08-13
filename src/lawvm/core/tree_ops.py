@@ -30,7 +30,6 @@ from dataclasses import dataclass
 from functools import lru_cache
 from itertools import pairwise
 import re
-from types import NotImplementedType
 from typing import Callable, Collection, Dict, FrozenSet, Iterator, List, Literal, Mapping, Optional, Protocol, Sequence, Tuple, TYPE_CHECKING, TypeAlias, cast
 
 from lawvm.contracts import WireValue
@@ -126,28 +125,31 @@ class DefaultLabelSortKey:
     def __hash__(self) -> int:
         return hash(self._as_tuple())
 
-    def __lt__(self, other: object) -> bool | NotImplementedType:
+    def __lt__(self, other: object) -> bool:
         other_tuple = self._coerce(other)
         if other_tuple is None:
-            return NotImplemented
+            # ``NotImplemented`` is the runtime comparison protocol; the
+            # cast keeps the method aligned with Python's rich-comparison
+            # typing contract while preserving that protocol exactly.
+            return cast(bool, NotImplemented)
         return self._as_tuple() < other_tuple
 
-    def __le__(self, other: object) -> bool | NotImplementedType:
+    def __le__(self, other: object) -> bool:
         other_tuple = self._coerce(other)
         if other_tuple is None:
-            return NotImplemented
+            return cast(bool, NotImplemented)
         return self._as_tuple() <= other_tuple
 
-    def __gt__(self, other: object) -> bool | NotImplementedType:
+    def __gt__(self, other: object) -> bool:
         other_tuple = self._coerce(other)
         if other_tuple is None:
-            return NotImplemented
+            return cast(bool, NotImplemented)
         return self._as_tuple() > other_tuple
 
-    def __ge__(self, other: object) -> bool | NotImplementedType:
+    def __ge__(self, other: object) -> bool:
         other_tuple = self._coerce(other)
         if other_tuple is None:
-            return NotImplemented
+            return cast(bool, NotImplemented)
         return self._as_tuple() >= other_tuple
 
 

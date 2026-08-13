@@ -351,6 +351,9 @@ class TestProfileLabelDelegation:
         key_a = FINLAND_PROFILE.label_sort_key(InsertableArabic(1, ""))
         key_b = FINLAND_PROFILE.label_sort_key(InsertableArabic(2, ""))
         assert key_a < key_b
+        assert key_a.category == 0
+        assert key_a.numeric_value == 1
+        assert key_a.suffix_or_token == ""
 
     def test_normalize_raw_label(self):
         norm = FINLAND_PROFILE.normalize_raw_label("3 luku.", "chapter")
