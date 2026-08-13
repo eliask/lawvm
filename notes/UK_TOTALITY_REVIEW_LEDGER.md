@@ -3775,3 +3775,19 @@ Evidence and gates:
   witnesses;
 - focused effect-account/state/divergence suite: 60 passed;
 - targeted Ruff and Ty checks: green.
+
+### v401 UK effect-generation certificate validation (2026-08-13)
+
+The source-generation certificate was the remaining weak carrier inside the
+effect-account waist: direct callers could supply a non-boolean payload flag,
+duplicate/zero page witnesses, or non-tuple page/error lanes.  The certificate
+now validates its statute identity, optional page-one locator/count, payload
+flag, bounded preview text, and sorted positive page/string witness tuples
+before ``complete`` is evaluated.  It remains a source completeness witness;
+it never authorizes effect parsing or replay by itself.
+
+Evidence and gates:
+
+- negative generation-certificate payload-flag and invalid-page witnesses;
+- focused effect-feed/acquisition/accounting suite: 40 passed;
+- targeted Ruff and Ty checks: green.

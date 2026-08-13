@@ -70,6 +70,24 @@ def test_effect_account_head_rejects_a_malformed_account_root() -> None:
         replace(account, account_root="not-a-root")
 
 
+def test_effect_generation_certificate_rejects_untyped_payload_flag() -> None:
+    account = build_effect_feed_account(
+        "ukpga/2020/17",
+        (("https://example.test/data.feed", _feed(total_pages="1", effect_id="one")),),
+    )
+    with pytest.raises(TypeError, match="payload flag must be bool"):
+        replace(account.generation, page_one_payload_valid=cast(Any, "true"))
+
+
+def test_effect_generation_certificate_rejects_invalid_page_witness() -> None:
+    account = build_effect_feed_account(
+        "ukpga/2020/17",
+        (("https://example.test/data.feed", _feed(total_pages="1", effect_id="one")),),
+    )
+    with pytest.raises(ValueError, match="must contain positive pages"):
+        replace(account.generation, observed_pages=(0,))
+
+
 class _ArchiveRows:
     def __init__(self, locators: tuple[str, ...]) -> None:
         self._locators = locators

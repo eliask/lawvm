@@ -257,6 +257,54 @@ class UKEffectFeedGenerationCertificate:
     page_one_payload_valid: bool
     invalid_payload_source_preview: str
 
+    def __post_init__(self) -> None:
+        if type(self.statute_id) is not str or not self.statute_id.strip():
+            raise ValueError("effect generation certificate requires statute_id")
+        if self.page_one_locator is not None and (
+            type(self.page_one_locator) is not str or not self.page_one_locator.strip()
+        ):
+            raise ValueError("effect generation certificate page-one locator must be text")
+        if self.declared_page_count is not None and (
+            type(self.declared_page_count) is not int or self.declared_page_count < 0
+        ):
+            raise ValueError("effect generation certificate page count must be non-negative")
+        if type(self.page_one_payload_valid) is not bool:
+            raise TypeError("effect generation certificate payload flag must be bool")
+        if type(self.invalid_payload_source_preview) is not str:
+            raise TypeError("effect generation certificate source preview must be text")
+        for field_name in (
+            "observed_pages",
+            "missing_pages",
+            "duplicate_pages",
+            "invalid_locators",
+            "missing_payload_pages",
+            "invalid_payload_locators",
+            "conflicting_page_count_locators",
+        ):
+            values = getattr(self, field_name)
+            if type(values) is not tuple:
+                raise TypeError(
+                    f"effect generation certificate {field_name} must be a tuple"
+                )
+            if field_name in {
+                "observed_pages",
+                "missing_pages",
+                "duplicate_pages",
+                "missing_payload_pages",
+            }:
+                if any(type(value) is not int or value < 1 for value in values):
+                    raise ValueError(
+                        f"effect generation certificate {field_name} must contain positive pages"
+                    )
+                if values != tuple(sorted(set(values))):
+                    raise ValueError(
+                        f"effect generation certificate {field_name} must be sorted and unique"
+                    )
+            elif any(type(value) is not str or not value.strip() for value in values):
+                raise ValueError(
+                    f"effect generation certificate {field_name} must contain text"
+                )
+
     @property
     def complete(self) -> bool:
         """Return whether every required page has one valid payload."""
