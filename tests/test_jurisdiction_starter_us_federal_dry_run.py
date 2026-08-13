@@ -8718,6 +8718,7 @@ def test_real_title10_5022_compound_run_in_child_repeal_materializes_in_agreemen
     row = {item.section_key: item for item in report.rows}["10:5022"]
     assert row.row_status is USDryRunRowStatus.AGREE
     assert row.materialized_text == row.oracle_text
+    assert report.effect_execution_authorization is False
     assert "(2) Unless appointed" not in row.materialized_text
     recovery = next(
         item

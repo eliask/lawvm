@@ -1366,6 +1366,13 @@ _US_RULE_SPECS: Dict[str, str] = {
         " span may be recovered for a typed paragraph (1) target; adjacent source"
         " units remain untouched."
     ),
+    "us_dry_run_recovered_compound_section_child_scope": (
+        "When one typed source instruction first deletes a section-level run-in"
+        " paragraph (1) marker and immediately strikes a bare paragraph (2),"
+        " recover the omitted subsection only when the before-edition typed tree"
+        " proves the earliest run-in paragraph and its unique paragraph (2) sibling"
+        "; duplicate, non-adjacent, or otherwise unproved groups remain refused."
+    ),
     "us_dry_run_recovered_text_anchor_article_variant": (
         "A text op whose exact quoted match_text is absent from the located target node "
         "may recover only the witnessed 'a State'/'the State' article variant when the "
@@ -2669,6 +2676,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_dry_run_recovered_subsection_target_via_intervening_source_container": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_subsection_target_via_source_parent_path": US_CONFIDENCE_CERTAIN,
     "us_dry_run_recovered_paragraph_target_via_source_parent_path": US_CONFIDENCE_HEURISTIC,
+    "us_dry_run_recovered_compound_section_child_scope": US_CONFIDENCE_HEURISTIC,
     "us_dry_run_recovered_text_anchor_article_variant": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_deferred_amend_to_read": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_unrecognized_redesignate_shape": US_CONFIDENCE_HEURISTIC,
