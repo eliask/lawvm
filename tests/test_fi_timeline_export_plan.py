@@ -106,6 +106,7 @@ from lawvm.finland.replay_history_emission import (
     emit_landed_recovery_timeline_ops,
 )
 from lawvm.finland.apply_resolved_op import (
+    FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,
     _part_container_scope_repeal_host,
     _part_container_scope_repeal_target,
 )
@@ -1954,18 +1955,27 @@ def test_real_1994_674_part_rebound_section_repeals_reach_timeline() -> None:
             "op_1",
             "op_2",
             "op_3",
+            "op_4",
             "op_5",
         }
         for pathology in pathologies
     )
-    assert any(
-        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
-        and pathology.source_statute == "2009/1688"
-        and pathology.detail.get("op_id") == "op_4"
-        and pathology.detail.get("reason_code")
-        == "exact_repeal_landing_account_mismatch"
-        for pathology in pathologies
-    )
+    exact_subsection_repeals = [
+        row
+        for row in operations
+        if row.source is not None
+        and row.source.statute_id == "2009/1688"
+        and row.target.path
+        == (
+            ("part", "2"),
+            ("chapter", "6"),
+            ("section", "1"),
+            ("subsection", "2"),
+        )
+    ]
+    assert len(exact_subsection_repeals) == 1
+    assert exact_subsection_repeals[0].action is StructuralAction.REPEAL
+    assert exact_subsection_repeals[0].payload is None
 
 
 @dataclass(frozen=True, slots=True)
@@ -3973,6 +3983,51 @@ def test_exact_repeal_proof_accepts_native_placeholder_receipt_only_for_placehol
         receipt,
         AppliedPathState(path, before, _section("6", _content("still live"))),
         path,
+    )
+
+
+def test_exact_repeal_proof_accepts_one_step_part_rebound_placeholder() -> None:
+    target = (
+        ("part", "2"),
+        ("chapter", "6"),
+        ("section", "1"),
+        ("subsection", "2"),
+    )
+    bound = target[1:]
+    before = _subsection("2", _content("live"))
+    placeholder = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="2",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    receipt = WriteReceipt(
+        op_id="part-rebound-subsection-repeal",
+        helper="fi.apply.resolved_op_write",
+        action="repeal",
+        bound_target_path=bound,
+        landed_primary_path=target,
+        replaced_paths=(target,),
+        recovery_rule_ids=(FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,),
+        divergence_kind=DivergenceKind.EXPLAINED_BY_RULE,
+    )
+
+    assert _receipt_proves_exact_repeal_landing(
+        receipt,
+        AppliedPathState(target, before, placeholder),
+        target,
+    )
+    # A sibling-qualified target or a non-placeholder after-state must remain
+    # refused even when the apply marker is present.
+    sibling = (*target[:-1], ("subsection", "3"))
+    assert not _receipt_proves_exact_repeal_landing(
+        receipt,
+        AppliedPathState(sibling, before, placeholder),
+        sibling,
+    )
+    assert not _receipt_proves_exact_repeal_landing(
+        receipt,
+        AppliedPathState(target, before, _subsection("2", _content("live"))),
+        target,
     )
 
 

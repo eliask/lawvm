@@ -10460,6 +10460,39 @@ def _receipt_proves_exact_repeal_landing(
             and not receipt.placeholder_created_paths
         )
     if state.after_node.attrs.get("lawvm_repeal_placeholder") == "1":
+        # A scoped repeal can be resolved against an unqualified chapter/section
+        # address while the apply helper lands the exact placeholder below one
+        # physical ``part`` container. The apply seam owns that one-step rebind
+        # through a named recovery marker; accept it here only when the receipt
+        # still accounts the exact qualified target and replacement. This is
+        # deliberately narrower than the section-specific projection: it proves
+        # one descendant placeholder, never a parent or sibling.
+        part_rebound_placeholder = (
+            receipt.action == "repeal"
+            and receipt.bound_target_path is not None
+            and len(target_path) == len(receipt.bound_target_path) + 1
+            and target_path[0][0] == "part"
+            and bool(target_path[0][1])
+            and target_path[-1][0]
+            in {"subsection", "paragraph", "item", "subitem"}
+            and target_path[1:] == receipt.bound_target_path
+            and receipt.landed_primary_path == target_path
+            and receipt.declared_footprint == (target_path,)
+            and receipt.replaced_paths == (target_path,)
+            and not receipt.created_paths
+            and not receipt.removed_paths
+            and not receipt.consumed_paths
+            and not receipt.placeholder_created_paths
+            and not receipt.placeholder_consumed_paths
+            and not receipt.renumbered_paths
+            and receipt.recovery_rule_ids
+            == (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
+            and not receipt.migration_rule_ids
+            and not receipt.fallback_rule_ids
+            and receipt.divergence_kind is DivergenceKind.EXPLAINED_BY_RULE
+        )
+        if part_rebound_placeholder:
+            return True
         vts_cross_statute_placeholder = (
             receipt.action == "repeal"
             and receipt.fallback_rule_ids
