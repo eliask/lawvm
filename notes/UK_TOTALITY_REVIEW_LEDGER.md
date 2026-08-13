@@ -4079,3 +4079,19 @@ Evidence and gates:
 - negative untyped receipt/audit/migration/terminal-lane witnesses;
 - focused apply-seam/conserved-wrapper suite: 13 passed;
 - targeted Ruff and Ty checks: green.
+
+### v418 UK effect-accounting carrier validation (2026-08-13)
+
+The source-effect conservation adapter emitted a typed ``EffectLedger`` and
+operation bindings, but direct construction of its final accounting carrier
+could still admit list-shaped violations or binding lanes.  ``UKEffectAccounting``
+now validates the ledger identity, exact tuple lanes, non-empty violation text,
+and typed binding members before disposition counts or cleanliness are read.
+This is evidence accounting only and cannot create an operation or promote a
+source residual to replay authority.
+
+Evidence and gates:
+
+- negative untyped violation/binding-lane witnesses;
+- focused UK effect-accounting suite: 3 passed;
+- targeted Ruff and Ty checks: green.
