@@ -2452,24 +2452,6 @@ _CITED_SCOPE_REFERENCE_ONLY: contextvars.ContextVar[bool] = contextvars.ContextV
     "lawvm_cited_scope_reference_only",
     default=False,
 )
-_CITED_SCOPE_QUERY_PRODUCTS: contextvars.ContextVar[
-    list[CitedScopeQueryProduct] | None
-] = contextvars.ContextVar(
-    "lawvm_cited_scope_query_products",
-    default=None,
-)
-_CITED_SCOPE_STATE_READ_ACCOUNTS: contextvars.ContextVar[
-    list[CitedScopeStateReadAccount] | None
-] = contextvars.ContextVar(
-    "lawvm_cited_scope_state_read_accounts",
-    default=None,
-)
-_CITED_SCOPE_QUERY_PRODUCT_CACHE: contextvars.ContextVar[
-    "CitedScopeQueryProductCache | None"
-] = contextvars.ContextVar(
-    "lawvm_cited_scope_query_product_cache",
-    default=None,
-)
 
 
 @contextmanager
@@ -2488,203 +2470,6 @@ def cited_scope_reference_only() -> Iterator[None]:
         yield
     finally:
         _CITED_SCOPE_REFERENCE_ONLY.reset(token)
-
-
-@contextmanager
-def cited_scope_query_product_capture(
-    products_out: list[CitedScopeQueryProduct],
-) -> Iterator[None]:
-    """Capture root-free cited-scope query products from the real lane.
-
-    This is an observation-only shadow seam.  It captures the exact detached
-    artifact, live-topology projection, and subject receipt produced by the
-    incumbent caller; it never changes admission, replay, or cache behavior.
-    The caller owns the list and must keep it bounded for long corpus runs.
-    """
-
-    if type(products_out) is not list:
-        raise TypeError("cited scope query product capture requires an exact list")
-    token = _CITED_SCOPE_QUERY_PRODUCTS.set(products_out)
-    try:
-        yield
-    finally:
-        _CITED_SCOPE_QUERY_PRODUCTS.reset(token)
-
-
-@contextmanager
-def cited_scope_state_read_account_capture(
-    accounts_out: list[CitedScopeStateReadAccount],
-) -> Iterator[None]:
-    """Capture incumbent recursive cited-scope dependency observations.
-
-    The account is a detached observation only.  It is intentionally separate
-    from the query-product cache and cannot authorize a projection or replay
-    transition.  Callers must compare the captured account with a complete
-    incumbent dossier before considering any incremental admission.
-    """
-
-    if type(accounts_out) is not list:
-        raise TypeError("cited scope state account capture requires an exact list")
-    token = _CITED_SCOPE_STATE_READ_ACCOUNTS.set(accounts_out)
-    try:
-        yield
-    finally:
-        _CITED_SCOPE_STATE_READ_ACCOUNTS.reset(token)
-
-
-@contextmanager
-def cited_scope_query_product_cache_scope(
-    cache: "CitedScopeQueryProductCache",
-) -> Iterator[None]:
-    """Enable the explicit, root-free cited-scope product cache lane.
-
-    The cache is deliberately opt-in.  A hit is admitted only by the
-    phase-local validator in ``_admit_cited_scope_query_product``; the
-    incumbent parser/compiler remains the fallback for every miss, stale
-    topology, incomplete source account, or receipt mismatch.  The cache
-    stores detached products only and therefore never retains an IR/XML root.
-    """
-
-    if type(cache) is not CitedScopeQueryProductCache:
-        raise TypeError(
-            "cited scope query product cache scope requires an exact cache"
-        )
-    token = _CITED_SCOPE_QUERY_PRODUCT_CACHE.set(cache)
-    try:
-        yield
-    finally:
-        _CITED_SCOPE_QUERY_PRODUCT_CACHE.reset(token)
-
-
-def _cited_scope_source_account(
-    *,
-    source_bytes: bytes,
-    parse_result: "ClauseParseResult",
-    legal_ops: Sequence[LegalOperation],
-) -> CitedScopeSourceAccount | None:
-    """Build the detached parser/lowering account for the opt-in shadow lane.
-
-    The account is intentionally constructed only while a caller has enabled
-    query-product capture.  It hashes the already-owned typed products and
-    report projections; it never reparses ``source_bytes`` and never retains a
-    source root.  Unsupported projection shapes decline account retention so
-    the incumbent query and replay paths remain byte-for-byte unchanged.
-    """
-
-    if type(parse_result) is not ClauseParseResult:
-        return None
-    if type(source_bytes) is not bytes:
-        raise TypeError("cited scope source account requires source bytes")
-    if type(legal_ops) is not tuple or any(
-        type(operation) is not LegalOperation for operation in legal_ops
-    ):
-        raise TypeError("cited scope source account requires typed legal operations")
-
-    # The closed core projection owns every core LegalOperation field.  A FI
-    # scope-confidence rider is projected through the existing FI composite
-    # adapter; neither route re-derives semantics from raw clause text.
-    from lawvm.core.promotion_chain_carriers.execution_subject import (
-        closed_legal_operation_projection,
-    )
-
-    operation_rows: list[Mapping[str, object]] = []
-    for operation in legal_ops:
-        if operation.scope_confidence is None:
-            projection = closed_legal_operation_projection(operation)
-        else:
-            from lawvm.finland.execution_subject_adapter import (
-                fi_composite_operation_projection,
-            )
-
-            projection = fi_composite_operation_projection(operation).projection
-        operation_rows.append(projection)
-
-    finding_rows: list[dict[str, object]] = []
-    for finding in parse_result.findings:
-        finding_rows.append(
-            {
-                "kind": finding.kind,
-                "role": finding.role,
-                "stage": finding.stage,
-                "source_statute": finding.source_statute,
-                "blocking": finding.blocking,
-                "detail": finding.detail,
-            }
-        )
-
-    residual_kinds: list[str] = []
-    for index, residual in enumerate(parse_result.residuals):
-        if type(residual) is not dict:
-            raise TypeError(
-                "cited scope source account residuals must be dictionaries "
-                f"(index={index})"
-            )
-        kind = residual.get("kind")
-        if type(kind) is not str or not kind:
-            raise ValueError(
-                "cited scope source account residual kind is missing "
-                f"(index={index})"
-            )
-        residual_kinds.append(kind)
-
-    lowering_rows: list[dict[str, object]] = []
-    for diagnostic in parse_result.lowering_diagnostics:
-        if type(diagnostic) is not ClauseAstLoweringDiagnostic:
-            raise TypeError(
-                "cited scope source account lowering diagnostics are not typed"
-            )
-        lowering_rows.append(
-            {
-                "kind": diagnostic.kind,
-                "rule_id": diagnostic.rule_id,
-                "phase": diagnostic.phase,
-                "family": diagnostic.family,
-                "reason_code": diagnostic.reason_code,
-                "strict_disposition": diagnostic.strict_disposition,
-                "quirks_disposition": diagnostic.quirks_disposition,
-                "detail": diagnostic.detail,
-            }
-        )
-
-    totality_coverage = parse_result.parse_totality_coverage
-    totality_residuals = parse_result.parse_totality_residuals
-    coverage_projection: dict[str, object] | None = None
-    if totality_coverage is not None:
-        coverage_projection = {
-            "coverage": totality_coverage.to_detail(),
-            "residuals": [row.to_detail() for row in totality_residuals],
-        }
-    phase_surface_projection = (
-        parse_result.phase_surface.to_dict()
-        if parse_result.phase_surface is not None
-        else None
-    )
-    totality_status = (
-        totality_coverage.coverage_status.value
-        if totality_coverage is not None
-        else "unavailable"
-    )
-    complete = (
-        parse_result.parse_error is None
-        and parse_result.parser_lane == "grammar_owned"
-        and not parse_result.residuals
-        and not parse_result.lowering_diagnostics
-        and not totality_residuals
-        and not any(finding.blocking for finding in parse_result.findings)
-    )
-    return CitedScopeSourceAccount.from_projections(
-        source_bytes=source_bytes,
-        parser_lane=parse_result.parser_lane,
-        parse_error=parse_result.parse_error,
-        operation_projections=operation_rows,
-        finding_projections=finding_rows,
-        residual_kinds=residual_kinds,
-        lowering_projections=lowering_rows,
-        coverage_projection=coverage_projection,
-        phase_surface_projection=phase_surface_projection,
-        totality_status=totality_status,
-        complete=complete,
-    )
 
 _FP = ParamSpec("_FP")
 _FR = TypeVar("_FR")
@@ -4551,11 +4336,35 @@ def _compiled_cited_section_scopes(
         parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
         required_sections=required_sections_key,
     )
-    cached = _cited_scope_cache.get(cache_key)
-    if cached is not None:
-        _cited_scope_cache.move_to_end(cache_key)
-        return cached
-    topology_cache = _CITED_SCOPE_TOPOLOGY_SCOPE.get()
+    if not reference_only:
+        cached = _cited_scope_cache.get(cache_key)
+        if cached is not None:
+            _cited_scope_cache.move_to_end(cache_key)
+            return cached
+
+    # The recursive compiler's result is independent of ``required_sections``:
+    # that argument only gates the partial source-artifact projection above.
+    # A replay wave can ask for different exact subjects from the same cited
+    # amendment and immutable master snapshot; without this second lookup each
+    # request repeats the full state-sensitive compiler even though the final
+    # section-scope map is identical.  Keep the full result under a distinct
+    # key so a subject-scoped partial artifact can never masquerade as a
+    # complete recursive result.  This remains a bounded, amendment-local
+    # acceleration fact and carries no replay authority.
+    recursive_cache_key = _CitedScopeCacheKey(
+        parent_id=parent_id,
+        cited_id=cited_id,
+        master_identity=id(master.ir),
+        parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+        required_sections=None,
+    )
+    if not reference_only and required_sections_key is not None:
+        cached = _cited_scope_cache.get(recursive_cache_key)
+        if cached is not None:
+            _cited_scope_cache.move_to_end(recursive_cache_key)
+            _store_cited_scope_cache(cache_key, cached)
+            return cached
+    topology_cache = None if reference_only else _CITED_SCOPE_TOPOLOGY_SCOPE.get()
     topology_key: _CitedScopeTopologyCacheKey | None = None
 
     cs = get_corpus()
@@ -4629,36 +4438,27 @@ def _compiled_cited_section_scopes(
                 if typed_legal_product is not None
                 else None
             ),
-            master=master,
         )
         if direct_scopes is not None:
             _store_cited_scope_cache(cache_key, direct_scopes)
             return direct_scopes
-        artifact_topology_digest = (
-            topology_cache.topology_digest_for(master)
-            if topology_cache is not None
-            else None
-        ),
-    )
-    if direct_scopes is not None:
-        _store_cited_scope_cache(cache_key, direct_scopes)
-        return direct_scopes
-    artifact_scopes = _cited_scope_artifact_projection(
-        cited_id=cited_id,
-        source_bytes=xml_bytes,
-        parse_result=cited_parse_result,
-        master=master,
-        legal_ops=(
-            typed_legal_product.operations
-            if typed_legal_product is not None
-            else None
-        ),
-        parent_id=parent_id,
-        parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
-    )
-    if artifact_scopes is not None:
-        _store_cited_scope_cache(cache_key, artifact_scopes)
-        return artifact_scopes
+        artifact_scopes = _cited_scope_artifact_projection(
+            cited_id=cited_id,
+            source_bytes=xml_bytes,
+            parse_result=cited_parse_result,
+            master=master,
+            legal_ops=(
+                typed_legal_product.operations
+                if typed_legal_product is not None
+                else None
+            ),
+            parent_id=parent_id,
+            parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+            required_sections=required_sections,
+        )
+        if artifact_scopes is not None:
+            _store_cited_scope_cache(cache_key, artifact_scopes)
+            return artifact_scopes
 
     # Rule id: perf.fi.cited_scope.renumber_destination_body_projection.v1.
     # A broad cited amendment can make the recursive compiler costly even
@@ -4666,20 +4466,21 @@ def _compiled_cited_section_scopes(
     # and detached source-body path already prove the chapter/part.  Keep this
     # projection after the existing artifact lane so every unsupported or
     # ambiguous shape still reaches the incumbent compiler unchanged.
-    destination_scopes = _renumber_destination_cited_section_scopes(
-        cited_id=cited_id,
-        source_bytes=xml_bytes,
-        legal_ops=(
-            typed_legal_product.operations
-            if typed_legal_product is not None
-            else ()
-        ),
-        master=master,
-        required_sections=required_sections,
-    )
-    if destination_scopes is not None:
-        _store_cited_scope_cache(cache_key, destination_scopes)
-        return destination_scopes
+    if not reference_only:
+        destination_scopes = _renumber_destination_cited_section_scopes(
+            cited_id=cited_id,
+            source_bytes=xml_bytes,
+            legal_ops=(
+                typed_legal_product.operations
+                if typed_legal_product is not None
+                else ()
+            ),
+            master=master,
+            required_sections=required_sections,
+        )
+        if destination_scopes is not None:
+            _store_cited_scope_cache(cache_key, destination_scopes)
+            return destination_scopes
 
     # Direct and detached-artifact projections above either own the answer or
     # decline without consulting the live topology cache.  Only the recursive
