@@ -513,6 +513,7 @@ UK_REPLAY_SOURCE_SHAPE_ADJUDICATION_KINDS = frozenset(
         "uk_replay_definition_anchor_lexical_variant_recovered",
         "uk_replay_definition_entry_shape_gap",
         "uk_replay_direct_section_paragraph_carrier_gap",
+        "uk_replay_text_patch_preimage_chain_blocked",
         "uk_replay_empty_descendant_shape_gap",
         "uk_replay_empty_schedule_shape_gap",
         "uk_replay_existing_target_conflict_gap",
@@ -1026,6 +1027,10 @@ _UK_REPLAY_SOURCE_SHAPE_RESIDUAL_KIND_PRIORITY: tuple[tuple[str, str], ...] = (
     (
         "uk_replay_text_patch_preimage_drift_multi_prior_same_target",
         "uk_text_patch_preimage_drift_multi_prior_same_target",
+    ),
+    (
+        "uk_replay_text_patch_preimage_chain_blocked",
+        "uk_text_patch_preimage_chain_gap",
     ),
     ("uk_replay_repealed_target_gap", "uk_repealed_target_gap"),
 )

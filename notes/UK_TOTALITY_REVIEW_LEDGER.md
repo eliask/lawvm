@@ -4403,3 +4403,29 @@ Evidence and gates:
 - absent-definition and live-term production-shaped negative witnesses;
 - targeted replay-adjudication tests and source-first residual inspection;
 - replay behavior, strict blocking, and conservation unchanged.
+
+### v436 UK ambiguous text-preimage chains are conserved (2026-08-13)
+
+The replay preparation seam previously emitted a blocking observation for a
+same-target exact text-patch preimage graph with a branch or cycle, but still
+left every operation in caller order.  That made the observation non-authority
+while allowing the very input-order precedence that the finding described.
+Preparation now classifies the graph by physical input position, rejects every
+member of an ambiguous/cyclic group with one aligned typed adjudication, and
+reorders unique exact chains through the canonical lowering helper before the
+remaining dependency graph is topologically ordered.  Duplicate effect IDs
+remain position-accounted rather than being collapsed.
+
+Evidence and gates:
+
+- production-shaped branch witness: three operations, zero writes, zero
+  mutation events, three conserved blocking adjudications;
+- unique-chain production witness still orders the earlier preimage first;
+- focused replay/adjudication and source-classification tests: 433 + 19
+  passing;
+- targeted Ruff and Ty: green; the new rule is cataloged and classified as a
+  source-shape residual (`uk_text_patch_preimage_chain_gap`).
+
+This closes an ordering-authority gap only.  It does not infer a winner for a
+branching chain; those source programs remain explicitly blocked until a
+typed source ordering or claim exists.

@@ -35,6 +35,9 @@ UK_REPLAY_UNTYPED_WHOLE_CONTAINER_STRUCTURAL_BLOCKED_RULE_ID = (
     "uk_replay_untyped_whole_container_structural_blocked"
 )
 UK_REPLAY_ORDERING_CYCLE_BLOCKED_RULE_ID = "uk_replay_ordering_cycle_blocked"
+UK_REPLAY_TEXT_PATCH_PREIMAGE_CHAIN_BLOCKED_RULE_ID = (
+    "uk_replay_text_patch_preimage_chain_blocked"
+)
 
 
 def _target_identity_text(target: object) -> str:
@@ -342,6 +345,40 @@ def append_ordering_cycle_blocked_adjudication(
             "target": _target_identity_text(op.target),
             "cycle_operation_ids": cycle_operation_ids,
             "reason": "typed_before_edge_cycle",
+            "family": "amendment_program_ordering",
+            "blocking": True,
+            "strict_disposition": "block",
+            "quirks_disposition": QuirksDisposition.RECORD,
+        },
+    )
+
+
+def append_text_patch_preimage_chain_blocked_adjudication(
+    adjudications_out: Optional[list[CompileAdjudication]],
+    *,
+    op: LegalOperation,
+    chain_operation_ids: tuple[str, ...],
+    chain_input_indices: tuple[int, ...],
+    reason_code: str,
+) -> CompileAdjudication:
+    """Conserve an ambiguous/cyclic exact text chain instead of input-order replay."""
+
+    return _append_uk_replay_adjudication(
+        adjudications_out,
+        kind=UK_REPLAY_TEXT_PATCH_PREIMAGE_CHAIN_BLOCKED_RULE_ID,
+        message=(
+            "UK replay preparation withheld a same-target text-patch group whose "
+            "exact preimage dependency graph is ambiguous or cyclic; input order "
+            "is not a legal precedence rule."
+        ),
+        op=op,
+        detail={
+            "action": legacy_text_action_value(op),
+            "target": _target_identity_text(op.target),
+            "chain_operation_ids": chain_operation_ids,
+            "chain_input_indices": chain_input_indices,
+            "reason": reason_code,
+            "reason_code": reason_code,
             "family": "amendment_program_ordering",
             "blocking": True,
             "strict_disposition": "block",

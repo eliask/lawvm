@@ -5,7 +5,8 @@ from typing import Any, NamedTuple, Optional, Sequence
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.mutation_boundary import TreePath
-from lawvm.core.semantic_types import legacy_text_action_value
+from lawvm.core.semantic_types import TextPatchKindEnum, legacy_text_action_value
+from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _action_name
 
 
@@ -95,6 +96,127 @@ class UKSameSourceTextPatchOverlapClassification(NamedTuple):
     overlapping_op_ids: set[str]
     disjoint_overlap_op_ids: set[str]
     disjoint_before_edges: dict[str, set[str]]
+
+
+@dataclass(frozen=True, slots=True)
+class UKTextPatchPreimageChainAmbiguity:
+    """A same-target exact text chain that has no unique legal order.
+
+    The indices are positions in the operation sequence supplied to the
+    classifier.  They are deliberately positional rather than keyed by
+    ``op_id``: UK lowering can emit multiple physical operations carrying one
+    effect id, and an id-keyed rejection would silently collapse that
+    multiplicity.
+    """
+
+    operation_indices: tuple[int, ...]
+    reason_code: str
+
+    def __post_init__(self) -> None:
+        if not self.operation_indices:
+            raise ValueError("text-patch chain ambiguity requires operations")
+        if any(index < 0 for index in self.operation_indices):
+            raise ValueError("text-patch chain ambiguity indices must be non-negative")
+        if len(set(self.operation_indices)) != len(self.operation_indices):
+            raise ValueError("text-patch chain ambiguity indices must be unique")
+        if not self.reason_code.strip():
+            raise ValueError("text-patch chain ambiguity requires a reason code")
+
+
+def _text_replace_preimage_chain_key(
+    op: LegalOperation,
+) -> Optional[tuple[str, str]]:
+    """Return the exact-chain identity owned by one text replacement op."""
+
+    if legacy_text_action_value(op) != "text_replace" or op.text_patch is None:
+        return None
+    if op.text_patch.kind is not TextPatchKindEnum.REPLACE:
+        return None
+    replacement = op.text_patch.replacement
+    match_text = op.text_patch.selector.match_text
+    if not replacement or not match_text:
+        return None
+    if match_text.startswith(("TEXT_", "FROM_")):
+        return None
+    source = op.source
+    return (
+        legal_address_identity_token(op.target),
+        source.effective if source is not None else "",
+    )
+
+
+def _classify_text_patch_preimage_chains(
+    ops: Sequence[LegalOperation],
+) -> tuple[UKTextPatchPreimageChainAmbiguity, ...]:
+    """Find exact preimage groups whose ordering is ambiguous or cyclic.
+
+    This is an evidence-only classifier used at the replay preparation
+    boundary.  A unique exact replacement chain is safe to order; a branching
+    or cyclic graph is not.  The caller must conserve every member of an
+    ambiguous group as a typed rejection rather than replaying the original
+    input order.
+    """
+
+    grouped: dict[tuple[str, str], list[int]] = {}
+    for index, op in enumerate(ops):
+        key = _text_replace_preimage_chain_key(op)
+        if key is not None:
+            grouped.setdefault(key, []).append(index)
+
+    ambiguities: list[UKTextPatchPreimageChainAmbiguity] = []
+    for indices in grouped.values():
+        if len(indices) < 2:
+            continue
+        group_ops = [ops[index] for index in indices]
+        successors: dict[int, set[int]] = {
+            index: set() for index in range(len(group_ops))
+        }
+        predecessors: dict[int, set[int]] = {
+            index: set() for index in range(len(group_ops))
+        }
+        for left_index, left in enumerate(group_ops):
+            if left.text_patch is None or not left.text_patch.replacement:
+                continue
+            for right_index, right in enumerate(group_ops):
+                if left_index == right_index or right.text_patch is None:
+                    continue
+                if left.text_patch.replacement == right.text_patch.selector.match_text:
+                    successors[left_index].add(right_index)
+                    predecessors[right_index].add(left_index)
+        if not any(successors.values()):
+            continue
+        if any(len(items) > 1 for items in successors.values()) or any(
+            len(items) > 1 for items in predecessors.values()
+        ):
+            ambiguities.append(
+                UKTextPatchPreimageChainAmbiguity(
+                    operation_indices=tuple(indices),
+                    reason_code="same_target_text_patch_preimage_chain_not_unique",
+                )
+            )
+            continue
+
+        ready = [index for index in range(len(group_ops)) if not predecessors[index]]
+        ordered: list[int] = []
+        remaining_predecessors = {
+            index: set(items) for index, items in predecessors.items()
+        }
+        while ready:
+            index = ready.pop(0)
+            ordered.append(index)
+            for successor in sorted(successors[index]):
+                remaining_predecessors[successor].discard(index)
+                if not remaining_predecessors[successor]:
+                    ready.append(successor)
+            ready.sort(key=lambda item: indices[item])
+        if len(ordered) != len(group_ops):
+            ambiguities.append(
+                UKTextPatchPreimageChainAmbiguity(
+                    operation_indices=tuple(indices),
+                    reason_code="same_target_text_patch_preimage_chain_cycle",
+                )
+            )
+    return tuple(ambiguities)
 
 
 class _SameSourceTextPatchGroupKey(NamedTuple):

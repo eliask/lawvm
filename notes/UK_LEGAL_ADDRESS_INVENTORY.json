@@ -3392,6 +3392,20 @@
     },
     {
       "classification": "projection_only",
+      "column": 8,
+      "function": "_text_replace_preimage_chain_key",
+      "line": 143,
+      "ordinal_shape": "serialized_ordinal_field",
+      "owner": "lawvm",
+      "path": "src/lawvm/uk_legislation/replay_prepare_ordering.py",
+      "path_shape": "derived_path_attribute",
+      "review_reason": "typed identity-token projection preserves root and sparse ordinals",
+      "root_shape": "serialized_root_field",
+      "site_id": "4a996a4fd81e29621f0c",
+      "site_kind": "projection"
+    },
+    {
+      "classification": "projection_only",
       "column": 15,
       "function": "_target_identity_text",
       "line": 44,
