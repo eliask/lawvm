@@ -187,6 +187,20 @@ def test_temporal_resolution_evidence_rejects_non_string_detail_keys() -> None:
         )
 
 
+def test_temporal_resolution_evidence_rejects_unsupported_detail_values() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"TemporalResolutionEvidence\.detail\.unsupported.*frozen_values\.diagnostic_value",
+    ):
+        TemporalResolutionEvidence(
+            rule_id="test_temporal_bad_value",
+            phase="temporal",
+            reason="bad detail value",
+            temporal_evidence_status=TEMPORAL_CERTIFIED_UNTRIGGERED,
+            detail={"unsupported": object()},
+        )
+
+
 def test_temporal_resolution_evidence_rejects_untyped_direct_metadata() -> None:
     evidence = TemporalResolutionEvidence(
         rule_id="test_temporal_source_override",

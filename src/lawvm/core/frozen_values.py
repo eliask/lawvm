@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 from copy import deepcopy
-from typing import Any, Dict, Mapping, Self, SupportsIndex, override
+from enum import StrEnum
+from typing import Any, Dict, Mapping, Self, SupportsIndex, cast, override
 
 _SCALAR_VALUE_TYPES = (str, int, float, bool, type(None))
 
@@ -55,6 +56,87 @@ class FrozenDict(dict[str, Any]):
     @override
     def __reduce_ex__(self, protocol: SupportsIndex) -> tuple[type["FrozenDict"], tuple[dict[str, Any]]]:
         return (FrozenDict, (dict(self),))
+
+
+type FrozenDiagnosticValue = (
+    str
+    | int
+    | float
+    | bool
+    | None
+    | tuple["FrozenDiagnosticValue", ...]
+    | frozenset["FrozenDiagnosticValue"]
+    | FrozenDict
+)
+
+FROZEN_DIAGNOSTIC_VALUE_RULE_ID = "frozen_values.diagnostic_value"
+
+
+def _require_frozen_diagnostic_value(value: object, *, path: str) -> FrozenDiagnosticValue:
+    """Validate one recursively frozen, tuple-preserving diagnostic value.
+
+    String-enum values are normalized to their string representation because
+    diagnostic projections historically accept ``StrEnum`` members anywhere a
+    string status is accepted.  Other unsupported object values fail loudly.
+    """
+
+    if type(value) is str:
+        return value
+    if isinstance(value, StrEnum):
+        enum_value = value.value
+        if type(enum_value) is str:
+            return enum_value
+        raise TypeError(
+            f"{path} contains a non-string StrEnum value; "
+            f"rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
+        )
+    if type(value) in _SCALAR_VALUE_TYPES:
+        return cast(FrozenDiagnosticValue, value)
+    if type(value) is tuple:
+        return tuple(
+            _require_frozen_diagnostic_value(item, path=f"{path}[{index}]")
+            for index, item in enumerate(value)
+        )
+    if type(value) is frozenset:
+        return frozenset(
+            _require_frozen_diagnostic_value(item, path=f"{path}[]")
+            for item in value
+        )
+    if type(value) is FrozenDict:
+        result: dict[str, FrozenDiagnosticValue] = {}
+        for key, item in value.items():
+            if type(key) is not str:
+                raise TypeError(
+                    f"{path} has a non-string key; "
+                    f"rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
+                )
+            result[key] = _require_frozen_diagnostic_value(item, path=f"{path}.{key}")
+        return FrozenDict(result)
+    raise TypeError(
+        f"{path} contains unsupported diagnostic value {type(value).__name__}; "
+        f"rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
+    )
+
+
+def require_frozen_diagnostic_mapping(
+    values: Mapping[str, Any],
+    *,
+    path: str,
+) -> FrozenDict:
+    """Validate and recursively freeze a diagnostic detail mapping."""
+
+    if not isinstance(values, Mapping):
+        raise TypeError(
+            f"{path} must be a mapping; rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
+        )
+    frozen = freeze_mapping(values)
+    result = _require_frozen_diagnostic_value(frozen, path=path)
+    if type(result) is not FrozenDict:
+        raise TypeError(
+            f"{path} must encode as a mapping; "
+            f"rule_id={FROZEN_DIAGNOSTIC_VALUE_RULE_ID}"
+        )
+    return result
 
 
 def _freeze_value(value: Any) -> Any:
