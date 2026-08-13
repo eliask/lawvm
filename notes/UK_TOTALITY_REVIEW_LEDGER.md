@@ -3420,3 +3420,37 @@ Evidence and gates:
 This closes the W5 admission-accounting gap.  It does not grant the projection
 replay authority, implement UK MOVE execution, or resolve source-missing,
 chronology/preimage, temporal, extent, or manual-compilation frontiers.
+
+### v386 UK temporal date ownership and multi-date residuals (2026-08-13)
+
+The observation-only temporal/extent probe selected the first parseable
+``InForce`` value whenever any non-prospective date was present.  A feed row
+whose prospective witness preceded its real effective date therefore projected
+the future date as ``effective_date_owned``, contradicting the typed effect
+model (which already selects a non-prospective date) and making the result
+depend on source-row order.  The date check now has a named typed carrier,
+selects a unique non-prospective candidate independent of prospective-row
+ordering, and carries a canonical witness set for every non-empty feed date.
+
+Rows with more than one distinct non-prospective or prospective date are not
+given a guessed chronology: they remain ``source_date_ambiguous`` with all
+date witnesses and a manual-resolution requirement.  The state-coordinate join
+maps this status to ``CONFLICT`` (and keeps the prospective dimension unknown),
+while duplicate copies of one date remain resolved.  Invalid companion dates
+are likewise retained as ``source_date_unparseable`` instead of being silently
+discarded.
+
+Evidence and gates:
+
+- mixed prospective/real date permutation, duplicate-date negative, and
+  multi-date frontier witnesses;
+- state-coordinate production join marks the multi-date row conflicting;
+- focused temporal/coordinate suite: 22 passed; Ruff and Ty clean;
+- real archive smoke for ``ukpga/1978/30``: 257 effect dispositions, including
+  seven named multi-date ``source_date_ambiguous`` rows whose witnesses are
+  retained (no replay mutation or date override was introduced).
+
+This closes the deterministic date-ownership/projection mismatch.  It does not
+promote multi-date chronology into replay, resolve staged/partial
+commencement, or close the remaining source-chain, extent, savings, expiry, and
+manual-compilation frontiers.

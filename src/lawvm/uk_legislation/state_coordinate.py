@@ -546,6 +546,8 @@ def _temporal_terminal(status: TemporalStatus) -> UKEffectTerminal:
         return UKEffectTerminal.RESOLVED
     if status == "never_in_force_source_witness":
         return UKEffectTerminal.NOT_APPLICABLE
+    if status == "source_date_ambiguous":
+        return UKEffectTerminal.CONFLICT
     if status == "source_date_missing":
         return UKEffectTerminal.SOURCE_MISSING
     return UKEffectTerminal.UNKNOWN
@@ -683,10 +685,11 @@ def derive_uk_effect_coordinate_dispositions(
             in {"effective_date_owned", "never_in_force_source_witness"}
             else UKEffectTerminal.UNKNOWN
             if disposition.temporal_status == "prospective_without_date"
+            or disposition.temporal_status == "source_date_ambiguous"
             else UKEffectTerminal.SOURCE_MISSING
         )
         reasons: list[str] = []
-        if _date_conflict(effect):
+        if _date_conflict(effect) or disposition.temporal_status == "source_date_ambiguous":
             reasons.append("multiple_in_force_dates_conflict")
         if disposition.requires_manual_resolution:
             reasons.append("existing_temporal_extent_manual_frontier")

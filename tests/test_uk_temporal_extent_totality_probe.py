@@ -77,6 +77,66 @@ def test_disposition_is_date_and_effect_extent_owned() -> None:
     assert row.requires_manual_resolution is False
 
 
+def test_real_date_owns_mixed_feed_rows_independent_of_input_order() -> None:
+    effect = _effect(
+        effect_id="key-mixed-date-order",
+        in_force_dates=[
+            {"date": "2030-01-01", "prospective": "true"},
+            {"date": "2020-01-01", "prospective": "false"},
+        ],
+    )
+    reversed_effect = _effect(
+        effect_id="key-mixed-date-order-reversed",
+        in_force_dates=list(reversed(effect.in_force_dates)),
+    )
+
+    first = derive_uk_temporal_extent_dispositions([effect])[0]
+    second = derive_uk_temporal_extent_dispositions([reversed_effect])[0]
+
+    assert first.temporal_status == "effective_date_owned"
+    assert first.effective_date == "2020-01-01"
+    assert first.in_force_date_witnesses == ("2020-01-01", "2030-01-01")
+    assert second.temporal_status == first.temporal_status
+    assert second.effective_date == first.effective_date
+    assert second.in_force_date_witnesses == first.in_force_date_witnesses
+
+
+def test_distinct_effective_dates_remain_an_explicit_temporal_frontier() -> None:
+    effect = _effect(
+        effect_id="key-multiple-real-dates",
+        in_force_dates=[
+            {"date": "2020-01-01", "prospective": "false"},
+            {"date": "2021-01-01", "prospective": "false"},
+        ],
+    )
+    row = derive_uk_temporal_extent_dispositions([effect])[0]
+
+    assert row.temporal_status == "source_date_ambiguous"
+    assert row.effective_date == ""
+    assert row.source_date_status == "multiple_nonprospective_dates"
+    assert row.in_force_date_witnesses == ("2020-01-01", "2021-01-01")
+    assert row.requires_manual_resolution
+
+
+def test_duplicate_effective_date_is_not_a_false_temporal_conflict() -> None:
+    row = derive_uk_temporal_extent_dispositions(
+        [
+            _effect(
+                effect_id="key-duplicate-date",
+                in_force_dates=[
+                    {"date": "2020-01-01", "prospective": "false"},
+                    {"date": "2020-01-01", "prospective": "false"},
+                ],
+            )
+        ]
+    )[0]
+
+    assert row.temporal_status == "effective_date_owned"
+    assert row.effective_date == "2020-01-01"
+    assert row.date_witness_count == 2
+    assert row.requires_manual_resolution is False
+
+
 def test_prospective_without_date_remains_typed_residual() -> None:
     row = derive_uk_temporal_extent_dispositions(
         [

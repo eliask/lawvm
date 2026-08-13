@@ -199,6 +199,40 @@ def test_effect_coordinate_join_conserves_effects_and_marks_savings_manual() -> 
     assert joined[0].terminal is False
 
 
+def test_effect_coordinate_marks_multiple_feed_dates_as_temporal_conflict() -> None:
+    effect = UKEffectRecord(
+        effect_id="effect-multiple-dates",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=False,
+        modified="2020-01-01",
+        affected_uri="",
+        affected_class="",
+        affected_year="",
+        affected_number="",
+        affected_provisions="section 1",
+        affecting_uri="",
+        affecting_class="",
+        affecting_year="",
+        affecting_number="",
+        affecting_provisions="",
+        affecting_title="",
+        affecting_effects_extent="E+W",
+        in_force_dates=[
+            {"date": "2020-01-01", "prospective": "false"},
+            {"date": "2021-01-01", "prospective": "false"},
+        ],
+    )
+    source_disposition = derive_uk_temporal_extent_dispositions((effect,))[0]
+    joined = derive_uk_effect_coordinate_dispositions((effect,), (source_disposition,))
+
+    assert source_disposition.temporal_status == "source_date_ambiguous"
+    assert joined[0].temporal is UKEffectTerminal.CONFLICT
+    assert "multiple_in_force_dates_conflict" in joined[0].reasons
+    assert joined[0].prospective is UKEffectTerminal.UNKNOWN
+    assert joined[0].terminal is False
+
+
 def test_effect_coordinate_not_applicable_requires_typed_dimension_owner() -> None:
     effect = UKEffectRecord(
         effect_id="effect-1",
