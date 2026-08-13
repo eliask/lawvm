@@ -210,9 +210,15 @@ def _sequence_tokens(parts: list[str] | tuple[str, ...]) -> tuple[str, ...]:
 @lru_cache(maxsize=131072)
 def _get_id_sequence(eid: str) -> tuple[str, ...]:
     """Extract semantic components with boundary preservation."""
+    normalized = eid.replace("_", "-")
+    # Most XML ids are already one semantic token.  Reuse the token parser's
+    # result directly for that common case; the split path remains equivalent
+    # for hyphen/underscore-separated ids, including empty components.
+    if "-" not in normalized:
+        return _sequence_token_parts(normalized)
     seq_parts: list[str] = []
-    for part in eid.replace("_", "-").split("-"):
-        _append_sequence_token(seq_parts, part)
+    for part in normalized.split("-"):
+        seq_parts.extend(_sequence_token_parts(part))
     return tuple(seq_parts)
 
 
