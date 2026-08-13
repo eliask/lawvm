@@ -1231,6 +1231,176 @@
       "proposition": "the full production replay keeps the clean statute free of base source-pathology findings",
       "independence": "this is a historical production-path witness, not an independently reconstructed consolidation",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_alias_map_mirrors_target_node_kinds",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the receipt alias map is checked against the existing payload-realization target-kind owner",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "receipt path normalization and payload realization share exactly one target-kind alias map",
+      "independence": "this is an owner/identity pin, not an independent legal interpretation or oracle comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_reconcile_kind_alias_returns_equivalence_set",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic legal-address kinds exercise the typed IR equivalence-set resolver",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "known aliases resolve to their exact IR-kind equivalence set while already-canonical or unknown kinds remain empty",
+      "independence": "the expected sets follow the named normalization contract and do not use replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_strip_wrapper_root_drops_unlabeled_body_root",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic receipt path with one unlabeled body wrapper exercises the wrapper-strip rule",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "only the leading unlabeled hcontainer body wrapper is removed from a comparison path",
+      "independence": "the expected path follows the pure normalization contract without a second implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_strip_wrapper_root_preserves_named_hcontainer",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic named hcontainer coordinate exercises the wrapper-strip negative boundary",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "a named hcontainer is preserved and is never mistaken for the unlabeled body wrapper",
+      "independence": "the negative expectation is stated from the normalization rule and does not use replay output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_strip_wrapper_root_noop_when_absent",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a canonical path without an hcontainer prefix exercises the no-op normalization branch",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "a path with no body wrapper is preserved byte-for-byte by wrapper normalization",
+      "independence": "the expected no-op follows the pure helper contract and not a rendered oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_selects_existing_wrapper_coordinate",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic IR with one wrapped coordinate exercises exact storage-path qualification",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "a unique wrapped storage coordinate is selected and returned with its explicit wrapper path",
+      "independence": "the expected coordinate follows the resolver contract without broadening or fallback guessing",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_selects_existing_direct_coordinate",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic IR with one direct coordinate exercises canonical storage-path qualification",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "a unique direct storage coordinate is selected without inventing a wrapper step",
+      "independence": "the expected path follows the exact resolver contract and does not use list order as authority",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_rejects_ambiguous_coordinates",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic IR containing direct and wrapped copies exercises the ambiguity boundary",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "competing direct and wrapped coordinates remain unresolved instead of being selected by traversal order",
+      "independence": "the expected rejection follows the typed uniqueness contract without replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_rejects_duplicate_direct_nodes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic IR with duplicate direct nodes exercises duplicate-target rejection",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate direct coordinates do not collapse into one selected storage path",
+      "independence": "the expected unresolved result follows the no-sibling-deletion and uniqueness contract",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_rejects_duplicate_wrapped_nodes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic wrapped IR with duplicate nodes exercises duplicate-target rejection under a shared wrapper",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate wrapped coordinates remain unresolved and are not merged by the normalizer",
+      "independence": "the expected unresolved result follows the explicit uniqueness contract without replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_rejects_normalized_duplicate_direct_nodes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct nodes that normalize to the same label exercise duplicate detection after label normalization",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "normalized duplicate direct coordinates remain ambiguous rather than being resolved by whitespace cleanup",
+      "independence": "the expected rejection follows the target-resolution contract and does not use a second resolver",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_rejects_normalized_duplicate_wrapped_nodes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "wrapped nodes that normalize to the same label exercise duplicate detection after label normalization",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "normalized duplicate wrapped coordinates remain ambiguous and are not silently merged",
+      "independence": "the expected rejection follows the typed uniqueness and mutation-boundary contract",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_normalize_path_for_comparison_combines_strip_and_kind_alias",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic bound and landed paths exercise wrapper stripping and item-to-paragraph canonicalization together",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "legal-address and IR paths compare equal only after the two named, lossless normalizations",
+      "independence": "the expected canonical path is stated from the receipt seam contract, not from replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_fire_drill_wrapper_strip_alone_without_kind_alias",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "a synthesized FI operation drives the full receipt collector through a wrapper-only canonicalization witness",
+      "source_or_reviewer": "guard-liveness witness inspected by complexity-reduction/test-evidence",
+      "proposition": "the production receipt seam strips only the body wrapper and preserves an explained, equal bound/landed path",
+      "independence": "liveness evidence only; it does not claim independent legal interpretation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_negative_true_bound_to_landed_divergence_still_unexplained",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a production receipt fire-drill binds section 5 while the observed mutation lands under section 1",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonicalization does not mask a true bound-to-landed divergence or authorize an out-of-scope write",
+      "independence": "the negative boundary is stated from the mutation receipt contract and is not derived from an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_collect_op_write_receipt_no_resolved_address_threads_none",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the live receipt collector is exercised with a canonical section path and its bound field is inspected",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production collector preserves the canonical bound path without adding a wrapper or kind alias",
+      "independence": "liveness evidence only; the test does not claim an independent replay interpretation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_no_leak_synthetic_markers_do_not_reach_user_output",
+      "phase": "apply",
+      "categories": ["production_path_liveness", "public_contract"],
+      "basis": "a production receipt fire-drill checks that synthetic path markers stay confined to the explicit receipt subject",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "synthetic normalization markers do not leak into user-visible receipt, finding, or source fields",
+      "independence": "the no-leak boundary is asserted from the projection contract, not a second implementation or oracle",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
