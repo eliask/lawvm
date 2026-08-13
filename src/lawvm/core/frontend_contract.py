@@ -11,8 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
-from typing import Any, ClassVar, Final, Iterable, Literal, Mapping
+from typing import Any, ClassVar, Final, Iterable, Literal, Mapping, TypedDict
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import (
@@ -46,6 +47,69 @@ CAPABILITY_PROFILE_RULE_ID: Final[str] = (
 )
 _CAPABILITY_PROFILE_DOMAIN = "capability_profile"
 _CAPABILITY_REGISTRY_DOMAIN = "capability_profile_registry"
+
+
+class FrontendCapabilityWire(TypedDict):
+    frontend_id: str
+    jurisdiction: str
+    scope: str
+    capability_status: str
+    capability_schema: str
+    has_token_tape: bool
+    has_annotation_overlay: bool
+    has_surface_clause: bool
+    has_enriched_surface: bool
+    has_resolved_surface: bool
+    has_clause_ast: bool
+    has_payload_surface: bool
+    has_payload_elaboration: bool
+    has_canonical_effects: bool
+    has_replay_apply: bool
+    has_materialization: bool
+    has_agreement_surface: bool
+    compatibility_outputs: list[str]
+    phase_names: list[str]
+    caveats: list[str]
+    detail: dict[str, WireValue]
+
+
+class SurfaceParseResultWire(TypedDict):
+    frontend_id: str
+    jurisdiction: str
+    source_hash: str
+    parse_status: str
+    original_surface_kind: str
+    original_produced: bool
+    enriched_surface_kind: str
+    enriched: bool
+    resolved_surface_kind: str
+    resolved_produced: bool
+    consumed_count: int
+    enrichment_rule_ids: list[str]
+    supplementary_surface_kinds: list[str]
+    diagnostic_ids: list[str]
+    detail: dict[str, WireValue]
+
+
+class DerivedCompatibilityArtifactWire(TypedDict):
+    artifact_id: str
+    jurisdiction: str
+    frontend_id: str
+    artifact_kind: str
+    source_artifact_id: str
+    source_artifact_kind: str
+    derivation_phase: str
+    phase_status: str
+    lossy: bool
+    preserved_fields: list[str]
+    lost_fields: list[str]
+    input_artifacts: list[str]
+    output_artifacts: list[str]
+    effect_execution_authorization: bool
+    semantic_authority: bool
+    safe_default: str
+    forbidden_shortcuts: list[str]
+    detail: dict[str, WireValue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +200,7 @@ class FrontendCapability:
             ),
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> FrontendCapabilityWire:
         return {
             "frontend_id": self.frontend_id,
             "jurisdiction": self.jurisdiction,
@@ -158,7 +222,7 @@ class FrontendCapability:
             "compatibility_outputs": list(self.compatibility_outputs),
             "phase_names": list(self.phase_names),
             "caveats": list(self.caveats),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="FrontendCapability.detail"),
         }
 
 
@@ -620,7 +684,7 @@ class SurfaceParseResult:
             ),
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> SurfaceParseResultWire:
         return {
             "frontend_id": self.frontend_id,
             "jurisdiction": self.jurisdiction,
@@ -636,7 +700,7 @@ class SurfaceParseResult:
             "enrichment_rule_ids": list(self.enrichment_rule_ids),
             "supplementary_surface_kinds": list(self.supplementary_surface_kinds),
             "diagnostic_ids": list(self.diagnostic_ids),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="SurfaceParseResult.detail"),
         }
 
 
@@ -782,7 +846,7 @@ class DerivedCompatibilityArtifact:
             ),
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> DerivedCompatibilityArtifactWire:
         return {
             "artifact_id": self.artifact_id,
             "jurisdiction": self.jurisdiction,
@@ -801,7 +865,10 @@ class DerivedCompatibilityArtifact:
             "semantic_authority": self.semantic_authority,
             "safe_default": self.safe_default,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(
+                self.detail,
+                path="DerivedCompatibilityArtifact.detail",
+            ),
         }
 
 
@@ -948,7 +1015,9 @@ def _frontend_capability_row(data: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _frontend_capability_mapping(capability: FrontendCapability | Mapping[str, Any]) -> dict[str, Any]:
+def _frontend_capability_mapping(
+    capability: FrontendCapability | Mapping[str, Any],
+) -> Mapping[str, Any]:
     if isinstance(capability, FrontendCapability):
         return capability.to_dict()
     if not isinstance(capability, Mapping):
@@ -1075,11 +1144,8 @@ def _counts(values: Iterable[str]) -> dict[str, int]:
     return counts
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded

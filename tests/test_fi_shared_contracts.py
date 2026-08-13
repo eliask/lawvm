@@ -1546,6 +1546,17 @@ def test_frontend_contract_carriers_reject_untyped_direct_metadata() -> None:
     ):
         replace(result, detail=cast(Any, {1: "malformed witness"}))
 
+    with pytest.raises(
+        TypeError,
+        match=r"FrontendCapability\.detail\.unsupported",
+    ):
+        replace(capability, detail=cast(Any, {"unsupported": object()})).to_dict()
+    with pytest.raises(
+        TypeError,
+        match=r"SurfaceParseResult\.detail\.unsupported",
+    ):
+        replace(result, detail=cast(Any, {"unsupported": object()})).to_dict()
+
 
 def test_frontend_contract_mapping_adapter_rejects_untyped_metadata() -> None:
     base = {
@@ -1666,6 +1677,11 @@ def test_derived_compatibility_artifact_declares_non_authority_boundary() -> Non
         match=r"frontend_contract\.derived_compatibility_detail_mapping",
     ):
         replace(artifact, detail=cast(Any, {1: "malformed witness"}))
+    with pytest.raises(
+        TypeError,
+        match=r"DerivedCompatibilityArtifact\.detail\.unsupported",
+    ):
+        replace(artifact, detail=cast(Any, {"unsupported": object()})).to_dict()
 
 
 def test_frontend_diagnostics_project_to_governed_findings() -> None:
