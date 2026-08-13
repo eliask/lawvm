@@ -5006,11 +5006,29 @@ def test_duplicate_section_scope_from_source_heading_binds_unique_live_duplicate
         target_section="17",
     )
 
-    assert frontend_compile._infer_duplicate_section_scope_from_source_heading(
-        op=op,
-        master=master,
-        source_model=AmendmentSourceModel.from_tree(source_tree),
-    ) == (None, "5")
+    source_model = AmendmentSourceModel.from_tree(source_tree)
+
+    @frontend_compile.with_flat_body_scope_inference_cache
+    def resolve() -> tuple[
+        tuple[str | None, str] | None,
+        tuple[str | None, str] | None,
+        int,
+    ]:
+        first = frontend_compile._infer_duplicate_section_scope_from_source_heading(
+            op=op,
+            master=master,
+            source_model=source_model,
+        )
+        second = frontend_compile._infer_duplicate_section_scope_from_source_heading(
+            op=op,
+            master=master,
+            source_model=source_model,
+        )
+        cache = frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+        assert cache is not None
+        return first, second, len(cache.duplicate_heading_scope_entries)
+
+    assert resolve() == ((None, "5"), (None, "5"), 1)
 
 
 def test_normalize_and_compile_ops_1993_1390_1995_64_scopes_duplicate_17_by_heading() -> None:
