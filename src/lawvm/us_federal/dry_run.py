@@ -103,6 +103,7 @@ from lawvm.us_federal.amendatory import (
     USActSectionReferenceMapping,
     USAmendatoryFinding,
     USAmendatoryReport,
+    USAmendatoryTechnicalOverride,
     extract_cross_act_effective_date_references,
     extract_public_law_title_effective_date,
     lower_plaw_amendatory,
@@ -582,6 +583,13 @@ US_DRY_RUN_REFUSED_EACH_PLACE_EXCEPTIONS_UNUSABLE_RULE_ID = (
 # typed refusal keeps the source claim visible without inventing a target.
 US_DRY_RUN_REFUSED_EACH_PLACE_NO_APPLICABLE_SECTION_RULE_ID = (
     "us_dry_run_refused_each_place_no_applicable_section"
+)
+# A typed technical-amendment override was parsed, but the dry-run could not
+# prove the unique earlier operation pair it is allowed to supersede.  Keep the
+# earlier operations (safe over-retention) and emit this blocking receipt rather
+# than letting the later source row silently choose or duplicate a wave.
+US_DRY_RUN_REFUSED_TECHNICAL_AMENDMENT_OVERRIDE_UNPROVEN_RULE_ID = (
+    "us_dry_run_refused_technical_amendment_override_unproven"
 )
 
 # Residual dispositions (AGENTS.md §0/§9). The oracle is a witness; a residual
@@ -10380,6 +10388,135 @@ def _section_sort_key(section_key: str) -> tuple[int, str, str]:
     return (int(digits) if digits else 0, section, title)
 
 
+def _admit_technical_amendment_overrides(
+    flat_ops: Sequence[LegalOperation],
+    overrides: Sequence[USAmendatoryTechnicalOverride],
+) -> tuple[list[LegalOperation], tuple[USDryRunRefusal, ...]]:
+    """Admit only source-proven technical replacement pairs.
+
+    A technical Public Law amendment is an ``as-if-included`` correction to an
+    earlier directory instruction, not an independent later strike/renumber
+    wave.  The typed override carrier names the exact source-instruction prefix
+    it may supersede and the codified target it proves.  This seam admits the
+    replacement only when the lowered stream contains exactly two earlier
+    operations under that prefix with the expected chained REPEAL/RENUMBER
+    shape.  Any mismatch is conserved as a blocking refusal and leaves the
+    earlier stream intact (the safe over-retention default).
+    """
+
+    admitted = list(flat_ops)
+    refusals: list[USDryRunRefusal] = []
+    for override in overrides:
+        candidates = [
+            (index, operation)
+            for index, operation in enumerate(admitted)
+            if override.superseded_instruction_prefix in operation.op_id
+            and operation.source is not None
+            and operation.source.statute_id != override.source_statute_id
+        ]
+        shape_ok = False
+        if len(candidates) == 2:
+            candidate_operations = tuple(operation for _, operation in candidates)
+            replacement_repeals = tuple(
+                operation
+                for operation in override.replacement_operations
+                if operation.action is StructuralAction.REPEAL
+            )
+            replacement_renumbers = tuple(
+                operation
+                for operation in override.replacement_operations
+                if operation.action is StructuralAction.RENUMBER
+            )
+            candidate_repeals = tuple(
+                operation
+                for operation in candidate_operations
+                if operation.action is StructuralAction.REPEAL
+            )
+            candidate_renumbers = tuple(
+                operation
+                for operation in candidate_operations
+                if operation.action is StructuralAction.RENUMBER
+            )
+            override_target = override.target
+
+            def is_direct_child(
+                address: LegalAddress, *, target: LegalAddress = override_target
+            ) -> bool:
+                return (
+                    address.root == target.root
+                    and len(address.path) == len(target.path) + 1
+                    and address.path[: len(target.path)] == target.path
+                )
+
+            if (
+                len(replacement_repeals) == 1
+                and len(replacement_renumbers) == 1
+                and len(candidate_repeals) == 1
+                and len(candidate_renumbers) == 1
+            ):
+                replacement_repeal = replacement_repeals[0]
+                replacement_renumber = replacement_renumbers[0]
+                candidate_repeal = candidate_repeals[0]
+                candidate_renumber = candidate_renumbers[0]
+                shape_ok = (
+                    is_direct_child(replacement_repeal.target)
+                    and is_direct_child(replacement_renumber.target)
+                    and replacement_repeal.destination is None
+                    and replacement_renumber.destination
+                    == replacement_repeal.target
+                    and is_direct_child(candidate_repeal.target)
+                    and is_direct_child(candidate_renumber.target)
+                    and candidate_repeal.destination is None
+                    and candidate_renumber.destination == candidate_repeal.target
+                    and candidate_renumber.target == replacement_repeal.target
+                    and candidate_repeal.target != replacement_repeal.target
+                    and replacement_renumber.target != replacement_repeal.target
+                )
+        if not shape_ok:
+            refusals.append(
+                USDryRunRefusal(
+                    op_id=override.source_instruction_id,
+                    rule_id=(
+                        US_DRY_RUN_REFUSED_TECHNICAL_AMENDMENT_OVERRIDE_UNPROVEN_RULE_ID
+                    ),
+                    message=(
+                        "typed technical amendment override could not prove the "
+                        "unique earlier structural replacement operation pair "
+                        "under its superseded source prefix; retained the earlier "
+                        "candidate stream and withheld the replacement"
+                    ),
+                    target_address=str(override.target),
+                    detail={
+                        "superseded_instruction_prefix": (
+                            override.superseded_instruction_prefix
+                        ),
+                        "candidate_op_ids": tuple(
+                            operation.op_id for _, operation in candidates
+                        ),
+                        "replacement_op_ids": tuple(
+                            operation.op_id
+                            for operation in override.replacement_operations
+                        ),
+                        "source_text": override.source_text[:400],
+                        "replay_authorized": False,
+                    },
+                )
+            )
+            continue
+
+        candidate_indexes = {index for index, _ in candidates}
+        insertion_index = min(candidate_indexes)
+        replacement = list(override.replacement_operations)
+        next_ops: list[LegalOperation] = []
+        for index, operation in enumerate(admitted):
+            if index == insertion_index:
+                next_ops.extend(replacement)
+            if index not in candidate_indexes:
+                next_ops.append(operation)
+        admitted = next_ops
+    return admitted, tuple(refusals)
+
+
 def build_us_dry_run(
     *,
     before_htm: bytes,
@@ -10533,6 +10670,7 @@ def build_us_dry_run(
     lowered_reports: list[tuple[str, str, bytes, USAmendatoryReport]] = []
     act_section_reference_mappings: list[USActSectionReferenceMapping] = []
     lowering_findings: list[USAmendatoryFinding] = []
+    technical_overrides: list[USAmendatoryTechnicalOverride] = []
     for statute_id, blob in plaw_blobs.items():
         if cross_act_effective_dates is None:
             # Keep the minimal monkeypatch/test adapter contract used by older
@@ -10574,6 +10712,9 @@ def build_us_dry_run(
         # tuple.  Preserve every ordinary finding at the dry-run waist rather
         # than retaining only the specialized families interpreted below.
         lowering_findings.extend(getattr(report, "findings", ()) or ())
+        technical_overrides.extend(
+            getattr(report, "technical_overrides", ()) or ()
+        )
         # F3 (lowering-time deferral): a whole-section "amended to read as follows"
         # whose FUTURE-EFFECTIVE language is owned by the temporal layer is WITHHELD
         # at lowering time as a ``deferred_amend_to_read`` finding — it never becomes
@@ -10670,6 +10811,11 @@ def build_us_dry_run(
     flat_ops: list[LegalOperation] = []
     for _enacted, _statute_id, _blob, report in lowered_reports:
         flat_ops.extend(report.operations())
+    flat_ops, technical_override_refusals = _admit_technical_amendment_overrides(
+        flat_ops,
+        technical_overrides,
+    )
+    refusals.extend(technical_override_refusals)
     ordered_result = order_us_ops(flat_ops)
     # The shared ordering kernel is now the phase-local admission owner: its
     # ``OrderedOps.dispositions`` already withholds every unresolved participant

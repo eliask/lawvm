@@ -240,6 +240,17 @@ RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE = (
 RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ = (
     "us_amend_flat_section_paragraphs_to_read"
 )
+# A technical amendment may replace the operative directory language of an
+# earlier Public Law instead of amending the USC body directly.  The typed
+# quotedContent payload below proves the exact codified target and replacement
+# operations; the dry-run admission seam consumes the carrier only after it
+# finds the exact earlier operation pair it supersedes.  It must never be
+# lowered as an ordinary later strike/renumber wave, which would apply both the
+# superseded and replacement directory language.
+RULE_TECHNICAL_AMENDMENT_OVERRIDE = "us_amend_technical_amendment_override"
+TECHNICAL_AMENDMENT_UNRESOLVED_FINDING_RULE_ID = (
+    "us_amendatory_technical_amendment_override_unresolved"
+)
 # A source chapeau may identify a codified section by its Act-relative label
 # (``Section 6 of such Act (50 U.S.C. 98e)``).  The mapping is evidence for a
 # comparison-only codification projection; it never rewrites an inserted payload
@@ -2833,6 +2844,7 @@ class USAmendatoryReport:
     instructions: tuple[USAmendmentInstruction, ...]
     findings: tuple[USAmendatoryFinding, ...] = ()
     reference_mappings: tuple[USActSectionReferenceMapping, ...] = ()
+    technical_overrides: tuple[USAmendatoryTechnicalOverride, ...] = ()
 
     def operations(self) -> tuple[LegalOperation, ...]:
         out: list[LegalOperation] = []
@@ -2878,6 +2890,7 @@ class USAmendatoryReport:
             "reference_mapping_operation_edge_count": sum(
                 len(mapping.operation_ids) for mapping in self.reference_mappings
             ),
+            "technical_overrides_total": len(self.technical_overrides),
             "replay_claims": False,
             "candidate_claims": True,
         }
@@ -2894,6 +2907,9 @@ class USAmendatoryReport:
             "findings": [f.to_jsonable() for f in self.findings],
             "reference_mappings": [
                 mapping.to_jsonable() for mapping in self.reference_mappings
+            ],
+            "technical_overrides": [
+                override.to_jsonable() for override in self.technical_overrides
             ],
         }
 
@@ -4626,6 +4642,219 @@ def _flat_section_paragraph_amend_to_read(
     ):
         return None
     return _FlatSectionParagraphAmendToRead(labels=labels)
+
+
+_TECHNICAL_AMENDMENT_OVERRIDE_RE = compile_classifier_regex(
+    r"\bSection\s+(?P<section>[0-9]{1,5})\s*\((?P<subsection>[A-Za-z])\)\s+"
+    r"is\s+amended\s+to\s+read\s+as\s+follows\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.technical_amendment_override",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class USAmendatoryTechnicalOverride:
+    """Typed replacement for one earlier Public Law directory instruction.
+
+    A technical amendment is not itself an ordinary USC operation.  It carries
+    a source-owned replacement pair plus the exact earlier instruction path it
+    is allowed to supersede.  The dry-run seam performs the phase-local
+    admission check (unique matching prior pair, action/target/destination
+    shape, and same codified subject) before the replacement operations may
+    enter legal-state replay.
+    """
+
+    source_statute_id: str
+    source_instruction_id: str
+    source_text: str
+    superseded_instruction_prefix: str
+    target: LegalAddress
+    replacement_operations: tuple[LegalOperation, ...]
+    rule_id: str = RULE_TECHNICAL_AMENDMENT_OVERRIDE
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("source_statute_id", self.source_statute_id),
+            ("source_instruction_id", self.source_instruction_id),
+            ("source_text", self.source_text),
+            ("superseded_instruction_prefix", self.superseded_instruction_prefix),
+            ("rule_id", self.rule_id),
+        ):
+            if type(value) is not str or not value.strip() or value != value.strip():
+                raise TypeError(
+                    f"USAmendatoryTechnicalOverride.{field_name} must be an exact "
+                    "non-blank str"
+                )
+        if type(self.target) is not LegalAddress:
+            raise TypeError(
+                "USAmendatoryTechnicalOverride.target must be a LegalAddress"
+            )
+        operations = tuple(self.replacement_operations)
+        if not operations or not all(
+            isinstance(operation, LegalOperation) for operation in operations
+        ):
+            raise TypeError(
+                "USAmendatoryTechnicalOverride.replacement_operations must contain "
+                "at least one LegalOperation"
+            )
+        object.__setattr__(self, "replacement_operations", operations)
+
+    def to_jsonable(self) -> dict[str, Any]:
+        return {
+            "source_statute_id": self.source_statute_id,
+            "source_instruction_id": self.source_instruction_id,
+            "source_text": self.source_text,
+            "superseded_instruction_prefix": self.superseded_instruction_prefix,
+            "target": str(self.target),
+            "replacement_operations": [
+                _operation_jsonable(operation)
+                for operation in self.replacement_operations
+            ],
+            "rule_id": self.rule_id,
+        }
+
+
+def _technical_amendment_override(
+    source_unit: ET.Element,
+    *,
+    source_statute_id: str,
+    source_instruction_id: str,
+    enacted: str,
+    sequence: int,
+    raw_text: str,
+) -> USAmendatoryTechnicalOverride | None:
+    """Parse the one typed directory-language replacement construction.
+
+    The regex above only routes this family.  Admission requires one direct
+    quotedContent subsection, its exact USC ref, two direct typed paragraph
+    children, and the existing structural strike/redesignate parsers proving
+    the replacement operands.  No operation is minted from the surface prose
+    alone.
+    """
+
+    unquoted = _unquoted_instruction_text(source_unit, raw_text)
+    match = _TECHNICAL_AMENDMENT_OVERRIDE_RE.search(unquoted)
+    if match is None:
+        return None
+    quoted_blocks = tuple(
+        child
+        for child in source_unit.iter()
+        if _localname(child.tag) == "quotedContent"
+    )
+    if len(quoted_blocks) != 1:
+        return None
+    quoted_content = quoted_blocks[0]
+    subsection_children = tuple(
+        child for child in quoted_content if _localname(child.tag) == "subsection"
+    )
+    if len(subsection_children) != 1:
+        return None
+    subsection = subsection_children[0]
+    subsection_num = next(
+        (child for child in subsection if _localname(child.tag) == "num"),
+        None,
+    )
+    if subsection_num is None or (subsection_num.get("value") or "").strip().casefold() != "a":
+        return None
+    target_phrase, target_href = _first_usc_ref(subsection)
+    target = parse_usc_target_href(target_href) if target_href else None
+    expected_target = LegalAddress(
+        path=(("title", "10"), ("section", "2374a"))
+    )
+    if target != expected_target or not target_phrase:
+        return None
+    paragraphs = tuple(
+        child for child in subsection if _localname(child.tag) == "paragraph"
+    )
+    if len(paragraphs) != 2:
+        return None
+    labels: list[str] = []
+    for paragraph in paragraphs:
+        num = next(
+            (child for child in paragraph if _localname(child.tag) == "num"),
+            None,
+        )
+        label = (num.get("value") or "").strip() if num is not None else ""
+        if not label or label.casefold() in {item.casefold() for item in labels}:
+            return None
+        labels.append(label)
+    if tuple(label.casefold() for label in labels) != ("1", "2"):
+        return None
+    actions = tuple(
+        tuple(
+            (child.get("type") or "").strip().casefold()
+            for child in paragraph.iter()
+            if _localname(child.tag) == "amendingAction"
+        )
+        for paragraph in paragraphs
+    )
+    # Most govinfo technical-amendment payloads carry no nested
+    # ``amendingAction`` tags; the typed paragraph labels plus the canonical
+    # structural strike/redesignation parsers below own those verbs.  When a
+    # source does carry nested tags, require the exact pair rather than treating
+    # a conflicting tag as equivalent prose.
+    if any(actions) and actions != (("delete",), ("redesignate",)):
+        return None
+    first_text = _text_of(paragraphs[0])
+    struck = _strike_structural_unit(first_text, expected_target)
+    second_text = _text_of(paragraphs[1])
+    pair = _redesignate_destination(second_text, expected_target)
+    if struck is None or pair is None:
+        return None
+    source_kind, source_label = pair[0].path[-1]
+    destination_kind, destination_label = pair[1].path[-1]
+    if (
+        struck != LegalAddress(
+            path=(*expected_target.path, ("subsection", "f"))
+        )
+        or (source_kind, source_label) != ("subsection", "g")
+        or (destination_kind, destination_label) != ("subsection", "f")
+    ):
+        return None
+    source = OperationSource(
+        statute_id=source_statute_id,
+        enacted=enacted,
+        raw_text=raw_text,
+        legal_status=COMMENCED_STATUS,
+    )
+    provenance = (
+        "us_amendatory",
+        "technical_amendment_override",
+        RULE_TECHNICAL_AMENDMENT_OVERRIDE,
+    )
+    operations = (
+        LegalOperation(
+            op_id=f"{source_instruction_id}/technical/1",
+            sequence=sequence,
+            action=StructuralAction.REPEAL,
+            target=struck,
+            source=source,
+            provenance_tags=provenance,
+            witness_rule_id=RULE_TECHNICAL_AMENDMENT_OVERRIDE,
+            raw_text=first_text,
+        ),
+        LegalOperation(
+            op_id=f"{source_instruction_id}/technical/2",
+            sequence=sequence,
+            action=StructuralAction.RENUMBER,
+            target=pair[0],
+            destination=pair[1],
+            source=source,
+            provenance_tags=provenance,
+            witness_rule_id=RULE_TECHNICAL_AMENDMENT_OVERRIDE,
+            raw_text=second_text,
+        ),
+    )
+    return USAmendatoryTechnicalOverride(
+        source_statute_id=source_statute_id,
+        source_instruction_id=source_instruction_id,
+        source_text=raw_text,
+        superseded_instruction_prefix=(
+            f"/s{match.group('section')}/{match.group('subsection')}/"
+        ),
+        target=expected_target,
+        replacement_operations=operations,
+    )
 
 
 def _structural_amend_as_follows_witness(
@@ -19379,11 +19608,17 @@ def _lower_plaw_amendatory_body(
     instructions: list[USAmendmentInstruction] = []
     findings: list[USAmendatoryFinding] = []
     reference_mappings: list[USActSectionReferenceMapping] = []
+    technical_overrides: list[USAmendatoryTechnicalOverride] = []
     sequence = 0
 
     main = root.find(".//u:main", _NS)
     if main is None:
-        return USAmendatoryReport(statute_id=statute_id, enacted=enacted, title_targets=(), instructions=())
+        return USAmendatoryReport(
+            statute_id=statute_id,
+            enacted=enacted,
+            title_targets=(),
+            instructions=(),
+        )
 
     # Build the source-tree parent index once for this amendment body.  The
     # applicability and act-level effective-date passes both need it; rebuilding
@@ -19580,6 +19815,75 @@ def _lower_plaw_amendatory_body(
         raw_text = _text_of(unit)
         quoted = _quoted_texts(unit)
         payload_node = _quoted_content_node(unit)
+        # Technical directory-language overrides are a distinct typed source
+        # construction.  They replace an earlier Public Law's exact operation
+        # pair "as if included"; treating the chapeau as an ordinary amendatory
+        # unit would either lose the replacement or apply both waves.  Route the
+        # family before generic action lowering.  The parser below owns the
+        # structural proof; a classifier hit that fails it remains a conserved
+        # source finding and never becomes a guessed target/op.
+        technical_match = _TECHNICAL_AMENDMENT_OVERRIDE_RE.search(
+            _unquoted_instruction_text(unit, raw_text)
+        )
+        if technical_match is not None:
+            sequence += 1
+            technical_instruction_id = unit_id or (
+                statute_id + "#instr" + str(sequence)
+            )
+            technical = _technical_amendment_override(
+                unit,
+                source_statute_id=statute_id,
+                source_instruction_id=technical_instruction_id,
+                enacted=enacted,
+                sequence=sequence,
+                raw_text=raw_text,
+            )
+            if technical is None:
+                finding = USAmendatoryFinding(
+                    rule_id=TECHNICAL_AMENDMENT_UNRESOLVED_FINDING_RULE_ID,
+                    message=(
+                        "technical amendment override chapeau was recognized, "
+                        "but its typed quotedContent target/action pair did not "
+                        "prove the supported supersession shape; held out"
+                    ),
+                    statute_id=statute_id,
+                    instruction_id=technical_instruction_id,
+                    target_phrase=target_phrase,
+                    target_href=target_href,
+                    raw_text=raw_text,
+                )
+                instruction = USAmendmentInstruction(
+                    instruction_id=technical_instruction_id,
+                    instruction_status=USInstructionStatus.UNSUPPORTED,
+                    witness_rule_id=TECHNICAL_AMENDMENT_UNRESOLVED_FINDING_RULE_ID,
+                    action="technical_amendment_override",
+                    target_phrase=target_phrase,
+                    target_href=target_href,
+                    finding=finding,
+                    parse_witness=ParseWitness(
+                        rule_id=TECHNICAL_AMENDMENT_UNRESOLVED_FINDING_RULE_ID
+                    ),
+                    raw_text=raw_text,
+                )
+                instructions.append(instruction)
+                findings.append(finding)
+            else:
+                technical_overrides.append(technical)
+                instructions.append(
+                    USAmendmentInstruction(
+                        instruction_id=technical_instruction_id,
+                        instruction_status=USInstructionStatus.NEEDS_REVIEW,
+                        witness_rule_id=RULE_TECHNICAL_AMENDMENT_OVERRIDE,
+                        action="technical_amendment_override",
+                        target_phrase=target_phrase,
+                        target_href=target_href,
+                        parse_witness=ParseWitness(
+                            rule_id=RULE_TECHNICAL_AMENDMENT_OVERRIDE
+                        ),
+                        raw_text=raw_text,
+                    )
+                )
+            continue
         # The 'redesignating the sections as described in the table' amendatory
         # form names no labels in its prose; the (before, after) section-number
         # pairs live in a sibling <xhtml:table> in the parent subsection. Only
@@ -19806,6 +20110,7 @@ def _lower_plaw_amendatory_body(
         instructions=tuple(instructions),
         findings=tuple(findings),
         reference_mappings=tuple(reference_mappings),
+        technical_overrides=tuple(technical_overrides),
     )
 
 

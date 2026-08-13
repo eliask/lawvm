@@ -96,6 +96,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_REFUSED_SENTENCE_PARENT_ANCHOR_AMBIGUOUS_RULE_ID,
     US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID,
     US_DRY_RUN_REFUSED_EACH_PLACE_NO_APPLICABLE_SECTION_RULE_ID,
+    US_DRY_RUN_REFUSED_TECHNICAL_AMENDMENT_OVERRIDE_UNPROVEN_RULE_ID,
     US_DRY_RUN_DEFERRED_OP_INFLATED_AS_MISSING_SOURCE_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CHANGED_NOT_CLAIMED_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_CROSS_REFERENCE_REKEY_RULE_ID,
@@ -6324,6 +6325,57 @@ def test_real_title10_2642_named_act_child_scope_is_not_claimed() -> None:
     rows = {item.section_key: item for item in report.rows}
     assert "10:2642" not in rows
     assert "10:2642" not in report.claimed_sections
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
+)
+def test_real_title10_2374a_technical_amendment_supersedes_directory_pair() -> None:
+    """PL 114-328 §1081(c)(6) is an as-if-included correction to PL 114-92 §1079(a)."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={
+                "PL 114-92": plaw_locator(114, 92),
+                "PL 114-328": plaw_locator(114, 328),
+            },
+        )
+        technical_blob = read_plaw_locator(archive, plaw_locator(114, 328))
+    finally:
+        archive.close()
+
+    assert technical_blob is not None
+    lowered = lower_plaw_amendatory(
+        technical_blob,
+        statute_id="PL 114-328",
+        enacted="2016-12-23",
+        proof_title="10",
+    )
+    assert len(lowered.technical_overrides) == 1
+    row = {item.section_key: item for item in report.rows}["10:2374a"]
+    assert row.disposition != DISPOSITION_LAWVM_WRONG
+    assert row.rule_id != US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert row.row_status in (USDryRunRowStatus.AGREE, USDryRunRowStatus.RESIDUAL)
+    assert "/us/pl/114/328/dA/tX/stG/s1081/c/6/technical/" in row.op_id
+    assert "Biennial Report" not in row.materialized_text
+    assert "Period" in row.materialized_text
+    assert not any(
+        refusal.rule_id
+        == US_DRY_RUN_REFUSED_TECHNICAL_AMENDMENT_OVERRIDE_UNPROVEN_RULE_ID
+        for refusal in report.refusals
+    )
 
 
 @pytest.mark.skipif(

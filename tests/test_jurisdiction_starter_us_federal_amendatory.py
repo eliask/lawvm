@@ -61,6 +61,8 @@ from lawvm.us_federal.amendatory import (
     RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX,
     RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE,
     RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ,
+    RULE_TECHNICAL_AMENDMENT_OVERRIDE,
+    TECHNICAL_AMENDMENT_UNRESOLVED_FINDING_RULE_ID,
     RULE_ACT_SECTION_REFERENCE_MAPPING,
     RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
@@ -249,6 +251,90 @@ def _synthetic_plaw(section_body: str) -> bytes:
         "<approvedDate>2020-01-01</approvedDate></meta>"
         f"<main>{section_body}</main></lawDoc>"
     ).encode("utf-8")
+
+
+def _technical_override_section(*, second_label: str = "2") -> str:
+    return (
+        '<section identifier="/us/pl/116/900/s1">'
+        '<num value="1">SEC. 1. </num><content>'
+        '<amendingAction type="amend">Section 1079(a) is amended to read as '
+        'follows:</amendingAction>'
+        '<quotedContent><subsection><num value="a">“(a) </num>'
+        '<heading>Annual Report.</heading>'
+        '<chapeau>Section 2374a of title 10, United States Code, is amended—'
+        '<ref href="/us/usc/t10/s2374a">Section 2374a of title 10, United States '
+        'Code</ref></chapeau>'
+        '<paragraph><num value="1">“(1) </num><content>by striking subsection '
+        '(f); and</content></paragraph>'
+        f'<paragraph><num value="{second_label}">“({second_label}) </num>'
+        '<content>by redesignating subsection (g) as subsection (f).</content>'
+        '</paragraph></subsection></quotedContent>.</content></section>'
+    )
+
+
+def test_technical_amendment_override_lowers_typed_replacement_pair() -> None:
+    report = lower_plaw_amendatory(
+        _synthetic_plaw(_technical_override_section()),
+        statute_id="PL 114-328",
+        enacted="2016-12-23",
+        proof_title="10",
+    )
+
+    assert len(report.technical_overrides) == 1
+    override = report.technical_overrides[0]
+    assert override.rule_id == RULE_TECHNICAL_AMENDMENT_OVERRIDE
+    assert override.superseded_instruction_prefix == "/s1079/a/"
+    assert override.target == LegalAddress(
+        path=(("title", "10"), ("section", "2374a"))
+    )
+    assert report.operations() == ()
+    instruction = report.instructions[0]
+    assert instruction.instruction_status.value == "needs_review"
+    assert instruction.witness_rule_id == RULE_TECHNICAL_AMENDMENT_OVERRIDE
+    assert instruction.finding is None
+    assert [operation.action for operation in override.replacement_operations] == [
+        StructuralAction.REPEAL,
+        StructuralAction.RENUMBER,
+    ]
+    repeal, renumber = override.replacement_operations
+    assert repeal.target == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2374a"),
+            ("subsection", "f"),
+        )
+    )
+    assert renumber.target == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2374a"),
+            ("subsection", "g"),
+        )
+    )
+    assert renumber.destination == repeal.target
+    assert report.coverage()["technical_overrides_total"] == 1
+
+
+def test_technical_amendment_override_malformed_payload_is_typed_residual() -> None:
+    report = lower_plaw_amendatory(
+        _synthetic_plaw(_technical_override_section(second_label="3")),
+        statute_id="PL 114-328",
+        enacted="2016-12-23",
+        proof_title="10",
+    )
+
+    assert report.technical_overrides == ()
+    instruction = report.instructions[0]
+    assert instruction.operation is None
+    assert instruction.instruction_status.value == "unsupported"
+    assert instruction.witness_rule_id == TECHNICAL_AMENDMENT_UNRESOLVED_FINDING_RULE_ID
+    assert instruction.finding is not None
+    assert instruction.finding.rule_id == TECHNICAL_AMENDMENT_UNRESOLVED_FINDING_RULE_ID
+    assert instruction.raw_text
+    assert any(
+        finding.rule_id == TECHNICAL_AMENDMENT_UNRESOLVED_FINDING_RULE_ID
+        for finding in report.findings
+    )
 
 
 def test_amendatory_xml_boundary_does_not_expand_entities_into_statute_identity():
