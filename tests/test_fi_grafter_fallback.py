@@ -20156,6 +20156,62 @@ def test_emit_restructure_renumber_owns_exact_destination_payload() -> None:
     )
 
 
+def test_emit_restructure_renumber_suffix_join_preserves_ambiguous_candidates() -> None:
+    """Suffix indexing must not turn two matching relabels into one authority."""
+    from lawvm.core.provenance import MigrationEvent
+    from lawvm.finland.restructure_plan import (
+        ExecutedOp,
+        StructuralTransformOp,
+        TransformOpKind,
+    )
+    from lawvm.finland.restructure_plan_replay import (
+        emit_restructure_plan_renumber_legal_operations,
+    )
+
+    def relabel(op_id: str) -> ExecutedOp:
+        return ExecutedOp(
+            op=StructuralTransformOp(
+                kind=TransformOpKind.RELABEL,
+                target="section:73",
+                destination="chapter:7/section:61",
+                op_id=op_id,
+                sequence=17,
+            ),
+            success=True,
+        )
+
+    lo_ops: list[LegalOperation] = []
+    emitted = emit_restructure_plan_renumber_legal_operations(
+        lo_ops_out=lo_ops,
+        migration_events=(
+            MigrationEvent(
+                event_id="mig:ambiguous",
+                kind="renumber",
+                from_address=LegalAddress(
+                    path=(("chapter", "7"), ("section", "73"))
+                ),
+                to_address=LegalAddress(
+                    path=(("chapter", "7"), ("section", "61"))
+                ),
+                effective="1994-07-01",
+                source_statute="1994/318",
+            ),
+        ),
+        amendment_id="1994/318",
+        source_title="Test",
+        amendment_issue_date=dt.date(1994, 3, 30),
+        amendment_effective_date=dt.date(1994, 7, 1),
+        executed_ops=(relabel("first"), relabel("second")),
+    )
+
+    assert emitted == 1
+    assert len(lo_ops) == 1
+    # The incumbent ambiguity rule remains visible: no candidate's identity
+    # or sequence may be selected merely because it appeared first.
+    assert lo_ops[0].op_id == "restructure_renumber_1994/318_1"
+    assert lo_ops[0].sequence == 0
+
+
 def test_emit_restructure_plan_section_snapshot_uses_live_applied_path() -> None:
     from lawvm.core.ir import LegalAddress
     from lawvm.finland.restructure_plan import ExecutedOp, StructuralTransformOp, TransformOpKind
