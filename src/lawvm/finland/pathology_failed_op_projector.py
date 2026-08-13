@@ -232,11 +232,11 @@ def source_pathology_proof_surface_rows(
     pathologies: tuple[SourcePathology | Mapping[str, Any], ...],
     *,
     statute_id: str = "",
-) -> dict[str, list[Mapping[str, Any]]]:
+) -> dict[str, list[dict[str, Any]]]:
     """Return shared proof-surface rows for a sequence of pathologies."""
 
-    authorizations: list[Mapping[str, Any]] = []
-    frontier_items: list[Mapping[str, Any]] = []
+    authorizations: list[dict[str, Any]] = []
+    frontier_items: list[dict[str, Any]] = []
     for pathology in pathologies:
         authorizations.append(source_pathology_execution_authorization(pathology).to_dict())
         frontier_items.append(
@@ -354,11 +354,11 @@ def failed_operation_proof_surface_rows(
     failed_ops: tuple[Mapping[str, Any], ...],
     *,
     statute_id: str = "",
-) -> dict[str, list[Mapping[str, Any]]]:
+) -> dict[str, list[dict[str, Any]]]:
     """Return shared proof-surface rows for visible failed operations."""
 
-    authorizations: list[Mapping[str, Any]] = []
-    frontier_items: list[Mapping[str, Any]] = []
+    authorizations: list[dict[str, Any]] = []
+    frontier_items: list[dict[str, Any]] = []
     for index, failed_op in enumerate(failed_ops):
         authorizations.append(failed_operation_execution_authorization(failed_op).to_dict())
         frontier_items.append(

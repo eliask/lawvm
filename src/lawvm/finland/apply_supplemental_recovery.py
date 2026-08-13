@@ -419,9 +419,7 @@ def run_apply_supplemental_recovery(
             sinks.canonical_op_stages_out.append(recovery_stage)
         if sinks.observations_out is not None:
             sinks.observations_out.extend(
-                dict[str, object](
-                    audit.to_observation(source_statute=request.amendment_id)
-                )
+                audit.to_observation(source_statute=request.amendment_id)
                 for audit in uncov_recovery.candidate_audits
             )
         _append_compiled_group_ops(sinks.compiled_ops_out, uncov_rops)
@@ -491,9 +489,7 @@ def run_apply_supplemental_recovery(
             )
             state = apply_result.state
             if sinks.observations_out is not None:
-                sinks.observations_out.append(
-                    dict[str, object](apply_result.audit.to_observation())
-                )
+                sinks.observations_out.append(apply_result.audit.to_observation())
             if apply_result.disposition == "APPLY_FAILED":
                 continue
             if lo_ops_out is not None:
