@@ -4751,6 +4751,456 @@
       "proposition": "omitting the optional residual sink preserves the prior empty-operation return shape",
       "independence": "this pins a public compatibility boundary rather than treating silent omission as replay authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::test_target_kind_for_leaf_kind_rejects_unknown_leaf_kind",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "the TargetKind leaf-kind helper receives an unknown surface label",
+      "source_or_reviewer": "E1 FI clause-surface review inspected by complexity-reduction/test-evidence",
+      "proposition": "unknown leaf kinds remain unresolved instead of being coerced into a legal target",
+      "independence": "the conservative typed result follows the surface contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::test_dotted_kohta_descriptor_does_not_lower_to_whole_section_repeal",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a dotted kohta descriptor is passed through the public legal-op extraction seam",
+      "source_or_reviewer": "E1 FI clause-surface negative-target review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unowned dotted descriptor does not widen into a whole-section repeal",
+      "independence": "the negative result preserves mutation-boundary safety without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::test_named_row_number_enumeration_is_owned_as_unlowerable_descriptor",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a named-row number enumeration enters parse_clause with full totality accounting",
+      "source_or_reviewer": "E1 FI clause-surface residual review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named-row descriptor emits a typed unlowerable diagnostic and parse residual rather than guessed operations",
+      "independence": "the residual and witness fields follow the typed parser contract without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveSurfaceBackref::test_singular_backref_inherits_last_section",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a singular SurfaceBackref follows one explicit section target in a typed verb group",
+      "source_or_reviewer": "E1 FI clause-surface back-reference review inspected by complexity-reduction/test-evidence",
+      "proposition": "the singular back-reference inherits section 7 and applies its momentti without changing action family",
+      "independence": "back-reference resolution follows typed batch ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveSurfaceBackref::test_plural_backref_from_single_batch",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a plural SurfaceBackref follows one batch containing sections 5 and 6",
+      "source_or_reviewer": "E1 FI clause-surface back-reference review inspected by complexity-reduction/test-evidence",
+      "proposition": "the plural back-reference expands to both batch sections in the declared resolver order",
+      "independence": "batch expansion follows typed surface ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveSurfaceBackref::test_plural_backref_from_separate_batches_sees_last_only",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a plural SurfaceBackref follows two separate target batches",
+      "source_or_reviewer": "E1 FI clause-surface back-reference review inspected by complexity-reduction/test-evidence",
+      "proposition": "separate batches do not merge implicitly and the back-reference sees only its owned final batch",
+      "independence": "the no-merge rule follows typed batch boundaries without Python-order authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveSurfaceBackref::test_singular_backref_with_chapter",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a singular back-reference follows a chapter-scoped section and an otsikko sub-reference",
+      "source_or_reviewer": "E1 FI clause-surface back-reference review inspected by complexity-reduction/test-evidence",
+      "proposition": "the inherited chapter path and heading facet remain explicit in both resolved operations",
+      "independence": "scope inheritance follows typed reference ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveSurfaceBackref::test_backref_whole_section",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a singular SurfaceBackref has an explicit empty sub-reference denoting the whole section",
+      "source_or_reviewer": "E1 FI clause-surface back-reference review inspected by complexity-reduction/test-evidence",
+      "proposition": "whole-section back-reference retains section identity and zero momentti rather than escalating scope",
+      "independence": "the explicit empty selector is interpreted by the typed resolver without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveSurfaceBackref::test_backref_with_no_preceding_sections_is_empty",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a SurfaceBackref is resolved without any preceding target batch",
+      "source_or_reviewer": "E1 FI clause-surface totality review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unbound back-reference produces no operation instead of inventing a target",
+      "independence": "the unresolved case follows typed fail-closed behavior without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveSurfaceValioRef::test_valio_ref_resolves_to_heading_op",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a SurfaceValioRef follows one chapter-scoped section target",
+      "source_or_reviewer": "E1 FI clause-surface valio review inspected by complexity-reduction/test-evidence",
+      "proposition": "valio resolution emits a heading-facet operation on the last section with chapter context preserved",
+      "independence": "heading projection follows typed reference ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveSurfaceValioRef::test_valio_ref_with_batch_of_sections",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a SurfaceValioRef follows a single batch containing two repeal targets",
+      "source_or_reviewer": "E1 FI clause-surface valio review inspected by complexity-reduction/test-evidence",
+      "proposition": "valio expansion creates heading operations for both batch sections",
+      "independence": "batch heading expansion follows typed resolver semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveSurfaceValioRef::test_valio_ref_separate_batches_sees_last_only",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a SurfaceValioRef follows two separate target batches",
+      "source_or_reviewer": "E1 FI clause-surface valio review inspected by complexity-reduction/test-evidence",
+      "proposition": "valio resolution remains bounded to the final owned batch and does not absorb the sibling batch",
+      "independence": "the no-sibling-deletion boundary follows typed batch ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_backref_across_verb_groups",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "two verb groups contain an explicit target and a later back-reference",
+      "source_or_reviewer": "E1 FI clause-surface multi-verb review inspected by complexity-reduction/test-evidence",
+      "proposition": "back-reference state is scoped to the later verb group while source operation order is retained",
+      "independence": "verb-group ownership follows typed lowering without Python-order or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_mixed_nodes_preserve_order",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a verb group interleaves target batches, a back-reference, and a later target",
+      "source_or_reviewer": "E1 FI clause-surface ordering review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved operations preserve source order while attaching the back-reference to section 2",
+      "independence": "ordering and reference ownership follow typed node traversal without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_inline_same_label_move_tail_semantics",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a parsed surface clause contains an inline same-label move tail over a section range",
+      "source_or_reviewer": "E1 FI clause-surface move-tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "both moved sections retain chapter 5 and the declared chapter move target kind",
+      "independence": "surface-owned move semantics are checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_direct_same_label_move_semantics",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a standalone same-label move clause is parsed through the surface waist",
+      "source_or_reviewer": "E1 FI clause-surface move-tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "the direct move retains section 85b and destination chapter 9 without a guessed relabel",
+      "independence": "the move carrier follows typed surface semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_resolves_section_heading_insertion_to_otsikko",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a parsed insertion clause names headings on three sections with contextual legal text",
+      "source_or_reviewer": "E1 FI clause-surface heading-insertion review inspected by complexity-reduction/test-evidence",
+      "proposition": "each named section receives a heading-facet insert rather than a heading-before placement",
+      "independence": "facet and placement semantics follow typed surface ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_mixed_batch_move_tail_for_2014_1429",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "the mixed repeal batch includes the corpus-shaped 29e move tail",
+      "source_or_reviewer": "E1 FI clause-surface move-tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "29e is retagged to chapter 5b with a declared chapter move target kind",
+      "independence": "the source-shaped move result follows typed surface semantics without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_leading_destination_chapter_on_same_clause_move",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a new destination chapter lead-in precedes a same-clause moved section",
+      "source_or_reviewer": "E1 FI clause-surface move-tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "the move retains the leading destination chapter as explicit surface context",
+      "independence": "destination context follows typed parser ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_direct_section_relabel_semantics",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a direct section relabel clause is parsed and resolved through the surface model",
+      "source_or_reviewer": "E1 FI clause-surface relabel review inspected by complexity-reduction/test-evidence",
+      "proposition": "the resolved operation preserves relabel action and target identity rather than converting to insertion",
+      "independence": "action-family semantics follow typed lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_old_move_destination_part_semantics",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a legacy move clause carries an explicit destination part through surface parsing",
+      "source_or_reviewer": "E1 FI clause-surface move review inspected by complexity-reduction/test-evidence",
+      "proposition": "destination part semantics remain explicit and are not collapsed into chapter scope",
+      "independence": "the part migration follows typed surface semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_relative_move_to_part_tail_semantics",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a relative move-to-part tail follows a parsed target clause",
+      "source_or_reviewer": "E1 FI clause-surface move review inspected by complexity-reduction/test-evidence",
+      "proposition": "the relative destination part is retained as a typed move target",
+      "independence": "relative placement follows typed surface ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveMultiVerbGroup::test_parse_surface_keeps_provenance_heavy_relative_move_to_part_tail",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a provenance-heavy relative move-to-part clause is resolved through the surface waist",
+      "source_or_reviewer": "E1 FI clause-surface provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "relative move destination and source witness remain attached through resolution",
+      "independence": "provenance threading follows typed surface semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestItemShiftClauseParsing::test_parse_item_shift_clauses_parses_basic_family",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "the item-shift recognizer receives its canonical repeal-and-renumber family",
+      "source_or_reviewer": "E1 FI clause-surface item-shift review inspected by complexity-reduction/test-evidence",
+      "proposition": "the family parser emits one typed clause with the declared section, paragraph, and item range",
+      "independence": "the parsed fields follow the recognizer contract without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestItemShiftClauseParsing::test_parse_item_shift_clauses_preserves_section_suffix",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an item-shift clause names an alphanumeric section suffix",
+      "source_or_reviewer": "E1 FI clause-surface item-shift review inspected by complexity-reduction/test-evidence",
+      "proposition": "the section suffix remains part of the typed target identity",
+      "independence": "identity preservation follows typed parsing without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestItemShiftClauseParsing::test_parse_item_shift_clauses_accounts_for_declined_cue_with_exact_witness",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a declined cue variant is parsed with its exact source witness",
+      "source_or_reviewer": "E1 FI clause-surface item-shift review inspected by complexity-reduction/test-evidence",
+      "proposition": "declined cue normalization records the exact witness while preserving the clause meaning",
+      "independence": "the normalization and witness fields follow typed parsing without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestItemShiftClauseParsing::test_parse_item_shift_clauses_accounts_for_cue_body_overrun",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an item-shift cue body exceeds the bounded recognizer shape",
+      "source_or_reviewer": "E1 FI clause-surface item-shift residual review inspected by complexity-reduction/test-evidence",
+      "proposition": "the overrun is recorded as a typed residual rather than silently truncated",
+      "independence": "the bounded residual follows total parser accounting without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestItemShiftClauseParsing::test_parse_item_shift_clauses_accounts_for_uncovered_cue_beside_valid_clause",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a valid item-shift clause is adjacent to an uncovered cue",
+      "source_or_reviewer": "E1 FI clause-surface item-shift residual review inspected by complexity-reduction/test-evidence",
+      "proposition": "the valid clause is retained and the uncovered cue remains a separate residual",
+      "independence": "accepted and residual lanes follow conservation without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestItemShiftClauseParsing::test_parse_item_shift_clause_residual_span_uses_original_unicode_coordinates",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a residual follows a Unicode-prefixed source clause",
+      "source_or_reviewer": "E1 FI clause-surface span-accounting review inspected by complexity-reduction/test-evidence",
+      "proposition": "residual spans use original source coordinates and round-trip to the witnessed clause text",
+      "independence": "span ownership follows typed source accounting without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestItemShiftClauseParsing::test_parse_item_shift_scanner_does_not_cross_clause_boundary",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "item-shift scanning is tested against sentence and semicolon boundaries",
+      "source_or_reviewer": "E1 FI clause-surface boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "the recognizer does not consume a neighboring clause across an owned boundary",
+      "independence": "boundary conservation follows the scanner contract without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestItemShiftClauseParsing::test_parse_item_shift_prefilter_accepts_owned_whitespace",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "owned whitespace variants separate the item-shift cue and its payload",
+      "source_or_reviewer": "E1 FI clause-surface whitespace review inspected by complexity-reduction/test-evidence",
+      "proposition": "recognized whitespace variation does not change the typed clause or create a residual",
+      "independence": "the prefilter behavior follows the bounded recognizer contract without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestItemShiftClauseParsing::test_parse_item_shift_after_repeal_clauses_parses_extra_repeal",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an item-shift clause carries a second paragraph repeal tail",
+      "source_or_reviewer": "E1 FI clause-surface item-shift review inspected by complexity-reduction/test-evidence",
+      "proposition": "the extra repeal paragraph is captured as a typed field with an exact source span",
+      "independence": "tail ownership follows typed parsing without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestItemShiftClauseParsing::test_parse_item_shift_accounts_for_unparsed_extra_repeal_tail",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an extra repeal tail uses several unparsed connective variants",
+      "source_or_reviewer": "E1 FI clause-surface item-shift residual review inspected by complexity-reduction/test-evidence",
+      "proposition": "unparsed extra repeal text remains a typed residual and is not silently admitted",
+      "independence": "the residual lane follows total parser accounting without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestNamedRowClauseParsing::test_parse_named_row_clauses_parses_mixed_family",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a named-row clause contains repeal and replace families with distinct row sets",
+      "source_or_reviewer": "E1 FI clause-surface named-row review inspected by complexity-reduction/test-evidence",
+      "proposition": "mixed named-row parsing preserves each action, section, and row ownership",
+      "independence": "the structured row result follows typed parsing without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestNamedRowClauseParsing::test_parse_named_row_clauses_parses_single_replace_clause",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a single named-row replace clause names one row and section",
+      "source_or_reviewer": "E1 FI clause-surface named-row review inspected by complexity-reduction/test-evidence",
+      "proposition": "single-row parsing retains the replace action, row identity, and section 1 target",
+      "independence": "the typed row result follows parser ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestNamedRowClauseParsing::test_named_row_mixed_clause_coverage_records_bounded_row_slots",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "mixed named-row parsing is requested with a source artifact and coverage packet",
+      "source_or_reviewer": "E1 FI clause-surface coverage review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage records bounded semantic slots, no ignored spans, and no missing proofs",
+      "independence": "coverage fields are checked against the typed recognition contract without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestNamedRowClauseParsing::test_named_row_single_clause_coverage_records_source_context_gap",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "single named-row coverage receives source context that is explicitly ignorable",
+      "source_or_reviewer": "E1 FI clause-surface coverage review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage records the bounded source-context span as non-meaning-altering and keeps semantic slots complete",
+      "independence": "the coverage classification follows the typed contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestNamedRowClauseParsing::test_named_row_single_clause_coverage_surfaces_unclassified_source_context",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "single named-row coverage receives an unclassified source-context prefix",
+      "source_or_reviewer": "E1 FI clause-surface coverage review inspected by complexity-reduction/test-evidence",
+      "proposition": "meaning-altering unclassified context remains visible with a required proof instead of being ignored",
+      "independence": "the coverage residual follows typed accounting without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestNamedRowClauseParsing::test_named_row_osalta_clause_coverage_records_two_row_slots",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an osalta named-row family carries distinct repeal and replace row slots",
+      "source_or_reviewer": "E1 FI clause-surface coverage review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage retains both row slots and classifies all spans without an unowned gap",
+      "independence": "the coverage result follows typed row recognition without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestNamedRowClauseParsing::test_parse_named_row_clauses_parses_regional_table_blocks",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a regional named-row clause lists multiple provinces and a second section",
+      "source_or_reviewer": "E1 FI clause-surface named-row review inspected by complexity-reduction/test-evidence",
+      "proposition": "regional table parsing retains the replace action and section 13 row set",
+      "independence": "the typed row projection follows parser ownership without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestNamedRowClauseParsing::test_named_row_regional_clause_keeps_compound_province_name",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "regional named-row coverage includes compound province names and two sections",
+      "source_or_reviewer": "E1 FI clause-surface named-row review inspected by complexity-reduction/test-evidence",
+      "proposition": "compound province names remain distinct typed row identities in both parsed clauses",
+      "independence": "row identity preservation follows typed parsing without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestLowerToAst::test_all_curated_cases_legal_op_equivalence",
+      "phase": "lowering",
+      "categories": ["independent_differential"],
+      "basis": "curated surface cases compare resolve/build_clause_ast operations with lower_to_ast operations",
+      "source_or_reviewer": "E1 FI clause-surface differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "the new lowering path preserves legal-operation action and target equivalence across curated cases",
+      "independence": "the incumbent resolver/build path and the new lower_to_ast path are separate conversion lanes",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestLowerToAst::test_lower_preserves_source_order",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "three alternating verb groups enter lower_to_ast in explicit source order",
+      "source_or_reviewer": "E1 FI clause-surface ordering review inspected by complexity-reduction/test-evidence",
+      "proposition": "lowering preserves all three verb groups and does not merge equal actions by accident",
+      "independence": "the source-order result follows typed AST construction without Python-order authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestParseSurfaceRoundTrip::test_all_curated_cases",
+      "phase": "lowering",
+      "categories": ["independent_differential"],
+      "basis": "curated surface clauses compare direct parser operations with parse_surface plus resolve",
+      "source_or_reviewer": "E1 FI clause-surface differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "surface parsing and resolution preserve direct parser operation count and codes for every curated case",
+      "independence": "direct parsing and surface-resolution paths are separate recognizers and the comparison is observation-only",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_surface.py::TestResolveRoundTrip::test_provenance_with_backref_case",
+      "phase": "lowering",
+      "categories": ["independent_differential"],
+      "basis": "a back-reference surface fixture is compared with the direct parser's operation codes",
+      "source_or_reviewer": "E1 FI clause-surface differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved back-reference operations retain parser-equivalent codes while preserving the source case",
+      "independence": "surface resolution and direct parser output are separate observation lanes and do not grant replay authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
