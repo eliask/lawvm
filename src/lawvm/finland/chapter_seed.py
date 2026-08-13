@@ -39,7 +39,7 @@ _MISSING_CHAPTER_SPAN_RE = compile_classifier_regex(r"\bpuuttuu\s+luvut?\s+(\d+)
 
 
 def _chapter_sort_key(label: str) -> Tuple[int, str, int]:
-    return default_label_sort_key(label)
+    return default_label_sort_key(label)._as_tuple()
 
 
 @dataclass(frozen=True)
@@ -335,9 +335,9 @@ def _chapters_in_gap(
     next_label: Optional[str],
 ) -> List[str]:
     """Return seedable chapter labels that sort between prev and next."""
-    prev_key = default_label_sort_key(prev_label) if prev_label else (-1, '', 0)
+    prev_key = default_label_sort_key(prev_label) if prev_label else default_label_sort_key(None)
     # Use a very large upper bound if there's no next chapter
-    next_key = default_label_sort_key(next_label) if next_label else (999999, '', 0)
+    next_key = default_label_sort_key(next_label) if next_label else default_label_sort_key("999999")
     return [
         label for label in seedable
         if prev_key < default_label_sort_key(label) < next_key

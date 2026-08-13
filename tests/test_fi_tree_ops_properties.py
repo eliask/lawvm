@@ -1676,7 +1676,11 @@ def test_check_invariants_no_false_positive_for_distinct_normalized_labels() -> 
 
 def test_public_label_helpers_project_legacy_core_behavior() -> None:
     assert normalized_label_key(" 1-A ") == "1a"
-    assert default_label_sort_key("12b") == (12, "b", 0)
+    key = default_label_sort_key("12b")
+    assert key == (12, "b", 0)
+    assert key.numeric_value == 12
+    assert key.letter_suffix == "b"
+    assert key.sub_number == 0
     assert default_label_sort_key("26_1") == (26, "", 1)
     assert default_label_sort_key(None) == (-1, "", 0)
 
