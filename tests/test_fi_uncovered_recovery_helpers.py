@@ -14,7 +14,7 @@ import lxml.etree as etree
 import pytest
 
 from lawvm.core.compile_result import SourcePathology
-from lawvm.core.coverage import CoverageGap, CoverageUnit
+from lawvm.core.coverage import CoverageGap, CoverageReport, CoverageUnit
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.uncovered_recovery_runner import _UncoveredRecoveryRun
@@ -60,6 +60,11 @@ from lawvm.finland.uncovered_recovery_state import (
     uncovered_section_key as _uncovered_section_key,
 )
 from lawvm.finland.uncovered_recovery_context import build_uncovered_recovery_context
+from lawvm.finland.uncovered_recovery_context import UncoveredRecoveryContext
+from lawvm.finland.uncovered_recovery_prepare import (
+    UncoveredRecoveryPreparationRequest,
+    prepare_uncovered_body_recovery,
+)
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef
 from lawvm.finland.uncovered_recovery_iteration import (
     FI_PAYLOAD_FREE_CHAPTER_REPLACE_CHILD_RULE_ID,
@@ -764,6 +769,56 @@ def test_chapter_disposition_mixed_finding() -> None:
     rstate.note_chapter_disposition("5", "owned")  # only owned → no mixed finding
     rstate.emit_chapter_payload_mixed_findings()
     assert len(findings) == 1  # only chapter 4 has both adopted and owned
+
+
+def test_prepare_skips_preamble_context_when_no_recovery_candidates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production preparation seam does not parse a dead recovery lane."""
+
+    tree = etree.fromstring(
+        b"""
+        <akomaNtoso><act><body>
+          <section eId="sec_1"><num>1</num><content><p>text</p></content></section>
+        </body></act></akomaNtoso>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(tree, source_ref="2000/8")
+
+    def no_gaps(
+        units: object,
+        claims: object,
+        **_: object,
+    ) -> CoverageReport:
+        return CoverageReport(units=tuple(units), claims=tuple(claims), gaps=())
+
+    def context_must_not_run(*_: object, **__: object) -> UncoveredRecoveryContext:
+        raise AssertionError("dead recovery lane built preamble context")
+
+    monkeypatch.setattr(
+        AmendmentSourceModel,
+        "build_uncovered_recovery_context",
+        context_must_not_run,
+    )
+    preparation = prepare_uncovered_body_recovery(
+        UncoveredRecoveryPreparationRequest(
+            statute_id="2000/1",
+            amendment_id="2000/8",
+            ops=[],
+            source_model=model,
+            failed_ops_out=None,
+            new_chapter_labels=None,
+            restructure_plans_out=None,
+            observations_out=None,
+            findings_out=None,
+            analyze_coverage_fn=no_gaps,
+            assign_body_units_fn=lambda *_args: [],
+        )
+    )
+
+    assert preparation.has_body
+    assert preparation.cov_report.supplemental_candidates == ()
+    assert preparation.context == UncoveredRecoveryContext.empty()
 
 
 # --- _UncoveredRecoveryRun decision helpers ---
