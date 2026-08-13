@@ -360,6 +360,41 @@ def test_source_model_body_scope_queries_use_observed_inventory() -> None:
     assert not model.body_has_pseudo_chapter_marker("2")
 
 
+def test_source_model_reuses_typed_body_lookup_and_scope_results() -> None:
+    tree = etree.fromstring(
+        b"""
+        <akomaNtoso><act><body>
+          <part><num>V osa</num><chapter><num>2 luku</num>
+            <section><num>5 \xc2\xa7</num></section>
+          </chapter></part>
+        </body></act></akomaNtoso>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(tree, source_ref="synthetic/cache")
+
+    unique = model.body_section_lookup("5", target_chapter="2", target_part="5")
+    assert unique is model.body_section_lookup(
+        "5",
+        target_chapter="2",
+        target_part="5",
+    )
+    missing = model.body_section_lookup("6", target_chapter="2", target_part="5")
+    assert missing is model.body_section_lookup(
+        "6",
+        target_chapter="2",
+        target_part="5",
+    )
+    assert model.body_section_scope("5") == model.body_section_scope("5")
+    assert model.body_section_wrapper_scope("5", target_chapter="2", target_part="5") == (
+        "5",
+        "2",
+    )
+    assert model.body_section_wrapper_scope("5", target_chapter="2", target_part="6") is None
+    assert len(model._body_lookup_cache) == 2
+    assert len(model._body_section_scope_cache) == 1
+    assert len(model._body_section_wrapper_scope_cache) == 2
+
+
 def test_source_model_wrapper_scope_walk_keeps_nearest_malformed_wrapper() -> None:
     tree = etree.fromstring(
         b"""
