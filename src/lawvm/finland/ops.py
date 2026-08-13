@@ -29,6 +29,7 @@ from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.ir import LegalOperation as _LegalOperation
 from lawvm.core.compile_result import StrictProfile
+from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.scope_confidence import ScopeConfidence as _CoreScopeConfidenceProtocol
@@ -1003,7 +1004,7 @@ class LegalOperationConversionSkip:
     message: str
     blocking: bool = False
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
         return {
             "op_id": self.op_id,
             "action": self.action,
@@ -2785,7 +2786,7 @@ class FailedOp:
     def compat_target_kind_code(self) -> str:
         return compat_target_kind_code_for_scope(self.target_unit_kind)
 
-    def scope_detail(self) -> dict[str, object]:
+    def scope_detail(self) -> dict[str, FrozenDiagnosticValue]:
         return {
             "target_unit_kind": self.target_unit_kind,
             "target_section": self.target_section,
@@ -2795,7 +2796,7 @@ class FailedOp:
             "target_item": self.target_item,
         }
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
         return {
             "amendment_id": self.amendment_id,
             "description": self.description,
