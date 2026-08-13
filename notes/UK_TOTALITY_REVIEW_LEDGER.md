@@ -3346,16 +3346,17 @@ The empty-effect-type compound quoted-anchor family exposed a canonical parser
 overlap: the broad nested-payload recognizer consumed the following sibling's
 ``and b after ...`` instruction inside the first replacement, producing a third
 text patch for a source paragraph that proves exactly two lettered patches.  The
-recognizer now rejects that bounded continuation only when the source itself is
-the typed compound-lettered production; the two independent quoted fragments
-remain owned by `uk_effect_compound_lettered_text_patch_instruction`.  This is a
+recognizer now rejects that bounded continuation (including ``at the end`` and
+``before`` siblings) only when the source itself is the typed compound-lettered
+production; the independent quoted and end-anchored fragments remain owned by
+their canonical rules.  This is a
 parser-level overlap correction, not a replay deduplication or a count-based
 drop, and nested quotes in a non-compound payload remain supported.
 
 Evidence and gates:
 
-- canonical parser positive overlap witness and production empty-type compile
-  regression: 2 passed;
+- canonical parser positive overlap witnesses (after and at-end siblings) and
+  production empty-type compile regressions: 4 passed;
 - compound parser/schedule shard, including negative target and nested-payload
   variants: 4 passed;
 - targeted Ruff/Ty/byte-compile gate: pending final tranche run.

@@ -121,7 +121,8 @@ _DEFINITION_ENTRY_PAYLOAD_RE = re.compile(
     re.I | re.S,
 )
 _COMPOUND_LETTERED_TEXT_PATCH_SOURCE_RE = re.compile(
-    r"[—-]\s*[a-z]\s+(?:\bfor\b|\bafter\b).+?\band\s+[a-z]\s+\bafter\b",
+    r"[—-]\s*[a-z]\s+(?:\bfor\b|\bafter\b).+?\band\s+[a-z]\s+"
+    r"(?:\bafter\b|\bat\s+the\s+end\b|\bbefore\b)",
     re.I,
 )
 # Character class for "any char except a quote", used to bound the
@@ -3396,7 +3397,7 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
         original = m.group("original").strip()
         inserted = m.group("inserted").strip()
         if _compound_lettered_text_patch_source(text) and re.search(
-            r"[;,]\s*(?:and\s+)?[a-z]\s+after\b",
+            r"[;,]\s*(?:and\s+)?[a-z]\s+(?:after\b|at\s+the\s+end\b|before\b)",
             inserted,
             flags=re.I,
         ):

@@ -2104,6 +2104,27 @@ def test_parse_fragment_substitution_drops_nested_payload_overlap_in_compound_in
     ]
 
 
+def test_parse_fragment_substitution_drops_nested_payload_overlap_before_at_end_sibling() -> None:
+    subs = parse_fragment_substitution(
+        "In section 91(2)– a after “annulment” there is inserted "
+        "“in the case of an order made by the Minister,”; and b at the end there is "
+        "inserted “and in the case of an order made by the Scottish Ministers.”."
+    )
+
+    assert subs == [
+        {
+            "original": "annulment",
+            "replacement": "annulment in the case of an order made by the Minister,",
+            "rule_id": "uk_effect_compound_lettered_text_patch_instruction",
+        },
+        {
+            "original": "TEXT_FROM__TO_END",
+            "replacement": "and in the case of an order made by the Scottish Ministers.",
+            "rule_id": "uk_effect_at_end_text_insertion_patch",
+        },
+    ]
+
+
 def test_parse_fragment_substitution_handles_before_anchor_ordinal_insert() -> None:
     subs = parse_fragment_substitution(
         "ii before \u201cperiod\u201d, in the first place it occurs, insert \u201ccurrent\u201d , and"
