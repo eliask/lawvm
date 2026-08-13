@@ -95,6 +95,19 @@ def test_frontend_phase_row_rejects_untyped_sequences() -> None:
         replace(_phase_row(), detail=cast(Any, {1: "malformed witness"}))
 
 
+def test_frontend_phase_wire_projection_rejects_unsupported_detail_values() -> None:
+    diagnostic = replace(_diagnostic(), detail={"unsupported": object()})
+    row = replace(_phase_row(), detail={"unsupported": object()})
+    surface = replace(_surface(), detail={"unsupported": object()})
+
+    with pytest.raises(TypeError, match=r"FrontendDiagnostic\.detail\.unsupported"):
+        diagnostic.to_dict()
+    with pytest.raises(TypeError, match=r"FrontendPhaseRow\.detail\.unsupported"):
+        row.to_dict()
+    with pytest.raises(TypeError, match=r"FrontendPhaseSurface\.detail\.unsupported"):
+        surface.to_dict()
+
+
 def test_frontend_phase_surface_rejects_blank_native_sequence_entries() -> None:
     with pytest.raises(ValueError, match=r"frontend_phase_surface\.string_sequence"):
         _phase_row(input_artifacts=("  ",))
