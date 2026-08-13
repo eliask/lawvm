@@ -5,6 +5,7 @@ import copy
 import re
 from lxml import etree as ET
 from dataclasses import dataclass, field
+from collections.abc import Mapping
 from typing import Any, Callable, NamedTuple, Optional, Sequence
 
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -131,7 +132,7 @@ _SHARED_BLOCK_AMENDMENT_PLACEMENT_RE = re.compile(
 class UKAffectingSourceContext:
     xml_bytes: Optional[bytes]
     root: Optional[ET._Element]
-    parent_map: Optional[dict[ET._Element, ET._Element]]
+    parent_map: Optional[Mapping[ET._Element, ET._Element]]
     exact_id_map: dict[str, ET._Element]
     sequence_map: dict[tuple[str, ...], ET._Element]
     source_status: str
@@ -223,19 +224,20 @@ def _first_amendment_container(el: Optional[ET._Element]) -> Optional[ET._Elemen
 # roots would accumulate if not evicted.  Explicit eviction keeps at most a
 # handful of live roots at any point during compilation.
 #
-# IMPORTANT: These caches create reference cycles (parent_map values include
-# root as a parent element, ancestor tuples include root as a terminal ancestor).
-# Explicit eviction via evict_source_root_caches(root) must be called at the
-# last-occurrence point to break the cycles immediately.  Without it, GC may
-# not reclaim the memory promptly.
+# IMPORTANT: These caches retain source-tree elements.  The direct-parent view
+# keeps its root explicitly; the parent-map and ancestor tuples can also retain
+# root/descendant elements.  Explicit eviction via
+# evict_source_root_caches(root) must be called at the last-occurrence point to
+# release those references immediately.  Without it, GC may not reclaim the
+# memory promptly.
 #
 # _source_parent_map_cache:
 #   dict[source_root → dict[child, parent]]
-#   Values contain root as a parent element (creates cycle).
+#   Values contain root as a parent element (retains the tree).
 #
 # _source_ancestor_chain_cache:
 #   dict[source_root → dict[id(el), tuple[ET._Element, ...]]]
-#   Inner tuples may contain root as terminal ancestor (creates cycle).
+#   Inner tuples may contain root as terminal ancestor (retains the tree).
 #   id(el) inner key is safe: el is alive while source_root is alive.
 # ---------------------------------------------------------------------------
 
@@ -257,11 +259,11 @@ def evict_source_root_caches(root: Optional[ET._Element]) -> None:
     scanned the entire cache × .getroottree().getroot() per entry.
 
     Plain-dict caches (lxml _Element objects do not support weak references)
-    retain root until explicit eviction.  Cycles exist because cache values
-    include root as a parent element or terminal ancestor element:
+    retain source elements until explicit eviction.  Parent/ancestor caches
+    and the direct-parent extraction view all keep the source tree reachable:
       - _source_parent_map_cache: values contain root as a parent element
       - _source_ancestor_chain_cache: inner tuples contain root as terminal ancestor
-      - _EXTRACTION_CONTEXT_CACHE: UKExtractionContext.parent_map contains root
+      - _EXTRACTION_CONTEXT_CACHE: UKExtractionContext.parent_map holds its root
       - _FIRST_COMPONENT_NUMBER_INDEX_CACHE: values contain root descendants
       - _FIRST_COMPONENT_MATCHES_CACHE: values contain root descendants
       - _INSTRUCTION_TEXT_CACHE: keys are root descendant elements
@@ -366,7 +368,7 @@ def clear_all_source_root_caches() -> None:
 
 def _source_parent_map(
     source_root: ET._Element,
-) -> dict[ET._Element, ET._Element]:
+) -> Mapping[ET._Element, ET._Element]:
     """Return a cached parent map for source XML ancestor queries."""
     cached = _source_parent_map_cache.get(source_root)
     if cached is not None:

@@ -5,7 +5,8 @@ import re
 from lxml import etree as ET
 from functools import lru_cache
 from pathlib import Path
-from typing import NamedTuple, Optional
+from collections.abc import Iterator, Mapping
+from typing import Any, NamedTuple, Optional, cast
 
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.uk_legislation.xml_helpers import _RootScopedCache, _tag, _text_content
@@ -26,39 +27,107 @@ _APPROPRIATE_PLACE_ALPHA_ORDER_RE = re.compile(
 
 
 class UKExtractionContext(NamedTuple):
-    parent_map: dict[ET._Element, ET._Element]
+    parent_map: Mapping[ET._Element, ET._Element]
     exact_id_map: dict[str, ET._Element]
     sequence_map: dict[tuple[str, ...], ET._Element]
+
+
+class _DirectParentMap(Mapping[ET._Element, ET._Element]):
+    """Exact parent-map view backed by lxml's immutable direct-parent link.
+
+    The old extraction context materialized one Python dictionary entry for
+    every source node even though every production lookup asks only for the
+    direct parent of one already-selected element.  Parsed source trees are
+    immutable across the extraction/replay seam, so lxml's ``getparent()`` is
+    the exact incumbent relation and avoids retaining every descendant twice.
+    The view still implements the complete read-only Mapping surface used by
+    diagnostics and tests (including comments/PIs and a root with an outer
+    parent), while the hot path uses only ``get``/membership/indexing.
+    """
+
+    __slots__ = ("_root", "_attached", "_length")
+
+    def __init__(self, root: ET._Element) -> None:
+        self._root = root
+        self._attached = root.getparent() is not None
+        self._length: int | None = None
+
+    def _owned_parent(self, element: object) -> ET._Element | None:
+        """Return a parent only when ``element`` belongs to this root view."""
+        if not isinstance(element, ET._Element):
+            return None
+        if self._attached:
+            if element is not self._root and not any(
+                ancestor is self._root for ancestor in element.iterancestors()
+            ):
+                return None
+        elif element.getroottree().getroot() is not self._root:
+            return None
+        return element.getparent()
+
+    def __getitem__(self, element: ET._Element) -> ET._Element:
+        parent = self._owned_parent(element)
+        if parent is None:
+            raise KeyError(element)
+        return parent
+
+    def get(
+        self,
+        element: ET._Element,
+        default: Any = None,
+    ) -> ET._Element | Any:
+        parent = self._owned_parent(element)
+        return parent if parent is not None else default
+
+    def __contains__(self, element: object) -> bool:
+        return self._owned_parent(element) is not None
+
+    def __iter__(self) -> Iterator[ET._Element]:
+        # ``root.iter()`` is document order, matching the insertion order of
+        # the former dict builder.  A parsed root normally has no parent; the
+        # explicit predicate preserves the old behavior for an attached
+        # subtree passed as ``root``.
+        return (
+            element
+            for element in self._root.iter()
+            if element.getparent() is not None
+        )
+
+    def __len__(self) -> int:
+        cached = self._length
+        if cached is None:
+            cached = sum(1 for element in self._root.iter() if element.getparent() is not None)
+            self._length = cached
+        return cached
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, _DirectParentMap):
+            return self._root is other._root
+        if not isinstance(other, Mapping):
+            return NotImplemented
+        if len(other) != len(self):
+            return False
+        comparable = cast(Mapping[Any, Any], other)
+        return all(comparable.get(element) is element.getparent() for element in self)
 
 
 # ---------------------------------------------------------------------------
 # §1.11 Hot-path: extraction context cache, built once per source root
 #
-# Profiling ukpga/1970/9 showed _build_extraction_context called
-# 113 times × 50ms each = 5.72s cumtime.  The function is a pure function of
-# root identity: it walks the tree building parent_map, exact_id_map, and
-# sequence_map.  The tree is immutable during compilation, so the result can be
-# cached for the lifetime of the root ET._Element.
+# Profiling ukpga/1970/9 showed repeated full walks over large affecting-act
+# roots.  The function is a pure function of root identity: it walks the tree
+# building exact_id_map / sequence_map while the direct-parent relation is
+# exposed through _DirectParentMap.  The tree is immutable during compilation,
+# so the result can be cached for the lifetime of the root ET._Element.
 #
-# Cache: plain dict keyed on root lxml _Element — lxml elements are not
-# weakly-referenceable, so WeakKeyDictionary cannot be used.  Memory safety
-# is maintained by explicit eviction via evict_source_root_caches() in the
-# compile loop (source_context.py).  The cached UKExtractionContext holds
-# _Element objects (via parent_map values) that can include root itself;
-# explicit eviction breaks this cycle at compile-loop boundaries.  64 entries
-# is enough for the largest UK statutes (ukpga/1970/9 has ~113 distinct
-# affecting-act roots but within any single compile call far fewer are
-# simultaneously active).
-# ---------------------------------------------------------------------------
-
-# lxml _Element objects do not support weak references; use _RootScopedCache
-# so eviction is O(keys-for-this-root) via evict_source_root_caches() in the
-# compile loop (source_context.py).  The cached UKExtractionContext holds
-# _Element objects (via parent_map values) that can include root itself;
-# explicit eviction breaks this cycle at compile-loop boundaries.  64 entries
-# is enough for the largest UK statutes (ukpga/1970/9 has ~113 distinct
-# affecting-act roots but within any single compile call far fewer are
-# simultaneously active).
+# lxml _Element objects do not support weak references; use _RootScopedCache so
+# eviction is O(keys-for-this-root) via evict_source_root_caches() in the
+# compile loop (source_context.py).  The cached UKExtractionContext holds the
+# source root through its parent-map view and descendant elements through the
+# two indexes; explicit eviction releases those references at compile-loop
+# boundaries.  The cache is intentionally bounded by the compile session: a
+# single large statute can expose ~113 distinct affecting-act roots, but only
+# a small active set is needed at any one time.
 # ---------------------------------------------------------------------------
 
 # lxml _Element objects do not support weak references; use _RootScopedCache
@@ -246,18 +315,18 @@ def _build_extraction_context(
     cached = _EXTRACTION_CONTEXT_CACHE.get(root)
     if cached is not None:
         return cached
-    parent_map: dict[ET._Element, ET._Element] = {}
+    # lxml already owns the exact immutable direct-parent relation.  Keep a
+    # typed view instead of duplicating one Python dict entry per source node;
+    # the extraction context's hot callers use ``get``/membership and the view
+    # retains the complete Mapping contract for diagnostics/tests.
+    parent_map: Mapping[ET._Element, ET._Element] = _DirectParentMap(root)
     exact_id_map: dict[str, ET._Element] = {}
     sequence_map: dict[tuple[str, ...], ET._Element] = {}
-    # ``root.iter()`` is a C-level document-order traversal.  Asking each
-    # yielded node for its direct parent avoids the Python event/stack loop
-    # that previously dominated large affecting-act roots.  It also includes
-    # comments and processing instructions, matching the old iterwalk event
-    # set; only ordinary elements participate in the ID indexes.
+    # ``root.iter()`` is a C-level document-order traversal.  Only ordinary
+    # elements participate in the ID indexes; comments and processing
+    # instructions remain visible through ``_DirectParentMap`` exactly as they
+    # were in the old eager dict.
     for el in root.iter():
-        parent = el.getparent()
-        if parent is not None:
-            parent_map[el] = parent
         if not isinstance(el.tag, str):
             continue
         el_id = el.get("id") or el.get("Id")
@@ -503,7 +572,7 @@ def _has_block_amendment_anchor_instruction(text: str) -> bool:
 
 def _select_extracted_match(
     el: ET._Element,
-    parent_map: Optional[dict[ET._Element, ET._Element]] = None,
+    parent_map: Optional[Mapping[ET._Element, ET._Element]] = None,
 ) -> ET._Element:
     """Prefer structural amendment containers, not naked inline quote nodes."""
     if _tag(el) in ("BlockAmendment", "InlineAmendment"):
@@ -590,7 +659,7 @@ def _extract_provision_element_from_root(
     root: ET._Element,
     provision_ref: str,
     *,
-    parent_map: Optional[dict[ET._Element, ET._Element]] = None,
+    parent_map: Optional[Mapping[ET._Element, ET._Element]] = None,
     exact_id_map: Optional[dict[str, ET._Element]] = None,
     sequence_map: Optional[dict[tuple[str, ...], ET._Element]] = None,
 ) -> Optional[ET._Element]:
@@ -637,7 +706,7 @@ def extract_provision_element_from_bytes(
     provision_ref: str,
     *,
     root: Optional[ET._Element] = None,
-    parent_map: Optional[dict[ET._Element, ET._Element]] = None,
+    parent_map: Optional[Mapping[ET._Element, ET._Element]] = None,
     exact_id_map: Optional[dict[str, ET._Element]] = None,
     sequence_map: Optional[dict[tuple[str, ...], ET._Element]] = None,
 ) -> Optional[ET._Element]:
