@@ -3461,6 +3461,146 @@
       "proposition": "sparse subsection replacement preserves the live section heading and updates only the addressed subsection",
       "independence": "the no-smuggling result follows typed omission/payload ownership without oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a resolved item REPLACE carries a matching subsection payload",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "item replacement updates only the addressed item in the resolved subsection",
+      "independence": "the new item content follows typed item-granularity apply without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_numeric_missing_item_replace_recovery_is_strict_rejectable",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a numeric item REPLACE names an absent item and is exercised in permissive and strict profiles",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "numeric missing-item recovery is named and materializes only in permissive mode while strict mode rejects it",
+      "independence": "the recovery kind and strict result follow typed pathology authorization without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_relabels_unlabelled_payload_with_visible_num",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an unlabelled paragraph payload visibly carries its numeric label in a NUM child",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "replacement adopts the typed visible number as its paragraph label without duplicating the numeric text in content",
+      "independence": "the label/content separation follows typed payload normalization without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_letter_item_reconciles_onto_digit_labelled_live_items",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "letter-labelled replacement targets are applied to a uniformly digit-labelled live item list",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed letter-to-digit reconciliation lands on the ordinal live item while preserving the digit label frame",
+      "independence": "the two ordinal mappings follow the named reconciliation contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_letter_item_reconcile_witnesses_positional_rebind",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "letter-to-digit reconciliation is supplied with a source-pathology sink",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "ordinal letter-to-digit rebinding emits ITEM_TARGET_POSITIONAL_REBIND with source, assigned, ordinal, and identity-basis fields",
+      "independence": "the witness detail follows typed identity accounting and does not authorize a mutation by itself",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_with_explicit_label_match_emits_no_positional_rebind",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item REPLACE has an intrinsic live-label match and a pathology sink",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "explicit label identity suppresses positional-rebind pathology",
+      "independence": "the quiet witness account follows typed intrinsic identity without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_letter_item_refuses_reconcile_when_labels_mix_letter_and_digit",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a letter target is presented against a mixed live list containing both letter and digit labels",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "mixed label schemes refuse ordinal reconciliation and leave the operation without a guessed target",
+      "independence": "the fail-closed result follows typed label-scheme validation without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_letter_item_refuses_reconcile_when_ordinal_out_of_range",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a letter target's ordinal exceeds the available uniformly digit-labelled live slots",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "out-of-range ordinal reconciliation is refused instead of fabricating a target",
+      "independence": "the unchanged result follows typed target validation without collection-order or oracle fallback",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_on_intro_list_shape_emits_rebound_pathology",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item REPLACE targets an intro-list shape with a pathology sink",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "intro-list item replacement resolves to the numbered subsection and emits SUBSECTION_TARGET_REBOUND with the named shape",
+      "independence": "the rebound and updated item follow typed target recovery without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_missing_in_nominal_subsection_does_not_mutate_sibling_subsection",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the nominal subsection lacks the target item while a sibling subsection has the same label",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "missing nominal item replacement does not reroute into a sibling subsection and preserves the sibling state",
+      "independence": "the scope-safe result follows typed target binding without global-label fallback or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_still_updates_nominal_subsection_when_item_exists_there",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the nominal subsection contains the target item while a sibling subsection carries the same label",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "item replacement updates the nominal subsection and leaves the same-labeled sibling untouched",
+      "independence": "the result follows typed explicit subsection scope without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_can_recover_as_local_numeric_insert_without_cross_subsection_retarget",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the nominal subsection lacks numeric item 2 between items 1 and 3 while another subsection has item 2",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "numeric item replacement recovers as a local insertion in the nominal subsection without cross-subsection retargeting",
+      "independence": "the local labels and preserved sibling subsection follow typed scope recovery without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_not_applicable_for_subsection_op",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection-granularity REPLACE is passed to the item replacement helper",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "the item replacement helper declines a subsection operation instead of escalating granularity",
+      "independence": "the no-result dispatch boundary follows typed action/target semantics without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_not_applicable_for_repeal",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item REPEAL is passed to the item replacement helper as an action-family negative witness",
+      "source_or_reviewer": "E1 FI item-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "the item replacement helper declines a repeal operation instead of converting its action family",
+      "independence": "the no-result expectation follows typed action dispatch without oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
