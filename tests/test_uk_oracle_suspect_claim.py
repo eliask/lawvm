@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -130,6 +131,23 @@ def test_rejects_malformed_schema() -> None:
     v = _validate(_claim(suspect_eids=()))
     assert v.validated is False
     assert v.rule_id == CLAIM_REJECTED_SCHEMA_RULE_ID
+
+
+def test_oracle_claim_carriers_reject_untyped_semantic_fields() -> None:
+    with pytest.raises(TypeError, match="suspect_eids must be a tuple"):
+        OracleSuspectClaim(
+            claim_id="claim",
+            claim_kind=ORACLE_SUSPECT_CLAIM_KIND,
+            statute_id=_SID,
+            effect_id=_EFFECT,
+            suspect_eids=cast(Any, ["section-1"]),
+        )
+    with pytest.raises(TypeError, match="source_ref must be text"):
+        OracleKeeperStatusWitness(
+            source_ref=cast(Any, 1),
+            annotation_status=UKKeeperAnnotationStatus.LIVE_UNANNOTATED,
+            effect_status=UKKeeperEffectStatus.REPEAL_NOT_MARKED,
+        )
 
 
 def test_rejects_wrong_statute() -> None:
@@ -427,6 +445,14 @@ def test_oracle_suspect_proof_requires_exact_landed_chain() -> None:
     assert validation.rule_id == ORACLE_SUSPECT_PROOF_VALIDATED_RULE_ID
     assert validation.keeper_annotation_status == "live_unannotated"
     assert validation.keeper_effect_status == "repeal_not_marked"
+
+
+def test_oracle_proof_rejects_untyped_identity_and_receipt_lanes() -> None:
+    claim, _row, _account, _receipts, _audits, _events = _proof_fixture()
+    with pytest.raises(TypeError, match="receipt_op_ids must be a tuple"):
+        replace(claim, receipt_op_ids=cast(Any, ["op-1"]))
+    with pytest.raises(TypeError, match="subject must be UKComparisonNodeKey"):
+        replace(claim, subject=cast(Any, "section-1"))
 
 
 def test_oracle_suspect_proof_rejects_keeper_status_mismatch() -> None:

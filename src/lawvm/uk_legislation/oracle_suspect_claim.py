@@ -118,6 +118,8 @@ class OracleKeeperStatusWitness:
     effect_status: UKKeeperEffectStatus
 
     def __post_init__(self) -> None:
+        if type(self.source_ref) is not str:
+            raise TypeError("keeper status source_ref must be text")
         if not self.source_ref.strip():
             raise ValueError("keeper status witness requires source_ref")
         if type(self.annotation_status) is not UKKeeperAnnotationStatus:
@@ -159,6 +161,24 @@ class OracleSuspectClaim:
     rationale: str = ""
     claimant: str = ""
     claim_status: str = "proposed"
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("claim_id", self.claim_id),
+            ("claim_kind", self.claim_kind),
+            ("statute_id", self.statute_id),
+            ("effect_id", self.effect_id),
+            ("affected_target", self.affected_target),
+            ("rationale", self.rationale),
+            ("claimant", self.claimant),
+            ("claim_status", self.claim_status),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"oracle-suspect claim {field_name} must be text")
+        if type(self.suspect_eids) is not tuple:
+            raise TypeError("oracle-suspect claim suspect_eids must be a tuple")
+        if any(type(eid) is not str for eid in self.suspect_eids):
+            raise TypeError("oracle-suspect claim suspect_eids must contain text")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -223,6 +243,25 @@ class OracleSuspectClaimValidation:
     suspect_eids: tuple[str, ...] = ()
     detail: dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("claim_id", self.claim_id),
+            ("statute_id", self.statute_id),
+            ("effect_id", self.effect_id),
+            ("rule_id", self.rule_id),
+            ("reason", self.reason),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"oracle-suspect validation {field_name} must be text")
+        if type(self.validated) is not bool:
+            raise TypeError("oracle-suspect validation validated must be bool")
+        if type(self.suspect_eids) is not tuple or any(
+            type(eid) is not str for eid in self.suspect_eids
+        ):
+            raise TypeError("oracle-suspect validation suspect_eids must be text tuple")
+        if type(self.detail) is not dict:
+            raise TypeError("oracle-suspect validation detail must be a dict")
+
     def to_dict(self) -> dict[str, Any]:
         row: dict[str, Any] = {
             "claim_id": self.claim_id,
@@ -265,29 +304,45 @@ class OracleSuspectProofClaim:
     claimant: str = ""
 
     def __post_init__(self) -> None:
+        if type(self.subject) is not UKComparisonNodeKey:
+            raise TypeError("oracle-suspect proof subject must be UKComparisonNodeKey")
+        for field_name, value in (
+            ("claim_id", self.claim_id),
+            ("statute_id", self.statute_id),
+            ("effect_id", self.effect_id),
+            ("source_occurrence_id", self.source_occurrence_id),
+            ("source_account_root", self.source_account_root),
+            ("source_manifestation_digest", self.source_manifestation_digest),
+            ("coordinate_digest", self.coordinate_digest),
+            ("keeper_manifestation_digest", self.keeper_manifestation_digest),
+            ("keeper_status_source_ref", self.keeper_status_source_ref),
+            ("claimant", self.claimant),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"oracle-suspect proof {field_name} must be text")
         if not self.claim_id.strip() or not self.statute_id.strip():
             raise ValueError("oracle-suspect proof requires claim_id and statute_id")
         if self.subject.statute_id != self.statute_id:
             raise ValueError("oracle-suspect proof subject must name the claim statute")
-        for field_name in (
-            "effect_id",
-            "source_occurrence_id",
-            "source_account_root",
-            "source_manifestation_digest",
-            "coordinate_digest",
-            "keeper_manifestation_digest",
-            "keeper_status_source_ref",
-        ):
-            value = getattr(self, field_name)
+        required_fields = (
+            ("effect_id", self.effect_id),
+            ("source_occurrence_id", self.source_occurrence_id),
+            ("source_account_root", self.source_account_root),
+            ("source_manifestation_digest", self.source_manifestation_digest),
+            ("coordinate_digest", self.coordinate_digest),
+            ("keeper_manifestation_digest", self.keeper_manifestation_digest),
+            ("keeper_status_source_ref", self.keeper_status_source_ref),
+        )
+        for field_name, value in required_fields:
             if not value.strip():
                 raise ValueError(f"oracle-suspect proof requires {field_name}")
-        for field_name in (
-            "source_account_root",
-            "source_manifestation_digest",
-            "coordinate_digest",
-            "keeper_manifestation_digest",
-        ):
-            value = getattr(self, field_name)
+        digest_fields = (
+            ("source_account_root", self.source_account_root),
+            ("source_manifestation_digest", self.source_manifestation_digest),
+            ("coordinate_digest", self.coordinate_digest),
+            ("keeper_manifestation_digest", self.keeper_manifestation_digest),
+        )
+        for field_name, value in digest_fields:
             if len(value) != 64 or any(char not in "0123456789abcdef" for char in value):
                 raise ValueError(f"oracle-suspect proof {field_name} must be lowercase SHA-256")
         if type(self.keeper_annotation_status) is not UKKeeperAnnotationStatus:
@@ -300,11 +355,20 @@ class OracleSuspectProofClaim:
                 "oracle-suspect proof keeper_effect_status must be "
                 "UKKeeperEffectStatus"
             )
-        if not self.receipt_op_ids or any(not value.strip() for value in self.receipt_op_ids):
+        if type(self.receipt_op_ids) is not tuple:
+            raise TypeError("oracle-suspect proof receipt_op_ids must be a tuple")
+        if not self.receipt_op_ids or any(
+            type(value) is not str or not value.strip() for value in self.receipt_op_ids
+        ):
             raise ValueError("oracle-suspect proof requires receipt op ids")
         if len(set(self.receipt_op_ids)) != len(self.receipt_op_ids):
             raise ValueError("oracle-suspect proof receipt op ids must be unique")
-        if not self.mutation_event_ids or any(not value.strip() for value in self.mutation_event_ids):
+        if type(self.mutation_event_ids) is not tuple:
+            raise TypeError("oracle-suspect proof mutation_event_ids must be a tuple")
+        if not self.mutation_event_ids or any(
+            type(value) is not str or not value.strip()
+            for value in self.mutation_event_ids
+        ):
             raise ValueError("oracle-suspect proof requires mutation event ids")
         if len(set(self.mutation_event_ids)) != len(self.mutation_event_ids):
             raise ValueError("oracle-suspect proof mutation event ids must be unique")
@@ -341,6 +405,21 @@ class OracleSuspectProofValidation:
     keeper_status_source_ref: str = ""
     keeper_annotation_status: str = ""
     keeper_effect_status: str = ""
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("claim_id", self.claim_id),
+            ("statute_id", self.statute_id),
+            ("rule_id", self.rule_id),
+            ("reason", self.reason),
+            ("keeper_status_source_ref", self.keeper_status_source_ref),
+            ("keeper_annotation_status", self.keeper_annotation_status),
+            ("keeper_effect_status", self.keeper_effect_status),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"oracle-suspect proof validation {field_name} must be text")
+        if type(self.validated) is not bool:
+            raise TypeError("oracle-suspect proof validation validated must be bool")
 
     def to_dict(self) -> dict[str, str | bool]:
         return {

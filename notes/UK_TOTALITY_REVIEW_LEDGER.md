@@ -3975,3 +3975,22 @@ Evidence and gates:
   production-constructor witnesses;
 - focused state-coordinate suite: 25 passed;
 - targeted Ruff and Ty checks: green.
+
+### v412 UK oracle-suspect evidence carrier validation (2026-08-13)
+
+The oracle/editorial adjudication lane had typed proof checks, but direct
+construction of legacy claims, keeper-status witnesses, proof claims, and
+validation results could still admit non-text identities, list-shaped receipt
+or event lanes, or malformed subject carriers before the proof validator ran.
+Those carriers now enforce exact text/enum/subject/tuple/bool shapes while
+retaining the legacy claim's deliberately permissive empty-field schema
+validation (the validator still emits the named rejected-schema result).  No
+claim or proof can grant replay authority; the lane remains comparison-only
+and requires exact source/account/coordinate/write evidence.
+
+Evidence and gates:
+
+- negative legacy-claim, keeper-status, proof-subject, and proof-receipt-lane
+  production-constructor witnesses;
+- focused oracle-suspect suite: 30 passed;
+- targeted Ruff and Ty checks: green.
