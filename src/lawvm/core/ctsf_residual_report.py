@@ -23,7 +23,9 @@ bench code path.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Optional, cast
+
+from lawvm.contracts import WireValue
 
 from lawvm.core.ctsf import (
     CTSFResidual,
@@ -75,15 +77,24 @@ class CTSFResidualReport:
         """The Phase-3 gate predicate (defined here, NOT wired to any gate)."""
         return bool(self.verdict.get("replay_bug", 0) or self.verdict.get("unknown", 0))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "sid": self.sid,
             "commensurable": self.commensurable,
             "ctsf_equal": self.ctsf_equal,
-            "verdict": dict(self.verdict),
-            "state_index_residuals": [r.to_dict() for r in self.state_index_residuals],
-            "replay_cnf_residuals": [r.to_dict() for r in self.replay_cnf_residuals],
-            "oracle_cnf_residuals": [r.to_dict() for r in self.oracle_cnf_residuals],
+            "verdict": cast(WireValue, self.verdict),
+            "state_index_residuals": cast(
+                WireValue,
+                [r.to_dict() for r in self.state_index_residuals],
+            ),
+            "replay_cnf_residuals": cast(
+                WireValue,
+                [r.to_dict() for r in self.replay_cnf_residuals],
+            ),
+            "oracle_cnf_residuals": cast(
+                WireValue,
+                [r.to_dict() for r in self.oracle_cnf_residuals],
+            ),
         }
 
 

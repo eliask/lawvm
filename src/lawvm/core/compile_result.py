@@ -203,6 +203,35 @@ class StrictProfile:
         _require_bool_field("StrictProfile", "allows_attested_oracle_adjudication", self.allows_attested_oracle_adjudication)
         _require_bool_field("StrictProfile", "allows_unreviewed_llm_attestations", self.allows_unreviewed_llm_attestations)
 
+    def fingerprint_payload(self) -> dict[str, bool | str]:
+        """Return the explicit, stable payload used by compile fingerprints.
+
+        This mapping is intentionally owned by the profile carrier rather than
+        reconstructed through ``getattr`` or ``asdict`` at a persistence
+        boundary.  Adding a profile field therefore requires an explicit
+        fingerprint decision in this method and its coverage test.
+        """
+        return {
+            "name": self.name,
+            "requires_explicit_effective_date": self.requires_explicit_effective_date,
+            "allows_target_guessing": self.allows_target_guessing,
+            "allows_omission_expansion": self.allows_omission_expansion,
+            "allows_uncovered_body_recovery": self.allows_uncovered_body_recovery,
+            "allows_fallback_whole_section_replace": self.allows_fallback_whole_section_replace,
+            "allows_estimated_dates": self.allows_estimated_dates,
+            "allows_context_dependent_anchor_resolution": self.allows_context_dependent_anchor_resolution,
+            "allows_word_substitution": self.allows_word_substitution,
+            "allows_source_correction_rules": self.allows_source_correction_rules,
+            "allows_attested_reference_resolution": self.allows_attested_reference_resolution,
+            "allows_attested_surface_extraction": self.allows_attested_surface_extraction,
+            "allows_attested_source_correction": self.allows_attested_source_correction,
+            "allows_attested_target_selection": self.allows_attested_target_selection,
+            "allows_attested_semantic_compilation": self.allows_attested_semantic_compilation,
+            "allows_attested_ambiguity_adjudication": self.allows_attested_ambiguity_adjudication,
+            "allows_attested_oracle_adjudication": self.allows_attested_oracle_adjudication,
+            "allows_unreviewed_llm_attestations": self.allows_unreviewed_llm_attestations,
+        }
+
 
 @dataclass(frozen=True)
 class SourceCompletenessInfo:
