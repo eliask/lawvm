@@ -1202,7 +1202,9 @@ def _apply_ops_to_tree_typed(
         if pilot_prewrite_commit is not None:
             pilot_terminal_disposition = str(_disposition)
         if observations_out is not None:
-            observations_out.append(_apply_result.audit.to_observation())
+            observations_out.append(
+                dict[str, object](_apply_result.audit.to_observation())
+            )
             # The ordinary fold has no execution-subject member/resolver
             # account, so it must not mint a promotion occurrence merely to
             # explain a no-op.  It can, however, carry this narrower typed
@@ -1237,22 +1239,24 @@ def _apply_ops_to_tree_typed(
                     exclusively_owned_root=state.ir
                 )
                 observations_out.append(
-                    FiNormalNoWriteObservation(
-                        operation_id=rop.op_id or "",
-                        source_statute=amendment_id,
-                        target_path=tuple(target_address.path),
-                        before_state_root=before_snapshot.snapshot_root,
-                        after_state_root=after_snapshot.snapshot_root,
-                        prior_repeal_operation_ids=prior_repeal_operation_ids(
-                            replay_history_ops,
+                    dict[str, object](
+                        FiNormalNoWriteObservation(
                             operation_id=rop.op_id or "",
+                            source_statute=amendment_id,
                             target_path=tuple(target_address.path),
-                        ),
-                        source_anchor_present=(
-                            rop.resolved_op_source is not None
-                            and rop.resolved_op_source.source_anchor is not None
-                        ),
-                    ).to_observation()
+                            before_state_root=before_snapshot.snapshot_root,
+                            after_state_root=after_snapshot.snapshot_root,
+                            prior_repeal_operation_ids=prior_repeal_operation_ids(
+                                replay_history_ops,
+                                operation_id=rop.op_id or "",
+                                target_path=tuple(target_address.path),
+                            ),
+                            source_anchor_present=(
+                                rop.resolved_op_source is not None
+                                and rop.resolved_op_source.source_anchor is not None
+                            ),
+                        ).to_observation()
+                    )
                 )
         if _disposition != "NO_APPLY_PASS":
             rop_group = rop.resolved_group_key_view

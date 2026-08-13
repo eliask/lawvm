@@ -381,7 +381,7 @@ def uk_effect_report_jsonable(
         manual_compile_rule_id=manual_frontier["rule_id"],
         owner_phase=manual_frontier_owner_phase,
     ).to_dict()
-    frontier_work_item: dict[str, Any] = {}
+    frontier_work_item: Mapping[str, Any] = {}
     if execution_authorization["effect_execution_authorization"] is False:
         frontier_work_item = uk_frontier_work_item_from_manual_frontier_row(
             {
