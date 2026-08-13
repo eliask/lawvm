@@ -4879,6 +4879,7 @@ def _resolve_target(
     classification_index: Any = None,
     instruction_id: str = "",
     statute_id: str = "",
+    inherited_via_prior_sibling: bool = False,
 ) -> tuple[LegalAddress | None, str]:
     """Resolve the instruction target; prose is canonical, href corroborates.
 
@@ -5014,6 +5015,18 @@ def _resolve_target(
         refined, _ = _direct_singular_subunit_anchor(href_addr, raw_prefix)
         return refined, "href"
     if container_addr is not None:
+        # A source unit can carry an editorial chapter heading/ref while its
+        # operative clause says ``Subsection (b) of such section``.  When the
+        # typed prior-sibling resolver has already proved that section identity,
+        # the container-only channel is presentation context, not a competing
+        # target.  Preserve the recovered section and let the typed child-scope
+        # refinement below append ``(b)``.  A direct section prose/ref remains
+        # authoritative above, so this lane cannot hide a concrete conflict.
+        if inherited_via_prior_sibling and inherited_address is not None:
+            return (
+                _refine_with_subunit_scope_anchor(inherited_address, raw_prefix),
+                "inherited",
+            )
         return container_addr, "container"
 
     # A whole-title each-place strike is itself a mutation target, not merely a
@@ -11881,6 +11894,7 @@ def _lower_instruction(
         classification_index=classification_index,
         instruction_id=instruction_id,
         statute_id=statute_id,
+        inherited_via_prior_sibling=inherited_via_prior_sibling,
     )
     amend_to_read_typed_child_scope: _AmendToReadTypedChildScope | None = None
     sentence_parent_scope_applied = False

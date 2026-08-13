@@ -6936,6 +6936,62 @@ def test_real_title10_2194_each_place_patch_consumes_renumbered_descendants() ->
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
+)
+def test_real_title10_2373_prior_sibling_scope_beats_chapter_heading_target() -> None:
+    """PL 114-92 §814(b) inherits §2373 beneath a chapter-only heading/ref."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={"PL 114-92": plaw_locator(114, 92)},
+        )
+        plaw = read_plaw_locator(archive, plaw_locator(114, 92))
+    finally:
+        archive.close()
+
+    assert plaw is not None
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 114-92",
+        enacted="2015-11-25",
+        proof_title="10",
+    )
+    instruction = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s814/b")
+    )
+    expected = LegalAddress(
+        path=(("title", "10"), ("section", "2373"), ("subsection", "b"))
+    )
+    assert instruction.target_address == expected
+    assert instruction.operation is not None
+    assert instruction.operation.target == expected
+    assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in instruction.operation.provenance_tags
+    assert instruction.finding is not None
+    assert instruction.finding.rule_id == RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING
+
+    row = {item.section_key: item for item in report.rows}["10:2373"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.materialized_text.replace(" ", "") == row.oracle_text.replace(" ", "")
+    assert "/us/pl/114/92/dA/tVIII/stB/s814/b" in row.op_id
+    assert not any(
+        "/us/pl/114/92/dA/tVIII/stB/s814/b" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )

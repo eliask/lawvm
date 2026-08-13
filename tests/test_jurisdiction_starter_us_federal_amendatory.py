@@ -557,6 +557,56 @@ def test_prior_sibling_recovery_does_not_scan_quoted_payload_for_scope() -> None
     assert recovered.finding.rule_id == RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING
 
 
+def test_prior_sibling_section_beats_container_only_heading_target() -> None:
+    # PL 114-92 §814(b) carries an explicit ``Chapter 137`` heading/ref, while
+    # the operative clause says ``Subsection (b) of such section``.  The unique
+    # prior sibling proves §2373; the chapter-only channel is presentation
+    # context and must not widen the patch to ``title:10/chapter:137``.
+    body = (
+        '<section identifier="/us/pl/116/900/s814"><num value="814">SEC. 814. </num>'
+        '<subsection identifier="/us/pl/116/900/s814/a" role="instruction">'
+        '<num value="a">(a) </num><content><ref href="/us/usc/t10/s2373">Section 2373 '
+        'of title 10, United States Code</ref>, <amendingAction type="amend">is amended'
+        '</amendingAction> by <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>transportation, energy, medical, space-flight,</quotedText>” before '
+        '“<quotedText>and aeronautical supplies</quotedText>”.</content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s814/b" role="instruction">'
+        '<num value="b">(b) </num><chapeau>Applicability of <ref href="/us/usc/t10/ch137">'
+        'Chapter 137 of Title 10, United States Code</ref>—</chapeau><content>Subsection '
+        '(b) of such section <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> “<quotedText>old '
+        'quantity</quotedText>" and <amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new quantity</quotedText>”.</content></subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    recovered = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s814/b")
+    )
+
+    expected = LegalAddress(
+        path=(("title", "10"), ("section", "2373"), ("subsection", "b"))
+    )
+    assert recovered.target_address == expected
+    assert recovered.operation is not None
+    assert recovered.operation.target == expected
+    assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in recovered.operation.provenance_tags
+    assert recovered.finding is not None
+    assert recovered.finding.rule_id == RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING
+
+
+def test_container_only_target_stays_container_without_prior_sibling_witness() -> None:
+    # NEGATIVE: the container channel remains authoritative when no typed
+    # prior-sibling recovery proves a section identity.
+    address, status = us_amendatory._resolve_target(
+        "Chapter 137 of Title 10, United States Code",
+        "/us/usc/t10/ch137",
+        raw_text="Chapter 137 is amended by striking \"old\".",
+        inherited_address=LegalAddress(path=(("title", "10"), ("section", "2373"))),
+    )
+    assert address == LegalAddress(path=(("title", "10"), ("chapter", "137")))
+    assert status == "container"
+
+
 def test_prior_sibling_recovery_resolves_relative_section_before_such_section() -> None:
     # PL 113-291 §521(b) first names ``section 1553 of such title`` and then
     # says ``Such section is further amended``.  The preceding top-level branch
