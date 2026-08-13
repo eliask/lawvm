@@ -3751,6 +3751,186 @@
       "proposition": "strict mode rejects repeal rebound instead of deleting from a guessed subsection",
       "independence": "the fail-closed result follows typed target scope and action-family preservation without oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_plain_item_drops_obsolete_master_subparagraphs",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a plain item REPLACE payload has no nested subparagraphs while live state retains an older nested shape",
+      "source_or_reviewer": "E1 FI item-replace tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "plain replacement retires obsolete nested subparagraphs rather than preserving stale children under the new item",
+      "independence": "the full plain-payload boundary follows typed ownership without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_plain_item_with_omission_context_drops_obsolete_master_subparagraphs",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a plain item REPLACE is wrapped with an omission for another subsection while live state has stale nested children",
+      "source_or_reviewer": "E1 FI item-replace tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "unrelated omission context does not turn a plain item replacement into a sparse nested merge",
+      "independence": "the dropped obsolete children follow typed payload shape ownership without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_merge_section_with_omission_preserves_carried_tail_subsection_until_explicit_item_prune",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "section omission merge receives a carried tail subsection and an explicit nested tail under the replaced item",
+      "source_or_reviewer": "E1 FI item-replace tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "section merge preserves the carried tail subsection until an explicit item-level prune owns its removal",
+      "independence": "the preserved labels and nested tail follow typed omission conservation without text-coincidence deletion",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_sparse_item_insert_prunes_duplicate_tail_subsection",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a sparse item INSERT carries a duplicate tail subsection whose content is explicitly nested under the inserted item",
+      "source_or_reviewer": "E1 FI item-replace tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named tail-collapse recovery moves the explicit tail under the item and emits both insertion and collapse pathology records",
+      "independence": "the consumed footprint follows typed source ownership rather than sibling-text coincidence",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_item_insert_preserves_tail_subsection_without_collapse",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item INSERT has a carried tail-shaped child whose surrounding live subsection does not satisfy collapse ownership",
+      "source_or_reviewer": "E1 FI item-replace tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "item insertion preserves the independent tail subsection when no named collapse rule is proven",
+      "independence": "the untouched subsection labels follow the mutation-boundary invariant without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_sparse_item_preserves_existing_subparagraphs_when_payload_has_omission",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "sparse item REPLACE has an omission-marked payload and a live carried tail subparagraph",
+      "source_or_reviewer": "E1 FI item-replace tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "omission-aware sparse replacement preserves the existing carried subparagraph while updating the item body",
+      "independence": "the preserved child follows typed omission semantics without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_sparse_item_prunes_carried_tail_when_source_has_standalone_tail",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "sparse item REPLACE is accompanied by a distinct standalone tail subsection in the source payload",
+      "source_or_reviewer": "E1 FI item-replace tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "standalone source tail ownership authorizes pruning the stale nested tail and emits the named recovery pathology",
+      "independence": "the prune follows typed source placement rather than text equality alone",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_sparse_item_strict_blocks_standalone_tail_prune",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "standalone-tail prune recovery is repeated under the strict Finland profile",
+      "source_or_reviewer": "E1 FI item-replace tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode rejects standalone-tail pruning while retaining its typed destructive-shape-loss pathology",
+      "independence": "the fail-closed result follows the named strict recovery gate without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_sparse_item_keeps_tail_when_following_subsection_is_not_wrapup",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "sparse replacement is followed by an ordinary subsection rather than a recognized wrap-up tail",
+      "source_or_reviewer": "E1 FI item-replace tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "non-wrap-up following subsection remains live and is not absorbed by sparse item replacement",
+      "independence": "the preserved tail follows typed shape validation without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_quarantines_unproved_tail_subsection_absorb",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a possible tail subsection absorb is presented without sufficient ownership proof",
+      "source_or_reviewer": "E1 FI item-replace tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "unproved tail absorption is quarantined as a named pathology and does not mutate the live tail",
+      "independence": "the unchanged state follows the recovery firewall without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_strict_blocks_source_owned_tail_subsection_absorb",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "source-owned tail subsection absorption is repeated under the strict Finland profile",
+      "source_or_reviewer": "E1 FI item-replace tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode rejects source-owned tail absorption and preserves the typed recovery pathology",
+      "independence": "the fail-closed result follows the mutation-boundary contract without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_does_not_absorb_prefix_colliding_subsection",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a live sibling subsection text shares a prefix with the replacement tail but is not source-owned",
+      "source_or_reviewer": "E1 FI item-replace tail review inspected by complexity-reduction/test-evidence",
+      "proposition": "prefix text collision alone does not authorize sibling subsection absorption",
+      "independence": "the preserved sibling and quiet pathology account follow typed ownership rather than string overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_johd_item_replace_preserves_subparagraphs",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a johd item REPLACE carries a new intro while the live item has nested subparagraphs",
+      "source_or_reviewer": "E1 FI item-replace johd review inspected by complexity-reduction/test-evidence",
+      "proposition": "johd item replacement updates the item intro and preserves existing nested subparagraphs",
+      "independence": "the facet-level mutation follows typed target granularity without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_johd_item_replace_uses_nested_item_intro_not_carrier_intro",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a sparse johd payload carries distinct subsection and nested item intro values",
+      "source_or_reviewer": "E1 FI item-replace johd review inspected by complexity-reduction/test-evidence",
+      "proposition": "johd replacement uses the nested item intro, merges only claimed subparagraphs, and preserves the unclaimed sibling",
+      "independence": "payload ownership follows typed nested target scope without carrier-intro smuggling or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_johd_item_replace_coerces_nested_content_payload_to_intro_facet",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a johd item payload encodes its replacement text as nested CONTENT rather than INTRO",
+      "source_or_reviewer": "E1 FI item-replace johd review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed johd lowering coerces the nested content into the item's intro facet without changing subsection scope",
+      "independence": "the child-kind result follows the named johd normalization contract without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_johd_item_replace_does_not_absorb_numbered_sibling_as_subparagraph",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a johd item payload contains a numbered sibling that could be mistaken for a nested subparagraph",
+      "source_or_reviewer": "E1 FI item-replace johd review inspected by complexity-reduction/test-evidence",
+      "proposition": "numbered sibling content is not reparented under the johd item and only the declared letter child remains nested",
+      "independence": "the granularity firewall follows typed child classification without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_sparse_item_replace_updates_real_section_70_kohta_targets",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "independent_semantic"],
+      "basis": "pinned corpus statutes 2006/395 and 2019/1468 exercise real section 70 sparse item operations through the reviewed helper",
+      "source_or_reviewer": "E1 FI item-replace corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "real section 70 item targets 4, 5, and 12 update in place while unrelated carried text is not retained",
+      "independence": "the expected target descriptions and payload equality come from pinned source fixtures plus typed helper semantics, not an oracle projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_sparse_item_replace_updates_real_section_123_kohta_targets",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "independent_semantic"],
+      "basis": "pinned corpus statutes 2006/395 and 2022/572 exercise real section 123 sparse item operations through the reviewed helper",
+      "source_or_reviewer": "E1 FI item-replace corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "real section 123 item targets 8, 9, and 15 update in place while the amendment payload remains scoped to those targets",
+      "independence": "the expected target descriptions and payload equality come from pinned source fixtures plus typed helper semantics, not oracle agreement",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
