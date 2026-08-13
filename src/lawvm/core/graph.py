@@ -19,7 +19,7 @@ construction policy are intentionally outside this module.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Protocol, Sequence
+from typing import Any, Dict, List, Optional, Protocol, Sequence, TypedDict
 
 from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, to_wire_jsonable
 from lawvm.core.branch_authority import BranchGraphEdge, BranchLifecycleEvent, LegalBranch
@@ -44,6 +44,25 @@ class CitationEdgeLike(Protocol):
     count: int
     target_stat_hash: str
     target_kind: str  # drafting kind of an ISSUED_UNDER authority basis (see CrossRefEdge)
+
+
+class CorpusGraphWire(TypedDict):
+    """Named pre-serialization carrier for the stable graph projection.
+
+    The artifact boundary performs the final exact ``to_wire_jsonable`` pass;
+    tuple sequences remain here for compatibility with the established graph
+    projection API and are converted to arrays only at serialization.
+    """
+
+    build_meta: dict[str, Any] | None
+    processing_status: dict[str, Any]
+    counts: dict[str, int]
+    loaded_statutes: tuple[str, ...]
+    amendment_index_statutes: tuple[str, ...]
+    branches: tuple[Any, ...]
+    branch_edges: tuple[Any, ...]
+    branch_lifecycle_events: tuple[Any, ...]
+    build_failures: tuple[Any, ...]
 
 
 def _delegation_sort_key(edge: DelegationEdgeLike) -> tuple[object, ...]:
@@ -500,7 +519,7 @@ class CorpusGraph:
             ),
         )
 
-    def wire_projection(self) -> dict[str, object]:
+    def wire_projection(self) -> CorpusGraphWire:
         """Return a stable summary payload for persisted/reporting use."""
         build_meta_payload: Optional[dict[str, object]] = None
         if self.build_meta is not None:
@@ -586,7 +605,7 @@ class CorpusGraph:
         *,
         producer: str = "lawvm.core.graph",
         version: str = "1",
-    ) -> ArtifactEnvelope[dict[str, object]]:
+    ) -> ArtifactEnvelope[CorpusGraphWire]:
         """Wrap the graph wire projection in a versioned artifact envelope."""
         return ArtifactEnvelope(
             schema="lawvm.corpus_graph",
