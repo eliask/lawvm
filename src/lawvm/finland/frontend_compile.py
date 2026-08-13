@@ -2324,6 +2324,9 @@ def _restore_heading_facet_for_mixed_scope_section_replaces(
 
 _CITED_SCOPE_CACHE_MAX = 4096
 _CITED_EFFECTIVE_DATE_CACHE_MAX = 4096
+FI_CITED_SCOPE_SOURCE_DIGEST_CACHE_RULE_ID = (
+    "perf.fi.cited_scope.source_digest_wrapper_index.v1"
+)
 _CITED_SCOPE_COMPILATION_DEPTH: contextvars.ContextVar[int] = contextvars.ContextVar(
     "lawvm_cited_scope_compilation_depth",
     default=0,
@@ -3416,7 +3419,15 @@ def _compiled_cited_section_scopes(
     # the recursive compiler below.  The model is never retained by a cache.
     from lawvm.finland.source_model import AmendmentSourceModel
 
-    cited_source_model = AmendmentSourceModel.from_tree(cited_tree)
+    # Rule id: FI_CITED_SCOPE_SOURCE_DIGEST_CACHE_RULE_ID. The model is
+    # call-local, but the exact corpus bytes are already in hand.
+    # Bind them so its detached wrapper projection can use the bounded
+    # content-addressed cache.  The bytes are the source witness for this
+    # parsed tree, never a semantic fallback or replay authority.
+    cited_source_model = AmendmentSourceModel.from_tree(
+        cited_tree,
+        source_bytes=xml_bytes,
+    )
     normalized_legal_operations: list[_CitedScopeNormalizedOperationProduct] = []
     if not _cited_scope_preflight_has_candidate(
         cited_parse_result=cited_parse_result,
