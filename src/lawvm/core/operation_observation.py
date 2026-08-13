@@ -45,6 +45,7 @@ from lawvm.core.operation_calculus import (
     NoOpRecord,
     OperationOutcomeResidual,
     OperationOutcomeSubtype,
+    StateHeadMemo,
 )
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.statute_tree_paths import (
@@ -207,8 +208,19 @@ def _state_paths(
     raise TypeError("operation observation capture requires IRNode or IRStatute states")
 
 
-def _state_head(state: IRNode | IRStatute) -> str:
-    return semantic_hash(cast(JsonValue, state.to_jsonable_dict()))
+def _state_head(
+    state: IRNode | IRStatute,
+    *,
+    state_head_memo: StateHeadMemo | None = None,
+) -> str:
+    if state_head_memo is not None:
+        cached = state_head_memo.lookup(state)
+        if cached is not None:
+            return cached
+    head = semantic_hash(cast(JsonValue, state.to_jsonable_dict()))
+    if state_head_memo is not None:
+        state_head_memo.remember(state, head)
+    return head
 
 
 def _operation_target_path(
@@ -285,6 +297,7 @@ def capture_operation_observation(
     no_op_record: NoOpRecord | None = None,
     outcome_residuals: tuple[OperationOutcomeResidual, ...] = (),
     outcome_subtype: OperationOutcomeSubtype | None = None,
+    state_head_memo: StateHeadMemo | None = None,
 ) -> OperationObservationCapture:
     """Capture and independently check one tree apply transition.
 
@@ -334,8 +347,14 @@ def capture_operation_observation(
     )
     snapshot = OperationObservationSnapshot(
         observed_paths=observed_paths,
-        before_state_head=_state_head(before_state),
-        after_state_head=_state_head(after_state),
+        before_state_head=_state_head(
+            before_state,
+            state_head_memo=state_head_memo,
+        ),
+        after_state_head=_state_head(
+            after_state,
+            state_head_memo=state_head_memo,
+        ),
         source="tree_diff",
         complete=True,
         receipt_op_id=snapshot_receipt_id,
