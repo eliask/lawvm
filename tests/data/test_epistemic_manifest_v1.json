@@ -1401,6 +1401,86 @@
       "proposition": "synthetic normalization markers do not leak into user-visible receipt, finding, or source fields",
       "independence": "the no-leak boundary is asserted from the projection contract, not a second implementation or oracle",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_replace_subsection",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic subsection replacement is applied to an exact subsection target and its resulting text is inspected",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "a typed subsection REPLACE changes the named subsection while leaving the operation within its target granularity",
+      "independence": "the expected replacement text follows the direct structural contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_replace_subsection_preserves_coincident_earlier_sibling_text",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a repeated-sentence synthetic sibling witness exercises the no-sibling-deletion boundary",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "replacing a later subsection does not delete or merge an earlier sibling merely because text is equal",
+      "independence": "the expected before/after sibling texts are stated from the mutation-boundary contract without an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_replace_subsection_does_not_collapse_intro_list_payload_without_live_intro_list_shape",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a live section without an intro-list shape is paired with an amendment payload that has one",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "an intro-list payload is not collapsed into a plain subsection replacement when the live target lacks that shape",
+      "independence": "the expected untouched sibling contents follow the typed shape-ownership rule and do not use replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_replace_subsection_explicitly_rebounds_intro_list_shape",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a live intro-list target exercises the named subsection-rebound and destructive-shape-loss findings",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "an explicitly rebound intro-list shape records both typed pathologies and preserves the subsection label order",
+      "independence": "the expected findings and labels follow the phase contract without a second parser or oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_replace_bracketed_subsection_rewrite_emits_pathology",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic omission-bracketed subsection rewrite exercises typed destructive-shape-loss reporting",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "a bracketed single-subsection rewrite emits the named pathology while retaining all unrelated live siblings",
+      "independence": "the expected pathology code and retained labels are asserted from the mutation contract, not an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_complete_momentti_replace_with_trailing_omission_drops_stale_item_tail",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a complete numbered-moment payload with leading and trailing omissions exercises owned stale-tail removal",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "a complete replacement owns its numbered item tail and removes stale items outside the replacement payload",
+      "independence": "the expected item labels and retained text are stated from the explicit complete-payload contract without replay or oracle output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_exact_bound_complete_momentti_replace_drops_stale_item_tail_without_trailing_omission",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an exact-bound complete moment payload exercises target-slot ownership when an old item suffix is present",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "exact target binding removes stale item 1a from the owned subsection without changing unrelated section state",
+      "independence": "the expected labels and text follow the exact-bound payload contract and do not derive from an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_not_applicable_for_item_op",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item-granularity operation is passed to the subsection-only helper as a negative scope witness",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "the subsection replacement helper declines an item operation instead of escalating its granularity",
+      "independence": "the expected no-op follows the typed dispatch contract and does not use replay or a second implementation",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
