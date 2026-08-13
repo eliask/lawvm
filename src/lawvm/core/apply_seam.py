@@ -1833,7 +1833,7 @@ def _blocked_before_replay(
             base_state,
             outcome_residuals=outcome.residuals,
             outcome_subtype=outcome.subtype,
-            state_head_memo=state_head_memo,
+            state_head_cache=state_head_memo,
         )
         if isinstance(base_state, (IRNode, IRStatute))
         else None
@@ -2595,7 +2595,15 @@ def apply_op(
     # already-computed metric/account facts: it never resolves a target, reads
     # raw prose, or turns an assessment into mutation authority.
     operation_identity = project_operation_identity(typed_op)
-    transition_state_head_cache = state_head_cache or StateHeadCache()
+    # Reuse the same call-local provider for the outcome and independent
+    # observation lanes.  The legacy ``StateHeadMemo`` remains the default so
+    # its identity-checked lookup is observable in the production seam; callers
+    # that supply the bounded two-entry ``StateHeadCache`` retain that explicit
+    # cache contract.
+    transition_state_head_cache = state_head_cache
+    transition_state_head_memo = (
+        state_head_memo if transition_state_head_cache is None else None
+    )
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=operation_identity,
@@ -2612,6 +2620,7 @@ def apply_op(
         receipt_present=write_receipt is not None,
         additional_residuals=closure_outcome_residuals,
         state_head_cache=transition_state_head_cache,
+        state_head_memo=transition_state_head_memo,
     )
 
     # CO7 production capture is deliberately independent of the producer-side
@@ -2633,7 +2642,11 @@ def apply_op(
             no_op_record=outcome.no_op_record,
             outcome_residuals=outcome.residuals,
             outcome_subtype=outcome.subtype,
-            state_head_cache=transition_state_head_cache,
+            state_head_cache=(
+                transition_state_head_cache
+                if transition_state_head_cache is not None
+                else state_head_memo
+            ),
         )
 
     observed_audit = None

@@ -286,7 +286,7 @@ def capture_operation_observation(
     no_op_record: NoOpRecord | None = None,
     outcome_residuals: tuple[OperationOutcomeResidual, ...] = (),
     outcome_subtype: OperationOutcomeSubtype | None = None,
-    state_head_cache: StateHeadCache | None = None,
+    state_head_cache: StateHeadCache | StateHeadMemo | None = None,
 ) -> OperationObservationCapture:
     """Capture and independently check one tree apply transition.
 

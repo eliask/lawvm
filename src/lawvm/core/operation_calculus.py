@@ -77,6 +77,22 @@ class StateHeadMemo:
     def remember(self, state: IRNode | IRStatute, head: str) -> None:
         self._entries[id(state)] = (state, head)
 
+    def head(self, state: IRNode | IRStatute) -> str:
+        """Return a cached canonical head, computing it once per state.
+
+        ``operation_observation`` accepts the same small provider shape as the
+        bounded ``StateHeadCache``.  Keeping this adapter on the call-local
+        memo lets the apply seam share one identity-checked cache across both
+        observation lanes without retaining replay history.
+        """
+
+        cached = self.lookup(state)
+        if cached is not None:
+            return cached
+        head = semantic_hash(cast(JsonValue, state.to_jsonable_dict()))
+        self.remember(state, head)
+        return head
+
 
 class OperationIdentityResidualCode(StrEnum):
     """Closed residual vocabulary for intrinsic operation identity."""
@@ -742,6 +758,7 @@ def _state_head(
     *,
     role: Literal["before", "after"],
     cache: StateHeadCache | None = None,
+    state_head_memo: StateHeadMemo | None = None,
 ) -> tuple[str, OperationOutcomeResidual | None]:
     is_tree_state = type(value) is IRNode or type(value) is IRStatute
     if state_head_memo is not None and is_tree_state:
@@ -949,6 +966,7 @@ def derive_operation_outcome(
     receipt_present: bool,
     additional_residuals: tuple[OperationOutcomeResidual, ...] = (),
     state_head_cache: StateHeadCache | None = None,
+    state_head_memo: StateHeadMemo | None = None,
 ) -> OperationOutcome:
     """Map existing seam accounting to a total typed outcome.
 
@@ -985,10 +1003,16 @@ def derive_operation_outcome(
     # it never re-derives their meaning or upgrades them into replay authority.
     residuals.extend(additional_residuals)
     before_head, before_residual = _state_head(
-        before_state, role="before", cache=state_head_cache
+        before_state,
+        role="before",
+        cache=state_head_cache,
+        state_head_memo=state_head_memo,
     )
     after_head, after_residual = _state_head(
-        after_state, role="after", cache=state_head_cache
+        after_state,
+        role="after",
+        cache=state_head_cache,
+        state_head_memo=state_head_memo,
     )
     if before_residual is not None:
         residuals.append(before_residual)
