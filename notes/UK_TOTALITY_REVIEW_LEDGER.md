@@ -3358,8 +3358,9 @@ Evidence and gates:
 - source-owned table negative: the savings-note effect remains at zero ops;
 - archive-backed ``ukpga/1970/9`` witness preserves the blocking lowering
   receipt and the named manual frontier;
-- source-adjudication and source-owned table tests pass; targeted Ruff/Ty
-  remain the next gate;
+- source-adjudication and source-owned table tests pass; the full affected
+  gate is green (tools/debug 883 passed, UK shard 6,126 passed/3 skipped,
+  boundary 47 passed, Ruff/Ty, ownership, and release hygiene);
 - this is a classification closure, not a claim that the savings condition is
   mechanically replayable.
 
