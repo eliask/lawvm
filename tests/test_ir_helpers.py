@@ -44,6 +44,11 @@ def test_irnode_to_text_flattens_text_and_children() -> None:
     assert irnode_to_text(node) == "Parent first second"
 
 
+def test_irnode_to_text_leaf_returns_its_text_without_children() -> None:
+    assert irnode_to_text(IRNode(kind=IRNodeKind.CONTENT, text="leaf")) == "leaf"
+    assert irnode_to_text(IRNode(kind=IRNodeKind.CONTENT)) == ""
+
+
 def test_irnode_content_hash_matches_text_and_is_tombstone_safe() -> None:
     node = IRNode(kind=IRNodeKind.SECTION, text="A section")
     assert irnode_content_hash(node) == irnode_content_hash(node)
