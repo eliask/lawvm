@@ -105,6 +105,36 @@ def test_same_statute_diff_provision_counts_as_disagree() -> None:
     assert rel.disagree_pct == 1.0
 
 
+def test_family_comparison_accumulator_carries_all_typed_counters() -> None:
+    total = FamilyComparison(family="TOTAL")
+    row = FamilyComparison(
+        family="explicit_id",
+        grammar_mentions=1,
+        annotation_witnesses=2,
+        both_same_target=3,
+        both_same_span_diff_target=4,
+        both_same_target_diff_span=5,
+        both_same_statute_diff_provision=6,
+        grammar_only=7,
+        annotation_only=8,
+        both_present_noncomparable=9,
+        cheap_signal_residual=10,
+    )
+
+    total.add_counts_from(row)
+
+    assert total.grammar_mentions == 1
+    assert total.annotation_witnesses == 2
+    assert total.both_same_target == 3
+    assert total.both_same_span_diff_target == 4
+    assert total.both_same_target_diff_span == 5
+    assert total.both_same_statute_diff_provision == 6
+    assert total.grammar_only == 7
+    assert total.annotation_only == 8
+    assert total.both_present_noncomparable == 9
+    assert total.cheap_signal_residual == 10
+
+
 def test_reliability_zero_witness_family_is_clean_zero() -> None:
     fc = FamilyComparison(family="by_name", grammar_only=998, both_same_target_diff_span=0)
     rel = reliability_of(fc)
