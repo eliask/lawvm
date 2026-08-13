@@ -43,6 +43,7 @@ from lawvm.core.provenance_graph import (
 from lawvm.core.provenance_graph_storage import GraphStore
 from lawvm.core.proof_surfaces import proof_surface_from_evidence_report
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
+from lawvm.substrate.canonical_json import CanonicalJsonError
 
 
 # ---------------------------------------------------------------------------
@@ -199,6 +200,22 @@ def test_attest_writes_attestation(tmp_path):
     assert loaded.attestation_kind == "reviewed"
     assert loaded.payload.get("accepted") is True
     assert loaded.subject.artifact_id == assertion_id
+
+
+def test_attest_rejects_unsupported_payload_values(tmp_path):
+    store = _make_store(tmp_path)
+    producer = _make_producer()
+    assertion = _make_test_assertion()
+    assertion_id = submit_assertion(store, assertion, producer)
+
+    with pytest.raises(CanonicalJsonError, match=r"not canonical-JSON.*unsupported"):
+        attest(
+            store,
+            assertion_id,
+            "reviewed",
+            cast(Any, {"unsupported": object()}),
+            producer,
+        )
 
 
 # ---------------------------------------------------------------------------
