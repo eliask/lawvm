@@ -2221,6 +2221,126 @@
       "proposition": "prior-law history labels do not become phantom new targets, while the independently resolvable current targets retain their typed residual/operation status",
       "independence": "the target partition follows the history-clause firewall and chapter scope contract through the candidate seam without oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_simple_no_intro_list_shape",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic plain subsection sequence exercises literal one-based subsection resolution",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "plain subsection labels resolve to their exact live indexes without implicit shape reinterpretation",
+      "independence": "the expected indexes follow the typed resolver contract and do not use replay text or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_out_of_range_returns_n_minus_1",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic one-subsection sequence exercises the resolver's explicit out-of-range sentinel",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an out-of-range numeric request returns the named resolver sentinel rather than silently selecting a different legal label",
+      "independence": "the sentinel is asserted from the local typed helper contract and not derived from an oracle or replay state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_intro_list_shape_item_target_para1",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic intro-list subsection distinguishes item-target resolution from generic moment lookup",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an item target in intro-list shape resolves to the list subsection's exact index",
+      "independence": "the expected index follows the typed shape-aware resolver contract without an oracle or second implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_intro_list_shape_moment_target_para2_resolves_exact_label",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic intro-list shape exercises exact label-based resolution for a generic moment target",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "generic moment lookup remains label-based even when the preceding subsection carries an intro-list shape",
+      "independence": "the expected exact label follows the typed resolver contract and does not derive from replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_intro_list_shape_accepts_consecutive_numeric_items_beyond_one_two",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic intro-list contains consecutive numeric items beyond the first two positions",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "shape recognition accepts consecutive numeric list items beyond one and two while preserving the exact subsection target",
+      "independence": "the expected item and moment indexes follow the typed shape predicate without a second parser or oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_intro_list_shape_does_not_require_trailing_colon",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic intro-list heading omits a trailing colon while retaining the list structure",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a missing presentation colon does not erase the typed intro-list shape or redirect the target",
+      "independence": "the expected indexes follow the shape-aware resolver contract and are not oracle-derived",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_prefers_exact_surviving_label_over_shifted_position",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic sequence begins at label 2 and 3 to distinguish exact surviving label lookup from positional fallback",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the resolver selects the exact surviving legal label rather than assuming a shifted positional index",
+      "independence": "the expected index follows the explicit-label resolver contract without replay or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_label_based_after_insert_creates_letter_suffix_subsection",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic post-insert sequence places a letter-suffixed subsection before exact labels 2 and 3",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "post-insert targets resolve by their visible legal labels and do not rebind to the inserted suffix by position",
+      "independence": "the expected indexes follow the named label-based resolver rule and do not use an oracle projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_skips_content_only_continuation_fragment_when_resolving_exact_label",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic stale continuation fragment follows an intro-list subsection before the exact target label",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "content-only continuation fragments do not hijack exact label resolution",
+      "independence": "the expected index follows the typed continuation-fragment resolver contract without an oracle or replay comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_skips_duplicate_suffix_continuation_fragment_when_resolving_exact_label",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic duplicate-suffix continuation fragment repeats content from an intro-list item before the exact target label",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate-suffix continuation content is skipped as a rebound fragment rather than treated as the requested legal subsection",
+      "independence": "the expected index follows the named typed continuation-fragment rule and does not use oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_replace_removes_stale_continuation_fragment_and_preserves_legal_label",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a real apply_op replacement drives stale continuation-fragment rebound, pathology emission, and legal-label preservation",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production apply seam removes the stale continuation fragment while preserving the requested legal subsection label and emits both named pathologies",
+      "independence": "the expected mutation and findings follow the typed apply contract; production liveness is witnessed directly and no oracle text supplies authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_replace_rejects_stale_continuation_fragment_rebound_in_strict_mode",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the same stale-fragment rebound is driven through apply_op with the Finland strict profile",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode preserves the rebound pathology, emits the named failed operation, and leaves legal state unchanged",
+      "independence": "the refusal and diagnostics follow the typed strict apply contract and are witnessed on the production seam without oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
