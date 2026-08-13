@@ -364,6 +364,40 @@ class UKDivergenceConservation:
     orphan_evidence_keys: tuple[str, ...] = ()
     violations: tuple[str, ...] = ()
 
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("input_row_count", self.input_row_count),
+            ("accounted_row_count", self.accounted_row_count),
+            ("replay_universe_count", self.replay_universe_count),
+            ("oracle_universe_count", self.oracle_universe_count),
+        ):
+            if type(value) is not int or value < 0:
+                raise ValueError(
+                    f"divergence conservation {field_name} must be non-negative integer"
+                )
+        for field_name, value in (
+            ("disposition_counts", self.disposition_counts),
+            ("terminal_counts", self.terminal_counts),
+            ("duplicate_row_keys", self.duplicate_row_keys),
+            ("duplicate_evidence_keys", self.duplicate_evidence_keys),
+            ("orphan_evidence_keys", self.orphan_evidence_keys),
+            ("violations", self.violations),
+        ):
+            if type(value) is not tuple:
+                raise TypeError(f"divergence conservation {field_name} must be a tuple")
+        if any(type(item) is not UKDivergenceCount for item in self.disposition_counts):
+            raise TypeError("divergence disposition counts must be typed rows")
+        if any(type(item) is not UKDivergenceCount for item in self.terminal_counts):
+            raise TypeError("divergence terminal counts must be typed rows")
+        for field_name, values in (
+            ("duplicate_row_keys", self.duplicate_row_keys),
+            ("duplicate_evidence_keys", self.duplicate_evidence_keys),
+            ("orphan_evidence_keys", self.orphan_evidence_keys),
+            ("violations", self.violations),
+        ):
+            if any(type(value) is not str or not value.strip() for value in values):
+                raise TypeError(f"divergence conservation {field_name} must contain text")
+
     @property
     def partition_ok(self) -> bool:
         return (
@@ -395,10 +429,46 @@ class UKDivergenceAccount:
     effect_coordinate_dispositions: tuple[UKEffectCoordinateDisposition, ...] = ()
 
     def __post_init__(self) -> None:
-        if not self.assumption_register_root.startswith("sha256:"):
+        if type(self.statute_id) is not str or not self.statute_id.strip():
+            raise ValueError("divergence account requires statute_id")
+        if type(self.source) is not UKDivergenceSourceWitness:
+            raise TypeError("divergence account source must be UKDivergenceSourceWitness")
+        if type(self.effect_account_root) is not str:
+            raise TypeError("divergence account effect_account_root must be text")
+        if self.effect_account_root and (
+            len(self.effect_account_root) != 64
+            or any(char not in "0123456789abcdef" for char in self.effect_account_root)
+        ):
+            raise ValueError("divergence account effect_account_root must be lowercase SHA-256")
+        if type(self.effect_account_complete) is not bool:
+            raise TypeError("divergence account effect_account_complete must be bool")
+        if type(self.commensurability) is not UKCheckpointCommensurability:
+            raise TypeError(
+                "divergence account commensurability must be UKCheckpointCommensurability"
+            )
+        if type(self.assumption_register_root) is not str or not self.assumption_register_root.startswith(
+            "sha256:"
+        ):
             raise ValueError(
                 "divergence account requires a content-addressed UK assumption "
                 "register root"
+            )
+        if type(self.rows) is not tuple or any(
+            type(row) is not UKDivergenceRow for row in self.rows
+        ):
+            raise TypeError("divergence account rows must contain typed rows")
+        if type(self.conservation) is not UKDivergenceConservation:
+            raise TypeError("divergence account conservation must be typed")
+        if type(self.account_root) is not str or len(self.account_root) != 64 or any(
+            char not in "0123456789abcdef" for char in self.account_root
+        ):
+            raise ValueError("divergence account account_root must be lowercase SHA-256")
+        if type(self.effect_coordinate_dispositions) is not tuple or any(
+            type(item) is not UKEffectCoordinateDisposition
+            for item in self.effect_coordinate_dispositions
+        ):
+            raise TypeError(
+                "divergence account effect coordinate dispositions must be typed tuple"
             )
 
     @property

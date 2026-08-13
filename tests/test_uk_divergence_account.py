@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -14,6 +15,8 @@ from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.tools.uk_divergence_account import (
     UK_DIVERGENCE_ACCOUNT_SCHEMA,
     UKDivergenceNodeEvidence,
+    UKDivergenceConservation,
+    UKDivergenceCount,
     UKDivergenceSourceStatus,
     UKDivergenceSourceWitness,
     UKDivergenceTerminal,
@@ -142,10 +145,33 @@ def test_node_evidence_rejects_untyped_key_and_sequence() -> None:
 
 
 def test_divergence_count_rejects_untyped_count() -> None:
-    from lawvm.tools.uk_divergence_account import UKDivergenceCount
-
     with pytest.raises(TypeError, match="count must be an integer"):
         UKDivergenceCount(label="same", count=cast(Any, "1"))
+
+
+def test_divergence_conservation_rejects_untyped_count_lane() -> None:
+    conservation = UKDivergenceConservation(
+        input_row_count=0,
+        accounted_row_count=0,
+        replay_universe_count=0,
+        oracle_universe_count=0,
+        disposition_counts=(),
+        terminal_counts=(),
+    )
+    with pytest.raises(TypeError, match="disposition_counts must be a tuple"):
+        replace(conservation, disposition_counts=cast(Any, []))
+
+
+def test_divergence_account_rejects_malformed_root_carrier() -> None:
+    account = build_uk_divergence_account_for_snapshots(
+        _statute(_section("1", "same")),
+        _statute(_section("1", "same")),
+        source=_source(),
+        effect_account=_account(),
+        commensurability=_exact_coordinate(),
+    )
+    with pytest.raises(ValueError, match="account_root must be lowercase SHA-256"):
+        replace(account, account_root="not-a-root")
 
 
 def test_exact_agreement_has_a_terminal_and_stable_account_root() -> None:

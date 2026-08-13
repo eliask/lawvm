@@ -3919,3 +3919,22 @@ Evidence and gates:
 - negative direct accepted-subset partition/status constructor witnesses;
 - focused accepted-subset audit suite: 15 passed;
 - targeted Ruff and Ty checks: green.
+
+### v409 UK divergence-account conservation carrier validation (2026-08-13)
+
+The causal divergence account validated individual source/node/row evidence,
+but its conservation partition and final account remained weak when directly
+constructed: serialized count lanes, untyped row partitions, malformed effect
+roots, and invalid account roots could bypass the projection waist.  The
+conservation and account carriers now validate non-negative counts, typed
+count/row/disposition lanes, exact commensurability/source carriers, and
+content-addressed roots before partition or certificate properties are read.
+This is projection/evidence validation only; it does not select replay state or
+upgrade an oracle claim.
+
+Evidence and gates:
+
+- negative conservation-lane and malformed-account-root production-constructor
+  witnesses;
+- focused divergence-account suite: 25 passed;
+- targeted Ruff and Ty checks: green.
