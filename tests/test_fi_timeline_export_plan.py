@@ -89,6 +89,7 @@ from lawvm.finland.replay_history_emission import (
     FI_COMPLETE_SECTION_FACET_NOOP_ACCOUNT_RULE_ID,
     FI_FRAGMENTARY_SECTION_FACET_NOOP_ACCOUNT_RULE_ID,
     FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID,
+    FI_EXACT_IDEMPOTENT_SUBSECTION_NOOP_RULE_ID,
     FI_PART_REBOUND_HEADING_PROJECTION_RULE_ID,
     FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID,
     FI_SECTION_INSERT_CHAPTER_MERGE_ABSORB_PROJECTION_RULE_ID,
@@ -98,6 +99,7 @@ from lawvm.finland.replay_history_emission import (
     _has_unproved_semantic_projection_attrs,
     _has_unproved_native_positional_witness,
     _exact_recovery_semantic_failure_reason,
+    _exact_idempotent_subsection_noop_is_proved,
     _expression_payload_projection_is_proved,
     _omission_merge_source_payload_matches_landed,
     _part_rebound_exact_subsection_projection_proof,
@@ -107,6 +109,7 @@ from lawvm.finland.replay_history_emission import (
     emit_landed_exact_timeline_ops,
     emit_landed_migration_timeline_ops,
     emit_landed_recovery_timeline_ops,
+    emit_granular_subsection_timeline_ops,
 )
 from lawvm.finland.apply_resolved_op import (
     FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,
@@ -12152,3 +12155,124 @@ def test_sparse_omission_merge_projection_rejects_nonexact_audit() -> None:
         ),
         "exact_sparse_omission_item_merge_audit_not_exact",
     )
+
+
+def _exact_subsection_noop_fixture() -> tuple[
+    ResolvedOp,
+    AppliedGroupMemberEvidence,
+    ReplayState,
+    IRNode,
+]:
+    target = (("chapter", "5"), ("section", "32a"), ("subsection", "2"))
+    payload = _subsection("2", _content("already present"))
+    tree = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="5",
+            children=(_section("32a", payload),),
+        )
+    )
+    source = OperationSource(
+        statute_id="2099/849",
+        effective="2099-06-14",
+        raw_text="muutetaan 32 a §:n 2 momentti",
+    )
+    op = AmendmentOp(
+        op_id="exact-subsection-noop",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="32a",
+        target_chapter="5",
+        target_paragraph=2,
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=target),
+        payload=_section("32a", payload),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.subsection_ref"),
+        witness_rule_id="fi.test.subsection_ref",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section("32a", payload),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="32a",
+        target_chapter="5",
+        target_address=LegalAddress(path=target),
+        op_source=source,
+    )
+    rop = dc_replace(rop, amend_sub_ir=payload)
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="NO_APPLY_PASS",
+        write_receipt=None,
+        write_audit=None,
+        boundary_account=_CLEAR_BOUNDARY,
+        full_tree_before=tree,
+        full_tree_after=tree,
+    )
+    return rop, evidence, ReplayState(ir=tree), payload
+
+
+def test_exact_subsection_idempotent_noop_is_accounted_without_duplicate_row() -> None:
+    rop, evidence, state, _payload = _exact_subsection_noop_fixture()
+    assert FI_EXACT_IDEMPOTENT_SUBSECTION_NOOP_RULE_ID == (
+        "fi.timeline.exact_idempotent_subsection_noop.v1"
+    )
+    assert _exact_idempotent_subsection_noop_is_proved(
+        rop,
+        evidence,
+        (("chapter", "5"), ("section", "32a"), ("subsection", "2")),
+    )
+
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    owned = emit_granular_subsection_timeline_ops(
+        state,
+        [rop],
+        rows,
+        "2099/849",
+        "Test amendment",
+        None,
+        dt.date(2099, 6, 14),
+        (evidence,),
+        source_pathologies_out=pathologies,
+    )
+    assert owned is True
+    assert rows == []
+    assert pathologies == []
+
+
+def test_exact_subsection_noop_rejects_payload_drift() -> None:
+    rop, evidence, state, _payload = _exact_subsection_noop_fixture()
+    drifted = _subsection("2", _content("not the live payload"))
+    drifted_rop = dc_replace(rop, amend_sub_ir=drifted)
+    drifted_evidence = dc_replace(evidence, rop=drifted_rop)
+    target = (("chapter", "5"), ("section", "32a"), ("subsection", "2"))
+    assert not _exact_idempotent_subsection_noop_is_proved(
+        drifted_rop,
+        drifted_evidence,
+        target,
+    )
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    assert emit_granular_subsection_timeline_ops(
+        state,
+        [drifted_rop],
+        rows,
+        "2099/849",
+        "Test amendment",
+        None,
+        dt.date(2099, 6, 14),
+        (drifted_evidence,),
+        source_pathologies_out=pathologies,
+    ) is True
+    assert rows == []
+    assert [item.detail["reason_code"] for item in pathologies] == [
+        "exact_apply_disposition_no_apply_pass"
+    ]

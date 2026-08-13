@@ -1956,6 +1956,65 @@ def _canonical_exact_heading_payload(rop: ResolvedOp) -> IRNode | None:
     return matches[0] if len(matches) == 1 else None
 
 
+FI_EXACT_IDEMPOTENT_SUBSECTION_NOOP_RULE_ID = (
+    "fi.timeline.exact_idempotent_subsection_noop.v1"
+)
+
+
+def _exact_idempotent_subsection_noop_is_proved(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    target_path: tuple[tuple[str, str], ...],
+) -> bool:
+    """Prove a typed subsection INSERT/REPLACE was already present.
+
+    A required canonical operation may legitimately produce no write when the
+    named subsection already equals its parser-owned payload.  This proof is
+    deliberately narrower than the normal exact-write lane: it requires the
+    complete before/after root to be identical, an explicit no-write receipt
+    shape, a parse witness, a plain canonical address, and exact IR equality.
+    It authorizes accounting of the operation only; it does not invent a
+    timeline row for a transition that did not occur.
+    """
+
+    if (
+        evidence.disposition != "NO_APPLY_PASS"
+        or evidence.full_tree_before is None
+        or evidence.full_tree_after is None
+        or evidence.full_tree_before != evidence.full_tree_after
+        or evidence.write_receipt is not None
+        or evidence.write_audit is not None
+        or evidence.path_states
+        or evidence.exact_target_state is not None
+        or evidence.migration_events
+        or evidence.boundary_account.disposition
+        is not FiMutationBoundaryDisposition.CLEAR
+        or rop.resolved_action_type not in {"INSERT", "REPLACE"}
+        or rop.op.lo is None
+        or rop.op.lo.parse_witness is None
+        or len(target_path) < 2
+        or target_path[-1][0] != "subsection"
+    ):
+        return False
+    address = rop.resolved_target_address
+    if address is None or address.root is not None or address.ordinals:
+        return False
+    if tuple(address.path) != target_path or address.special is not None:
+        return False
+    payload = rop.resolved_amend_sub_ir()
+    if payload is None or payload.kind is not IRNodeKind.SUBSECTION:
+        payload = rop.muutos_ir
+    if payload is None or payload.kind is not IRNodeKind.SUBSECTION:
+        return False
+    if normalized_label_key(payload.label) != normalized_label_key(target_path[-1][1]):
+        return False
+    landed = _resolve_canonical_receipt_path(
+        evidence.full_tree_after,
+        target_path,
+    )
+    return landed is not None and landed.kind is IRNodeKind.SUBSECTION and landed == payload
+
+
 def _heading_insert_transition_failure_reason(
     evidence: AppliedGroupMemberEvidence,
     *,
@@ -2204,6 +2263,19 @@ def emit_granular_subsection_timeline_ops(
                 tl_sec_path,
                 matching_evidence,
             )
+        if (
+            len(matching_evidence) == 1
+            and matching_evidence[0].disposition == "NO_APPLY_PASS"
+        ):
+            if _exact_idempotent_subsection_noop_is_proved(
+                rop,
+                matching_evidence[0],
+                target_path,
+            ):
+                # The canonical source payload is already present in an
+                # unchanged full tree.  Account the typed no-op without
+                # fabricating a duplicate timeline transition.
+                continue
         evidence_reason = (
             _exact_section_intro_carrier_export_evidence_failure_reason(
                 rop,

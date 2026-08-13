@@ -3933,6 +3933,17 @@ def test_real_fi_sv_replay_exports_whole_section_expression_timeline() -> None:
             and pathology.target_label == "chapter:4/section:24a"
             for pathology in pathologies
         )
+        # 1995/849 §32a(2) is an exact Swedish subsection replace whose
+        # canonical payload is already present.  The apply receipt is a
+        # typed no-write, not an unresolved timeline-export failure.
+        assert not any(
+            pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and pathology.source_statute == "1995/849"
+            and pathology.target_label
+            == "chapter:5/section:32a/subsection:2"
+            and pathology.detail.get("op_id") == "op_2"
+            for pathology in pathologies
+        )
     finally:
         store.close()
 
