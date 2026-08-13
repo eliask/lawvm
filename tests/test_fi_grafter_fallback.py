@@ -21107,6 +21107,118 @@ def test_attach_target_version_selectors_reuses_equivalent_frozen_dependency() -
     assert patched[0].lo.target_version_dependency == dependency
 
 
+def test_target_version_binding_stable_pass_requires_exact_typed_state() -> None:
+    """The late-pass proof admits only a fully bound, provenance-consistent op."""
+
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("23",),
+                cited_statute_id="2015/195",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(1, 4),
+                ),
+            ),
+        )
+    )
+    source_language_witness = _source_language_witness(
+        TargetVersionLanguage.FINNISH
+    )
+    product = _build_target_version_binding_product(
+        parse_result=cast(Any, parse_result),
+        amendment_id="2018/945",
+        source_language_witness=source_language_witness,
+    )
+    target = LegalAddress(path=(("section", "23"),))
+    dependency = TargetVersionDependency(
+        source_statute_id="2015/195",
+        target=target,
+        rule_id="fi.target_version_binding",
+        source_span=(1, 4),
+    )
+    operation = LegalOperation(
+        op_id="replace-23",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        target_version_dependency=dependency,
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_unit_kind="section",
+        target_version_statute_id="2015/195",
+        lo=operation,
+    )
+
+    assert _target_version_binding_pass_is_stable([op], product)
+    op.target_version_statute_id = None
+    assert not _target_version_binding_pass_is_stable([op], product)
+
+
+def test_normalize_compile_skips_only_stable_late_target_version_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production lane keeps the first binder and proves the two late skips."""
+
+    from lawvm.finland import frontend_compile as frontend_compile_module
+
+    johto = "muutetaan 3 § seuraavasti:"
+    muutos_tree = etree.fromstring(
+        "<akomaNtoso><act><meta><identification><FRBRExpression/>"
+        "</identification></meta><body><section><num>3 §</num>"
+        "<subsection><num>1 mom.</num><content>Uusi teksti.</content>"
+        "</subsection></section></body></act></akomaNtoso>"
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="3",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            text="Vanha teksti.",
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    incumbent = frontend_compile_module._attach_target_version_selectors
+    call_count = 0
+
+    def counting_attach(*args: Any, **kwargs: Any) -> tuple[list[AmendmentOp], list[Finding]]:
+        nonlocal call_count
+        call_count += 1
+        return incumbent(*args, **kwargs)
+
+    monkeypatch.setattr(
+        frontend_compile_module,
+        "_attach_target_version_selectors",
+        counting_attach,
+    )
+    frontend_compile_module.normalize_and_compile_ops(
+        johto=johto,
+        muutos_tree=muutos_tree,
+        master=master,
+        amendment_id="synthetic/stable-target-version-pass",
+        source_title="Laki 3 §:n muuttamisesta",
+        used_preamble_body_fallback=False,
+        parent_id="1969/10",
+        strict_profile=None,
+    )
+
+    # The initial pass remains the authority.  The two late passes have an
+    # empty binding product, so their proof returns true and does not call the
+    # incumbent binder again.
+    assert call_count == 1
+
+
 def test_attach_target_version_selectors_expands_old_cited_year_from_source() -> None:
     parse_result = SimpleNamespace(
         target_version_bindings=(

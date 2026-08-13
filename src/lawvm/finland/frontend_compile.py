@@ -99,8 +99,9 @@ FI_DESCENDANT_TARGET_VERSION_PROVENANCE_ONLY_RULE_ID = (
 FI_HEADING_TARGET_VERSION_PROVENANCE_ONLY_RULE_ID = (
     "fi.target_version_selector.heading_provenance_only.v1"
 )
-# Names the proof boundary for the late target-version no-op pass.  The proof
-# remains observation-only and never grants replay authority.
+# The late target-version passes may use this proof to avoid re-running a
+# binder whose typed output is already present on every affected operation.
+# This names the optimisation boundary; it does not grant replay authority.
 FI_TARGET_VERSION_BINDING_STABLE_PASS_RULE_ID = (
     "fi.target_version_binding.stable_pass.v1"
 )
@@ -1689,22 +1690,37 @@ def _target_version_dependency_for_binding(
     *,
     target_norm: str,
     binding: _TargetVersionBindingEvidence,
+    language_admission_proof: TargetVersionLanguageAdmissionProof | None = None,
 ) -> TargetVersionDependency:
-    """Build the same typed dependency recipe used by selector attachment."""
+    """Build the canonical dependency used by the selector binder.
 
-    dependency_path: tuple[tuple[str, str], ...] = (("section", target_norm),)
-    scoped_path: list[tuple[str, str]] = []
-    for kind, label in operation.target.path:
-        scoped_path.append((kind, label))
-        if kind == "section":
-            break
-    if scoped_path and scoped_path[-1][0] == "section":
-        dependency_path = tuple(scoped_path)
+    Keeping this small typed constructor shared by the incumbent binder and
+    its stable-pass proof prevents the optimisation from re-implementing a
+    subtly different dependency path or rule-id choice.
+    """
+
     rule_id = (
-        FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID
-        if binding.construction is TargetVersionConstruction.ITEM_SCOPED
-        else binding.rule_id
+        language_admission_proof.rule_id
+        if language_admission_proof is not None
+        else (
+            FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID
+            if binding.construction is TargetVersionConstruction.ITEM_SCOPED
+            else binding.rule_id
+        )
     )
+    if language_admission_proof is not None:
+        dependency_path = operation.target.path
+    else:
+        dependency_path: tuple[tuple[str, str], ...] = (
+            ("section", target_norm),
+        )
+        scoped_path: list[tuple[str, str]] = []
+        for kind, label in operation.target.path:
+            scoped_path.append((kind, label))
+            if kind == "section":
+                break
+        if scoped_path and scoped_path[-1][0] == "section":
+            dependency_path = tuple(scoped_path)
     return TargetVersionDependency(
         source_statute_id=binding.cited_statute_id,
         target=LegalAddress(path=dependency_path),
@@ -1717,18 +1733,21 @@ def _target_version_binding_pass_is_stable(
     ops: Sequence[AmendmentOp],
     binding_product: _TargetVersionBindingProduct,
 ) -> bool:
-    """Prove a late selector pass is an observational no-op.
+    """Prove that the incumbent selector pass would be an observational no-op.
 
-    This proof is deliberately conservative.  Any product finding/rejection,
-    ambiguous or missing evidence, missing operation carrier, or stale typed
-    dependency falls back to the incumbent binder, which remains the sole
-    owner of selector findings and strict behavior.
+    This is deliberately a proof, not a speculative fast path.  Any product
+    finding/rejection, rejected target, ambiguous evidence, missing carrier,
+    stale dependency, or stale provenance falls back to the incumbent binder
+    so its receipts and strict-mode behaviour remain authoritative.
     """
 
     if binding_product.findings or binding_product.reject_all:
         return False
+    # This is the incumbent binder's own immediate no-op branch.  Preserve it
+    # as an O(1) proof instead of walking every op when the product is empty.
     if not binding_product.evidence_by_label:
         return True
+    rejected_target_labels = binding_product.rejected_target_labels
     for op in ops:
         if (
             op.target_cols.target_unit_kind != "section"
@@ -1736,7 +1755,7 @@ def _target_version_binding_pass_is_stable(
         ):
             continue
         target_norm = _norm_num_token(op.target_cols.target_section)
-        if target_norm in binding_product.rejected_target_labels:
+        if target_norm in rejected_target_labels:
             return False
         binding_evidence = binding_product.evidence_for(target_norm)
         if not binding_evidence:
@@ -1757,31 +1776,6 @@ def _target_version_binding_pass_is_stable(
         ):
             return False
     return True
-
-
-def _is_target_version_recovery_deferred_candidate(
-    op: AmendmentOp,
-    binding_evidence: Sequence[_TargetVersionBindingEvidence],
-) -> bool:
-    """Recognize the typed supplement family owned by body recovery.
-
-    A no-LO operation is normally a strict selector error.  The mixed-explicit
-    supplement is the one named producer whose section body is independently
-    recovered later; defer only when its parser-owned selector is unique and
-    generic.  This keeps the ordinary no-carrier rejection contract intact.
-    """
-
-    return (
-        op.lo is None
-        and op.op_type in {OpType.REPLACE, OpType.INSERT}
-        and op.target_cols.target_unit_kind == "section"
-        and has_recognizer(
-            op.provenance,
-            RecognizerId.MIXED_EXPLICIT_TARGET_SUPPLEMENT,
-        )
-        and len(binding_evidence) == 1
-        and binding_evidence[0].construction is TargetVersionConstruction.GENERIC
-    )
 
 
 def _attach_target_version_selectors(
