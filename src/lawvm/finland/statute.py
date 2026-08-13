@@ -30,6 +30,7 @@ from lawvm.finland.projection_rows import (
     FindingProjectionRow,
     projection_rows as _projection_rows,
 )
+from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.scoped_section_resolver import find_scoped_section_path
 
 if TYPE_CHECKING:
@@ -724,7 +725,14 @@ class ReplayState:
         target_part: Optional[str] = None,
     ) -> Optional[Path]:
         """Convenience: find path to a section by number, optionally scoped to chapter/part."""
-        cache_key = (target_norm, target_chapter, target_part)
+        # FI part lookup treats Roman and Arabic labels as the same scope;
+        # canonicalize only the cache key so equivalent probes share an entry
+        # without changing the resolver arguments or its authority.
+        cache_key = (
+            target_norm,
+            target_chapter,
+            _norm_num_token(target_part) if target_part else None,
+        )
         if self._section_path_cache is None:
             self._section_path_cache = {}
         elif cache_key in self._section_path_cache:
