@@ -114,7 +114,7 @@ class InterlinkProjection(PartitionResult[LawvmInterlinkRow]):
 
 def project_fi_interlinks_partition(
     statute_id: str,
-    corpus: object,
+    corpus: _PreviewCorpus,
 ) -> InterlinkProjection:
     """Project Finnish interlink rows as a conserving partition.
 
@@ -127,9 +127,7 @@ def project_fi_interlinks_partition(
     """
     from lawvm.tools.export_fi_interlinks import _project_interlinks_for_statute
 
-    projection = _project_interlinks_for_statute(
-        statute_id, cast(_PreviewCorpus, corpus)
-    )
+    projection = _project_interlinks_for_statute(statute_id, corpus)
     interlink_rows = tuple(
         LawvmInterlinkRow.from_mapping(row) for row in projection.rows
     )
@@ -161,7 +159,10 @@ def project_fi_interlinks_for_transition_graph(
     drop is no longer silent. The provider protocol fixes the return to the row
     list, so the accepted lane is returned to the caller.
     """
-    projection = project_fi_interlinks_partition(statute_id, corpus)
+    projection = project_fi_interlinks_partition(
+        statute_id,
+        cast(_PreviewCorpus, corpus),
+    )
     blocking = [residual for residual in projection.residuals if residual.blocking]
     if blocking:
         sample = "; ".join(residual.reason for residual in blocking[:5])
