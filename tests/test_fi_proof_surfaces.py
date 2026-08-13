@@ -6,6 +6,7 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.candidate_set_coverage import CANDIDATE_SET_COMPLETE, CandidateSetCoverage
 from lawvm.core.evidence_kernel import AuthorizationResult
@@ -2010,6 +2011,7 @@ def test_source_completeness_status_row_records_counts_without_authority() -> No
     assert incomplete["counts"]["missing_sources"] == 1
     assert incomplete["counts"]["missing_dates"] == 0
     assert complete["row_status"] == "complete"
+    assert to_wire_jsonable(incomplete) == incomplete
     assert source_completeness_status_row({"source_completeness": {}}) == {}
 
 

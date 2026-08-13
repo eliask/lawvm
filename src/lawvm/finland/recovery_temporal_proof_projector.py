@@ -18,8 +18,9 @@ from lawvm.core.temporal_resolution import (
 from lawvm.finland.proof_surface_row_helpers import kind_slug
 from lawvm.finland.recovery_authorization_registry import recovery_authorization_rule
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.contracts import WireValue
 
-def source_completeness_status_row(payload: Mapping[str, Any]) -> dict[str, Any]:
+def source_completeness_status_row(payload: Mapping[str, Any]) -> dict[str, WireValue]:
     """Project strict-report source-completeness counts into a passive row."""
     status = source_completeness_status_from_mapping(payload, jurisdiction="fi")
     if status is None:
