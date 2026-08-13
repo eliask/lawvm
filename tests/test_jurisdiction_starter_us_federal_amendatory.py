@@ -1573,6 +1573,50 @@ def test_explicit_parent_scope_threads_to_nested_children_and_is_witnessed() -> 
         assert RULE_EXPLICIT_SUBUNIT_SCOPE in instruction.operation.provenance_tags
 
 
+def test_prior_sibling_scope_precedes_leaf_anchor() -> None:
+    """A ``Such section`` branch composes its parent scope before leaf descent."""
+    body = (
+        '<section identifier="/us/pl/114/900/dA/tV/stF/s1051">'
+        '<num value="1051">SEC. 1051. </num>'
+        '<subsection identifier="/us/pl/114/900/dA/tV/stF/s1051/a" role="instruction">'
+        '<num value="a">(a) </num>'
+        '<chapeau><ref href="/us/usc/t10/s2576a">Section 2576a of title 10, '
+        'United States Code</ref> is amended—</chapeau>'
+        '<paragraph identifier="/us/pl/114/900/dA/tV/stF/s1051/a/1">'
+        '<num value="1">(1) </num><content>by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old text</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new text</quotedText>”.</content></paragraph>'
+        '</subsection>'
+        '<subsection identifier="/us/pl/114/900/dA/tV/stF/s1051/b">'
+        '<num value="b">(b) </num>'
+        '<chapeau>Subsection (b) of such section is amended—</chapeau>'
+        '<paragraph identifier="/us/pl/114/900/dA/tV/stF/s1051/b/1">'
+        '<num value="1">(1) </num><content>in paragraph (3), by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>and</quotedText>” at the end;</content></paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instruction = next(
+        item for item in report.instructions if item.instruction_id.endswith("/s1051/b/1")
+    )
+    expected = LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2576a"),
+            ("subsection", "b"),
+            ("paragraph", "3"),
+        )
+    )
+    assert instruction.target_address == expected
+    assert instruction.operation is not None
+    assert instruction.operation.target == expected
+    assert RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING in instruction.operation.provenance_tags
+    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instruction.operation.provenance_tags
+
+
 def test_explicit_singular_subunit_scope_accepts_named_parent_section() -> None:
     # PL 113-291 §916(a) says ``Subsection (a) of section 1501 of title 10 ...
     # is amended``.  The citation parser resolves section 1501, while the

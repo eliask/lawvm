@@ -19592,13 +19592,23 @@ def _lower_plaw_amendatory_body(
             # The prior sibling supplies the section identity; a nested branch may
             # still carry its own typed ``in subsection (b)/(c)`` scope.  Apply the
             # same source-owned anchor refinement used for ordinary inherited
-            # targets, never a live-tree search or raw payload scan.
+            # targets, never a live-tree search or raw payload scan.  Explicit
+            # singular scopes are applied before the leaf's own ``in paragraph
+            # (N)`` anchor: the parent scope is a shallower typed ladder level,
+            # while the leaf anchor is a descendant.  Refining in the opposite
+            # order would append ``subsection:b`` after ``paragraph:N`` and create
+            # an impossible address (and leave the live node override under the
+            # wrong path), even though both source witnesses were recognized.
             raw_scope_text = re.split(r'["“]', raw_text, maxsplit=1)[0] if raw_text else ""
-            for anchor_text in (scope_text, raw_scope_text):
-                recovered_target = _refine_with_any_subunit_anchor(
+            for anchor_text in (scope_text,):
+                recovered_target = _refine_with_subunit_scope_anchor(
                     recovered_target,
                     anchor_text,
                 )
+            recovered_target = _refine_with_subunit_scope_anchor(
+                recovered_target,
+                raw_scope_text,
+            )
             effective_inherited_address = recovered_target
             inherited_via_prior_sibling = True
         sibling_scope_for_instruction: LegalAddress | None = None
