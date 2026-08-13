@@ -133,6 +133,9 @@ FI_SOURCE_COMPLETE_CHAPTER_OMISSION_CHILD_ACCOUNT_RULE_ID = (
 FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID = (
     "fi.timeline.source_complete_chapter_member_inventory_account.v1"
 )
+FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON = (
+    "source_complete_chapter_omission_child_account_duplicate_member"
+)
 FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID = (
     "fi.body.chapter_declared_move_replace.v1"
 )
@@ -392,13 +395,13 @@ class _SourceCompleteChapterOmissionProof:
     account_rule_id: str = FI_SOURCE_COMPLETE_CHAPTER_OMISSION_CHILD_ACCOUNT_RULE_ID
 
 
-def _source_complete_chapter_member_inventory_is_proved(
+def _source_complete_chapter_member_inventory_result(
     rop: ResolvedOp,
     amendment_rops: tuple[ResolvedOp, ...],
     *,
     source_child_labels: set[str],
     container_path: tuple[tuple[str, str], ...],
-) -> bool:
+) -> str | None:
     """Prove a flattened chapter carrier's children are group-owned.
 
     A source-complete heading payload may contain section children from
@@ -411,8 +414,9 @@ def _source_complete_chapter_member_inventory_is_proved(
     """
 
     if not source_child_labels or not amendment_rops:
-        return False
+        return None
     parents_by_label: dict[str, set[tuple[tuple[str, str], ...]]] = {}
+    sibling_counts: dict[str, int] = {}
     for member in amendment_rops:
         if member is rop:
             continue
@@ -445,19 +449,27 @@ def _source_complete_chapter_member_inventory_is_proved(
             tuple(address.path[:section_index])
         )
         parents_by_label.setdefault(label, set()).add(parent)
+        sibling_counts[label] = sibling_counts.get(label, 0) + 1
+    if any(
+        sibling_counts.get(label, 0) > 1 for label in source_child_labels
+    ):
+        return FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON
     if any(
         len(parents_by_label.get(label, set())) != 1
+        or sibling_counts.get(label) != 1
         for label in source_child_labels
     ):
-        return False
+        return None
     if not source_child_labels.issubset(parents_by_label):
-        return False
+        return None
     parents = {
         next(iter(parents_by_label[label])) for label in source_child_labels
     }
-    return container_path in parents and any(
+    if container_path not in parents or not any(
         parent != container_path for parent in parents
-    )
+    ):
+        return None
+    return "proved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -7282,12 +7294,15 @@ def _source_complete_chapter_omission_proof(
     if before_children != after_children:
         return None, "source_complete_chapter_omission_heading_write_touched_children"
     before_child_labels = set(before_children)
-    if _source_complete_chapter_member_inventory_is_proved(
+    member_inventory_result = _source_complete_chapter_member_inventory_result(
         rop,
         amendment_rops,
         source_child_labels=source_child_labels,
         container_path=container_path,
-    ):
+    )
+    if member_inventory_result == FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON:
+        return None, member_inventory_result
+    if member_inventory_result == "proved":
         return (
             _SourceCompleteChapterOmissionProof(
                 container_path=container_path,
