@@ -601,20 +601,23 @@ class FiFiFirstTransitionCapture:
             oracle_after_state_root=self.oracle_after_state_root,
         )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "rule_id": self.rule_id,
-            "transition_id": self.transition_id,
-            "source_statute": self.source_statute,
-            "sequence": self.sequence,
-            "operation_occurrence_id": self.operation_occurrence_id,
-            "event_ids": list(self.event_ids),
-            "replay_before_state_root": self.replay_before_state_root,
-            "oracle_before_state_root": self.oracle_before_state_root,
-            "replay_after_state_root": self.replay_after_state_root,
-            "oracle_after_state_root": self.oracle_after_state_root,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "rule_id": self.rule_id,
+                "transition_id": self.transition_id,
+                "source_statute": self.source_statute,
+                "sequence": self.sequence,
+                "operation_occurrence_id": self.operation_occurrence_id,
+                "event_ids": list(self.event_ids),
+                "replay_before_state_root": self.replay_before_state_root,
+                "oracle_before_state_root": self.oracle_before_state_root,
+                "replay_after_state_root": self.replay_after_state_root,
+                "oracle_after_state_root": self.oracle_after_state_root,
+                "replay_authorized": False,
+            },
+            path="FiFiFirstTransitionCapture",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1051,56 +1054,60 @@ class FiFiReplayEvidence:
         ):
             raise TypeError("FI-FI normal no-write observations must be typed records")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "operation_occurrences": [
-                item.to_dict() for item in self.operation_occurrences
-            ],
-            "migration_event_ids": [item.event_id for item in self.migration_events],
-            "source_manifestation_ids": [list(item) for item in self.source_manifestation_ids],
-            "commensurability": (
-                self.commensurability.to_dict()
-                if self.commensurability is not None
-                else None
-            ),
-            "tombstones": [
-                {
-                    "address": str(item.address),
-                    "source_statute": item.source_statute,
-                    "effective": item.effective,
-                    "enacted": item.enacted,
-                    "op_id": item.op_id,
-                    "disposition": item.disposition,
-                }
-                for item in self.tombstones
-            ],
-            "idempotent_repeat_proofs": [
-                item.to_dict() for item in self.idempotent_repeat_proofs
-            ],
-            "text_patch_match_proofs": [
-                item.to_dict() for item in self.text_patch_match_proofs
-            ],
-            "parameter_source_proofs": [
-                item.to_dict() for item in self.parameter_source_proofs
-            ],
-            "table_selector_proofs": [
-                item.to_dict() for item in self.table_selector_proofs
-            ],
-            "table_row_cell_match_proofs": [
-                item.to_dict() for item in self.table_row_cell_match_proofs
-            ],
-            "first_transition_witnesses": [
-                item.to_dict() for item in self.first_transition_witnesses
-            ],
-            "law_level_text_patch_observations": [
-                item.to_dict() for item in self.law_level_text_patch_observations
-            ],
-            "normal_no_write_observations": [
-                item.to_observation()
-                for item in self.normal_no_write_observations
-            ],
-            "safe_default": "preserve_residual_without_replay_mutation",
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "operation_occurrences": [
+                    item.to_dict() for item in self.operation_occurrences
+                ],
+                "migration_event_ids": [item.event_id for item in self.migration_events],
+                "source_manifestation_ids": [list(item) for item in self.source_manifestation_ids],
+                "commensurability": (
+                    self.commensurability.to_dict()
+                    if self.commensurability is not None
+                    else None
+                ),
+                "tombstones": [
+                    {
+                        "address": str(item.address),
+                        "source_statute": item.source_statute,
+                        "effective": item.effective,
+                        "enacted": item.enacted,
+                        "op_id": item.op_id,
+                        "disposition": item.disposition,
+                    }
+                    for item in self.tombstones
+                ],
+                "idempotent_repeat_proofs": [
+                    item.to_dict() for item in self.idempotent_repeat_proofs
+                ],
+                "text_patch_match_proofs": [
+                    item.to_dict() for item in self.text_patch_match_proofs
+                ],
+                "parameter_source_proofs": [
+                    item.to_dict() for item in self.parameter_source_proofs
+                ],
+                "table_selector_proofs": [
+                    item.to_dict() for item in self.table_selector_proofs
+                ],
+                "table_row_cell_match_proofs": [
+                    item.to_dict() for item in self.table_row_cell_match_proofs
+                ],
+                "first_transition_witnesses": [
+                    item.to_dict() for item in self.first_transition_witnesses
+                ],
+                "law_level_text_patch_observations": [
+                    item.to_dict()
+                    for item in self.law_level_text_patch_observations
+                ],
+                "normal_no_write_observations": [
+                    item.to_observation()
+                    for item in self.normal_no_write_observations
+                ],
+                "safe_default": "preserve_residual_without_replay_mutation",
+            },
+            path="FiFiReplayEvidence",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1532,21 +1539,24 @@ class FiFiTableRowCellMatchProof:
         )
         return f"fi-fi-table-row-cell:{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:24]}"
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "proof_id": self.proof_id,
-            "rule_id": self.rule_id,
-            "table_witness_id": self.table_witness_id,
-            "row_selector_keys": list(self.row_selector_keys),
-            "cell_selector_keys": list(self.cell_selector_keys),
-            "table_row_digests": [list(item) for item in self.table_row_digests],
-            "counterpart_row_digests": [
-                list(item) for item in self.counterpart_row_digests
-            ],
-            "source_manifestation_id": self.source_manifestation_id,
-            "source_anchor_present": self.source_anchor_present,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "proof_id": self.proof_id,
+                "rule_id": self.rule_id,
+                "table_witness_id": self.table_witness_id,
+                "row_selector_keys": list(self.row_selector_keys),
+                "cell_selector_keys": list(self.cell_selector_keys),
+                "table_row_digests": [list(item) for item in self.table_row_digests],
+                "counterpart_row_digests": [
+                    list(item) for item in self.counterpart_row_digests
+                ],
+                "source_manifestation_id": self.source_manifestation_id,
+                "source_anchor_present": self.source_anchor_present,
+                "replay_authorized": False,
+            },
+            path="FiFiTableRowCellMatchProof",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1742,40 +1752,43 @@ class FiFiTableProjectionWitness:
             for covered in self.covered_paths
         )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "witness_id": self.witness_id,
-            "rule_id": self.rule_id,
-            "statute_id": self.statute_id,
-            "semantic_path": list(self.semantic_path),
-            "table_side": self.table_side,
-            "table_id": self.table_id,
-            "row_count": self.row_count,
-            "row_digest": self.row_digest,
-            "row_key_preview": list(self.row_key_preview),
-            "counterpart_paths": [list(path) for path in self.counterpart_paths],
-            "counterpart_digest": self.counterpart_digest,
-            "counterpart_preview": list(self.counterpart_preview),
-            "coverage": self.coverage,
-            "covered_paths": [list(path) for path in self.covered_paths],
-            "normalization_rule_ids": list(self.normalization_rule_ids),
-            "missing_proofs": list(self.missing_proofs),
-            "row_selector_keys": list(self.row_selector_keys),
-            "cell_selector_keys": list(self.cell_selector_keys),
-            "selector_proof_ids": list(self.selector_proof_ids),
-            "row_entry_digests": [list(item) for item in self.row_entry_digests],
-            "counterpart_entry_digests": [
-                list(item) for item in self.counterpart_entry_digests
-            ],
-            "cell_entry_digests": [list(item) for item in self.cell_entry_digests],
-            "row_cell_proof_ids": list(self.row_cell_proof_ids),
-            "row_cell_residual": (
-                self.row_cell_residual.to_dict()
-                if self.row_cell_residual is not None
-                else None
-            ),
-            "safe_default": "preserve_residual_without_replay_mutation",
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "witness_id": self.witness_id,
+                "rule_id": self.rule_id,
+                "statute_id": self.statute_id,
+                "semantic_path": list(self.semantic_path),
+                "table_side": self.table_side,
+                "table_id": self.table_id,
+                "row_count": self.row_count,
+                "row_digest": self.row_digest,
+                "row_key_preview": list(self.row_key_preview),
+                "counterpart_paths": [list(path) for path in self.counterpart_paths],
+                "counterpart_digest": self.counterpart_digest,
+                "counterpart_preview": list(self.counterpart_preview),
+                "coverage": self.coverage,
+                "covered_paths": [list(path) for path in self.covered_paths],
+                "normalization_rule_ids": list(self.normalization_rule_ids),
+                "missing_proofs": list(self.missing_proofs),
+                "row_selector_keys": list(self.row_selector_keys),
+                "cell_selector_keys": list(self.cell_selector_keys),
+                "selector_proof_ids": list(self.selector_proof_ids),
+                "row_entry_digests": [list(item) for item in self.row_entry_digests],
+                "counterpart_entry_digests": [
+                    list(item) for item in self.counterpart_entry_digests
+                ],
+                "cell_entry_digests": [list(item) for item in self.cell_entry_digests],
+                "row_cell_proof_ids": list(self.row_cell_proof_ids),
+                "row_cell_residual": (
+                    self.row_cell_residual.to_dict()
+                    if self.row_cell_residual is not None
+                    else None
+                ),
+                "safe_default": "preserve_residual_without_replay_mutation",
+            },
+            path="FiFiTableProjectionWitness",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1818,17 +1831,20 @@ class FiFiTableSelectorProof:
         )
         return f"fi-fi-table-selector:{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:24]}"
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "proof_id": self.proof_id,
-            "rule_id": self.rule_id,
-            "table_witness_id": self.table_witness_id,
-            "selector_kind": self.selector_kind,
-            "selector_keys": list(self.selector_keys),
-            "source_manifestation_id": self.source_manifestation_id,
-            "source_anchor_present": self.source_anchor_present,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "proof_id": self.proof_id,
+                "rule_id": self.rule_id,
+                "table_witness_id": self.table_witness_id,
+                "selector_kind": self.selector_kind,
+                "selector_keys": list(self.selector_keys),
+                "source_manifestation_id": self.source_manifestation_id,
+                "source_anchor_present": self.source_anchor_present,
+                "replay_authorized": False,
+            },
+            path="FiFiTableSelectorProof",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1988,8 +2004,9 @@ class FiFiEventRow:
                 f"for {self.cause.value}: expected {_CAUSE_TO_FAMILY[self.cause]!r}"
             )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
             "record_type": "event",
             "rule_id": self.witness_rule_id,
             "event_id": self.event_id,
@@ -2099,8 +2116,10 @@ class FiFiEventRow:
             "exact_text_relayout": self.exact_text_relayout,
             "amb_alternate_match": self.amb_alternate_match,
             "seg_displacement_match": self.seg_displacement_match,
-            "occurrence_count": self.occurrence_count,
-        }
+                "occurrence_count": self.occurrence_count,
+            },
+            path="FiFiEventRow",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -2136,8 +2155,9 @@ class FiFiStatuteRow:
         if not all(isinstance(residual, FiFiStatuteResidual) for residual in self.residuals):
             raise TypeError("residuals must contain FiFiStatuteResidual records")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
             "record_type": "statute",
             "rule_id": FI_FI_ATTRIBUTION_RULE_ID,
             "statute_id": self.statute_id,
@@ -2150,8 +2170,10 @@ class FiFiStatuteRow:
             ],
             "residuals": [residual.to_dict() for residual in self.residuals],
             "error_code": self.error_code,
-            "error_detail": self.error_detail,
-        }
+                "error_detail": self.error_detail,
+            },
+            path="FiFiStatuteRow",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -2255,7 +2277,7 @@ class FiFiCorpusLedger:
                     f"row={row.event_count} actual={count_by_statute[row.statute_id]}"
                 )
 
-    def summary(self) -> dict[str, Any]:
+    def summary(self) -> dict[str, WireValue]:
         self.validate()
         section_masses: dict[tuple[str, str], int] = {}
         for row in self.event_rows:
@@ -2268,7 +2290,8 @@ class FiFiCorpusLedger:
                 counts[value] += multiplicity
             return dict(counts)
 
-        return {
+        return _wire_mapping(
+            {
             "export_version": self.export_version,
             "source": self.source,
             "statute_count": len(self.statute_rows),
@@ -2411,10 +2434,12 @@ class FiFiCorpusLedger:
             # Event rows repeat the section-level CTSF mass by design; sum one
             # witness per divergent section so the summary is not inflated by
             # event fan-out.
-            "ctsf_edit_mass": sum(section_masses.values()),
-        }
+                "ctsf_edit_mass": sum(section_masses.values()),
+            },
+            path="FiFiCorpusLedger.summary",
+        )
 
-    def records(self) -> tuple[dict[str, Any], ...]:
+    def records(self) -> tuple[dict[str, WireValue], ...]:
         self.validate()
         return tuple(
             [row.to_dict() for row in self.statute_rows]
@@ -2454,15 +2479,18 @@ class FiFiShardManifest:
         if type(self.export_version) is not str or not self.export_version.strip():
             raise ValueError("FI-FI shard manifest requires an export version")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "record_type": "fi_fi_shard_manifest",
-            "shard_id": self.shard_id,
-            "statute_ids": list(self.statute_ids),
-            "ledger_path": self.ledger_path,
-            "export_version": self.export_version,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "record_type": "fi_fi_shard_manifest",
+                "shard_id": self.shard_id,
+                "statute_ids": list(self.statute_ids),
+                "ledger_path": self.ledger_path,
+                "export_version": self.export_version,
+                "replay_authorized": False,
+            },
+            path="FiFiShardManifest",
+        )
 
 
 def partition_fi_fi_statute_ids(
