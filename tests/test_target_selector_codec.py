@@ -31,6 +31,7 @@ from lawvm.core.target_selector import (
 from lawvm.finland.target_selector_codec import (
     AmendmentOpV1Record,
     TargetSelectorCodecV1,
+    facet_for_legacy_target_special,
 )
 from lawvm.finland.ops import AmendmentOp, OpType
 
@@ -167,6 +168,14 @@ def test_johd_maps_to_intro() -> None:
     selector = TargetSelectorCodecV1.from_legacy(rec)
     assert selector.special == FacetKind.INTRO
     assert selector.special_raw == "johd"
+
+
+def test_late_waist_facet_adapter_is_typed_and_fail_closed() -> None:
+    assert facet_for_legacy_target_special("otsikko") is FacetKind.HEADING
+    assert facet_for_legacy_target_special(" otsikko_edella ") is FacetKind.HEADING
+    assert facet_for_legacy_target_special("johd") is FacetKind.INTRO
+    assert facet_for_legacy_target_special("") is None
+    assert facet_for_legacy_target_special("unknown-facet") is None
 
 
 def test_unspecified_and_explicit_root_are_distinct() -> None:
