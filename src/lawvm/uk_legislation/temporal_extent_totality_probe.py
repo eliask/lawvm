@@ -26,6 +26,7 @@ from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.effect_temporal import (
     UK_AFFECTING_SOURCE_EXTENT_WITNESS_RULE_ID,
     UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_RULE_ID,
+    UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_AMBIGUOUS_RULE_ID,
     UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_MISSING_RULE_ID,
     UK_PROSPECTIVE_AFFECTING_PROVISION_SOURCE_UNAVAILABLE_RULE_ID,
     UK_PROSPECTIVE_NEVER_IN_FORCE_SOURCE_NOTE_RULE_ID,
@@ -183,6 +184,28 @@ def _source_date_witness(
     return (), ""
 
 
+def _source_date_ambiguity_witness(
+    effect: UKEffectRecord,
+    diagnostics: Sequence[Mapping[str, Any]],
+) -> tuple[tuple[str, ...], str]:
+    """Return the existing source-chain ambiguity witness without choosing a date."""
+
+    for row in diagnostics:
+        if str(row.get("effect_id") or "") != str(effect.effect_id or ""):
+            continue
+        if str(row.get("rule_id") or "") != (
+            UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_AMBIGUOUS_RULE_ID
+        ):
+            continue
+        raw_dates = row.get("source_dates")
+        if not isinstance(raw_dates, (list, tuple, set, frozenset)):
+            continue
+        dates = tuple(sorted({str(value).strip() for value in raw_dates if str(value).strip()}))
+        if dates:
+            return dates, str(row.get("source_locator") or "")
+    return (), ""
+
+
 def _source_date_missing_witness(
     effect: UKEffectRecord,
     diagnostics: Sequence[Mapping[str, Any]],
@@ -318,6 +341,19 @@ def _date_status(
             temporal_status="prospective_date_owned",
             effective_date=prospective_dates[0],
             date_witness_count=len(non_empty),
+            in_force_date_witnesses=date_witnesses,
+        )
+    source_ambiguous_dates, source_ambiguous_locator = _source_date_ambiguity_witness(
+        effect, diagnostics
+    )
+    if source_ambiguous_dates:
+        return _UKDateDisposition(
+            temporal_status="source_date_ambiguous",
+            effective_date="",
+            date_witness_count=len(non_empty),
+            source_date_status="multiple_exact_affecting_provision_start_dates",
+            source_date_witnesses=source_ambiguous_dates,
+            source_date_locator=source_ambiguous_locator,
             in_force_date_witnesses=date_witnesses,
         )
     source_dates, source_locator = _source_date_witness(effect, diagnostics)

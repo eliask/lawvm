@@ -9,6 +9,7 @@ from lawvm.uk_legislation.temporal_extent_totality_probe import (
 )
 from lawvm.uk_legislation.effect_temporal import (
     UK_AFFECTING_SOURCE_EXTENT_WITNESS_RULE_ID,
+    UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_AMBIGUOUS_RULE_ID,
     UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_MISSING_RULE_ID,
     UK_PROSPECTIVE_NEVER_IN_FORCE_SOURCE_NOTE_RULE_ID,
 )
@@ -174,6 +175,34 @@ def test_source_chain_miss_is_distinct_from_unsearched_prospective_row() -> None
     assert row.requires_manual_resolution
 
 
+def test_source_chain_multiple_dates_remain_ambiguous_in_totality_probe() -> None:
+    row = derive_uk_temporal_extent_dispositions(
+        [
+            _effect(
+                effect_id="key-source-ambiguous",
+                in_force_dates=[{"date": "", "prospective": "true"}],
+            )
+        ],
+        [
+            {
+                "effect_id": "key-source-ambiguous",
+                "rule_id": UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_AMBIGUOUS_RULE_ID,
+                "source_dates": ("2024-06-01", "2025-06-01"),
+                "source_locator": "https://example.test/act/data.xml",
+            }
+        ],
+    )[0]
+
+    assert row.temporal_status == "source_date_ambiguous"
+    assert row.effective_date == ""
+    assert row.source_date_status == (
+        "multiple_exact_affecting_provision_start_dates"
+    )
+    assert row.source_date_witnesses == ("2024-06-01", "2025-06-01")
+    assert row.source_date_locator == "https://example.test/act/data.xml"
+    assert row.requires_manual_resolution
+
+
 def test_never_in_force_source_note_closes_temporal_axis_without_replay_authority() -> None:
     row = derive_uk_temporal_extent_dispositions(
         [
@@ -291,4 +320,51 @@ def test_probe_is_reachable_from_production_replay_fold(monkeypatch) -> None:
     assert any(
         row.kind == "uk_replay_temporal_extent_totality_observed"
         for row in adjudications
+    )
+
+
+def test_source_chain_ambiguity_reaches_production_replay_fold(monkeypatch) -> None:
+    monkeypatch.setenv("LAWVM_UK_GUARD_LIVENESS", "1")
+    monkeypatch.setenv("LAWVM_UK_TEMPORAL_EXTENT_TOTALITY_PROBE", "1")
+    base = IRStatute(
+        statute_id="uk_probe/ambiguous-source-date",
+        title="",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", children=()),),
+        ),
+        supplements=(),
+    )
+    adjudications = []
+    replay_uk_ops(
+        base,
+        [],
+        allow_oracle_alignment=False,
+        adjudications_out=adjudications,
+        effect_records=[
+            _effect(
+                effect_id="key-production-source-ambiguous",
+                in_force_dates=[{"date": "", "prospective": "true"}],
+            )
+        ],
+        effect_diagnostics=[
+            {
+                "effect_id": "key-production-source-ambiguous",
+                "rule_id": UK_PROSPECTIVE_AFFECTING_PROVISION_START_DATE_AMBIGUOUS_RULE_ID,
+                "source_dates": ("2024-06-01", "2025-06-01"),
+                "source_locator": "https://example.test/act/data.xml",
+            }
+        ],
+    )
+    residuals = [
+        row
+        for row in adjudications
+        if row.kind == "uk_replay_temporal_extent_totality_observed"
+        and row.op_id == "key-production-source-ambiguous"
+    ]
+    assert len(residuals) == 1
+    assert residuals[0].detail["temporal_status"] == "source_date_ambiguous"
+    assert residuals[0].detail["source_date_witnesses"] == (
+        "2024-06-01",
+        "2025-06-01",
     )

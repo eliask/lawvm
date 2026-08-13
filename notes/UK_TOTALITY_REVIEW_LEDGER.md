@@ -3457,3 +3457,27 @@ This closes the deterministic date-ownership/projection mismatch.  It does not
 promote multi-date chronology into replay, resolve staged/partial
 commencement, or close the remaining source-chain, extent, savings, expiry, and
 manual-compilation frontiers.
+
+### v387 UK source-chain commencement ambiguity propagation (2026-08-13)
+
+The temporal lowerer already emitted the typed
+``uk_effect_prospective_affecting_provision_start_date_ambiguous`` finding when
+one cited affecting source exposed multiple exact ``RestrictStartDate`` values.
+The totality probe did not consume that carrier and instead classified the row
+as an unsearched ``prospective_without_date`` residual.  The probe now binds the
+existing rule, carries its canonical source-date set and locator, and emits
+``source_date_ambiguous``; the state-coordinate join maps that status to
+``CONFLICT`` while leaving the prospective dimension unknown.  No source-chain
+date is selected and no replay operation is authorized.
+
+Evidence and gates:
+
+- existing effect-temporal ambiguity witness plus probe propagation test;
+- production replay-fold guard-liveness test with the ambiguity diagnostic;
+- focused temporal/effect/state suite: 37 passed; Ruff and Ty clean;
+- full affected gate: 6,029 UK tests passed, 3 skipped; 47 boundary tests,
+  ownership, and release hygiene green.
+
+This closes the typed source-chain ambiguity accounting seam.  It does not
+resolve the legal chronology of competing commencement dates or promote an
+observation into replay authority.
