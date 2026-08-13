@@ -231,6 +231,15 @@ RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX = (
 RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE = (
     "us_amend_to_read_typed_child_scope"
 )
+# A flat USLM section may carry a plural paragraph replacement directly on its
+# ``<content>`` (without an ``<amendingAction>`` child): ``Paragraphs (1) and
+# (2) of section N ... are amended to read as follows``.  The section's own USC
+# ref plus the one typed paragraph child per named label is the source proof;
+# the bounded prose recognizer only routes this construction into the existing
+# amend-to-read replacement family.
+RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ = (
+    "us_amend_flat_section_paragraphs_to_read"
+)
 # A source chapeau may identify a codified section by its Act-relative label
 # (``Section 6 of such Act (50 U.S.C. 98e)``).  The mapping is evidence for a
 # comparison-only codification projection; it never rewrites an inserted payload
@@ -4537,6 +4546,77 @@ def _amend_to_read_typed_child_scope(
         parent_label=parent_label,
         act_section=match.group("act_section"),
     )
+
+
+_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ_RE = compile_classifier_regex(
+    r"\bparagraphs\s+"
+    r"(?P<first>\([0-9A-Za-z]{1,20}\))\s+and\s+"
+    r"(?P<second>\([0-9A-Za-z]{1,20}\))\s+of\s+section\s+"
+    r"[0-9A-Za-z‐‑–-]{1,40}\b[^.;]{0,220}"
+    r"\bare\s+amended\s+to\s+read\s+as\s+follows\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.flat_section_paragraphs_to_read",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _FlatSectionParagraphAmendToRead:
+    """Typed proof for a flat section's plural paragraph replacement."""
+
+    labels: tuple[str, ...]
+
+
+def _flat_section_paragraph_amend_to_read(
+    section: ET.Element,
+) -> _FlatSectionParagraphAmendToRead | None:
+    """Admit one flat plural-paragraph amend-to-read source construction.
+
+    The source section itself must have no action marker (otherwise the ordinary
+    nested-unit iterator owns it).  Admission requires the unquoted direct content
+    chapeau, exactly one quotedContent block, and one direct typed paragraph child
+    for every paragraph label named by that chapeau.  No replay operation is built
+    here; the existing target resolver and amend-to-read branch consume the proof.
+    """
+
+    if _amending_actions(section):
+        return None
+    content = next(
+        (child for child in section if _localname(child.tag) == "content"),
+        None,
+    )
+    if content is None:
+        return None
+    quoted_blocks = tuple(
+        child for child in content if _localname(child.tag) == "quotedContent"
+    )
+    if len(quoted_blocks) != 1:
+        return None
+    source_head = _unquoted_instruction_text(content, _text_of(content))
+    match = _FLAT_SECTION_PARAGRAPH_AMEND_TO_READ_RE.search(source_head)
+    if match is None:
+        return None
+    labels = tuple(
+        _SEGMENT_RE.findall(f"{match.group('first')} {match.group('second')}")
+    )
+    if len(labels) < 2 or len(set(label.casefold() for label in labels)) != len(labels):
+        return None
+    payload_children = tuple(quoted_blocks[0])
+    if len(payload_children) != len(labels) or any(
+        _localname(child.tag) != "paragraph" for child in payload_children
+    ):
+        return None
+    payload_labels_list: list[str] = []
+    for child in payload_children:
+        num = child.find("u:num", _NS)
+        payload_labels_list.append((num.get("value") or "").strip() if num is not None else "")
+    payload_labels = tuple(payload_labels_list)
+    if any(not label for label in payload_labels):
+        return None
+    if tuple(label.casefold() for label in payload_labels) != tuple(
+        label.casefold() for label in labels
+    ):
+        return None
+    return _FlatSectionParagraphAmendToRead(labels=labels)
 
 
 def _structural_amend_as_follows_witness(
@@ -12071,6 +12151,12 @@ def _lower_instruction(
         else ()
     )
     family = _classify_action(actions, raw_text)
+    flat_section_paragraph_scope = (
+        _flat_section_paragraph_amend_to_read(source_unit)
+        if source_unit is not None
+        and _localname(source_unit.tag) == "section"
+        else None
+    )
     amend_to_read_classifier_provenance: tuple[str, ...] = ()
     # ``_classify_action`` normally uses the prose before the first quote as its
     # action prefix.  A quoted Act title can precede the action verb, however,
@@ -12267,6 +12353,8 @@ def _lower_instruction(
             provenance.append(RULE_RELATIVE_PLURAL_SECTION_TARGET)
         if roman_subunit_explicit_scope:
             provenance.append(RULE_ROMAN_SUBUNIT_EXPLICIT_SCOPE)
+        if flat_section_paragraph_scope is not None:
+            provenance.append(RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ)
         return LegalOperation(
             op_id=operation_id or instruction_id,
             sequence=sequence,
@@ -16093,7 +16181,11 @@ def _lower_instruction(
         replacement_rule_id = (
             RULE_AMEND_AS_FOLLOWS
             if family == "amend_as_follows"
-            else RULE_AMEND_TO_READ
+            else (
+                RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ
+                if flat_section_paragraph_scope is not None
+                else RULE_AMEND_TO_READ
+            )
         )
         # Future-effective amend-to-read: prefer the TYPED temporal path (the op
         # lowers normally; ``source.effective`` / PENDING_CONDITION make the
@@ -16152,30 +16244,101 @@ def _lower_instruction(
                     f"payload for {address} omitted its leading label; "
                     f"reconstituted ({_target_unit_label(address)}) from the source target",
                 )
-            op = _make_op(
-                StructuralAction.REPLACE,
-                rule_id=replacement_rule_id,
-                payload=payload_node,
-                extra_provenance_tags=(
-                    *amend_to_read_classifier_provenance,
-                    *(
-                        (RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE,)
-                        if amend_to_read_typed_child_scope is not None
-                        else ()
-                    ),
-                    *(
-                        (RULE_AMEND_TO_READ_SOURCE_CATCHLINE,)
-                        if projected_source_catchline
-                        else ()
-                    ),
-                    *(
-                        (RULE_RECONSTITUTED_TARGET_LABEL,)
-                        if reconstituted
-                        else ()
-                    ),
+            extra_provenance = (
+                *amend_to_read_classifier_provenance,
+                *(
+                    (RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE,)
+                    if amend_to_read_typed_child_scope is not None
+                    else ()
+                ),
+                *(
+                    (RULE_AMEND_TO_READ_SOURCE_CATCHLINE,)
+                    if projected_source_catchline
+                    else ()
+                ),
+                *(
+                    (RULE_RECONSTITUTED_TARGET_LABEL,)
+                    if reconstituted
+                    else ()
                 ),
             )
-            witness_rule_id = replacement_rule_id
+            if flat_section_paragraph_scope is not None:
+                # The flat section chapeau names paragraphs, not the enclosing
+                # section.  Lower each source-owned typed child at its paragraph
+                # address so the section's unmentioned introductory text and any
+                # other siblings survive replay (§1.3).  The direct children were
+                # already admitted by ``_flat_section_paragraph_amend_to_read``;
+                # re-check their labels after payload projection/normalization so
+                # a later transport cleanup can never widen the target.
+                paragraph_members = payload_node.children
+                paragraph_pairs = tuple(
+                    (child, child.label)
+                    for child in paragraph_members
+                    if child.label is not None
+                )
+                if (
+                    payload_node.kind is not IRNodeKind.CONTENT
+                    or len(paragraph_members) != len(flat_section_paragraph_scope.labels)
+                    or len(paragraph_pairs) != len(paragraph_members)
+                    or any(
+                        child.kind is not IRNodeKind.PARAGRAPH
+                        or label.casefold() != expected.casefold()
+                        for (child, label), expected in zip(
+                            paragraph_pairs,
+                            flat_section_paragraph_scope.labels,
+                            strict=True,
+                        )
+                    )
+                ):
+                    finding = _finding(
+                        RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ,
+                        "flat plural-paragraph amend-to-read payload lost its "
+                        "source-owned direct paragraph boundaries during lowering; "
+                        "held out rather than replacing the enclosing section",
+                    )
+                else:
+                    paragraph_targets = tuple(
+                        LegalAddress(
+                            path=(*address.path, ("paragraph", label)),
+                            special=address.special,
+                            ordinals=address.ordinals,
+                            root=address.root,
+                        )
+                        for _child, label in paragraph_pairs
+                    )
+                    members = tuple(
+                        _make_op(
+                            StructuralAction.REPLACE,
+                            rule_id=RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ,
+                            operation_id=f"{instruction_id}#p{index}",
+                            payload=child,
+                            target=target,
+                            extra_provenance_tags=extra_provenance,
+                        )
+                        for index, ((child, _label), target) in enumerate(
+                            zip(paragraph_pairs, paragraph_targets, strict=True)
+                        )
+                    )
+                    op = members[0]
+                    extra_ops.extend(members[1:])
+                    address = paragraph_targets[0]
+                    witness_rule_id = RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ
+                    if finding is None:
+                        finding = _finding(
+                            RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ,
+                            "flat section chapeau and typed paragraph children proved a "
+                            "plural paragraph amend-to-read replacement; emitted one "
+                            "atomic replacement per named paragraph and preserved the "
+                            "enclosing section text",
+                        )
+            else:
+                op = _make_op(
+                    StructuralAction.REPLACE,
+                    rule_id=replacement_rule_id,
+                    payload=payload_node,
+                    extra_provenance_tags=extra_provenance,
+                )
+                witness_rule_id = replacement_rule_id
             if amend_to_read_typed_child_scope is not None and finding is None:
                 finding = _finding(
                     RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE,
@@ -19206,8 +19369,19 @@ def _lower_plaw_amendatory_body(
             section,
             exclude=_amendatory_unit_children(section),
         )
-        # Skip pure short-title / non-amendatory sections.
-        if not any(_localname(a.tag) == "amendingAction" for a in section.iter()):
+        # Skip pure short-title / non-amendatory sections.  A flat plural
+        # paragraph replacement is the one typed exception: its operative
+        # chapeau and payload are owned by the section's direct content, so the
+        # source has no ``amendingAction`` child to enumerate.
+        has_amending_action = any(
+            _localname(a.tag) == "amendingAction" for a in section.iter()
+        )
+        flat_section_scope = (
+            _flat_section_paragraph_amend_to_read(section)
+            if not has_amending_action
+            else None
+        )
+        if not has_amending_action and flat_section_scope is None:
             continue
 
         reference_mappings.extend(
@@ -19228,7 +19402,12 @@ def _lower_plaw_amendatory_body(
             scope_text,
         ) in _iter_instruction_units(section):
             actions = _amending_actions(unit)
-            if not actions:
+            flat_unit_scope = (
+                _flat_section_paragraph_amend_to_read(unit)
+                if not actions and _localname(unit.tag) == "section"
+                else None
+            )
+            if not actions and flat_unit_scope is None:
                 continue
             unit_phrase, unit_href = _first_usc_ref(unit)
             # The leaf's OWN ref/prose is canonical; the section-level ref is only a

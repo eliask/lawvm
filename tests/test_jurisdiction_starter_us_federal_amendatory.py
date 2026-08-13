@@ -60,6 +60,7 @@ from lawvm.us_federal.amendatory import (
     RULE_AMEND_TO_READ_SOURCE_CATCHLINE,
     RULE_AMEND_TO_READ_QUOTED_TARGET_PREFIX,
     RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE,
+    RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ,
     RULE_ACT_SECTION_REFERENCE_MAPPING,
     RULE_CROSS_ACT_EFFECTIVE_DATE_RESOLVED,
     RULE_EXPLICIT_SUBUNIT_SCOPE,
@@ -3168,6 +3169,82 @@ def test_amend_to_read_without_sunset_language_lowers_immediately():
     instr = report.instructions[0]
     assert instr.operation is not None
     assert instr.operation.action is StructuralAction.REPLACE
+
+
+def test_flat_section_plural_amend_to_read_fans_out_typed_paragraphs():
+    # Some USLM sections carry no ``amendingAction`` marker on the section
+    # itself: the direct chapeau names paragraphs, while quotedContent owns the
+    # two replacement paragraph nodes.  The section introduction is outside the
+    # mutation boundary and must survive as the paragraph replacements land.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>Paragraphs (1) and (2) of "
+        '<ref href="/us/usc/t42/s285t">section 285t of title 42, United States '
+        "Code</ref>, are amended to read as follows:"
+        '<quotedContent><paragraph><num value="1">“(1) </num>'
+        "<content>First replacement.</content></paragraph>"
+        '<paragraph><num value="2">“(2) </num>'
+        "<content>Second replacement.</content></paragraph></quotedContent>.</content>"
+        "</section>"
+    )
+    instruction = lower_plaw_amendatory(
+        _synthetic_plaw(body), proof_title="42"
+    ).instructions[0]
+    operations = tuple(
+        operation
+        for operation in (instruction.operation, *instruction.extra_operations)
+        if operation is not None
+    )
+
+    assert instruction.action == "amend_to_read"
+    assert instruction.witness_rule_id == RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ
+    assert instruction.finding is not None
+    assert instruction.finding.rule_id == RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ
+    assert len(operations) == 2
+    assert [operation.target for operation in operations] == [
+        LegalAddress(
+            path=(
+                ("title", "42"),
+                ("section", "285t"),
+                ("paragraph", "1"),
+            )
+        ),
+        LegalAddress(
+            path=(
+                ("title", "42"),
+                ("section", "285t"),
+                ("paragraph", "2"),
+            )
+        ),
+    ]
+    assert all(operation.action is StructuralAction.REPLACE for operation in operations)
+    assert all(
+        operation.witness_rule_id == RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ
+        for operation in operations
+    )
+    assert all(
+        RULE_FLAT_SECTION_PARAGRAPH_AMEND_TO_READ in operation.provenance_tags
+        for operation in operations
+    )
+    assert {operation.group_id for operation in operations} == {
+        f"us_compound_{instruction.instruction_id}"
+    }
+
+
+def test_flat_section_plural_amend_to_read_requires_all_typed_children():
+    # NEGATIVE: the plural chapeau alone cannot authorize a section replacement;
+    # an incomplete quotedContent block remains unlowered and visible as no
+    # candidate operation.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>Paragraphs (1) and (2) of "
+        '<ref href="/us/usc/t42/s285t">section 285t of title 42</ref>, are '
+        'amended to read as follows:<quotedContent><paragraph><num value="1">'
+        '“(1) Only one replacement.</num></paragraph></quotedContent>.</content>'
+        "</section>"
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42")
+    assert report.operations() == ()
 
 
 def test_amend_to_read_refines_typed_child_scope_when_href_stops_at_subsection():

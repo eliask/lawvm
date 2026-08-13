@@ -6195,6 +6195,53 @@ def test_real_title10_2330a_section_terminal_payload_replays_in_window() -> None
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="USC 2014/2016 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2380_plural_paragraph_amend_to_read_preserves_intro():
+    # Production-path witness: PL 114-92 §851(a)(1) creates §2380 with the
+    # introductory ``The Secretary of Defense shall—`` text, then PL 114-328
+    # §873 amends only paragraphs (1) and (2).  A section-level replacement
+    # would erase that intro; the typed flat-section lowerer must emit two
+    # paragraph replacements and leave the source-faithful row on the known
+    # quote-wrapper oracle projection only.
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={
+                "PL 114-92": plaw_locator(114, 92),
+                "PL 114-328": plaw_locator(114, 328),
+            },
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2380"]
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_TEXT_MISMATCH_RULE_ID
+    assert "/us/pl/114/92/dA/tVIII/stE/s851/a/1" in row.op_id
+    assert "/us/pl/114/328/dA/tVIII/stF/s873#p0" in row.op_id
+    assert "/us/pl/114/328/dA/tVIII/stF/s873#p1" in row.op_id
+    assert "The Secretary of Defense shall" in row.materialized_text
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert not any(
+        "/us/pl/114/328/dA/tVIII/stF/s873#p" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2023, 2024), 10),
     reason="USC 2023/2024 Title 10 editions not present in the canonical archive",
 )
