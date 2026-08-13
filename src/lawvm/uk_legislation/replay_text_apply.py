@@ -861,6 +861,13 @@ def _insert_before_definition_text(
     definition_pattern = re.compile(
         rf"(?P<prefix>^|[;\.—–-]\s*|(?<!\w)\s*)"
         rf"(?P<body>[“\"'‘]?\s*{term_pattern}\s*[”\"'’]?)"
+        # A definition may name related expressions in a bounded parenthetical
+        # before its predicate (for example ``\"Exit day\" (and related
+        # expressions) have the same meaning as ...``).  The parenthetical is
+        # part of the typed definition-entry anchor; without it the source
+        # owned before-entry selector would be downgraded to a synthetic gap
+        # even though the named entry is unique.
+        rf"(?:\s*\([^;]{{0,240}}?\))*"
         rf"(?:\s*,\s*[^;]{{1,240}}?\s*,|\s*[,;:]?)\s+"
         rf"(?:{_UK_DEFINITION_PREDICATE_PATTERN})\b",
         re.I | re.S | re.X,

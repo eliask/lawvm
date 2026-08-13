@@ -3067,3 +3067,33 @@ Evidence and gates:
 This closes the deterministic complete-section/flat-definition ownership family;
 it does not reconstruct missing historical preimages or infer a source-unstated
 definition, and the remaining multi-prior chronology residuals stay visible.
+
+### v375 UK ``before the definition of`` parenthetical entry ownership (2026-08-13)
+
+The source-owned definition-entry parser now accepts the archived spelling
+``before the definition of “exit day” insert— …`` in addition to the older
+``before the entry for`` form.  It retains the exact named term and payload,
+refines the target to the typed schedule entry, and leaves unrelated schedule
+rows outside the operation.  Replay's bounded before-definition recognizer now
+admits a related-expression parenthetical (``“Exit day” (and related
+expressions) have …``) as part of the same definition anchor; the selector still
+requires exactly one live definition preimage and never falls back to a generic
+substring insertion.
+
+The archive-backed ``ukpga/1978/30`` chain now lands the 2020 ``exit day``
+insertion after recovering only to its explicit flat schedule-entry parent.  The
+production witness records the typed flat-target and before-definition rewrite
+observations, contains the inserted ``EU withdrawal agreement`` text, and emits
+neither a synthetic-selector gap nor a multi-prior preimage-drift finding.
+Synthetic coverage pins the parenthetical anchor and the existing child-bearing
+negative lane remains blocking.
+
+Evidence and gates:
+
+- archive-backed definition-entry witnesses: 2 passed;
+- focused before-definition replay/negative tests: 5 passed;
+- targeted Ruff/Ty/byte-compile and diff checks pending the cohesive commit.
+
+This closes the deterministic ``before the definition of`` source/replay family;
+it does not widen generic schedule text patches or reconstruct absent historical
+preimages in the remaining multi-prior chronology frontier.

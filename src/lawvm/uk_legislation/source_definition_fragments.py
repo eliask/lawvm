@@ -366,6 +366,48 @@ def source_definition_entry_text_fragments(
                 },
             )
 
+    # The same source-owned insertion is also published as ``before the
+    # definition of X insert`` (without the word ``entry``).  This is an
+    # explicit named-definition witness, not a generic schedule insertion:
+    # retain the existing typed definition-entry selector and let lowering
+    # refine the broad schedule target only after this parser has proved the
+    # term/payload boundary.  Keep the production bounded so a neighbouring
+    # instruction cannot be absorbed into the payload.
+    definition_insert_match = re.search(
+        rf"\b(?P<direction>after|before)\s+(?:the\s+)?definition\s+of\s+"
+        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+        rf".{{0,500}}?\binsert\s*[\u2014\u2013-]?\s*(?P<payload>.+?)\s*\.?$",
+        text,
+        flags=re.I | re.S,
+    )
+    if definition_insert_match is not None:
+        direction = str(definition_insert_match.group("direction") or "").lower()
+        term = " ".join(definition_insert_match.group("term").split()).strip()
+        payload = " ".join(definition_insert_match.group("payload").split()).strip()
+        if term and payload and _looks_like_definition_entry_payload(payload):
+            selector = (
+                f"TEXT_BEFORE_DEFINITION_{term}"
+                if direction == "before"
+                else f"TEXT_AFTER_DEFINITION_{term}"
+            )
+            rule_id = (
+                UK_SOURCE_DEFINITION_ENTRY_BEFORE_INSERT_RULE_ID
+                if direction == "before"
+                else UK_SOURCE_DEFINITION_ENTRY_AFTER_INSERT_RULE_ID
+            )
+            return (
+                {
+                    "original": selector,
+                    "replacement": payload,
+                    "source_definition_term": term,
+                    "source_anchor_definition_term": term,
+                    "source_definition_inserted_text": payload,
+                    "target_refinement": "source_definition_entry",
+                    "source_definition_insert_direction": direction,
+                    "rule_id": rule_id,
+                },
+            )
+
     # ``omit the entry for X, Y ...`` is a structural-looking feed row, but
     # the source names definition terms rather than an arbitrary schedule
     # child.  Emit one typed whole-entry text selector per quoted term.

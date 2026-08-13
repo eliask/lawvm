@@ -12467,6 +12467,69 @@ def test_executor_applies_before_definition_insert_to_flat_definition_entry() ->
     assert adjudications[1].detail["source_shape"] == "flat_definition_text_selector"
 
 
+def test_executor_applies_before_definition_insert_with_parenthetical_anchor() -> None:
+    """A related-expression parenthetical remains part of the named entry."""
+
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2020/1",
+        title="European Union (Withdrawal Agreement) Act 2020",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.SCHEDULE,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.SCHEDULE_ENTRY,
+                        text=(
+                            '“Exit day” (and related expressions) have the same meaning '
+                            'as in the European Union (Withdrawal) Act 2018; '
+                            '“Other” means another thing.'
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_before_definition_parenthetical_insert",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(
+                path=(
+                    ("schedule", "1"),
+                    ("schedule_entry", "Exit day"),
+                ),
+                root="supplements",
+            ),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text="TEXT_BEFORE_DEFINITION_Exit day",
+                    occurrence=0,
+                ),
+                replacement='“EU withdrawal agreement” means the agreement.',
+            ),
+            source=_source(),
+        )
+    )
+
+    entry_text = executor.statute.supplements[0].children[0].text or ""
+    assert entry_text.startswith(
+        '“EU withdrawal agreement” means the agreement. “Exit day” '
+        '(and related expressions) have the same meaning'
+    )
+    assert [finding.kind for finding in adjudications] == [
+        "uk_replay_definition_entry_flat_target_recovered",
+        "uk_replay_before_definition_text_rewrite_applied",
+    ]
+    assert adjudications[1].detail["blocking"] is False
+
+
 def test_executor_withholds_ambiguous_article_variant_definition_entry() -> None:
     """A non-unique drafting-article candidate remains a blocking shape gap."""
 

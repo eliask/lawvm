@@ -15,8 +15,10 @@ from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline, replay_uk
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 _STATUTE_ID = "ukpga/1970/9"
+_WITHDRAWAL_STATUTE_ID = "ukpga/1978/30"
 _SECTION_REPLACE_EFFECT_ID = "key-9f98dfc54dcf9409e59cf5c1fff741be"
 _FILING_DATE_EFFECT_ID = "key-c746a1ad127e31a1514fccca47fbf7e5"
+_BEFORE_EXIT_DAY_EFFECT_ID = "key-b0e2c8db4156fc2ec22843c5e97938cd"
 _SECTION_93_REPEAL_IDS = frozenset(
     {
         "key-8cab944abf284aca4898a5ca1260c949",
@@ -127,3 +129,71 @@ def test_real_finance_2007_filing_date_replays_against_flat_definition_parent() 
         '“the filing date” in respect of a return for a year of assessment'
     )
     assert "31st January of Year 2" in paragraphs[0]
+
+
+def test_real_withdrawal_2020_before_definition_insert_replays_against_flat_entry() -> None:
+    """The archived ``exit day`` insertion owns its parenthetical entry anchor."""
+
+    from farchive import Farchive
+
+    enacted_url = f"https://www.legislation.gov.uk/{_WITHDRAWAL_STATUTE_ID}/enacted/data.xml"
+    with Farchive(_DB_PATH, readonly=True) as archive:
+        enacted_bytes = archive.get(enacted_url)
+        assert enacted_bytes is not None
+        base = load_enacted_base(
+            _WITHDRAWAL_STATUTE_ID,
+            enacted_bytes,
+            archive,
+            source_path=enacted_url,
+        ).base_ir
+        effects = load_effects_for_statute_from_archive(
+            _WITHDRAWAL_STATUTE_ID,
+            archive,
+        )
+        lowering_records: list[dict[str, object]] = []
+        ops = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+            _WITHDRAWAL_STATUTE_ID,
+            archive=archive,
+            allow_metadata_backfill=False,
+            applicability_mode="effective_date_plus_feed_applied",
+            authority_mode="source_text_only",
+            allow_metadata_only_effects=False,
+            lowering_rejections_out=lowering_records,
+            preloaded_effects=effects,
+        )
+        before_exit_day = next(
+            op for op in ops if op.op_id == _BEFORE_EXIT_DAY_EFFECT_ID
+        )
+        assert before_exit_day.target.root == "supplements"
+        assert before_exit_day.target.path[-1] == ("schedule_entry", "exit day")
+        assert before_exit_day.text_patch is not None
+        assert before_exit_day.text_patch.selector.match_text == (
+            "TEXT_BEFORE_DEFINITION_exit day"
+        )
+        prefix_ops = ops[: ops.index(before_exit_day) + 1]
+        adjudications = []
+        materialized = replay_uk_ops(
+            base,
+            prefix_ops,
+            allow_oracle_alignment=False,
+            adjudications_out=adjudications,
+        )
+
+    op_findings = [
+        item
+        for item in adjudications
+        if getattr(item, "op_id", "") == _BEFORE_EXIT_DAY_EFFECT_ID
+        or item.detail.get("op_id") == _BEFORE_EXIT_DAY_EFFECT_ID
+    ]
+    finding_kinds = {item.kind for item in op_findings}
+    assert "uk_replay_definition_entry_flat_target_recovered" in finding_kinds
+    assert "uk_replay_before_definition_text_rewrite_applied" in finding_kinds
+    assert "uk_replay_text_match_synthetic_selector_gap" not in finding_kinds
+    assert "uk_replay_text_patch_preimage_drift_multi_prior_same_target" not in finding_kinds
+
+    def contains_text(node: IRNode, needle: str) -> bool:
+        if needle in (node.text or ""):
+            return True
+        return any(contains_text(child, needle) for child in node.children)
+
+    assert contains_text(materialized.supplements[0], "EU withdrawal agreement")

@@ -463,6 +463,14 @@ def test_source_definition_entry_text_actions_bind_named_schedule_entries() -> N
             "uk_effect_source_definition_entry_before_insert",
         ),
         (
+            'Before the definition of “Alpha service” insert— “Assimilated service” '
+            'means the service established by the Alpha Service Act 2024.',
+            "Alpha service",
+            "TEXT_BEFORE_DEFINITION_Alpha service",
+            '“Assimilated service” means the service established by the Alpha Service Act 2024',
+            "uk_effect_source_definition_entry_before_insert",
+        ),
+        (
             'In Schedule 1 (definitions), omit the entries for “Retained EU law” and “Retained EU obligation”.',
             "Retained EU law",
             "TEXT_DEFINITION_ENTRY_Retained EU law",
