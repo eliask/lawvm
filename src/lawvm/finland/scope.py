@@ -796,8 +796,7 @@ def infer_letter_suffix_section_chapter_from_stem_host(
         if chapter_section_index.section_chapters(section_norm, part_label=part_label):
             return None
     else:
-        find_section_path = getattr(master, "find_section_path", None)
-        if callable(find_section_path) and find_section_path(section_norm, None, part_label) is not None:
+        if master.find_section_path(section_norm, None, part_label) is not None:
             return None
     stem_match = re.fullmatch(r"(\d+)([a-z])", section_norm, flags=re.I)
     if stem_match is None:
@@ -2396,11 +2395,8 @@ def assign_chapter_scope_from_johtolause(
                         or pd.get("paragraph")
                         or facet in {"intro", "heading"}
                     ):
-                        find_section_path = getattr(master, "find_section_path", None)
-                        live_path = (
-                            find_section_path(section_norm, None, part_label)
-                            if callable(find_section_path)
-                            else None
+                        live_path = master.find_section_path(
+                            section_norm, None, part_label
                         )
                         live_chapter = (
                             next((label for kind, label in live_path if kind == "chapter"), None)
