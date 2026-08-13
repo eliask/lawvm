@@ -2879,19 +2879,17 @@ class _FlatBodyScopeInferenceCache:
         tuple[int, str, str | None],
         tuple[str | None, str | None] | None,
     ] = field(default_factory=OrderedDict)
-    # Compact, call-local source-body label facts used by the historical
-    # subsection/parenthesized/flat-section predicates.  The index stores no
-    # XML root; its integer key is valid only for this normalization call.
-    source_body_label_indexes: dict[int, _SourceBodyLabelIndex] = field(
-        default_factory=dict
-    )
     # Root-free typed results for repeated source-body part/chapter completion
-    # queries. The enclosing normalization call owns the cache lifetime; no
+    # queries.  The enclosing normalization call owns the cache lifetime; no
     # lxml root, source model, or replay state is retained in the value.
     part_scope_completion_entries: OrderedDict[
         _PartScopeCompletionCacheKey,
         _PartScopeCompletion | None,
     ] = field(default_factory=OrderedDict)
+    # Call-local, root-free source-body facts used by the historical
+    # top-level-``kohta`` predicates.  The integer key is valid only while the
+    # enclosing normalization call keeps the source tree alive.
+    source_body_label_indexes: dict[int, _SourceBodyLabelIndex] = field(default_factory=dict)
     # Compact, call-local projection of the live section topology used by the
     # bracketing witness below.  It stores only normalized labels and
     # (part, chapter) scopes; the IR root itself never crosses this cache

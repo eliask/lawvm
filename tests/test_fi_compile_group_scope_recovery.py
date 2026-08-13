@@ -6,6 +6,7 @@ from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, StructuralAction
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
 from lawvm.finland import compile_amendment as compile_amendment_module
 from lawvm.finland import compile_group as compile_group_module
+from lawvm.finland import frontend_compile as frontend_compile_module
 from lawvm.finland.compile_amendment import compile_amendment_ops
 from lawvm.finland.compile_group_scope_recovery import (
     CompileGroupScopeRecoveryRequest,
@@ -100,6 +101,78 @@ def test_compile_amendment_reuses_exact_scope_recovery_for_shadow_pruning(
     )
 
     assert calls == 1
+
+
+def test_normalization_reuses_exact_source_body_part_scope_completion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production normalizer memoizes repeated typed scope completion."""
+    tree = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body>
+            <part>
+              <num>II OSA</num>
+              <chapter>
+                <num>5 luku</num>
+                <section><num>53 §</num><content><p>Uusi.</p></content></section>
+              </chapter>
+            </part>
+          </body>
+        </act>
+        """
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.PART,
+                    label="2",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.CHAPTER,
+                            label="5",
+                            children=(IRNode(kind=IRNodeKind.SECTION, label="53"),),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    source_model = AmendmentSourceModel.from_tree(tree, source_ref="2000/1")
+    original = AmendmentSourceModel.body_section_wrapper_scope
+    calls = 0
+
+    def wrapped(
+        self: AmendmentSourceModel,
+        target_norm: str,
+        *,
+        target_chapter: str | None = None,
+    ) -> tuple[str | None, str | None] | None:
+        nonlocal calls
+        calls += 1
+        return original(self, target_norm, target_chapter=target_chapter)
+
+    monkeypatch.setattr(
+        AmendmentSourceModel,
+        "body_section_wrapper_scope",
+        wrapped,
+    )
+    phase = frontend_compile_module.normalize_and_compile_ops(
+        "muutetaan 5 luvun 53 § seuraavasti: muutetaan 5 luvun 53 § seuraavasti:",
+        tree,
+        master,
+        "2000/1",
+        "",
+        False,
+        source_model=source_model,
+    )
+
+    assert calls == 1
+    assert len(phase.output) == 1
+    assert phase.output[0].target_cols.target_part == "2"
+    assert phase.output[0].target_cols.target_chapter == "5"
 
 
 @pytest.mark.parametrize(
