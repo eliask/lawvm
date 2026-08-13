@@ -7,6 +7,10 @@ from typing import TYPE_CHECKING, Dict, List, Optional, Set
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.elaboration_context import ReplayLookups, TargetUnitKind
+from lawvm.core.phase_result import PhaseResult
+from lawvm.finland.compile_group_scope_recovery import (
+    CompileGroupScopeRecoveryResult,
+)
 from lawvm.finland.ops import AmendmentOp, ReplayProfile
 from lawvm.finland.sparse_tail_claims import SparseOmissionTailClaim
 from lawvm.finland.source_model import AmendmentSourceModel
@@ -41,6 +45,10 @@ class CompileGroupRequest:
     lookups: Optional[ReplayLookups] = None
     amendment_group_ops: tuple[AmendmentOp, ...] = ()
     source_descendant_scope_parse: "SourceDescendantScopeParse | None" = None
+    # The amendment compiler may already have run this exact typed recovery
+    # for shadow-pruning ownership. Reuse only that same unsplit-group result;
+    # split subgroups leave it unset and recompute locally.
+    scope_recovery: PhaseResult[CompileGroupScopeRecoveryResult] | None = None
 
 
 @dataclass(frozen=True, slots=True)
