@@ -3847,3 +3847,21 @@ Evidence and gates:
   constructor witnesses;
 - focused source-state/divergence/amendment-program suite: 75 passed;
 - targeted Ruff and Ty checks: green.
+
+### v405 UK source-state carrier validation (2026-08-13)
+
+The legacy source availability, multiple-choice candidate, XML-content, and
+XML-acquisition result carriers still accepted serialized enums, negative or
+boolean-sized counts, untyped booleans, and list-shaped candidate lanes when
+constructed outside the classifier.  These source-plane carriers now enforce
+exact enum/scalar/nested-tuple types and non-negative sizes/counts before their
+properties or wire projections are used.  The validation does not alter the
+classifier's source decisions or grant replay admission; malformed direct
+construction fails at the source waist.
+
+Evidence and gates:
+
+- negative source-state, multiple-choice-candidate, XML-content-candidate, and
+  XML-acquisition status/parse-error production-constructor witnesses;
+- focused source-state suite: 39 passed;
+- targeted Ruff and Ty checks: green.

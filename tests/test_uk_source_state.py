@@ -13,6 +13,10 @@ from lawvm.uk_legislation.source_state import (
     UKSourceStatus,
     UKSourceQualityTier,
     UKSourceRootCounts,
+    UKSourceState,
+    UKMultipleChoiceCandidate,
+    UKStatuteXmlAcquisitionState,
+    UKStatuteXmlContentState,
     assess_uk_source_manifestation,
     classify_uk_statute_xml_acquisition,
     classify_uk_statute_xml_content,
@@ -67,6 +71,43 @@ def test_source_manifestation_finding_rejects_untyped_blocking_flag() -> None:
 
     with pytest.raises(TypeError, match="blocking must be bool"):
         UKSourceManifestationFinding(rule_id="finding", blocking=cast(Any, "true"))
+
+
+def test_source_state_carriers_reject_untyped_scalars_and_candidates() -> None:
+    with pytest.raises(TypeError, match="source state status"):
+        UKSourceState(source_state_status=cast(Any, "available"), size=1)
+    with pytest.raises(ValueError, match="size must be non-negative"):
+        UKSourceState(source_state_status=UKSourceStatus.ABSENT, size=-1)
+    with pytest.raises(TypeError, match="candidate fields must be text"):
+        UKMultipleChoiceCandidate(href=cast(Any, "/ukpga/1"), title=cast(Any, 1))
+
+    with pytest.raises(TypeError, match="candidates must be typed tuple"):
+        UKStatuteXmlContentState(
+            xml_content_status=UKStatuteXmlContentStatus.AVAILABLE,
+            size=1,
+            number_of_provisions="1",
+            has_body=True,
+            has_schedules=False,
+            multiple_choice_candidates=cast(Any, [UKMultipleChoiceCandidate("/x", "X")]),
+        )
+
+
+def test_source_acquisition_carrier_rejects_untyped_status_and_parse_error() -> None:
+    with pytest.raises(TypeError, match="acquisition status"):
+        UKStatuteXmlAcquisitionState(
+            acquisition_status=cast(Any, UKStatuteXmlAcquisitionStatus.AVAILABLE.value),
+            source_status=UKSourceStatus.AVAILABLE,
+            content_status=UKStatuteXmlContentStatus.AVAILABLE,
+            size=1,
+        )
+    with pytest.raises(TypeError, match="parse_error must be text"):
+        UKStatuteXmlAcquisitionState(
+            acquisition_status=UKStatuteXmlAcquisitionStatus.AVAILABLE,
+            source_status=UKSourceStatus.AVAILABLE,
+            content_status=UKStatuteXmlContentStatus.AVAILABLE,
+            size=1,
+            parse_error=cast(Any, None),
+        )
 
 
 def test_uk_source_state_legacy_tuple_preserves_cli_wire_values() -> None:

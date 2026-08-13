@@ -346,6 +346,14 @@ class UKSourceState:
     source_state_status: UKSourceStatus
     size: int
 
+    def __post_init__(self) -> None:
+        if type(self.source_state_status) is not UKSourceStatus:
+            raise TypeError("UK source state status must be UKSourceStatus")
+        if type(self.size) is not int:
+            raise TypeError("UK source state size must be an integer")
+        if self.size < 0:
+            raise ValueError("UK source state size must be non-negative")
+
     @property
     def available(self) -> bool:
         return self.source_state_status is UKSourceStatus.AVAILABLE
@@ -362,6 +370,12 @@ class UKSourceState:
 class UKMultipleChoiceCandidate:
     href: str
     title: str
+
+    def __post_init__(self) -> None:
+        if type(self.href) is not str or type(self.title) is not str:
+            raise TypeError("UK multiple-choice candidate fields must be text")
+        if not self.href.strip():
+            raise ValueError("UK multiple-choice candidate requires href")
 
     def to_dict(self) -> dict[str, str]:
         return {"href": self.href, "title": self.title}
@@ -381,6 +395,44 @@ class UKStatuteXmlContentState:
     live_structural_node_count: int = 0
     schema_identity: str = ""
     root_counts: UKSourceRootCounts = UKSourceRootCounts()
+
+    def __post_init__(self) -> None:
+        if type(self.xml_content_status) is not UKStatuteXmlContentStatus:
+            raise TypeError("UK XML content status must be UKStatuteXmlContentStatus")
+        if type(self.size) is not int:
+            raise TypeError("UK XML content size must be an integer")
+        if self.size < 0:
+            raise ValueError("UK XML content size must be non-negative")
+        for field_name, value in (
+            ("number_of_provisions", self.number_of_provisions),
+            ("parse_error", self.parse_error),
+            ("schema_identity", self.schema_identity),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"UK XML content {field_name} must be text")
+        for field_name, value in (
+            ("has_body", self.has_body),
+            ("has_schedules", self.has_schedules),
+        ):
+            if type(value) is not bool:
+                raise TypeError(f"UK XML content {field_name} must be bool")
+        if type(self.multiple_choice_candidates) is not tuple or any(
+            type(candidate) is not UKMultipleChoiceCandidate
+            for candidate in self.multiple_choice_candidates
+        ):
+            raise TypeError("UK XML content candidates must be typed tuple")
+        if type(self.legal_tree_status) is not UKStatuteLegalTreeStatus:
+            raise TypeError("UK XML content legal tree status must be UKStatuteLegalTreeStatus")
+        for field_name, value in (
+            ("structural_node_count", self.structural_node_count),
+            ("live_structural_node_count", self.live_structural_node_count),
+        ):
+            if type(value) is not int:
+                raise TypeError(f"UK XML content {field_name} must be an integer")
+            if value < 0:
+                raise ValueError(f"UK XML content {field_name} must be non-negative")
+        if type(self.root_counts) is not UKSourceRootCounts:
+            raise TypeError("UK XML content root_counts must be UKSourceRootCounts")
 
     @property
     def usable_as_replay_base(self) -> bool:
@@ -424,6 +476,22 @@ class UKStatuteXmlAcquisitionState:
     content_status: UKStatuteXmlContentStatus
     size: int
     parse_error: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.acquisition_status) is not UKStatuteXmlAcquisitionStatus:
+            raise TypeError(
+                "UK XML acquisition status must be UKStatuteXmlAcquisitionStatus"
+            )
+        if type(self.source_status) is not UKSourceStatus:
+            raise TypeError("UK XML source status must be UKSourceStatus")
+        if type(self.content_status) is not UKStatuteXmlContentStatus:
+            raise TypeError("UK XML content status must be UKStatuteXmlContentStatus")
+        if type(self.size) is not int:
+            raise TypeError("UK XML acquisition size must be an integer")
+        if self.size < 0:
+            raise ValueError("UK XML acquisition size must be non-negative")
+        if type(self.parse_error) is not str:
+            raise TypeError("UK XML acquisition parse_error must be text")
 
     @property
     def available(self) -> bool:
