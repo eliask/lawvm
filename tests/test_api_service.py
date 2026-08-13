@@ -812,7 +812,10 @@ def test_provision_history_fi_leaf_and_sv_unavailable(tmp_path: Path) -> None:
 
 def test_provision_history_real_subtree_and_leaf(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[1]
-    real_dir = (root / "viewer" / "data").resolve()
+    real_dir_link = root / "viewer" / "data"
+    if not real_dir_link.exists():
+        pytest.skip("FIXTURE_CONTENT_UNAVAILABLE: viewer data directory is not present")
+    real_dir = real_dir_link.resolve()
     catalog = FixtureCatalog.from_file(
         root / "tests" / "data" / "api_real_viewer_fixture_catalog_v1.json",
         root=real_dir,
