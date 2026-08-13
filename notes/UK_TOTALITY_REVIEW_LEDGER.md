@@ -4330,3 +4330,19 @@ The full UK integration shard was rerun after the imported account and lookup
 changes: 6,108 passed and 3 skipped.  This is the current jurisdiction gate
 for the checkpoint; it does not alter the separate Finland saved-fixture
 failures recorded in v429.
+
+### v432 current-tree source-first canary (2026-08-13)
+
+The source-first ``ukpga/2020/17`` canary was refreshed against clean commit
+``6dac6d50a`` under the bounded 16-GiB systemd scope.  It completed normally
+and produced one accounted causal dossier with 22,297 comparison rows;
+source/replay partitioning remains exact (``partition_ok=true``) and the
+immutable account roots are stable (causal root
+``a656fe704851db249eaf3034882ea88309d77217df4dda58a4e3c370d9763ebb``, effect
+root ``46a07145fd2c966c528a2832baeccf719d784df49ca5f66a67254fd346a58e59``).
+
+Assurance remains correctly blocked, not silently upgraded: all rows carry the
+typed ``coordinate_noncommensurate`` terminal because no exact coordinate
+manifest was supplied, and the effect account/optional coordinate dimensions
+remain source-frontier blockers.  This confirms the cache removed the former
+observation-hashing stall without changing the account or blocker semantics.
