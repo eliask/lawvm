@@ -1827,7 +1827,7 @@ class TestWireArtifact:
             "lifecycle:2024/1:op-1:repeal",
         )
         assert payload["bundle"]["effect_lifecycle_event_kinds"] == ("repeal_effect",)
-        assert payload["bundle"]["source_effects"] == (
+        assert payload["bundle"]["source_effects"] == [
             {
                 "effect_id": "effect:2024/1:op-1",
                 "source_instrument": {
@@ -1839,7 +1839,7 @@ class TestWireArtifact:
                 },
                 "target_statute": "1991/1",
                 "target_address": {
-                    "path": ({"kind": "section", "label": "4 a"},),
+                    "path": [{"kind": "section", "label": "4 a"}],
                 },
                 "projection_group_id": "g:2024/1:op-1",
                 "source_provision": {
@@ -1850,15 +1850,15 @@ class TestWireArtifact:
                         "effective": "2024-02-01",
                         "expires": "",
                     },
-                    "path": ("1",),
+                    "path": ["1"],
                     "span_id": "",
                     "text_excerpt": "Effect witness",
                     "rule_id": "test.effect_graph_wire",
                     "witness_id": "2024/1:1",
                 },
             },
-        )
-        assert payload["bundle"]["effect_relations"] == (
+        ]
+        assert payload["bundle"]["effect_relations"] == [
             {
                 "relation_id": "relation:2024/1:op-1",
                 "kind": "repeals_effect",
@@ -1873,8 +1873,8 @@ class TestWireArtifact:
                 },
                 "detail": {"source_finding": "APPLY.META_REPEAL_EFFECT_RECORDED"},
             },
-        )
-        assert payload["bundle"]["effect_lifecycle_events"] == (
+        ]
+        assert payload["bundle"]["effect_lifecycle_events"] == [
             {
                 "lifecycle_event_id": "lifecycle:2024/1:op-1:repeal",
                 "kind": "repeal_effect",
@@ -1890,7 +1890,7 @@ class TestWireArtifact:
                 "intended_relation_kind": "",
                 "detail": {"projection": "effect_relation_signal"},
             },
-        )
+        ]
 
     def test_to_wire_artifact_counts_lifecycle_projected_temporal_events_as_executable(self):
         instrument = SourceInstrumentRef(instrument_id="2024/1")

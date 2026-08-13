@@ -769,7 +769,7 @@ def test_effect_graph_wire_projects_typed_lifecycle_graph() -> None:
     )
 
     assert payload == {
-        "source_effects": (
+        "source_effects": [
             {
                 "effect_id": "effect:2024/1:op-1",
                 "source_instrument": {
@@ -781,7 +781,7 @@ def test_effect_graph_wire_projects_typed_lifecycle_graph() -> None:
                 },
                 "target_statute": "1991/1",
                 "target_address": {
-                    "path": ({"kind": "section", "label": "4 a"},),
+                    "path": [{"kind": "section", "label": "4 a"}],
                     "special": "heading",
                 },
                 "projection_group_id": "g:2024/1:op-1",
@@ -793,15 +793,15 @@ def test_effect_graph_wire_projects_typed_lifecycle_graph() -> None:
                         "effective": "2024-02-01",
                         "expires": "",
                     },
-                    "path": ("1", "2"),
+                    "path": ["1", "2"],
                     "span_id": "s-1",
                     "text_excerpt": "Effect witness",
                     "rule_id": "test.effect_graph_wire",
                     "witness_id": "2024/1:1/2",
                 },
             },
-        ),
-        "effect_relations": (
+        ],
+        "effect_relations": [
             {
                 "relation_id": "relation:2024/1:op-1",
                 "kind": "repeals_effect",
@@ -813,7 +813,7 @@ def test_effect_graph_wire_projects_typed_lifecycle_graph() -> None:
                         "effective": "2024-02-01",
                         "expires": "",
                     },
-                    "path": ("1", "2"),
+                    "path": ["1", "2"],
                     "span_id": "s-1",
                     "text_excerpt": "Effect witness",
                     "rule_id": "test.effect_graph_wire",
@@ -827,10 +827,10 @@ def test_effect_graph_wire_projects_typed_lifecycle_graph() -> None:
                     "matched_effect_count": 1,
                     "non_executable_reason": "",
                 },
-                "detail": {"converted": ("source_finding",)},
+                "detail": {"converted": ["source_finding"]},
             },
-        ),
-        "effect_lifecycle_events": (
+        ],
+        "effect_lifecycle_events": [
             {
                 "lifecycle_event_id": "lifecycle:2024/1:op-1:repeal",
                 "kind": "repeal_effect",
@@ -842,7 +842,7 @@ def test_effect_graph_wire_projects_typed_lifecycle_graph() -> None:
                         "effective": "2024-02-01",
                         "expires": "",
                     },
-                    "path": ("1", "2"),
+                    "path": ["1", "2"],
                     "span_id": "s-1",
                     "text_excerpt": "Effect witness",
                     "rule_id": "test.effect_graph_wire",
@@ -863,10 +863,30 @@ def test_effect_graph_wire_projects_typed_lifecycle_graph() -> None:
                 "executable": True,
                 "intended_lifecycle_kind": "",
                 "intended_relation_kind": "",
-                "detail": {"converted": ("projection",)},
+                "detail": {"converted": ["projection"]},
             },
-        ),
+        ],
     }
+
+
+def test_effect_graph_wire_rejects_unsupported_detail_converter_values() -> None:
+    instrument = SourceInstrumentRef(instrument_id="2024/1")
+    witness = SourceProvisionRef(instrument=instrument, path=("1",))
+    effect = EffectRef(effect_id="effect:2024/1:op-1", source_instrument=instrument)
+    relation = EffectRelation(
+        relation_id="relation:2024/1:op-1",
+        kind="extends_effect_expiry",
+        source_provision=witness,
+        target_effect=effect,
+    )
+
+    with pytest.raises(TypeError, match=r"effect_relation_wire\.detail\.unsupported"):
+        effect_graph_wire(
+            source_effects=(effect,),
+            effect_relations=(relation,),
+            effect_lifecycle_events=(),
+            detail_converter=lambda _detail: {"unsupported": object()},
+        )
 
 
 def test_effect_graph_wire_requires_closed_graph() -> None:
