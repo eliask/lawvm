@@ -325,6 +325,21 @@ def _canonical_identity_value(value: Any, *, path: str) -> object:
     )
 
 
+def _canonical_wire_detail(value: Any, *, path: str) -> object:
+    """Project diagnostic detail into the exact evidence-row wire shape.
+
+    Adjudication identity deliberately admits immutable unordered detail
+    values (``set``/``frozenset``) so an op-less finding cannot acquire a
+    positional identity.  The shared wire encoder intentionally rejects sets,
+    so the evidence adapter must make that semantic projection explicit before
+    constructing a ``CorpusFindingEvidenceRow``.  Reuse the same canonical
+    recipe as identity; this is a projection only and does not authorize
+    replay.
+    """
+
+    return _canonical_identity_value(value, path=path)
+
+
 def _adjudication_identity_digest(record: AdjudicationEvidenceInput) -> str:
     """Return the stable semantic discriminator for an op-less finding."""
 
@@ -431,6 +446,16 @@ def adjudication_finding_evidence_rows(
                 f"{finding_id}; rule_id={ADJUDICATION_FINDING_ID_RULE_ID}"
             )
         finding_ids.add(finding_id)
+        wire_detail = _canonical_wire_detail(record.detail, path="detail")
+        wire_diagnostic_detail = _canonical_wire_detail(
+            detail, path="diagnostic_detail"
+        )
+        if not isinstance(wire_detail, dict) or not isinstance(
+            wire_diagnostic_detail, dict
+        ):
+            raise TypeError(
+                f"{ADJUDICATION_FINDING_ID_RULE_ID}: detail projections must be mappings"
+            )
         rows.append(
             CorpusFindingEvidenceRow(
                 finding_id=finding_id,
@@ -450,8 +475,8 @@ def adjudication_finding_evidence_rows(
                     "as_of": as_of,
                     "kind": record.kind,
                     "op_id": record.op_id,
-                    "detail": dict(record.detail),
-                    "diagnostic_detail": detail,
+                    "detail": wire_detail,
+                    "diagnostic_detail": wire_diagnostic_detail,
                 },
             )
         )
