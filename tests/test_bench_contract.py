@@ -7,6 +7,7 @@ from typing import MutableMapping, cast
 import pytest
 
 from lawvm.core.bench_aggregate import (
+    BenchStatusPartition,
     BenchDistribution,
     aggregate_residue_buckets,
     append_history,
@@ -217,10 +218,11 @@ def test_partition_by_status() -> None:
         BenchUnitResult("c", BenchStatus.SOURCE_UNAVAILABLE),
         BenchUnitResult("d", BenchStatus.CRASH),
     ]
-    scored, non_scored, crashed = partition_by_status(results)
-    assert [r.unit_id for r in scored] == ["a"]
-    assert {r.unit_id for r in non_scored} == {"b", "c"}
-    assert [r.unit_id for r in crashed] == ["d"]
+    partition = partition_by_status(results)
+    assert type(partition) is BenchStatusPartition
+    assert [r.unit_id for r in partition.scored] == ["a"]
+    assert {r.unit_id for r in partition.non_scored} == {"b", "c"}
+    assert [r.unit_id for r in partition.crashed] == ["d"]
 
 
 def test_format_error_pct() -> None:

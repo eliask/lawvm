@@ -803,6 +803,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_public_claim_lifecycle.py",
         "test_public_claim_surface.py",
         "test_public_claim_typed_boundary.py",
+        # R7a decision guard: the transition-account atom remains outside the
+        # supported public-claim universe until a named consumer exists.
+        "test_r7a_public_claim_decision.py",
         # v3 evidence policy + kernel
         "test_evidence_policy.py",
         "test_evidence_kernel.py",
@@ -896,6 +899,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # is a measurement/projection contract, not replay authority; keep its
         # deterministic fixture tests beside the other architecture ratchets.
         "test_inventory_complexity.py",
+        # Python 3.14 language-feature census and module-role/firewall join;
+        # observation-only audit surface, not replay authority.
+        "test_inventory_python_language_features.py",
         # A1 prerequisite census: count repeated production-path FI apply-drill
         # envelopes before any declarative harness refactor.
         "test_inventory_guard_drill_repetitions.py",
@@ -1451,6 +1457,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_precedence_mutation_witness.py",
         "test_statute_validity_query_contract.py",
         "test_timeline_sparse_overlay_contract.py",
+        # Pinned FI timeline adjudication rows are projection/evidence
+        # witnesses for the timeline owner, including their optional archive
+        # identity check.
+        "test_fi_timeline_adjudication_fixture.py",
     ),
     "core_surface_semantic": (
         "test_core_firewall_no_fi_definition_phrases.py",
@@ -1554,7 +1564,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_tokenize_char_offsets.py",
         "test_fi_tokentape.py",
         "test_interlinks.py",
+        "test_fi_projection_rows.py",
+        "test_invariant_surface_matrix.py",
         "test_legal_surface_graph.py",
+        "test_legal_surface_lints.py",
         "test_reference_sets.py",
         "test_surface_lints.py",
     ),
@@ -1643,8 +1656,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_reconcile.py",
         "test_explain_snippet.py",
         "test_fi_reconcile_sweep.py",
+        "test_fi_reconcile_sweep_fail_loud.py",
         "test_replay_cli_contract.py",
         "test_fi_replay_all_cli.py",
+        "test_fi_replay_all_fail_loud.py",
         "test_verify_facade_execution.py",
         "test_verify_observations.py",
         "test_fi_reconcile_sweep_fail_loud.py",
@@ -1814,6 +1829,20 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # false-graduation rate (fold non-masking, Gate-B correlated false-corroboration,
         # the omitted-cell census blind-spot). Stub witnesses, hermetic (no :8080/subprocess).
         "test_fi_verification_canary.py",
+        # Tool-boundary fail-loud witnesses follow the same runtime-I/O owners
+        # as their production modules; each preserves typed failures rather
+        # than converting an unavailable source into a skip.
+        "test_corpus_sweep.py",
+        "test_export_fi_actors_fail_loud.py",
+        "test_export_fi_he_branch_ops_fail_loud.py",
+        "test_export_fi_pools_fail_loud.py",
+        "test_export_fi_sections_text_fail_loud.py",
+        "test_fi_he_branch_fail_loud.py",
+        "test_fi_he_payload_adjudicate_fail_loud.py",
+        "test_fi_he_rx_audit_packet_fail_loud.py",
+        "test_fi_producer_compare_fail_loud.py",
+        "test_parallel_lint_fail_loud.py",
+        "test_projection_freshness_fail_loud.py",
     ),
     "tools_audit_restructure": (
         "test_fi_restructure_plan.py",
@@ -1835,6 +1864,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_helpers.py",
         "test_publication_guarantees.py",
         "test_release_docs.py",
+        # Public wording/runtime contract is a release-facing projection
+        # guard; it has no jurisdiction replay dependency.
+        "test_public_runtime_contract.py",
         "test_fi_source_normalize.py",
         "test_fi_step_attribution.py",
         "test_structural_*.py",
@@ -1847,6 +1879,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_bench_failures.py",
         "test_bench_triage.py",
         "test_bench.py",
+        "test_bench_failures.py",
         "test_bench_anchor_set.py",
         "test_bench_contract.py",
         "test_bench_contract_adapters.py",
@@ -1996,6 +2029,10 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/lawvm/estonia/", ("estonia",)),
     ("src/lawvm/eu/", ("eu",)),
     ("tests/eu/fixtures/", ("eu",)),
+    # FI conformance fixtures are test-support inputs owned by the same bounded
+    # source/extraction shard as the tests that consume them.  Keep this prefix
+    # explicit so an affected run cannot silently ignore fixture-only changes.
+    ("tests/fi_conformance_corpus/", ("finland_sources",)),
     ("src/lawvm/finland/", ("finland",)),
     # Neutral two-level PDF→IR ingest machinery (Track A move). Its tests did NOT
     # move (the finland compat shim keeps their imports working), so a change to
@@ -2060,6 +2097,10 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_discipline_gates",
         "core_ir_contracts",
     ),
+    "scripts/inventory_python_language_features.py": (
+        "core_discipline_gates",
+        "core_ir_contracts",
+    ),
     "scripts/inventory_test_evidence.py": (
         "core_discipline_gates",
         "core_ir_contracts",
@@ -2078,6 +2119,12 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/fi_precedence_mutation_runner.py": ("core_replay_timeline",),
     "tests/data/frozen_residue_sensor_baseline.json": ("core_discipline_gates",),
     "tests/data/fail_loud_ratchet_baseline.json": ("core_discipline_gates",),
+    "tests/data/typed_carrier_boundary_ratchet_baseline.json": (
+        "core_discipline_gates",
+    ),
+    "tests/data/vocab02_bare_confidence_baseline.json": (
+        "core_discipline_gates",
+    ),
     "tests/data/fi_semantic_mutation_run_v1.json": ("core_surface_semantic",),
     "tests/data/fi_apply_sibling_mutation_run_v1.json": ("core_tree_apply",),
     "tests/data/fi_receipt_coverage_mutation_run_v1.json": ("core_tree_apply",),
@@ -3286,7 +3333,13 @@ def affected_path_plan(raw_path: str) -> dict[str, Any]:
             return plan(sorted(matches), "test file matches explicit shard pattern")
         return plan(["misc"], "test file has no explicit shard pattern and maps to misc")
     for prefix, shards in SOURCE_SHARD_PREFIXES:
-        if normalized.startswith(prefix):
+        # A changed directory is a valid affected-path selector when its
+        # contents are owned by an explicit source prefix.  Keep the boundary
+        # exact: ``tests/fi_conformance_corpus`` should match
+        # ``tests/fi_conformance_corpus/`` but an unrelated sibling such as
+        # ``tests/fi_conformance_corpus_old`` must remain an unknown path.
+        prefix_root = prefix.rstrip("/")
+        if normalized == prefix_root or normalized.startswith(prefix):
             if shards == ALL_SHARDS:
                 return plan(
                     list(ALL_SHARDS),

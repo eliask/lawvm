@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from typing import Any, cast
 
@@ -90,10 +91,12 @@ def test_source_unit_coverage_mapping_adapter_keeps_projection_normalization() -
             "safe_default": "accounting_only",
         },
         jurisdiction="fi",
-    ).to_dict()
+    )
+    report_data = cast(dict[str, Any], report.to_dict())
 
-    assert report["rows"][0]["refs"] == ["2020/1"]
-    assert report["rows"][0]["required_proofs"] == [
+    rows = cast(list[dict[str, Any]], report_data["rows"])
+    assert rows[0]["refs"] == ["2020/1"]
+    assert rows[0]["required_proofs"] == [
         "source_artifact_unit_inventory"
     ]
 
@@ -182,3 +185,22 @@ def test_source_unit_coverage_keeps_valid_metadata_typed() -> None:
     assert coverage.refs == ("2020/1",)
     assert coverage.required_proofs == ("source_artifact_unit_inventory",)
     assert coverage.safe_default == "accounting_only"
+
+
+def test_source_unit_coverage_to_dict_is_an_exact_wire_projection() -> None:
+    coverage = replace(
+        _coverage(),
+        detail={"witnesses": ("2020/1",), "ratio": 1.5},
+    )
+
+    payload = coverage.to_dict()
+
+    assert payload["detail"] == {"witnesses": ["2020/1"], "ratio": 1.5}
+    assert json.dumps(payload, sort_keys=True)
+
+
+def test_source_unit_coverage_to_dict_rejects_unsupported_detail() -> None:
+    coverage = replace(_coverage(), detail={"unsupported": object()})
+
+    with pytest.raises(TypeError, match="SourceUnitCoverage.detail.unsupported"):
+        coverage.to_dict()

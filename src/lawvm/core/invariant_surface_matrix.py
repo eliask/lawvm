@@ -7,8 +7,8 @@ and provides shared projection helpers for replay_fold and audit scripts.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from collections.abc import Sequence
-from typing import Callable, Iterable, Optional, cast
+from collections.abc import MutableMapping, Sequence
+from typing import Callable, Iterable, Optional, Protocol, cast
 
 from lawvm.core.invariant_detectors import (
     InvariantDetectorResult,
@@ -31,6 +31,7 @@ from lawvm.core.replay_lints import (
     build_label_sequence_gap_findings,
     build_text_duplication_findings,
 )
+from lawvm.substrate.canonical_json import JsonValue
 
 WarningBuilder = Callable[..., list[Finding]]
 
@@ -45,6 +46,29 @@ _WARNING_META_KEYS: dict[ReplayWarningFamily, str] = {
     "flattened_sublist_family": "flattened_sublist_warnings",
     "label_sequence_gap": "label_sequence_gap_warnings",
 }
+
+REPLAY_PROFILE_META_SHAPE_RULE_ID = "invariant_surface_matrix.replay_profile_meta_shape"
+
+class _ReplayProfileMetaSink(Protocol):
+    """Minimal mutable metadata seam owned by replay projection helpers.
+
+    Metadata remains a phase-local compatibility surface whose heterogeneous
+    rows are validated by each writer.  The named mapping protocol keeps that
+    seam out of public ``dict[str, object]`` signatures without changing its
+    established in-memory shape.
+    """
+
+    def __setitem__(self, key: str, value: object, /) -> None: ...
+
+
+def _meta_setdefault(
+    sink: _ReplayProfileMetaSink,
+    key: str,
+    default: object,
+) -> object:
+    """Use the mutable mapping operation at this local compatibility seam."""
+
+    return cast(MutableMapping[str, object], sink).setdefault(key, default)
 
 def _format_missing_labels(raw: object) -> str:
     if not isinstance(raw, list):
@@ -107,12 +131,17 @@ _TRANSITION_DETECTOR_RUNNERS = {
 
 
 def record_replay_profile(
-    replay_meta_out: dict[str, object],
+    replay_meta_out: _ReplayProfileMetaSink,
     surface: ReplayDiagnosticSurface,
 ) -> None:
     """Record the declarative replay invariant profile for one surface."""
-    profiles = replay_meta_out.setdefault("replay_invariant_profiles", [])
-    rows = cast(list[dict[str, object]], profiles)
+    profiles = _meta_setdefault(replay_meta_out, "replay_invariant_profiles", [])
+    if not isinstance(profiles, list) or not all(isinstance(row, dict) for row in profiles):
+        raise TypeError(
+            "replay_invariant_profiles must be a list of mapping rows; "
+            f"rule_id={REPLAY_PROFILE_META_SHAPE_RULE_ID}"
+        )
+    rows = cast(list[dict[str, JsonValue]], profiles)
     profile_row = surface.replay_profile.to_dict()
     if profile_row not in rows:
         rows.append(profile_row)
@@ -163,7 +192,7 @@ def project_replay_warning_findings(
     source_statute: str,
     warnings: Iterable[ReplayWarningFamily],
     replay_findings: list[Finding],
-    replay_meta_out: Optional[dict[str, object]],
+    replay_meta_out: _ReplayProfileMetaSink | None,
     replay_print: Callable[[str], None],
     definition_introducer_predicate: Optional[Callable[[IRNode], bool]] = None,
 ) -> None:
@@ -259,7 +288,7 @@ def project_transition_detector_findings(
     profile: ReplayInvariantProfile,
     surface: ReplayDiagnosticSurface,
     replay_findings: list[Finding],
-    replay_meta_out: dict[str, object] | None,
+    replay_meta_out: _ReplayProfileMetaSink | None,
     replay_print: Callable[[str], None],
     source_statute: str = "",
     phase: str = "replay_apply",
@@ -302,7 +331,7 @@ def project_transition_detector_findings(
     if replay_meta_out is not None and rows:
         existing = cast(
             list[dict[str, object]],
-            replay_meta_out.setdefault("transition_detector_violations", []),
+            _meta_setdefault(replay_meta_out, "transition_detector_violations", []),
         )
         existing.extend(rows)
 

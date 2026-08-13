@@ -40,6 +40,32 @@ class UncoveredRecoveryContext:
     johto_moment_targets: dict[str, frozenset[int]]
     johto_numbered_table_targets: dict[str, frozenset[str]]
 
+    @classmethod
+    def empty(cls) -> "UncoveredRecoveryContext":
+        """Return the typed context for a preparation with no candidates.
+
+        Coverage owns the decision that no supplemental candidate enters the
+        recovery runner.  In that lane no preamble-derived field can affect a
+        candidate, guard, or finding; keep the carrier explicit rather than
+        using a ``None`` sentinel that could widen a later stage.
+        """
+
+        return cls(
+            johto_mentioned_labels=frozenset(),
+            johto_mentioned_replaced_chapters=frozenset(),
+            moved_section_destinations={},
+            relabel_destination_sections=frozenset(),
+            owned_chapter_labels=frozenset(),
+            source_owned_insert_chapter_labels=frozenset(),
+            part_insert_labels=frozenset(),
+            johto_whole_section_targets=frozenset(),
+            johto_insert_section_targets=frozenset(),
+            johto_named_subprovision_section_targets=frozenset(),
+            johto_insert_subsection_section_targets=frozenset(),
+            johto_moment_targets={},
+            johto_numbered_table_targets={},
+        )
+
 
 def _part_insert_labels_from_ops(ops: Iterable[AmendmentOp]) -> frozenset[str]:
     labels: set[str] = set()

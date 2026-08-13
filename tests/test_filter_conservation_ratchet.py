@@ -18,7 +18,7 @@ This pins the five Audit-C conversions. For each one it asserts:
   (3) the named production consumer's source actually READS that lane (so merely
       building the carrier and discarding the rejected lane regresses too).
 
-The five (notes_internal/STAGERESULT_ENDGAME.md, Audit C):
+The five:
   1. vts.extract_voimaantulo_repeals_partition -> VtsRepealPartition
   2. body_coverage.collect_coverage_claims_partition -> CoverageClaimPartition
   3. amendment_selection._filter_candidates -> PartitionResult (surfaced on
@@ -204,6 +204,14 @@ class TestInterlinkProjectionConservation:
             f"(got {ret!r}); a bare row list is a conservation regression."
         )
         assert _is_partition_carrier(interlink_targets.InterlinkProjection)
+
+    def test_partition_owns_typed_preview_corpus(self) -> None:
+        from lawvm.finland import interlink_targets
+
+        hints = typing.get_type_hints(
+            interlink_targets.project_fi_interlinks_partition
+        )
+        assert hints.get("corpus") is interlink_targets._PreviewCorpus
 
     def test_carrier_has_residual_lane(self) -> None:
         from lawvm.finland import interlink_targets

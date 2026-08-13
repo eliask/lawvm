@@ -16,16 +16,22 @@ from enum import StrEnum
 import hashlib
 from typing import cast
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
+from lawvm.core.semantic_types import FacetKind
 from lawvm.core.stage_result import Residual
 from lawvm.finland.ops import ResolvedOp, ScopeResolutionSource
 from lawvm.finland.helpers import (
     canonical_structural_address,
 )
+from lawvm.finland.target_selector_codec import facet_for_legacy_target_special
 from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
     PayloadRealizationRelation,
+)
+from lawvm.finland.uncovered_recovery_state import (
+    FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
 )
 
 
@@ -46,6 +52,20 @@ FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID = (
 FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID = (
     "fi.sv.payload_binding.scoped_proof_precedence.v1"
 )
+# A recovered uncovered-body operation has a second, coverage-owned payload
+# witness at the same structural address as the ordinary source-model binding.
+# This rule makes that typed recovery provenance the join discriminator; it is
+# evidence-plane precedence only and never authorizes the recovered write.
+FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID = (
+    "fi.payload_binding.recovery_proof_precedence.v1"
+)
+
+
+def _wire_mapping(values: Mapping[str, object], *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(values, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 class FiSvEffectTerminalStatus(StrEnum):
@@ -107,28 +127,31 @@ class FiSvEffectTerminalCoverage:
         if type(self.rule_id) is not str or not self.rule_id.strip():
             raise ValueError("rule_id must be non-empty text")
 
-    def to_observation(self, *, source_statute: str) -> dict[str, object]:
+    def to_observation(self, *, source_statute: str) -> dict[str, WireValue]:
         """Project the proof into the evidence observation plane."""
 
-        return {
-            "kind": FI_SV_EFFECT_TERMINAL_COVERAGE_KIND,
-            "source_statute": source_statute,
-            "detail": {
-                "rule_id": self.rule_id,
-                "expected_occurrence_count": self.expected_occurrence_count,
-                "terminal_row_count": self.terminal_row_count,
-                "source_occurrence_count": self.source_occurrence_count,
-                "rejected_occurrence_count": self.rejected_occurrence_count,
-                "orphan_audit_count": self.orphan_audit_count,
-                "rejected_terminal_count": self.rejected_terminal_count,
-                "orphan_terminal_count": self.orphan_terminal_count,
-                "closed_status_count": self.closed_status_count,
-                "duplicate_source_keys": self.duplicate_source_keys,
-                "duplicate_terminal_keys": self.duplicate_terminal_keys,
-                "missing_source_keys": self.missing_source_keys,
-                "complete": self.complete,
+        return _wire_mapping(
+            {
+                "kind": FI_SV_EFFECT_TERMINAL_COVERAGE_KIND,
+                "source_statute": source_statute,
+                "detail": {
+                    "rule_id": self.rule_id,
+                    "expected_occurrence_count": self.expected_occurrence_count,
+                    "terminal_row_count": self.terminal_row_count,
+                    "source_occurrence_count": self.source_occurrence_count,
+                    "rejected_occurrence_count": self.rejected_occurrence_count,
+                    "orphan_audit_count": self.orphan_audit_count,
+                    "rejected_terminal_count": self.rejected_terminal_count,
+                    "orphan_terminal_count": self.orphan_terminal_count,
+                    "closed_status_count": self.closed_status_count,
+                    "duplicate_source_keys": self.duplicate_source_keys,
+                    "duplicate_terminal_keys": self.duplicate_terminal_keys,
+                    "missing_source_keys": self.missing_source_keys,
+                    "complete": self.complete,
+                },
             },
-        }
+            path="FiSvEffectTerminalCoverage.to_observation",
+        )
 
 
 class PayloadBindingJoinMode(StrEnum):
@@ -220,48 +243,51 @@ class FiSvEffectTerminal:
         if len(self.reason) > 400:
             raise ValueError("reason must be at most 400 characters")
 
-    def to_observation(self) -> dict[str, object]:
+    def to_observation(self) -> dict[str, WireValue]:
         """Project the typed row into the replay evidence observation plane."""
 
-        return {
-            "kind": FI_SV_EFFECT_TERMINAL_KIND,
-            "source_statute": self.source_statute,
-            "detail": {
-                "rule_id": self.witness_rule_id,
-                "op_id": self.op_id,
-                "action_type": self.action_type,
-                "target_norm": self.target_norm,
-                "disposition": self.disposition,
-                "status": self.status.value,
-                "payload_mode": self.payload_mode,
-                "reason": self.reason,
-                "target_address": (
-                    str(self.target_address) if self.target_address is not None else ""
-                ),
-                "payload_binding_status": (
-                    self.payload_binding_status.value
-                    if self.payload_binding_status is not None
-                    else ""
-                ),
-                "payload_binding_relation": (
-                    self.payload_binding_relation.value
-                    if self.payload_binding_relation is not None
-                    else ""
-                ),
-                "payload_source_address": (
-                    str(self.payload_source_address)
-                    if self.payload_source_address is not None
-                    else ""
-                ),
-                "payload_binding_ref": self.payload_binding_ref,
-                "payload_binding_join_mode": (
-                    self.payload_binding_join_mode.value
-                    if self.payload_binding_join_mode is not None
-                    else ""
-                ),
-                "payload_binding_join_rule_id": self.payload_binding_join_rule_id,
+        return _wire_mapping(
+            {
+                "kind": FI_SV_EFFECT_TERMINAL_KIND,
+                "source_statute": self.source_statute,
+                "detail": {
+                    "rule_id": self.witness_rule_id,
+                    "op_id": self.op_id,
+                    "action_type": self.action_type,
+                    "target_norm": self.target_norm,
+                    "disposition": self.disposition,
+                    "status": self.status.value,
+                    "payload_mode": self.payload_mode,
+                    "reason": self.reason,
+                    "target_address": (
+                        str(self.target_address) if self.target_address is not None else ""
+                    ),
+                    "payload_binding_status": (
+                        self.payload_binding_status.value
+                        if self.payload_binding_status is not None
+                        else ""
+                    ),
+                    "payload_binding_relation": (
+                        self.payload_binding_relation.value
+                        if self.payload_binding_relation is not None
+                        else ""
+                    ),
+                    "payload_source_address": (
+                        str(self.payload_source_address)
+                        if self.payload_source_address is not None
+                        else ""
+                    ),
+                    "payload_binding_ref": self.payload_binding_ref,
+                    "payload_binding_join_mode": (
+                        self.payload_binding_join_mode.value
+                        if self.payload_binding_join_mode is not None
+                        else ""
+                    ),
+                    "payload_binding_join_rule_id": self.payload_binding_join_rule_id,
+                },
             },
-        }
+            path="FiSvEffectTerminal.to_observation",
+        )
 
 
 def _action_name(operation: LegalOperation) -> str:
@@ -286,6 +312,36 @@ def _canonical_target_address(address: LegalAddress | None) -> LegalAddress | No
         return None
     canonical = canonical_structural_address(address)
     return address if canonical == address else None
+
+
+def _resolved_operation_target_address(
+    operation: ResolvedOp,
+) -> LegalAddress | None:
+    """Return the resolved target with its typed late-waist facet attached.
+
+    Some FI apply paths retain the structural host in
+    ``resolved_target_address`` while carrying ``otsikko``/``johd`` in the
+    late-waist ``effective_target_special`` field.  The two fields are one
+    typed target identity, not competing targets.  Enrich the already
+    resolved host here so evidence joins use the same ``LegalAddress`` shape
+    as apply audits; never infer a facet from prose or a rendered path.
+    """
+
+    address = _canonical_target_address(operation.resolved_target_address)
+    if address is None or address.special is not None:
+        return address
+    token = str(operation.effective_target_special or "").strip()
+    if not token:
+        return address
+    facet = facet_for_legacy_target_special(token)
+    if facet is None:
+        return None
+    return LegalAddress(
+        path=address.path,
+        special=facet,
+        ordinals=address.ordinals,
+        root=address.root,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -407,6 +463,30 @@ def _detail_address(value: object) -> LegalAddress | None:
     return address if canonical == address else None
 
 
+def _binding_subject_is_exact(
+    binding_address: LegalAddress,
+    target_address: LegalAddress,
+) -> bool:
+    """Treat a heading facet as the same typed container subject.
+
+    Binding findings carry the structural container path and deliberately do
+    not repeat its facet. A heading operation therefore has the same subject
+    path as the proved payload binding; descendants must not compete with that
+    exact container witness.
+    """
+
+    if binding_address == target_address:
+        return True
+    return (
+        target_address.special is FacetKind.HEADING
+        and target_address.root is None
+        and not target_address.ordinals
+        and binding_address.root == target_address.root
+        and not binding_address.ordinals
+        and binding_address.path == target_address.path
+    )
+
+
 def _payload_binding_evidence(
     findings: Sequence[Finding],
     *,
@@ -422,7 +502,7 @@ def _payload_binding_evidence(
 
     if target_address is None:
         return None
-    candidates: list[tuple[LegalAddress, _PayloadBindingEvidence]] = []
+    candidates: list[tuple[LegalAddress, _PayloadBindingEvidence, str]] = []
     for finding in findings:
         if (
             finding.kind != "SOURCE.EXPRESSION_PAYLOAD_BINDING"
@@ -434,8 +514,10 @@ def _payload_binding_evidence(
         if legal_target is None:
             continue
         source_address = _detail_address(detail.get("payload_source_address_path"))
+        subject_exact = _binding_subject_is_exact(legal_target, target_address)
         exact_or_prefix = (
-            legal_target.has_path_prefix(target_address)
+            subject_exact
+            or legal_target.has_path_prefix(target_address)
             or target_address.has_path_prefix(legal_target)
         )
         # The FI ClauseAST intentionally keeps a bare section leaf when the
@@ -494,7 +576,7 @@ def _payload_binding_evidence(
                             if unscoped_container and not exact_or_prefix
                             else (
                                 PayloadBindingJoinMode.SCOPED_SOURCE_CONTAINER
-                                if exact_or_prefix and legal_target != target_address
+                                if exact_or_prefix and not subject_exact
                                 else PayloadBindingJoinMode.EXACT_TARGET
                             )
                         )
@@ -505,8 +587,43 @@ def _payload_binding_evidence(
                         else ""
                     ),
                 ),
+                str(detail.get("recovery_rule_id") or "").strip(),
             )
         )
+
+    # Uncovered-body recovery emits a second, coverage-owned binding for the
+    # same FI section that the ordinary source-model inventory also exposes.
+    # The recovery recognizer is already a typed carrier on the resolved op,
+    # and the binding finding carries the same named recovery rule.  Restrict
+    # this evidence join to that exact recovery subject; if its witness is
+    # absent or duplicated, preserve the ambiguity instead of falling back to
+    # the ordinary binding or list order.
+    if resolved_operation is not None and resolved_operation.uses_uncovered_body_recovery:
+        recovery_candidates = [
+            evidence
+            for _address, evidence, recovery_rule_id in candidates
+            if recovery_rule_id == FI_RECOVERY_UNCOVERED_BODY_RULE_ID
+        ]
+        if len(recovery_candidates) == 1:
+            selected = recovery_candidates[0]
+            return _PayloadBindingEvidence(
+                status=selected.status,
+                relation=selected.relation,
+                source_address=selected.source_address,
+                binding_ref=selected.binding_ref,
+                join_mode=selected.join_mode,
+                join_rule_id=FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID,
+            )
+        if len(recovery_candidates) > 1:
+            return _PayloadBindingEvidence(
+                status=PayloadRealizationBindingStatus.AMBIGUOUS,
+                relation=PayloadRealizationRelation.AMBIGUOUS,
+                source_address=None,
+                binding_ref="",
+                join_mode=PayloadBindingJoinMode.AMBIGUOUS,
+                join_rule_id=FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID,
+            )
+        return None
 
     # A container binding is valid evidence for a container-only projection
     # (notably a heading operation), but it must not shadow a more specific
@@ -515,7 +632,11 @@ def _payload_binding_evidence(
     # emitted both the containing chapter and section bindings.  This is an
     # evidence-plane join, not a target resolver: exact subject wins, then the
     # nearest typed ancestor/descendant subject wins; ties remain ambiguous.
-    exact = [evidence for address, evidence in candidates if address == target_address]
+    exact = [
+        evidence
+        for address, evidence, _recovery_rule_id in candidates
+        if _binding_subject_is_exact(address, target_address)
+    ]
     if len(exact) == 1:
         return exact[0]
     if len(exact) > 1:
@@ -528,7 +649,7 @@ def _payload_binding_evidence(
         )
     reconciled = [
         evidence
-        for _address, evidence in candidates
+        for _address, evidence, _recovery_rule_id in candidates
         if evidence.join_mode is PayloadBindingJoinMode.SOURCE_SCOPE_RECONCILED
     ]
     if len(reconciled) == 1:
@@ -543,7 +664,7 @@ def _payload_binding_evidence(
         )
     unscoped = [
         evidence
-        for _address, evidence in candidates
+        for _address, evidence, _recovery_rule_id in candidates
         if evidence.join_mode is PayloadBindingJoinMode.UNSCOPED_SOURCE_CONTAINER
     ]
     # A unique proved bare leaf remains the most specific source subject, as
@@ -563,7 +684,7 @@ def _payload_binding_evidence(
         )
     scoped_proved = [
         (address, evidence)
-        for address, evidence in candidates
+        for address, evidence, _recovery_rule_id in candidates
         if evidence.join_mode is PayloadBindingJoinMode.SCOPED_SOURCE_CONTAINER
         and evidence.status is PayloadRealizationBindingStatus.PROVED
     ]
@@ -599,7 +720,7 @@ def _payload_binding_evidence(
         return unscoped[0]
     prefix = [
         (address, evidence)
-        for address, evidence in candidates
+        for address, evidence, _recovery_rule_id in candidates
         if address != target_address
     ]
     if prefix:
@@ -732,6 +853,14 @@ def _canonical_target_address_from_detail(
     A missing section/part/chapter is deliberately left unresolved.
     """
 
+    raw_special = str(detail.get("target_special") or "").strip()
+    special = _audit_target_facet(detail)
+    # A non-empty legacy facet is load-bearing identity.  Do not silently
+    # project an unknown token as an ordinary structural target; that would
+    # make a facet audit join a host operation and hide a source/schema drift.
+    if raw_special and special is None:
+        return None
+
     # An occupied-slot finding can carry the exact live path selected by the
     # apply executor.  Prefer that typed witness over source scope columns:
     # the latter intentionally omit a chapter for an unscoped FI reference,
@@ -741,7 +870,14 @@ def _canonical_target_address_from_detail(
         kind in {"chapter", "section", "subsection", "item", "subitem"}
         for kind, _label in occupied_path.path
     ):
-        return occupied_path
+        if special is None:
+            return occupied_path
+        return LegalAddress(
+            path=occupied_path.path,
+            special=special,
+            ordinals=occupied_path.ordinals,
+            root=occupied_path.root,
+        )
 
     unit_kind = str(detail.get("target_unit_kind") or "section").strip().lower()
     if unit_kind not in {"section", "chapter", "part"}:
@@ -783,9 +919,25 @@ def _canonical_target_address_from_detail(
         if not any(kind == "subsection" for kind, _ in path):
             append("subsection", "target_paragraph")
         append("item", "target_item")
-    address = LegalAddress(path=tuple(path)) if path else None
+    address = LegalAddress(path=tuple(path), special=special) if path else None
     canonical = canonical_structural_address(address)
     return address if canonical == address else None
+
+
+def _audit_target_facet(detail: Mapping[str, object]) -> FacetKind | None:
+    """Project the FI apply audit's legacy facet token into core identity.
+
+    ``ResolvedOp.resolved_target_address`` already carries ``FacetKind``.  The
+    apply audit predates that typed address and stores the FI lowering token;
+    this is the one evidence-plane adapter between the two representations.
+    Unknown non-empty tokens deliberately return ``None`` so the caller can
+    keep the audit unresolved rather than joining it to the host address.
+    """
+
+    token = str(detail.get("target_special") or "").strip()
+    if not token:
+        return None
+    return facet_for_legacy_target_special(token)
 
 
 def _audit_target_identity(detail: Mapping[str, object]) -> str:
@@ -798,6 +950,9 @@ def _audit_target_identity(detail: Mapping[str, object]) -> str:
     ``(source_statute, op_id)`` as a duplicate would turn valid multi-target
     effects into Swedish target-binding failures.
     """
+    raw_special = str(detail.get("target_special") or "").strip()
+    if raw_special and _audit_target_facet(detail) is None:
+        return "<unbound-target>"
     address = _canonical_target_address_from_detail(detail)
     if address is not None:
         return str(address)
@@ -834,7 +989,7 @@ def _source_occurrence_keys(
                 or "<unbound-source>"
             )
             op_id = str(operation.op_id or "").strip() or "<unbound-op>"
-            target = _canonical_target_address(operation.resolved_target_address)
+            target = _resolved_operation_target_address(operation)
             operation_target = (
                 str(target)
                 if target is not None
@@ -1358,7 +1513,7 @@ def build_fi_sv_effect_terminal_account(
                 or "<unbound-source>"
             )
             op_id = str(operation.op_id or "").strip() or "<unbound-op>"
-            target = _canonical_target_address(operation.resolved_target_address)
+            target = _resolved_operation_target_address(operation)
             occurrence_rows.append(
                 (
                     source_statute,
@@ -1698,6 +1853,7 @@ def build_fi_sv_effect_terminal_account(
 __all__ = [
     "FI_SV_EFFECT_TERMINAL_KIND",
     "FI_SV_EFFECT_TERMINAL_RULE_ID",
+    "FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID",
     "FI_SV_PAYLOAD_SCOPE_CROSSWALK_RULE_ID",
     "FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID",
     "FiSvEffectTerminal",

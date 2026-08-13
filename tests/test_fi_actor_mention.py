@@ -14,7 +14,7 @@ Module coverage:
   - lawvm.core.actor_mention (ActorMention, ActorModalKind, ActorResolutionConfidence, etc.)
   - lawvm.finland.actor_mention_extractor (extraction entry points)
   - lawvm.finland.canonical_actor_registry (REGISTRY, CanonicalActor, LifecyclePeriod)
-  - lawvm.finland.conformance_corpus.actors.fixtures (conformance fixtures)
+  - tests.fi_conformance_corpus.actors.fixtures (conformance fixtures)
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ from lawvm.finland.actor_mention_extractor import (
     extract_actor_mentions,
 )
 from lawvm.finland.canonical_actor_registry import REGISTRY, LifecyclePeriod
-from lawvm.finland.conformance_corpus.actors.fixtures import (
+from tests.fi_conformance_corpus.actors.fixtures import (
     ALL_FIXTURES,
     EXACT_TLC_DISCRETION,
     EXACT_TLC_DUTY,

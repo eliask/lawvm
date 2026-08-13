@@ -110,7 +110,7 @@ from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core import tree_ops as _tops
-from lawvm.core.tree_ops import default_label_sort_key
+from lawvm.core.tree_ops import DefaultLabelSortKey, default_label_sort_key
 from lawvm.core.semantic_types import (
     IRNodeKind,
     SourceNormalizationBasis,
@@ -4116,7 +4116,7 @@ def _reparent_trailing_chapters_into_preceding_part(
     rewritten: List[IRNode] = []
     current_part: IRNode | None = None
     current_part_index = -1
-    last_chapter_key: tuple[int, str, int] | None = None
+    last_chapter_key: DefaultLabelSortKey | None = None
 
     for child in children:
         if child.kind == IRNodeKind.PART:
@@ -6040,6 +6040,83 @@ def strip_native_source_positional_witnesses(node: IRNode) -> IRNode:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class FIProjectionMarkerStripResult:
+    """One publication projection plus the marker classes it removed."""
+
+    node: IRNode
+    native_changed: bool
+    expression_changed: bool
+
+
+def strip_fi_projection_markers(node: IRNode) -> FIProjectionMarkerStripResult:
+    """Strip both non-legal publication marker classes in one tree walk."""
+
+    from lawvm.finland.source_model import (
+        EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR,
+    )
+
+    def walk(current: IRNode) -> FIProjectionMarkerStripResult:
+        native_local = (
+            "lawvm_source_positional_label" in current.attrs
+            and current.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+            is not True
+        )
+        expression_local = (
+            EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR in current.attrs
+        )
+
+        projected_children: list[IRNode] | None = None
+        native_changed = native_local
+        expression_changed = expression_local
+        for index, child in enumerate(current.children):
+            child_result = walk(child)
+            native_changed = native_changed or child_result.native_changed
+            expression_changed = expression_changed or child_result.expression_changed
+            if child_result.node is not child:
+                if projected_children is None:
+                    projected_children = list(current.children)
+                projected_children[index] = child_result.node
+
+        if not native_changed and not expression_changed:
+            return FIProjectionMarkerStripResult(
+                node=current,
+                native_changed=False,
+                expression_changed=False,
+            )
+
+        attrs = current.attrs
+        if native_changed or expression_local:
+            attrs = dict(current.attrs)
+            if native_changed:
+                if (
+                    attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+                    is not True
+                ):
+                    attrs.pop("lawvm_source_positional_label", None)
+                attrs.pop(FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR, None)
+            if expression_local:
+                attrs.pop(EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR, None)
+        children = (
+            tuple(projected_children)
+            if projected_children is not None
+            else current.children
+        )
+        return FIProjectionMarkerStripResult(
+            node=IRNode(
+                kind=current.kind,
+                label=current.label,
+                text=current.text,
+                attrs=attrs,
+                children=children,
+            ),
+            native_changed=native_changed,
+            expression_changed=expression_changed,
+        )
+
+    return walk(node)
+
+
 def _clear_parallel_payload_label_collisions(
     children: list[IRNode],
     statute_id: str,
@@ -6667,5 +6744,7 @@ __all__ = [
     "normalize_source_ir",
     "EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR",
     "strip_native_source_positional_witnesses",
+    "FIProjectionMarkerStripResult",
+    "strip_fi_projection_markers",
     "source_normalization_fact_finding_kind",
 ]

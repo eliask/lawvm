@@ -9,6 +9,7 @@ from lawvm.finland.helpers import (
     _is_omission_ir,
     _norm_num_token,
     _previous_item_token,
+    canonical_structural_label,
     canonical_fi_clause_label,
 )
 
@@ -107,6 +108,12 @@ def test_fi_label_postprocessor_does_not_strip_luku_from_section() -> None:
 def test_canonical_fi_clause_label_rejects_source_chapter_marker() -> None:
     assert canonical_fi_clause_label("chapter", "7kap") == "7"
     assert canonical_fi_clause_label("chapter", "7 kap.") == "7"
+
+
+def test_canonical_structural_label_compacts_internal_source_whitespace() -> None:
+    """The structural label waist accepts source-spaced marker spellings."""
+    assert canonical_structural_label("chapter", " 7 luku ") == "7"
+    assert canonical_structural_label("part", " II osa ") == "2"
 
 
 def test_canonical_fi_clause_label_preserves_bare_part_roman_source_waist() -> None:

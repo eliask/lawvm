@@ -12,11 +12,13 @@ Per AGENTS.md §15, covers all 7 required test categories:
 6. Strict-mode test: strict=True on a non-HE document signals abort disposition.
 7. No-leak test: synthetic HE markers must not appear in non-test output.
 
-Real-corpus tests (skipped unless ~/Downloads/government-proposal.zip exists).
+Real-corpus tests (skipped unless ``LAWVM_GOVPROP_ZIP`` points to a local
+government-proposal archive).
 """
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Mapping
 
@@ -32,7 +34,7 @@ def project_he_from_xml(*args, **kwargs):
 
     return _project(*args, **kwargs)
 
-from lawvm.finland.conformance_corpus.he_projection.fixtures import (
+from tests.fi_conformance_corpus.he_projection.fixtures import (
     ALL_FIXTURES,
     FULL_AKN_HE,
     PDF_WRAPPER_HE,
@@ -693,9 +695,14 @@ class TestProjectionBatch:
 # Real-corpus regression tests (skipped if zip not available)
 # ---------------------------------------------------------------------------
 
-_GOVT_PROP_ZIP_PATH = Path.home() / "Downloads" / "government-proposal.zip"
-_SKIP_REAL_CORPUS = not _GOVT_PROP_ZIP_PATH.exists()
-_SKIP_REASON = "~/Downloads/government-proposal.zip not available"
+_GOVT_PROP_ZIP_PATH = Path(
+    os.environ.get("LAWVM_GOVPROP_ZIP", "/nonexistent/government-proposal.zip")
+)
+_SKIP_REAL_CORPUS = not _GOVT_PROP_ZIP_PATH.is_file()
+_SKIP_REASON = (
+    "real government-proposal archive not available; set LAWVM_GOVPROP_ZIP "
+    "to a local archive to enable this regression"
+)
 
 
 @pytest.mark.skipif(_SKIP_REAL_CORPUS, reason=_SKIP_REASON)

@@ -68,6 +68,18 @@ class ConsolidatedArtifactRecord:
     date_consolidated: Optional[dt.date]
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class ConsolidatedLocatorSortKey:
+    """Named ordering key for consolidated-artifact identity selection."""
+
+    embedded_version_score: int
+    consolidated_date_score: int
+    namespace_score: int
+    path_identity_match: int
+    path_version_score: int
+    locator: str
+
+
 class ConsolidatedSelectionMode(str, Enum):
     """Explicit selector modes for consolidated-oracle comparison use."""
 
@@ -635,7 +647,10 @@ def _date_score(date_value: Optional[dt.date]) -> int:
     return date_value.toordinal() if date_value is not None else -1
 
 
-def consolidated_locator_sort_key(locator: str, xml_bytes: bytes | None) -> tuple[int, int, int, int, int, str]:
+def consolidated_locator_sort_key(
+    locator: str,
+    xml_bytes: bytes | None,
+) -> ConsolidatedLocatorSortKey:
     """Sort consolidated artifacts by parsed identity and consolidation metadata."""
     record = artifact_record(locator, xml_bytes or b"")
     namespace_score = int(record.namespace == "sd-cons")
@@ -643,13 +658,13 @@ def consolidated_locator_sort_key(locator: str, xml_bytes: bytes | None) -> tupl
         bool(record.embedded_version_tag)
         and record.path_version == record.embedded_version_tag
     )
-    return (
-        _version_score(record.embedded_version_tag),
-        _date_score(record.date_consolidated),
-        namespace_score,
-        path_matches_identity,
-        _version_score(record.path_version),
-        locator,
+    return ConsolidatedLocatorSortKey(
+        embedded_version_score=_version_score(record.embedded_version_tag),
+        consolidated_date_score=_date_score(record.date_consolidated),
+        namespace_score=namespace_score,
+        path_identity_match=path_matches_identity,
+        path_version_score=_version_score(record.path_version),
+        locator=locator,
     )
 
 

@@ -51,6 +51,8 @@ import textwrap
 from lxml import etree as ET
 from typing import Optional
 
+from lawvm.core.ir import LegalAddress
+from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
     _FIRST_COMPONENT_MATCHES_CACHE,
@@ -89,16 +91,20 @@ from lawvm.uk_legislation.source_fragment_context import (
 )
 from lawvm.uk_legislation.table_selectors import (
     _NORMALIZED_ELEMENT_TEXT_CACHE,
+    _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE,
     _normalized_element_text,
     evict_table_selector_caches,
+    source_table_context_boundary_detail,
 )
 from lawvm.uk_legislation.table_sources import (
     _REPEAL_EXTENT_TABLE_CACHE,
     _SOURCE_ID_ELEMENTS_CACHE,
+    _UK_FEE_TARGET_REFINEMENT_CACHE,
     _UK_FEE_TABLE_INDEX_CACHE,
     _UK_TABLE_ROWSPAN_ROWS_CACHE,
     _source_elements_by_id,
     _uk_get_fee_table_index,
+    _uk_table_driven_fee_target_refinements,
     _uk_repeal_extent_source_tables,
     _uk_table_rows_with_rowspans,
 )
@@ -144,10 +150,12 @@ _EVICTED_CACHE_NAMES: frozenset[str] = frozenset(
         # table_sources.py — evicted inline by evict_source_root_caches
         "_REPEAL_EXTENT_TABLE_CACHE",
         "_SOURCE_ID_ELEMENTS_CACHE",
+        "_UK_FEE_TARGET_REFINEMENT_CACHE",
         "_UK_TABLE_ROWSPAN_ROWS_CACHE",
         "_UK_FEE_TABLE_INDEX_CACHE",
         # table_selectors.py — evicted by evict_table_selector_caches
         "_NORMALIZED_ELEMENT_TEXT_CACHE",
+        "_SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE",
         # xml_helpers.py — evicted by evict_xml_helper_caches
         "_TEXT_CONTENT_CACHE",
         "_DIRECT_STRUCTURAL_NUM_CACHE",
@@ -406,6 +414,33 @@ def test_table_selector_normalized_text_cache_evicts_with_source_root() -> None:
     assert other_child not in _NORMALIZED_ELEMENT_TEXT_CACHE
 
 
+def test_table_context_boundary_detail_cache_evicts_with_source_root() -> None:
+    """Observation-only table detail is root-scoped and explicitly evictable."""
+    root = _make_root()
+    other_root = _make_root(_ANOTHER_XML)
+    child = next(iter(root))
+    other_child = next(iter(other_root))
+
+    assert source_table_context_boundary_detail(
+        extracted_el=child,
+        source_root=root,
+    ) is None
+    assert source_table_context_boundary_detail(
+        extracted_el=other_child,
+        source_root=other_root,
+    ) is None
+    assert root in _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE
+    assert other_root in _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE
+
+    evict_source_root_caches(root)
+
+    assert root not in _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE
+    assert other_root in _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE
+
+    evict_source_root_caches(other_root)
+    assert other_root not in _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE
+
+
 def test_table_rowspan_rows_cache_evicts_with_source_root() -> None:
     root = _make_root(_TABLE_XML)
     other_root = _make_root(_TABLE_XML)
@@ -503,10 +538,9 @@ def test_source_lane_predicate_caches_evict_with_source_root() -> None:
 def test_extraction_context_cache_evicts_with_source_root() -> None:
     """_EXTRACTION_CONTEXT_CACHE (root-keyed) is removed by evict_source_root_caches.
 
-    Holds strong references to root via UKExtractionContext.parent_map values
-    (which include root as a parent element).  Without eviction, every parsed
-    affecting-act root accumulated for the whole compile run (§1.12 / §2.7
-    source-root cache lifecycle).
+    Holds the source root through UKExtractionContext's parent-map view. Without
+    eviction, every parsed affecting-act root accumulated for the whole compile
+    run (§1.12 / §2.7 source-root cache lifecycle).
     """
     root = _make_root()
     other_root = _make_root(_ANOTHER_XML)
@@ -744,6 +778,60 @@ def test_uk_fee_table_index_cache_evicts_with_source_root() -> None:
 
     evict_source_root_caches(other_root)
     assert other_root not in _UK_FEE_TABLE_INDEX_CACHE
+
+
+def test_uk_fee_target_refinement_cache_evicts_with_source_root() -> None:
+    """Root-local fee-target refinement results do not outlive their XML root."""
+    fee_xml = ET.fromstring(
+        """
+        <Legislation>
+          <table>
+            <tr><th>Enactment specifying fees</th><th>Provision</th><th>Description</th></tr>
+            <tr><td>1970 c. 9</td><td>section 8(1)</td><td>Fee</td></tr>
+          </table>
+        </Legislation>
+        """
+    )
+    other_root = ET.fromstring(ET.tostring(fee_xml))
+    effect = UKEffectRecord(
+        effect_id="lifecycle-fee-refinement",
+        effect_type="words substituted",
+        applied=True,
+        requires_applied=True,
+        modified="2024-01-01",
+        affected_uri="/id/ukpga/1970/9/section/8/subsection/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1970",
+        affected_number="9",
+        affected_provisions="s. 8(1)",
+        affecting_uri="/id/ukpga/2024/10",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2024",
+        affecting_number="10",
+        affecting_provisions="Sch. 1",
+        affecting_title="Fees Amendment Act 2024",
+    )
+    target = LegalAddress(path=(("section", "8"), ("subsection", "1")))
+    _uk_table_driven_fee_target_refinements(
+        effect=effect,
+        source_root=fee_xml,
+        target=target,
+    )
+    _uk_table_driven_fee_target_refinements(
+        effect=effect,
+        source_root=other_root,
+        target=target,
+    )
+    assert fee_xml in _UK_FEE_TARGET_REFINEMENT_CACHE
+    assert other_root in _UK_FEE_TARGET_REFINEMENT_CACHE
+
+    evict_source_root_caches(fee_xml)
+
+    assert fee_xml not in _UK_FEE_TARGET_REFINEMENT_CACHE
+    assert other_root in _UK_FEE_TARGET_REFINEMENT_CACHE
+
+    evict_source_root_caches(other_root)
+    assert other_root not in _UK_FEE_TARGET_REFINEMENT_CACHE
 
 
 def test_uk_source_id_index_preserves_order_duplicates_and_eviction() -> None:

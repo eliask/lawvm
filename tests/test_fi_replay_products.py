@@ -3424,6 +3424,7 @@ def test_cited_version_snapshot_drop_is_witnessed_through_assembly_projection_an
         ReplayProductProjectionRequest,
         project_replay_products,
     )
+    from lawvm.contracts import to_wire_jsonable
     from lawvm.tools.certificate_bundle import (
         BundleSpecError,
         _finding_row,
@@ -3432,6 +3433,13 @@ def test_cited_version_snapshot_drop_is_witnessed_through_assembly_projection_an
 
     ctx, products = _synthetic_cited_version_drop_products()
     assert len(products.dropped_cited_version_snapshots) == 1
+    assert to_wire_jsonable(products.dropped_cited_version_snapshots[0].finding_detail()) == {
+        "rule_id": "fi.replay.cited_version_ancestor_snapshot_drop",
+        "op_id": "current_cited_version_op",
+        "source_statute": "2020/9",
+        "effective": "2020-06-01",
+        "target_path": ["section:5"],
+    }
 
     # Sever-point 1: the assembly rebuild must NOT reset the witness to ().
     normalized = _normalize_product_trees(products)
@@ -6469,6 +6477,10 @@ def test_replay_xml_2023_127_crosswalk_does_not_receive_live_resolved_op_alias(
             "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID",
         ),
         (
+            "swapped_attempt",
+            "FI_ORDINARY_A5_CROSSWALK_RESOLVER_ATTEMPT_INVALID",
+        ),
+        (
             "member",
             "FI_ORDINARY_A5_CROSSWALK_A3_MEMBER_DETACHED",
         ),
@@ -6514,6 +6526,14 @@ def test_replay_xml_2023_127_crosswalk_live_fact_tamper_is_typed_and_neutral(
                 result.resolver_attempt_projection,
                 "resolution_path",
                 (("section", "999"),),
+            )
+        elif tamper == "swapped_attempt":
+            operation_id = kwargs["resolved_op"].operation_id
+            wrong_label = "4" if operation_id == "op_0" else "3"
+            object.__setattr__(
+                result.resolver_attempt_projection,
+                "resolution_path",
+                (("section", wrong_label),),
             )
         elif tamper == "member":
             ordinary_member = kwargs["ordinary_member"]
@@ -10206,6 +10226,90 @@ def test_replay_xml_1995_370_does_not_leave_stale_cross_chapter_23_snapshots() -
     assert "chapter:5/section:23" not in section_paths
     assert "chapter:3/section:23" not in section_paths
     assert "chapter:6/section:23" in section_paths
+
+
+def test_replay_xml_1995_370_projects_heading_and_section_intro_facets() -> None:
+    """The shared FI–SV body lane keeps the two explicit section facets exact.
+
+    Amendment 2010/1138 names ``6 §:n otsikko, johdantokappale ja 5 kohta``.
+    The source payload is a sparse full-section expression, but the typed
+    parser owns three distinct operations.  Timeline export must therefore
+    retain the heading, section-intro carrier, and item rows independently;
+    no root-section authority gap is a valid fallback.
+    """
+    lo_ops: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    pinned_replay(
+        "1995/370",
+        mode="legal_pit",
+        quiet=True,
+        lo_ops_out=lo_ops,
+        source_pathologies_out=pathologies,
+    )
+
+    rows = [
+        op
+        for op in lo_ops
+        if op.source is not None
+        and op.source.statute_id == "2010/1138"
+        and op.target.path[:2] == (("chapter", "2"), ("section", "6"))
+    ]
+    assert [op.target.path for op in rows] == [
+        (("chapter", "2"), ("section", "6"), ("heading", "")),
+        (("chapter", "2"), ("section", "6"), ("subsection", "1"), ("intro", "")),
+        (("chapter", "2"), ("section", "6"), ("subsection", "1"), ("paragraph", "5")),
+    ]
+    assert [op.payload.kind if op.payload is not None else None for op in rows] == [
+        IRNodeKind.HEADING,
+        IRNodeKind.INTRO,
+        IRNodeKind.PARAGRAPH,
+    ]
+    assert not any(
+        row.source_statute == "2010/1138"
+        and (row.detail or {}).get("target_path")
+        == (("chapter", "2"), ("section", "6"))
+        for row in pathologies
+        if row.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+    )
+
+
+def test_replay_xml_2009_1686_keeps_flat_compound_item_payloads_distinct() -> None:
+    """The shared FI structural lane binds each flat item row to its own op.
+
+    Amendment 2021/670 supplies content-only subsection payloads beginning
+    ``2 a)``, ``13 b)``, ``20)`` and ``45)``.  Before the flat-prefix matcher
+    accepted internal source whitespace, the first two item ops shared the
+    ``20)`` slot and later failed exact-item payload export.
+    """
+    lo_ops: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    replay_xml_for_test(
+        "2009/1686",
+        mode="legal_pit",
+        quiet=True,
+        lo_ops_out=lo_ops,
+        source_pathologies_out=pathologies,
+    )
+
+    source_paths = {
+        (('chapter', '1'), ('section', '2'), ('subsection', '1'), ('paragraph', item))
+        for item in ("2a", "13b", "20", "45")
+    }
+    rows = [
+        op
+        for op in lo_ops
+        if op.source is not None
+        and op.source.statute_id == "2021/670"
+        and op.target.path in source_paths
+    ]
+    assert {op.target.path for op in rows} == source_paths
+    assert all(op.payload is not None and op.payload.kind is IRNodeKind.PARAGRAPH for op in rows)
+    assert not any(
+        row.source_statute == "2021/670"
+        and (row.detail or {}).get("target_path") in source_paths
+        for row in pathologies
+        if row.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+    )
 
 
 def test_replay_xml_1997_1339_anaphoric_pykala_ill_with_provenance_qualifier(

@@ -37,7 +37,7 @@ Or via factory:
 """
 
 from __future__ import annotations
-from typing_extensions import override
+from typing import override
 
 import hashlib
 import re
@@ -46,7 +46,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, cast
+from typing import Any, Iterator, Protocol, cast, runtime_checkable
 
 from lxml import etree
 
@@ -122,6 +122,13 @@ _USER_AGENT = "LawVM/0.1 (+https://lawvm.org)"
 # or plain text lines like:
 #   fin@20210680/
 _PIT_DIR_ENTRY_RE = re.compile(r'\bfin@(\d{8})\b')
+
+# The unversioned Finnish source locator is used by corpus enumeration and
+# missing-source validation.  Compile it once: both paths may inspect tens of
+# thousands of locators during a corpus run, and this is routing syntax only.
+_FINLEX_SOURCE_LOCATOR_RE = re.compile(
+    r"finlex://sd/(\d{4}/[^/]+)/fin/main\.xml$"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -517,6 +524,14 @@ class FreshnessReport:
 # TransparentCorpusStore
 # ---------------------------------------------------------------------------
 
+
+@runtime_checkable
+class _ClosableArchive(Protocol):
+    """The optional lifecycle seam accepted by test/archive adapters."""
+
+    def close(self) -> None: ...
+
+
 class TransparentCorpusStore(CorpusStore):
     """Farchive-backed oracle CorpusStore for Finnish statutes.
 
@@ -879,7 +894,7 @@ class TransparentCorpusStore(CorpusStore):
         ).fetchall()
 
         for locator, digest in rows:
-            m = re.match(r"finlex://sd/(\d{4}/[^/]+)/fin/main\.xml$", str(locator))
+            m = _FINLEX_SOURCE_LOCATOR_RE.match(str(locator))
             if m is None:
                 continue
             sid = m.group(1)
@@ -906,7 +921,7 @@ class TransparentCorpusStore(CorpusStore):
         ).fetchall()
         known_rows: list[tuple[str, str, str]] = []
         for locator, digest in rows:
-            match = re.match(r"finlex://sd/(\d{4}/[^/]+)/fin/main\.xml$", str(locator))
+            match = _FINLEX_SOURCE_LOCATOR_RE.match(str(locator))
             if match is None or match.group(1) not in _KNOWN_MISSING_SOURCES:
                 continue
             known_rows.append((match.group(1), str(locator), str(digest)))
@@ -1322,9 +1337,9 @@ class TransparentCorpusStore(CorpusStore):
 
     @override
     def close(self) -> None:
-        close = getattr(self._archive, "close", None)
-        if callable(close):
-            close()
+        archive = self._archive
+        if isinstance(archive, _ClosableArchive):
+            archive.close()
 
     # ------------------------------------------------------------------
     # Refresh one statute

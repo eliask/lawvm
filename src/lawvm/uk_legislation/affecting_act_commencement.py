@@ -23,6 +23,7 @@ from typing import Any, Optional
 from lxml import etree as ET
 
 from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.roman import arabic_to_roman, roman_to_arabic
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
@@ -73,6 +74,34 @@ _INHERITABLE_START_DATE_TAGS = frozenset(
 
 START_DATE_PROVENANCE_EXACT = "exact_restrict_start_date"
 START_DATE_PROVENANCE_INHERITED = "inherited_container_restrict_start_date"
+
+# These URI recognizers run once per XML element while building the typed
+# start-date witness index.  Keep them at module scope: constructing a regex
+# through ``re.search(pattern, value)`` on every element needlessly re-enters
+# the stdlib regex cache.  The patterns only classify a bounded IdURI shape;
+# the resulting ``(kind, label)`` remains source evidence and never authorizes
+# a replay operation.  Prefiltering is disabled because these short, fixed URI
+# probes are faster as direct compiled-pattern searches in this hot loop.
+_SECTION_ID_RE = compile_classifier_regex(
+    r"/section/(\w+)\b",
+    classifier_id="uk.affecting_act_commencement.section_id",
+    enable_prefilter=False,
+)
+_SCHEDULE_PARAGRAPH_ID_RE = compile_classifier_regex(
+    r"/schedules?/([^/]+)/paragraph/([^/]+)\b",
+    classifier_id="uk.affecting_act_commencement.schedule_paragraph_id",
+    enable_prefilter=False,
+)
+_SCHEDULE_PART_ID_RE = compile_classifier_regex(
+    r"/schedules?/([^/]+)/part/([^/]+)\b",
+    classifier_id="uk.affecting_act_commencement.schedule_part_id",
+    enable_prefilter=False,
+)
+_SCHEDULE_ID_RE = compile_classifier_regex(
+    r"/schedules?/([^/]+)$",
+    classifier_id="uk.affecting_act_commencement.schedule_id",
+    enable_prefilter=False,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,22 +184,22 @@ def parse_affecting_provision_refs(affecting_provisions: str) -> dict[str, set[s
 
 def _provision_kind_for_id(id_uri: str) -> Optional[tuple[str, str]]:
     """Map a provision IdURI tail to ``(kind, label)`` for supported provisions."""
-    m = re.search(r"/section/(\w+)\b", id_uri)
+    m = _SECTION_ID_RE.search(id_uri)
     if m:
         return "section", m.group(1).lower()
-    m = re.search(r"/schedules?/([^/]+)/paragraph/([^/]+)\b", id_uri)
+    m = _SCHEDULE_PARAGRAPH_ID_RE.search(id_uri)
     if m:
         return (
             "schedule_paragraph",
             f"{m.group(1).lower()}/{_normalize_schedule_paragraph_label(m.group(2))}",
         )
-    m = re.search(r"/schedules?/([^/]+)/part/([^/]+)\b", id_uri)
+    m = _SCHEDULE_PART_ID_RE.search(id_uri)
     if m:
         return (
             "schedule_part",
             f"{m.group(1).lower()}/{_normalize_schedule_part_label(m.group(2))}",
         )
-    m = re.search(r"/schedules?/([^/]+)$", id_uri)
+    m = _SCHEDULE_ID_RE.search(id_uri)
     if m:
         return "schedule", m.group(1).lower()
     return None

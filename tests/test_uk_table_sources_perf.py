@@ -418,6 +418,40 @@ def test_fee_target_refinements_stable_across_repeated_calls() -> None:
     )
 
 
+def test_fee_target_refinements_positive_child_is_preserved_by_memo() -> None:
+    """A cached positive refinement still returns the typed child address."""
+    root = ET.fromstring(
+        """
+        <body>
+          <table>
+            <tr><th>Enactment specifying fees</th><th>Provision</th><th>Description</th></tr>
+            <tr><td>1970 c. 9</td><td>section 8(1)</td><td>a Penalty fee</td></tr>
+          </table>
+        </body>
+        """
+    )
+    effect = _make_fee_effect()
+    target = _target_section_8_1()
+
+    first = _uk_table_driven_fee_target_refinements(
+        effect=effect,
+        source_root=root,
+        target=target,
+    )
+    second = _uk_table_driven_fee_target_refinements(
+        effect=effect,
+        source_root=root,
+        target=target,
+    )
+
+    expected = LegalAddress(
+        path=(("section", "8"), ("subsection", "1"), ("paragraph", "a")),
+        special=None,
+    )
+    assert first == [expected]
+    assert second == first
+
+
 # ---------------------------------------------------------------------------
 # Test 9: table_index in index entries matches iteration order
 # ---------------------------------------------------------------------------

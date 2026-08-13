@@ -379,6 +379,16 @@ def replay_uk_ops_conserved(
         )
         operation_account_out.append(operation_account)
 
+    operation_account: UKOperationAccountEvidence | None = None
+    if operation_account_out is not None:
+        operation_account = build_uk_operation_account_evidence(
+            effects=tuple(effect_records or ()),
+            ops=ops_list,
+            terminals=tuple(terminal_sink[terminal_sink_start:]),
+            raw_by_artifact=effect_raw_by_artifact,
+        )
+        operation_account_out.append(operation_account)
+
     filter_result = FilterResult(
         accepted_items=tuple(accepted),
         rejected_items=tuple(rejected),

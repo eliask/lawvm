@@ -11,10 +11,13 @@ answers, over the WHOLE pinned corpus and EVERY compiled ``AmendmentOp``:
 
 Concretely: ``TargetSelectorCodecV1.to_legacy(op.target_selector)`` is the
 typed-accessor view re-projected back to the legacy 8-tuple. We compare it,
-COLUMN BY COLUMN, against the op's live stored columns. Any per-column
-disagreement is a mismatch and is CHARACTERIZED by class (the tricky cases the
-read-migration must handle): codec-raise, ``lo``-absent ops, empty/degenerate
-focus label, unknown unit kind, etc.
+COLUMN BY COLUMN, against ``op.target_cols``, the explicit read-only projection
+of the pre-W6 shape. The projection is the only supported way to inspect that
+compatibility tuple after Phase C; the eight columns are no longer attributes
+stored directly on ``AmendmentOp``. Any per-column disagreement is a mismatch
+and is CHARACTERIZED by class (the tricky cases the read-migration must handle):
+codec-raise, ``lo``-absent ops, empty/degenerate focus label, unknown unit kind,
+etc.
 
 Harvest point: ``process_pipeline.compile_amendment_ops`` — the single
 production chokepoint every replayed amendment's ``ops`` list flows through (see
@@ -63,8 +66,15 @@ _DEFAULT_OUT = _REPO_ROOT / ".tmp" / "w6_target_column_accessor_parity.json"
 
 
 def _legacy_tuple_of(op: Any) -> dict[str, Any]:
-    """The op's live stored 8 legacy ``target_*`` columns as a plain dict."""
-    return {col: getattr(op, col) for col in _COLUMNS}
+    """The op's read-only legacy projection as a plain dict.
+
+    W6 Phase C removed the raw columns from ``AmendmentOp``.  Reading them via
+    ``getattr(op, col)`` would therefore make this probe fail before it can
+    classify a corpus shape.  ``target_cols`` is the typed, lossless bridge and
+    is deliberately the comparison subject here.
+    """
+    legacy = op.target_cols
+    return {col: getattr(legacy, col) for col in _COLUMNS}
 
 
 def _accessor_tuple_of(op: Any) -> tuple[dict[str, Any] | None, str | None]:

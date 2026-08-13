@@ -37,8 +37,9 @@ wrong.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Literal, Optional
+from typing import Callable, Literal, Optional, cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.agreement_residual import AgreementResidual, AgreementResidualFamily
 
 STATE_INDEX_VERSION = "v0"
@@ -145,8 +146,8 @@ class StateIndex:
     extent_branch: Optional[str] = None    # force/extent branch identity
     version_selection: Optional[str] = None  # amb / alternate-version witness
 
-    def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {}
+    def to_dict(self) -> dict[str, WireValue]:
+        out: dict[str, WireValue] = {}
         for name, value in (
             ("as_of", self.as_of),
             ("version_amendment_id", self.version_amendment_id),
@@ -296,13 +297,16 @@ class CommensurabilityOutcome:
     content_compared: bool
     content_equal: Optional[bool]
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "state_index_version": STATE_INDEX_VERSION,
             "commensurable": self.commensurable,
             "content_compared": self.content_compared,
             "content_equal": self.content_equal,
-            "state_index_residuals": [r.to_dict() for r in self.state_index_residuals],
+            "state_index_residuals": cast(
+                WireValue,
+                [r.to_dict() for r in self.state_index_residuals],
+            ),
         }
 
 

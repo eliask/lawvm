@@ -58,6 +58,7 @@ from lawvm.core.phase_result import Finding
 from lawvm.core.receipt_totality import (
     RECEIPT_TOTALITY_REQUIRED_FINDING_CODE,
     ReceiptLedgerEntry,
+    ReceiptTotalityFindingDetail,
     ReceiptTotalityMode,
     check_receipt_totality,
 )
@@ -270,6 +271,41 @@ def test_receipt_totality_requires_boolean_expectation_flag() -> None:
     """The profile contract must not branch on truthiness of a malformed flag."""
     with pytest.raises(TypeError, match="receipts_expected must be a boolean"):
         check_receipt_totality((), receipts_expected=cast(Any, 1))
+
+
+def test_receipt_totality_detail_is_typed_before_legacy_projection() -> None:
+    """The APPLY detail carrier validates fields before projecting the mapping."""
+    detail = ReceiptTotalityFindingDetail(
+        message="missing receipt",
+        arm="missing_receipt",
+        op_id="gap",
+        jurisdiction="syn",
+        owner="apply_seam_receipt_totality",
+    )
+    assert not hasattr(detail, "__dict__")
+    assert detail.to_jsonable() == {
+        "message": "missing receipt",
+        "arm": "missing_receipt",
+        "op_id": "gap",
+        "jurisdiction": "syn",
+        "owner": "apply_seam_receipt_totality",
+    }
+    with pytest.raises(ValueError, match="arm must be"):
+        ReceiptTotalityFindingDetail(
+            message="bad arm",
+            arm=cast(Any, "unknown"),
+            op_id="gap",
+            jurisdiction="syn",
+            owner="apply_seam_receipt_totality",
+        )
+    with pytest.raises(ValueError, match="owner must be"):
+        ReceiptTotalityFindingDetail(
+            message="bad owner",
+            arm="missing_receipt",
+            op_id="gap",
+            jurisdiction="syn",
+            owner="other",
+        )
 
 
 # ── The seam runs the contract per-op and routes the witness to observations ───

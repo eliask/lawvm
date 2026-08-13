@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Tuple
 
-from typing_extensions import override
+from typing import override
 
 from lawvm.ingest.simulacrum import SpanRef
 

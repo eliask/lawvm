@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.ir import OperationSource
 from lawvm.core.phase_result import Finding
 from lawvm.finland.helpers import _norm_num_token, _roman_label_to_arabic
@@ -164,8 +165,8 @@ class UncoveredCandidateAudit:
                 f"recovered disposition {self.disposition!r} requires an op_id"
             )
 
-    def to_observation(self, *, source_statute: str) -> dict[str, object]:
-        detail: dict[str, object] = {
+    def to_observation(self, *, source_statute: str) -> dict[str, WireValue]:
+        detail: dict[str, WireValue] = {
             "rule_id": FI_RECOVERY_UNCOVERED_BODY_RULE_ID,
             "target_section": self.section,
             "target_chapter": self.chapter,
@@ -180,7 +181,7 @@ class UncoveredCandidateAudit:
         return {
             "kind": "APPLY.UNCOVERED_BODY_CANDIDATE_AUDIT",
             "source_statute": source_statute,
-            "detail": detail,
+            "detail": cast(WireValue, detail),
         }
 
 

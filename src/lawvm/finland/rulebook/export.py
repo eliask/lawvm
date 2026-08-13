@@ -5,20 +5,22 @@ from __future__ import annotations
 import json
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import cast
 
+from lawvm.contracts import WireValue
 from lawvm.finland.rulebook.rulebook import FinlandRulebook
+from lawvm.finland.rulebook.common import PatternAtom
 from lawvm.finland.rulebook.render import render_rulebook_markdown
 
 
-def _enum_value(value: Any) -> Any:
+def _enum_value(value: PatternAtom) -> str:
     if isinstance(value, Enum):
-        return value.value
+        return str(value.value)
     return value
 
 
-def rulebook_index_data(rulebook: FinlandRulebook) -> dict[str, Any]:
-    families = []
+def rulebook_index_data(rulebook: FinlandRulebook) -> dict[str, WireValue]:
+    families: list[dict[str, WireValue]] = []
     for family in (
         rulebook.clause_rules,
         rulebook.payload_rules,
@@ -38,18 +40,18 @@ def rulebook_index_data(rulebook: FinlandRulebook) -> dict[str, Any]:
                         "authority": _enum_value(rule.header.authority),
                         "strength": _enum_value(rule.header.strength),
                         "purpose": rule.header.purpose,
-                        "when": tuple(_enum_value(atom) for atom in rule.when),
+                        "when": [_enum_value(atom) for atom in rule.when],
                         "guards": [
                             {
                                 "guard_id": _enum_value(guard.guard_id),
-                                "args": guard.args,
+                                "args": list(guard.args),
                             }
                             for guard in rule.guards
                         ],
                         "emits": [
                             {
                                 "emit_id": _enum_value(emit.emit_id),
-                                "args": emit.args,
+                                "args": [list(pair) for pair in emit.args],
                             }
                             for emit in rule.emits
                         ],
@@ -58,8 +60,8 @@ def rulebook_index_data(rulebook: FinlandRulebook) -> dict[str, Any]:
                                 "label": example.label,
                                 "input_text": example.input_text,
                                 "input_xml": example.input_xml,
-                                "expects": example.expects,
-                                "rejects": example.rejects,
+                                "expects": list(example.expects),
+                                "rejects": list(example.rejects),
                             }
                             for example in rule.header.examples
                         ],
@@ -68,7 +70,7 @@ def rulebook_index_data(rulebook: FinlandRulebook) -> dict[str, Any]:
                 ],
             }
         )
-    return {"rulebook": {"families": families}}
+    return cast(dict[str, WireValue], {"rulebook": {"families": families}})
 
 
 def render_rulebook_index_json(rulebook: FinlandRulebook) -> str:

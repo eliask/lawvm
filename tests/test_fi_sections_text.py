@@ -22,7 +22,7 @@ from typing import Any, cast, Dict
 import pytest
 
 from lawvm.core.section_text import SectionText, section_text_to_row
-from lawvm.finland.conformance_corpus.sections_text.fixtures import (
+from tests.fi_conformance_corpus.sections_text.fixtures import (
     ALL_FIXTURES,
     AMENDMENT_REJECTED,
     EMPTY_SECTION,

@@ -106,7 +106,6 @@ from lawvm.core.operation_calculus import (
     OperationOutcomeResidual,
     OperationStateCarrier,
     derive_operation_outcome,
-    project_operation_identity,
 )
 from lawvm.core.operation_closure import (
     ClosureRequirements,
@@ -363,8 +362,8 @@ OccupancyResolver = Callable[
 
 def no_op_occupancy(
     _op: LegalOperation,
-    _before: object,
-    _after: object,
+    _before: State,
+    _after: State,
 ) -> Optional[OccupancyClass]:
     """The honest default resolver: the kernel models NO slot occupancy.
 
@@ -1738,6 +1737,26 @@ def _empty_invariant_account(
     )
 
 
+def _identity_from_closure(
+    closure: OperationClosureResult,
+) -> OperationIdentityProjection:
+    """Return the closure-owned identity for one exact apply attempt.
+
+    ``close_operation`` is the first typed owner of this immutable projection
+    for the apply attempt.  Reusing it avoids a second projection while still
+    leaving account/checker seams free to validate their supplied carrier
+    independently.  A missing branch identity is an impossible typed result
+    and therefore fails loudly rather than falling back.
+    """
+
+    if closure.closed is not None:
+        return closure.closed.identity
+    blocked = closure.blocked
+    if blocked is not None and blocked.identity is not None:
+        return blocked.identity
+    raise ValueError("operation closure has no typed identity projection")
+
+
 def _blocked_before_replay(
     base_state: State,
     typed_op: LegalOperation,
@@ -1751,7 +1770,7 @@ def _blocked_before_replay(
     """Return a complete typed rejection without invoking the materializer."""
 
     del provenance  # closure blocking is source-bound to ``typed_op`` already
-    identity = project_operation_identity(typed_op)
+    identity = _identity_from_closure(closure)
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=identity,
@@ -2794,6 +2813,15 @@ def _tree_mutation_boundary_audit(
         # without re-diffing these IRNode arguments.  The body nodes are honest
         # typed carriers for the existing verifier API; every observed path and
         # every allowed path is already in the full-statute rooted frame.
+        detail_extra: dict[str, JsonValue] = {
+            "address_frame": "ir_statute_rooted_v1",
+            "original_target": str(op.target),
+            "original_target_root": str(op.target.root or "body"),
+            "declared_recovery_rule_ids": list(declared_recovery_rule_ids),
+            "recovery_paths_without_rule_id": bool(
+                declared_recovery_prefixes and not declared_recovery_rule_ids
+            ),
+        }
         return audit_op_mutation_boundary(
             before_state.body,
             after_state.body,
@@ -2803,15 +2831,7 @@ def _tree_mutation_boundary_audit(
             is_strict=is_strict,
             declared_recovery_prefixes=admitted_recovery_prefixes,
             observed_paths=observed_paths,
-            detail_extra={
-                "address_frame": "ir_statute_rooted_v1",
-                "original_target": str(op.target),
-                "original_target_root": str(op.target.root or "body"),
-                "declared_recovery_rule_ids": list(declared_recovery_rule_ids),
-                "recovery_paths_without_rule_id": bool(
-                    declared_recovery_prefixes and not declared_recovery_rule_ids
-                ),
-            },
+            detail_extra=detail_extra,
         )
     raise TypeError(
         "tree RegionMetric does not match the materialized state type: "

@@ -43,6 +43,7 @@ from lawvm.core.provenance_graph import (
 from lawvm.core.provenance_graph_storage import GraphStore
 from lawvm.core.proof_surfaces import proof_surface_from_evidence_report
 from lawvm.core.phase_replay_gate import PhaseLocalReplayGate
+from lawvm.substrate.canonical_json import CanonicalJsonError
 
 
 # ---------------------------------------------------------------------------
@@ -201,6 +202,22 @@ def test_attest_writes_attestation(tmp_path):
     assert loaded.subject.artifact_id == assertion_id
 
 
+def test_attest_rejects_unsupported_payload_values(tmp_path):
+    store = _make_store(tmp_path)
+    producer = _make_producer()
+    assertion = _make_test_assertion()
+    assertion_id = submit_assertion(store, assertion, producer)
+
+    with pytest.raises(CanonicalJsonError, match=r"not canonical-JSON.*unsupported"):
+        attest(
+            store,
+            assertion_id,
+            "reviewed",
+            cast(Any, {"unsupported": object()}),
+            producer,
+        )
+
+
 # ---------------------------------------------------------------------------
 # test_cmd_claim_show_renders_graph_view (required)
 # ---------------------------------------------------------------------------
@@ -345,25 +362,27 @@ def test_manual_claim_authorization_report_is_not_replay_authority(tmp_path):
     )
 
     report = manual_claim_authorization_evidence_report(result, jurisdiction="fi")
-    data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    data = cast(dict[str, Any], report.to_dict())
+    data_rows = cast(list[dict[str, Any]], data["rows"])
+    proof_surface = cast(dict[str, Any], proof_surface_from_evidence_report(report).to_dict())
+    proof_rows = cast(list[dict[str, Any]], proof_surface["rows"])
 
     assert result.authorized is True
     assert data["report_kind"] == "manual_claim_authorization"
     assert data["schema"] == "lawvm.manual_claim_authorization_report.v1"
     assert data["replay_claims"] is False
-    assert data["rows"][0]["surface"] == "execution_authorization"
-    assert data["rows"][0]["subject_id"] == assertion_id
-    assert data["rows"][0]["row_status"] == "evidence_policy_satisfied_non_executable"
-    assert data["rows"][0]["effect_execution_authorization"] is False
-    assert data["rows"][0]["required_proofs"] == ["phase_local_replay_authorization"]
+    assert data_rows[0]["surface"] == "execution_authorization"
+    assert data_rows[0]["subject_id"] == assertion_id
+    assert data_rows[0]["row_status"] == "evidence_policy_satisfied_non_executable"
+    assert data_rows[0]["effect_execution_authorization"] is False
+    assert data_rows[0]["required_proofs"] == ["phase_local_replay_authorization"]
     assert (
         "manual_claim_authorization_as_replay_authority"
-        in data["rows"][0]["forbidden_shortcuts"]
+        in data_rows[0]["forbidden_shortcuts"]
     )
     assert proof_surface["surface_kind"] == "manual_claim_authorization"
-    assert proof_surface["rows"][0]["row_kind"] == "execution_authorization"
-    assert proof_surface["rows"][0]["authorization_ref"] == "test.manual_claim.policy"
+    assert proof_rows[0]["row_kind"] == "execution_authorization"
+    assert proof_rows[0]["authorization_ref"] == "test.manual_claim.policy"
 
 
 def test_manual_claim_authorization_report_rejects_malformed_result_collections() -> None:
@@ -434,28 +453,31 @@ def test_manual_claim_frontier_closure_report_matches_authorized_claim_without_r
         authorization_result=result,
         jurisdiction="fi",
     )
-    data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    data = cast(dict[str, Any], report.to_dict())
+    data_summary = cast(dict[str, Any], data["summary"])
+    data_rows = cast(list[dict[str, Any]], data["rows"])
+    proof_surface = cast(dict[str, Any], proof_surface_from_evidence_report(report).to_dict())
+    proof_rows = cast(list[dict[str, Any]], proof_surface["rows"])
 
     assert result.authorized is True
     assert data["report_kind"] == "manual_claim_frontier_closure"
     assert data["replay_claims"] is False
-    assert data["summary"]["closure_status_counts"] == {
+    assert data_summary["closure_status_counts"] == {
         "evidence_policy_satisfied_phase_gate_required": 1
     }
-    assert data["summary"]["phase_gate_required_count"] == 1
-    assert data["summary"]["effect_execution_authorization_count"] == 0
-    assert data["rows"][0]["frontier_ref"] == "fi-frontier-inline-ref"
-    assert data["rows"][0]["assertion_id"] == assertion_id
-    assert data["rows"][0]["policy_authorized"] is True
-    assert data["rows"][0]["effect_execution_authorization"] is False
-    assert proof_surface["rows"][0]["row_kind"] == "frontier_work_item_claim_closure"
-    assert proof_surface["rows"][0]["proof_status"] == "evidence_policy_satisfied_phase_gate_required"
-    assert proof_surface["rows"][0]["assertion_refs"] == [assertion_id]
-    assert proof_surface["rows"][0]["authorization_ref"] == (
+    assert data_summary["phase_gate_required_count"] == 1
+    assert data_summary["effect_execution_authorization_count"] == 0
+    assert data_rows[0]["frontier_ref"] == "fi-frontier-inline-ref"
+    assert data_rows[0]["assertion_id"] == assertion_id
+    assert data_rows[0]["policy_authorized"] is True
+    assert data_rows[0]["effect_execution_authorization"] is False
+    assert proof_rows[0]["row_kind"] == "frontier_work_item_claim_closure"
+    assert proof_rows[0]["proof_status"] == "evidence_policy_satisfied_phase_gate_required"
+    assert proof_rows[0]["assertion_refs"] == [assertion_id]
+    assert proof_rows[0]["authorization_ref"] == (
         "fi.v1.INLINE_STATUTE_RESOLUTION.strict"
     )
-    assert proof_surface["rows"][0]["frontier_ref"] == "fi-frontier-inline-ref"
+    assert proof_rows[0]["frontier_ref"] == "fi-frontier-inline-ref"
 
 
 def test_manual_claim_frontier_closure_report_forwards_phase_replay_gate(
@@ -529,16 +551,19 @@ def test_manual_claim_frontier_closure_report_forwards_phase_replay_gate(
         phase_replay_gate=gate,
         jurisdiction="fi",
     )
-    data = report.to_dict()
+    data = cast(dict[str, Any], report.to_dict())
+    data_summary = cast(dict[str, Any], data["summary"])
+    data_rows = cast(list[dict[str, Any]], data["rows"])
+    data_row_detail = cast(dict[str, Any], data_rows[0]["detail"])
 
-    assert data["summary"]["closure_status_counts"] == {
+    assert data_summary["closure_status_counts"] == {
         "phase_replay_gate_authorized": 1
     }
-    assert data["summary"]["phase_gate_authorized_count"] == 1
-    assert data["summary"]["effect_execution_authorization_count"] == 1
+    assert data_summary["phase_gate_authorized_count"] == 1
+    assert data_summary["effect_execution_authorization_count"] == 1
     assert data["replay_claims"] is True
-    assert data["rows"][0]["closure_status"] == "phase_replay_gate_authorized"
-    assert data["rows"][0]["detail"]["phase_replay_gate_evaluation"] == {
+    assert data_rows[0]["closure_status"] == "phase_replay_gate_authorized"
+    assert data_row_detail["phase_replay_gate_evaluation"] == {
         "effect_execution_authorization": True,
         "reason_code": "phase_replay_gate_authorized",
         "missing_proofs": [],
@@ -649,17 +674,19 @@ def test_manual_claim_frontier_closure_report_accepts_typed_provenance_assertion
         authorization_result=result,
         jurisdiction="fi",
     )
-    data = report.to_dict()
+    data = cast(dict[str, Any], report.to_dict())
+    data_summary = cast(dict[str, Any], data["summary"])
+    data_rows = cast(list[dict[str, Any]], data["rows"])
 
     assert result.authorized is True
     assert data["report_kind"] == "manual_claim_frontier_closure"
     assert data["replay_claims"] is False
-    assert data["summary"]["closure_status_counts"] == {
+    assert data_summary["closure_status_counts"] == {
         "evidence_policy_satisfied_phase_gate_required": 1
     }
-    assert data["rows"][0]["frontier_ref"] == "fi-frontier-inline-ref"
-    assert data["rows"][0]["assertion_id"] == assertion_id
-    assert data["rows"][0]["policy_authorized"] is True
+    assert data_rows[0]["frontier_ref"] == "fi-frontier-inline-ref"
+    assert data_rows[0]["assertion_id"] == assertion_id
+    assert data_rows[0]["policy_authorized"] is True
 
 
 def test_manual_claim_frontier_closure_report_rejects_bare_string_assertion(

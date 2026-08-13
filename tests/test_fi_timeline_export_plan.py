@@ -89,12 +89,16 @@ from lawvm.finland.replay_history_emission import (
     FI_COMPLETE_SECTION_FACET_NOOP_ACCOUNT_RULE_ID,
     FI_FRAGMENTARY_SECTION_FACET_NOOP_ACCOUNT_RULE_ID,
     FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID,
+    FI_PART_REBOUND_HEADING_PROJECTION_RULE_ID,
     FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID,
     FI_SECTION_INSERT_CHAPTER_MERGE_ABSORB_PROJECTION_RULE_ID,
+    FI_SECTION_MOVE_INSERT_DESTINATION_REBIND_PROJECTION_RULE_ID,
     FI_UNSCOPED_CHAPTER_REPEAL_PARENT_LANDING_RULE_ID,
+    FI_PART_REBOUND_SECTION_REPEAL_PROJECTION_RULE_ID,
     _has_unproved_semantic_projection_attrs,
     _has_unproved_native_positional_witness,
     _exact_recovery_semantic_failure_reason,
+    _expression_payload_projection_is_proved,
     _omission_merge_source_payload_matches_landed,
     _part_rebound_exact_subsection_projection_proof,
     _receipt_proves_exact_repeal_landing,
@@ -104,8 +108,17 @@ from lawvm.finland.replay_history_emission import (
     emit_landed_migration_timeline_ops,
     emit_landed_recovery_timeline_ops,
 )
+from lawvm.finland.apply_resolved_op import (
+    FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,
+    _part_container_scope_repeal_host,
+    _part_container_scope_repeal_target,
+)
 from lawvm.finland.compile_group_elaboration import (
     FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID,
+)
+from lawvm.finland.source_model import (
+    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR,
+    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID,
 )
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.compile_group_lowering import LowerGroupRequest, lower_group
@@ -121,10 +134,25 @@ from lawvm.finland.source_pathology import (
 )
 from lawvm.finland.timeline_export_plan import (
     TimelineExportMode,
+    TimelineExportPlan,
     classify_timeline_export_plan,
     partition_timeline_export_members,
     resolve_exact_descendant_target,
 )
+
+
+def test_timeline_export_plan_wire_projection_preserves_typed_fields() -> None:
+    plan = TimelineExportPlan(
+        TimelineExportMode.EXACT_DESCENDANT_OPS,
+        reasons=("typed_exact_descendant_targets",),
+        exact_descendant_targets=("chapter:1/section:2/subsection:1",),
+    )
+
+    assert plan.to_dict() == {
+        "mode": "exact_descendant_ops",
+        "reasons": ["typed_exact_descendant_targets"],
+        "exact_descendant_targets": ["chapter:1/section:2/subsection:1"],
+    }
 
 _CLEAR_BOUNDARY = FiMutationBoundaryAccount(
     FiMutationBoundaryDisposition.CLEAR
@@ -222,6 +250,226 @@ def test_omission_merge_projection_removes_only_owned_omission_markers() -> None
     assert not _omission_merge_source_payload_matches_landed(
         source,
         _subsection("2", first),
+    )
+
+
+def test_expression_projection_marker_is_typed_and_fail_closed() -> None:
+    """The exact-facet seam admits only its registered expression marker."""
+
+    rop, _evidence, after_body = _source_complete_chapter_heading_fixture()
+    heading = after_body.children[0].children[0]
+    marked_heading = dc_replace(
+        heading,
+        attrs={
+            EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR: (
+                EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID
+            )
+        },
+    )
+    marked_rop = dc_replace(
+        rop,
+        muutos_ir=marked_heading,
+        amend_sub_ir=marked_heading,
+    )
+
+    assert _expression_payload_projection_is_proved(
+        marked_rop,
+        marked_heading,
+    )
+    assert _expression_payload_projection_is_proved(
+        marked_rop,
+        marked_heading,
+        canonical_payload=marked_heading,
+    )
+
+    unowned_heading = dc_replace(
+        marked_heading,
+        attrs={
+            EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR: (
+                "fi.test.unowned_projection"
+            )
+        },
+    )
+    assert not _expression_payload_projection_is_proved(
+        dc_replace(
+            marked_rop,
+            muutos_ir=unowned_heading,
+            amend_sub_ir=unowned_heading,
+        ),
+        unowned_heading,
+    )
+
+
+def test_expression_projection_marker_proves_whole_section_insert_payload() -> None:
+    """A section INSERT owns its projected payload through ``muutos_ir``."""
+
+    rop, _evidence, _after_body = _section_insert_chapter_merge_fixture()
+    payload = rop.muutos_ir
+    assert payload is not None
+    marked_payload = dc_replace(
+        payload,
+        attrs={
+            **payload.attrs,
+            EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR: (
+                EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID
+            ),
+        },
+    )
+    marked_rop = dc_replace(rop, muutos_ir=marked_payload)
+
+    assert _expression_payload_projection_is_proved(marked_rop, marked_payload)
+    assert not _expression_payload_projection_is_proved(
+        dc_replace(
+            marked_rop,
+            muutos_ir=dc_replace(
+                marked_payload,
+                attrs={
+                    **marked_payload.attrs,
+                    EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR:
+                    "fi.test.unowned_projection",
+                },
+            ),
+        ),
+        dc_replace(
+            marked_payload,
+            attrs={
+                **marked_payload.attrs,
+                EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR:
+                "fi.test.unowned_projection",
+            },
+        ),
+    )
+
+
+def test_expression_projection_marker_proves_section_heading_facet_payload() -> None:
+    """A heading facet projects from the marked section payload child."""
+
+    rop, _evidence, _after_body = _section_insert_chapter_merge_fixture()
+    payload = rop.muutos_ir
+    assert payload is not None
+    heading = IRNode(kind=IRNodeKind.HEADING, text="Projected heading")
+    marked_heading = dc_replace(
+        heading,
+        attrs={
+            EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR:
+            EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID,
+        },
+    )
+    marked_section = dc_replace(
+        payload,
+        children=(payload.children[0], marked_heading, *payload.children[1:]),
+    )
+    marked_rop = dc_replace(
+        rop,
+        muutos_ir=marked_section,
+        _op_type_seed=OpType.REPLACE,
+        _target_address_override=LegalAddress(
+            path=(("chapter", "8"), ("section", "3")),
+            special=FacetKind.HEADING,
+        ),
+    )
+
+    assert _expression_payload_projection_is_proved(marked_rop, marked_heading)
+
+
+def test_exact_target_omission_recovery_reconstructs_subparagraph_facets() -> None:
+    """Nested ``a/b/c`` facets must remain part of the exact proof."""
+
+    target = (("section", "15"), ("subsection", "2"))
+    paragraph_one_before = _item("1", "old first paragraph")
+    paragraph_one_after = _item("1", "new first paragraph")
+    paragraph_two_before = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="2",
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="old intro"),
+            IRNode(
+                kind=IRNodeKind.SUBPARAGRAPH,
+                label="a",
+                children=(_content("old a"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBPARAGRAPH,
+                label="b",
+                children=(_content("old b"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.SUBPARAGRAPH,
+                label="c",
+                children=(_content("old c"),),
+            ),
+        ),
+    )
+    paragraph_two_after = dc_replace(
+        paragraph_two_before,
+        children=(
+            paragraph_two_before.children[0],
+            dc_replace(
+                paragraph_two_before.children[1],
+                children=(_content("new a"),),
+            ),
+            dc_replace(
+                paragraph_two_before.children[2],
+                children=(_content("new b"),),
+            ),
+            dc_replace(
+                paragraph_two_before.children[3],
+                children=(_content("new c"),),
+            ),
+        ),
+    )
+    omission = IRNode(
+        kind=IRNodeKind.OMISSION,
+        attrs={"name": "source-omission"},
+    )
+    before = _subsection("2", paragraph_one_before, paragraph_two_before, omission)
+    after = _subsection("2", paragraph_one_after, paragraph_two_after)
+    exact = AppliedPathState(target, before, after)
+    states = (
+        AppliedPathState(
+            (*target, ("paragraph", "1"), ("content", "")),
+            paragraph_one_before.children[0],
+            paragraph_one_after.children[0],
+        ),
+        *tuple(
+            AppliedPathState(
+                (*target, ("paragraph", "2"), ("subparagraph", label), ("content", "")),
+                paragraph_two_before.children[index].children[0],
+                paragraph_two_after.children[index].children[0],
+            )
+            for index, label in enumerate(("a", "b", "c"), start=1)
+        ),
+    )
+
+    assert not _exact_target_matches_unique_covering_state(exact, states)
+    assert _exact_target_matches_unique_covering_state(
+        exact,
+        states,
+        allow_omission_removal=True,
+    )
+
+    hostile_after = dc_replace(
+        after,
+        children=(
+            after.children[0],
+            dc_replace(
+                after.children[1],
+                children=(
+                    after.children[1].children[0],
+                    after.children[1].children[1],
+                    dc_replace(
+                        after.children[1].children[2],
+                        children=(_content("unaccounted b"),),
+                    ),
+                    after.children[1].children[3],
+                ),
+            ),
+        ),
+    )
+    assert not _exact_target_matches_unique_covering_state(
+        dc_replace(exact, after_node=hostile_after),
+        states,
+        allow_omission_removal=True,
     )
 
 
@@ -600,6 +848,269 @@ def test_section_insert_chapter_merge_rejects_sibling_content_delta() -> None:
         pathology.detail.get("reason_code")
         == "section_insert_chapter_merge_absorb_sibling_delta_invalid"
         for pathology in pathologies
+    )
+
+
+def _section_move_insert_destination_rebind_fixture() -> tuple[
+    ResolvedOp,
+    AppliedGroupMemberEvidence,
+    IRNode,
+    tuple[tuple[str, str], ...],
+]:
+    source_path = (("section", "2"),)
+    target_path = (
+        ("part", "3"),
+        ("chapter", "7"),
+        ("section", "2"),
+    )
+    payload = _section("2", _content("moved section"))
+    before = _body(
+        payload,
+        IRNode(
+            kind=IRNodeKind.PART,
+            label="3",
+            children=(IRNode(kind=IRNodeKind.CHAPTER, label="7"),),
+        ),
+    )
+    after = _body(
+        IRNode(
+            kind=IRNodeKind.PART,
+            label="3",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="7",
+                    children=(payload,),
+                ),
+            ),
+        ),
+    )
+    source = OperationSource(
+        statute_id="2099/section-move",
+        effective="2099-01-01",
+        raw_text="lisätään 7 lukuun uusi 2 §",
+    )
+    op = AmendmentOp(
+        op_id="section-move-insert",
+        op_type=OpType.INSERT,
+        target_unit_kind="section",
+        target_section="2",
+        target_chapter="7",
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=8,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("chapter", "7"), ("section", "2"))),
+        payload=None,
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.section_move_insert"),
+        witness_rule_id="fi.test.section_move_insert",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="2",
+        target_chapter="7",
+        target_address=LegalAddress(path=(("chapter", "7"), ("section", "2"))),
+        op_source=source,
+        payload_completeness=PayloadCompletenessWitness(
+            kind="complete",
+            reasons=("no_sparse_or_fragmentary_signals",),
+            tail_policy="replace_if_target_scope_requires",
+        ),
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.apply.resolved_op_write",
+        action="insert",
+        bound_target_path=(("chapter", "7"), ("section", "2")),
+        landed_primary_path=(),
+        replaced_paths=((),),
+        recovery_rule_ids=(
+            RecoveryKind.SECTION_MOVE_INSERT_DESTINATION_REBIND.value,
+        ),
+        pre_hashes={"": structural_subtree_hash(before)},
+        post_hashes={"": structural_subtree_hash(after)},
+        divergence_kind=DivergenceKind.EXPLAINED_BY_RULE,
+    )
+    migration = MigrationEvent(
+        event_id="mig:2099/section:2→part:3/chapter:7/section:2",
+        kind="move",
+        from_address=LegalAddress(path=source_path),
+        to_address=LegalAddress(path=target_path),
+        source_statute=source.statute_id,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=((),),
+            receipt_declared_paths=((),),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+        path_states=(AppliedPathState((), before, after),),
+        migration_events=(migration,),
+        apply_sequence=8,
+        full_tree_before=before,
+        full_tree_after=after,
+    )
+    return rop, evidence, after, target_path
+
+
+def test_section_move_insert_destination_rebind_projects_typed_move() -> None:
+    rop, evidence, after, target_path = (
+        _section_move_insert_destination_rebind_fixture()
+    )
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    owned = emit_landed_recovery_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        "2099/section-move",
+        "Section move",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert owned == frozenset({rop.op_id})
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].action is StructuralAction.INSERT
+    assert rows[0].target.path == target_path
+    assert rows[0].payload == _section("2", _content("moved section"))
+    assert rows[0].witness_rule_id == (
+        FI_SECTION_MOVE_INSERT_DESTINATION_REBIND_PROJECTION_RULE_ID
+    )
+
+    hostile_after = dc_replace(
+        after,
+        children=(
+            dc_replace(
+                after.children[0],
+                children=(
+                    dc_replace(
+                        after.children[0].children[0],
+                        children=(_section("2", _content("hostile")),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    hostile = dc_replace(
+        evidence,
+        full_tree_after=hostile_after,
+        path_states=(AppliedPathState((), evidence.full_tree_before, hostile_after),),
+        write_receipt=dc_replace(
+            evidence.write_receipt
+            if evidence.write_receipt is not None
+            else pytest.fail("section-move fixture must carry a write receipt"),
+            post_hashes={"": structural_subtree_hash(hostile_after)},
+        ),
+    )
+    hostile_rows: list[LegalOperation] = []
+    hostile_pathologies: list[SourcePathology] = []
+    emit_landed_recovery_timeline_ops(
+        [rop],
+        (hostile,),
+        hostile_rows,
+        "2099/section-move",
+        "Section move",
+        None,
+        dt.date(2099, 1, 1),
+        hostile_pathologies,
+    )
+    assert hostile_rows == []
+    assert any(
+        pathology.detail.get("reason_code")
+        == "section_move_insert_destination_rebind_target_transition_invalid"
+        for pathology in hostile_pathologies
+    )
+
+    # The migration destination is part of the apply-owned target contract;
+    # it may not silently disagree with the canonical operation/receipt target
+    # while still presenting a valid full-tree move.
+    before = evidence.full_tree_before
+    assert before is not None
+    payload = after.children[0].children[0].children[0]
+    before_two_chapters = dc_replace(
+        before,
+        children=(
+            before.children[0],
+            dc_replace(
+                before.children[1],
+                children=(
+                    IRNode(kind=IRNodeKind.CHAPTER, label="7"),
+                    IRNode(kind=IRNodeKind.CHAPTER, label="8"),
+                ),
+            ),
+        ),
+    )
+    after_two_chapters = _body(
+        IRNode(
+            kind=IRNodeKind.PART,
+            label="3",
+            children=(
+                IRNode(kind=IRNodeKind.CHAPTER, label="7"),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="8",
+                    children=(payload,),
+                ),
+            ),
+        ),
+    )
+    misbound_migration = dc_replace(
+        evidence.migration_events[0],
+        event_id="mig:2099/section:2→part:3/chapter:8/section:2",
+        to_address=LegalAddress(
+            path=(("part", "3"), ("chapter", "8"), ("section", "2"))
+        ),
+    )
+    misbound = dc_replace(
+        evidence,
+        full_tree_before=before_two_chapters,
+        full_tree_after=after_two_chapters,
+        path_states=(
+            AppliedPathState((), before_two_chapters, after_two_chapters),
+        ),
+        migration_events=(misbound_migration,),
+        write_receipt=dc_replace(
+            evidence.write_receipt
+            if evidence.write_receipt is not None
+            else pytest.fail("section-move fixture must carry a write receipt"),
+            pre_hashes={"": structural_subtree_hash(before_two_chapters)},
+            post_hashes={"": structural_subtree_hash(after_two_chapters)},
+        ),
+    )
+    misbound_rows: list[LegalOperation] = []
+    misbound_pathologies: list[SourcePathology] = []
+    emit_landed_recovery_timeline_ops(
+        [rop],
+        (misbound,),
+        misbound_rows,
+        "2099/section-move",
+        "Section move",
+        None,
+        dt.date(2099, 1, 1),
+        misbound_pathologies,
+    )
+    assert misbound_rows == []
+    assert any(
+        pathology.detail.get("reason_code")
+        == "section_move_insert_destination_rebind_migration_mismatch"
+        for pathology in misbound_pathologies
     )
 
 
@@ -1162,6 +1673,42 @@ def test_complete_chapter_insert_base_merge_projects_qualified_insert() -> None:
     assert pathologies == []
 
 
+def test_landed_exact_complete_chapter_snapshot_retains_completeness_markers() -> None:
+    """A complete container row must own its PIT tail policy after exact export.
+
+    The apply fold strips source-only markers from the live node.  The exact
+    timeline row is nevertheless a complete chapter snapshot, so the exporter
+    must project the typed witness back onto that container row; otherwise a
+    same-date descendant row can be treated as sparse and resurrect stale base
+    children during materialization.
+    """
+
+    rop, evidence, _after_body = _source_complete_chapter_base_merge_fixture()
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emitted = emit_landed_exact_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        "2099/414",
+        "Complete chapter base merge",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert emitted == frozenset({rop.op_id})
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].target.path == (("part", "3"), ("chapter", "7"))
+    assert rows[0].payload is not None
+    assert rows[0].payload.attrs["lawvm_tail_policy"] == (
+        "replace_if_target_scope_requires"
+    )
+    assert rows[0].payload.attrs["lawvm_payload_completeness_kind"] == "complete"
+
+
 def test_complete_chapter_insert_base_merge_rejects_sibling_touch() -> None:
     rop, evidence, after_body = _source_complete_chapter_base_merge_fixture()
     assert evidence.full_tree_before is not None
@@ -1593,6 +2140,809 @@ def test_unscoped_chapter_repeal_parent_landing_rejects_sibling_touch() -> None:
     assert any(
         pathology.detail.get("reason_code")
         == "unscoped_chapter_repeal_full_tree_delta_invalid"
+        for pathology in pathologies
+    )
+
+
+def _part_rebound_section_repeal_fixture() -> tuple[
+    ResolvedOp,
+    AppliedGroupMemberEvidence,
+    tuple[tuple[str, str], ...],
+    IRNode,
+    IRNode,
+]:
+    """Build a whole-section repeal whose diff is the part/chapter host."""
+
+    target_path = (("chapter", "20"), ("section", "9"))
+    qualified_path = (("part", "6"), *target_path)
+    before_section = _section("9", _content("live section"))
+    placeholder = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    before_tree = _body(
+        IRNode(
+            kind=IRNodeKind.PART,
+            label="6",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="20",
+                    children=(before_section,),
+                ),
+            ),
+        )
+    )
+    after_tree = _body(
+        IRNode(
+            kind=IRNodeKind.PART,
+            label="6",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="20",
+                    children=(placeholder,),
+                ),
+            ),
+        )
+    )
+    source = OperationSource(
+        statute_id="2099/section-repeal",
+        effective="2099-01-01",
+        raw_text="kumotaan 20 luvun 9 §",
+    )
+    op = AmendmentOp(
+        op_id="part-rebound-section-repeal",
+        op_type=OpType.REPEAL,
+        target_unit_kind="section",
+        target_section="9",
+        target_chapter="20",
+        scope_provenance_tags=("chapter_scope_from_explicit_chunk",),
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=target_path),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.section_repeal"),
+        witness_rule_id="fi.test.section_repeal",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="9",
+        target_chapter="20",
+        target_address=LegalAddress(path=target_path),
+        op_source=source,
+    )
+    rule = "fi.timeline.part_container_scope_rebind.v1"
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.apply.resolved_op_write",
+        action="repeal",
+        bound_target_path=qualified_path,
+        landed_primary_path=qualified_path,
+        placeholder_created_paths=(qualified_path,),
+        recovery_rule_ids=(rule,),
+        pre_hashes={
+            receipt_address_string(qualified_path): structural_subtree_hash(
+                before_section
+            )
+        },
+        post_hashes={
+            receipt_address_string(qualified_path): structural_subtree_hash(
+                placeholder
+            )
+        },
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=(qualified_path,),
+            receipt_declared_paths=(qualified_path,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+        path_states=(
+            AppliedPathState(qualified_path, before_section, placeholder),
+        ),
+        exact_target_state=AppliedPathState(
+            qualified_path,
+            before_section,
+            placeholder,
+        ),
+        # Deliberately differ from the canonical operation sequence so the
+        # projection test catches accidental use of local apply-group order.
+        apply_sequence=7,
+        full_tree_before=before_tree,
+        full_tree_after=after_tree,
+    )
+    return rop, evidence, qualified_path, before_tree, after_tree
+
+
+def test_part_rebound_section_repeal_projects_typed_placeholder() -> None:
+    rop, evidence, qualified_path, _before_tree, after_tree = (
+        _part_rebound_section_repeal_fixture()
+    )
+    observed_host = (("part", "6"), ("chapter", "20"))
+    target_address = rop.resolved_target_address
+    assert target_address is not None
+    assert _part_container_scope_repeal_target(
+        rop,
+        target_path=tuple(target_address.path),
+        observed_paths=(observed_host,),
+    ) == qualified_path
+    assert _part_container_scope_repeal_host(
+        rop,
+        target_path=tuple(target_address.path),
+        observed_paths=(observed_host,),
+    ) == observed_host
+
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    emitted = emit_landed_recovery_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        "2099/section-repeal",
+        "Section repeal",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert emitted == frozenset({rop.op_id})
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].action is StructuralAction.REPEAL
+    assert rows[0].target.path == qualified_path
+    assert rop.op.lo is not None
+    assert rows[0].sequence == rop.op.lo.sequence
+    assert rows[0].payload is None
+    assert rows[0].witness_rule_id == (
+        FI_PART_REBOUND_SECTION_REPEAL_PROJECTION_RULE_ID
+    )
+    assert after_tree is not None
+
+
+def test_part_rebound_section_repeal_exact_lane_preserves_source_sequence() -> None:
+    rop, evidence, qualified_path, _before_tree, _after_tree = (
+        _part_rebound_section_repeal_fixture()
+    )
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emitted = emit_landed_exact_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        "2099/section-repeal",
+        "Section repeal",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert emitted == frozenset({rop.op_id})
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].target.path == qualified_path
+    assert rop.op.lo is not None
+    assert rows[0].sequence == rop.op.lo.sequence
+
+
+def test_part_rebound_section_repeal_rejects_host_sibling_change() -> None:
+    rop, evidence, qualified_path, before_tree, after_tree = (
+        _part_rebound_section_repeal_fixture()
+    )
+    assert evidence.write_receipt is not None
+    assert before_tree.kind is after_tree.kind
+    hostile_chapter = dc_replace(
+        after_tree.children[0].children[0],
+        children=(
+            after_tree.children[0].children[0].children[0],
+            _section("10", _content("unowned sibling")),
+        ),
+    )
+    hostile_placeholder = hostile_chapter.children[0]
+    hostile_part = dc_replace(
+        after_tree.children[0],
+        children=(hostile_chapter,),
+    )
+    hostile_after = _body(hostile_part)
+    hostile_receipt = dc_replace(
+        evidence.write_receipt,
+        post_hashes={
+            receipt_address_string(qualified_path): structural_subtree_hash(
+                hostile_placeholder
+            )
+        },
+    )
+    hostile_evidence = dc_replace(
+        evidence,
+        write_receipt=hostile_receipt,
+        path_states=(
+            AppliedPathState(
+                qualified_path,
+                evidence.path_states[0].before_node,
+                hostile_placeholder,
+            ),
+        ),
+        exact_target_state=AppliedPathState(
+            qualified_path,
+            evidence.path_states[0].before_node,
+            hostile_placeholder,
+        ),
+        full_tree_after=hostile_after,
+    )
+    pathologies: list[SourcePathology] = []
+    rows: list[LegalOperation] = []
+    emitted = emit_landed_recovery_timeline_ops(
+        [rop],
+        (hostile_evidence,),
+        rows,
+        "2099/section-repeal",
+        "Section repeal",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert emitted == frozenset({rop.op_id})
+    assert rows == []
+    assert any(
+        item.detail.get("reason_code")
+        == "part_rebound_section_repeal_full_tree_delta_invalid"
+        for item in pathologies
+    )
+
+
+def test_part_rebound_heading_projection_consumes_typed_heading_write() -> None:
+    target = (("chapter", "18"), ("section", "15"))
+    qualified = (("part", "5"), *target, ("heading", ""))
+    before_heading = IRNode(
+        kind=IRNodeKind.HEADING,
+        text="old section heading",
+    )
+    after_heading = IRNode(
+        kind=IRNodeKind.HEADING,
+        text="new section heading",
+    )
+    before_section = _section("15", before_heading, _subsection("1"))
+    after_section = _section("15", after_heading, _subsection("1"))
+    before_tree = _body(
+        IRNode(
+            kind=IRNodeKind.PART,
+            label="5",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="18",
+                    children=(before_section,),
+                ),
+            ),
+        )
+    )
+    after_tree = _body(
+        IRNode(
+            kind=IRNodeKind.PART,
+            label="5",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="18",
+                    children=(after_section,),
+                ),
+            ),
+        )
+    )
+    source = OperationSource(
+        statute_id="2099/heading-rebind",
+        effective="2099-01-01",
+        raw_text="18 luvun 15 §:n väliotsikko muutetaan",
+    )
+    op = AmendmentOp(
+        op_id="part-rebound-heading",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="15",
+        target_chapter="18",
+        target_special="otsikko",
+        scope_provenance_tags=("chapter_scope_from_explicit_chunk",),
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=3,
+        action=StructuralAction.HEADING_REPLACE,
+        target=LegalAddress(path=target, special=FacetKind.HEADING),
+        payload=None,
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.heading_rebind"),
+        witness_rule_id="fi.test.heading_rebind",
+    )
+    source_payload = _section("15", after_heading, _subsection("1"))
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=source_payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="15",
+        target_chapter="18",
+        target_address=LegalAddress(path=target, special=FacetKind.HEADING),
+        op_source=source,
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.apply.resolved_op_write",
+        action="replace",
+        bound_target_path=target,
+        landed_primary_path=qualified,
+        replaced_paths=(qualified,),
+        recovery_rule_ids=(FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,),
+        pre_hashes={
+            receipt_address_string(qualified): structural_subtree_hash(
+                before_heading
+            )
+        },
+        post_hashes={
+            receipt_address_string(qualified): structural_subtree_hash(
+                after_heading
+            )
+        },
+        divergence_kind=DivergenceKind.EXPLAINED_BY_RULE,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=(qualified,),
+            receipt_declared_paths=(qualified,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+        path_states=(AppliedPathState(qualified, before_heading, after_heading),),
+        exact_target_state=AppliedPathState(
+            qualified,
+            before_heading,
+            after_heading,
+        ),
+        apply_sequence=4,
+        full_tree_before=before_tree,
+        full_tree_after=after_tree,
+    )
+
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    owned = emit_landed_recovery_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        source.statute_id,
+        "Heading rebind",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert owned == frozenset({op.op_id})
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].action is StructuralAction.REPLACE
+    assert rows[0].target.path == qualified
+    assert rows[0].payload == after_heading
+    assert rows[0].witness_rule_id == FI_PART_REBOUND_HEADING_PROJECTION_RULE_ID
+
+    missing_tree_rows: list[LegalOperation] = []
+    missing_tree_pathologies: list[SourcePathology] = []
+    missing_tree_owned = emit_landed_recovery_timeline_ops(
+        [rop],
+        (dc_replace(evidence, full_tree_before=None),),
+        missing_tree_rows,
+        source.statute_id,
+        "Heading rebind",
+        None,
+        dt.date(2099, 1, 1),
+        missing_tree_pathologies,
+    )
+    assert missing_tree_owned == frozenset({op.op_id})
+    assert missing_tree_rows == []
+    assert len(missing_tree_pathologies) == 1
+    assert (
+        missing_tree_pathologies[0].detail.get("reason_code")
+        == "landed_recovery_rule_not_projectable"
+    )
+
+    hostile_heading = IRNode(
+        kind=IRNodeKind.HEADING,
+        text="unproved heading",
+    )
+    hostile_after_section = _section("15", hostile_heading, _subsection("1"))
+    hostile_after_tree = _body(
+        IRNode(
+            kind=IRNodeKind.PART,
+            label="5",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="18",
+                    children=(hostile_after_section,),
+                ),
+            ),
+        )
+    )
+    hostile_receipt = dc_replace(
+        receipt,
+        post_hashes={
+            receipt_address_string(qualified): structural_subtree_hash(
+                hostile_heading
+            )
+        },
+    )
+    hostile_evidence = dc_replace(
+        evidence,
+        write_receipt=hostile_receipt,
+        path_states=(AppliedPathState(qualified, before_heading, hostile_heading),),
+        exact_target_state=AppliedPathState(
+            qualified,
+            before_heading,
+            hostile_heading,
+        ),
+        full_tree_after=hostile_after_tree,
+    )
+    hostile_rows: list[LegalOperation] = []
+    hostile_pathologies: list[SourcePathology] = []
+    emit_landed_recovery_timeline_ops(
+        [rop],
+        (hostile_evidence,),
+        hostile_rows,
+        source.statute_id,
+        "Heading rebind",
+        None,
+        dt.date(2099, 1, 1),
+        hostile_pathologies,
+    )
+    assert hostile_rows == []
+    assert hostile_pathologies
+
+
+def test_part_rebound_fragmentary_section_projection_preserves_typed_tail() -> None:
+    target = (("chapter", "5"), ("section", "76"))
+    qualified = (("part", "2"), *target)
+    before = _section(
+        "76",
+        IRNode(kind=IRNodeKind.NUM, text="76 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="old heading"),
+        _subsection("1", _content("old leading body")),
+        _subsection("2", _content("preserved tail")),
+    )
+    source_payload = _section(
+        "76",
+        IRNode(kind=IRNodeKind.NUM, text="76 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="new heading"),
+        _subsection(
+            "1",
+            dc_replace(
+                _content("new leading body"),
+                attrs={"lawvm_source_positional_label": "1"},
+            ),
+        ),
+    )
+    landed = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="76",
+        attrs={
+            "lawvm_tail_policy": "preserve_unstated_tail",
+            "lawvm_payload_completeness_kind": "fragmentary",
+        },
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="76 §"),
+            IRNode(kind=IRNodeKind.HEADING, text="new heading"),
+            _subsection(
+                "1",
+                dc_replace(
+                    _content("new leading body"),
+                    attrs={"lawvm_source_positional_label": "1"},
+                ),
+            ),
+            _subsection("2", _content("preserved tail")),
+        ),
+    )
+    before_tree = _body(
+        IRNode(
+            kind=IRNodeKind.PART,
+            label="2",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="5",
+                    children=(before,),
+                ),
+            ),
+        )
+    )
+    after_tree = _body(
+        IRNode(
+            kind=IRNodeKind.PART,
+            label="2",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="5",
+                    children=(landed,),
+                ),
+            ),
+        )
+    )
+    source = OperationSource(
+        statute_id="2099/fragmentary-rebind",
+        effective="2099-02-01",
+        raw_text="76 § muutetaan osittain",
+    )
+    op = AmendmentOp(
+        op_id="part-rebound-fragmentary",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="76",
+        target_chapter="5",
+        scope_provenance_tags=("chapter_scope_from_explicit_chunk",),
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=4,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=target),
+        payload=None,
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.fragmentary_rebind"),
+        witness_rule_id="fi.test.fragmentary_rebind",
+    )
+    completeness = PayloadCompletenessWitness(
+        kind="fragmentary",
+        reasons=("same_group_descendant_scoped_single_subsection_shell",),
+        tail_policy="preserve_unstated_tail",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=source_payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="76",
+        target_chapter="5",
+        target_address=LegalAddress(path=target),
+        op_source=source,
+        payload_completeness=completeness,
+    )
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.apply.resolved_op_write",
+        action="replace",
+        bound_target_path=target,
+        landed_primary_path=qualified,
+        replaced_paths=(qualified,),
+        recovery_rule_ids=(FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,),
+        pre_hashes={receipt_address_string(qualified): structural_subtree_hash(before)},
+        post_hashes={receipt_address_string(qualified): structural_subtree_hash(landed)},
+        divergence_kind=DivergenceKind.EXPLAINED_BY_RULE,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=(qualified,),
+            receipt_declared_paths=(qualified,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+        path_states=(AppliedPathState(qualified, before, landed),),
+        exact_target_state=AppliedPathState(qualified, before, landed),
+        apply_sequence=5,
+        full_tree_before=before_tree,
+        full_tree_after=after_tree,
+    )
+
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    owned = emit_landed_recovery_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        source.statute_id,
+        "Fragmentary rebind",
+        None,
+        dt.date(2099, 2, 1),
+        pathologies,
+    )
+    assert owned == frozenset({op.op_id})
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].target.path == qualified
+    assert rows[0].payload == landed
+    assert rows[0].witness_rule_id == FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID
+
+    hostile_landed = dc_replace(
+        landed,
+        children=(*landed.children[:-1], _subsection("2", _content("drifted tail"))),
+    )
+    hostile_after_tree = _body(
+        IRNode(
+            kind=IRNodeKind.PART,
+            label="2",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="5",
+                    children=(hostile_landed,),
+                ),
+            ),
+        )
+    )
+    hostile_evidence = dc_replace(
+        evidence,
+        write_receipt=dc_replace(
+            receipt,
+            post_hashes={
+                receipt_address_string(qualified): structural_subtree_hash(
+                    hostile_landed
+                )
+            },
+        ),
+        path_states=(AppliedPathState(qualified, before, hostile_landed),),
+        exact_target_state=AppliedPathState(qualified, before, hostile_landed),
+        full_tree_after=hostile_after_tree,
+    )
+    hostile_rows: list[LegalOperation] = []
+    hostile_pathologies: list[SourcePathology] = []
+    emit_landed_recovery_timeline_ops(
+        [rop],
+        (hostile_evidence,),
+        hostile_rows,
+        source.statute_id,
+        "Fragmentary rebind",
+        None,
+        dt.date(2099, 2, 1),
+        hostile_pathologies,
+    )
+    assert hostile_rows == []
+    assert hostile_pathologies
+
+
+def test_real_1994_674_part_rebound_section_repeals_reach_timeline() -> None:
+    operations: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    pinned_replay(
+        "1994/674",
+        mode="official_consolidation",
+        quiet=True,
+        lo_ops_out=operations,
+        source_pathologies_out=pathologies,
+    )
+
+    expected_targets = {
+        (
+            ("part", "1"),
+            ("chapter", "1"),
+            ("section", label),
+        )
+        for label in ("8", "8a", "8b", "8c")
+    } | {
+        (("part", "6"), ("chapter", "20"), ("section", "9")),
+    }
+    emitted_targets = {
+        operation.target.path
+        for operation in operations
+        if operation.source is not None
+        and operation.source.statute_id == "2009/1688"
+        and operation.action is StructuralAction.REPEAL
+    }
+    assert expected_targets <= emitted_targets
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "2009/1688"
+        and pathology.detail.get("op_id") in {
+            "op_0",
+            "op_1",
+            "op_2",
+            "op_3",
+            "op_4",
+            "op_5",
+        }
+        for pathology in pathologies
+    )
+    rebound_rows = {
+        operation.target.path: operation
+        for operation in operations
+        if operation.source is not None
+        and operation.source.statute_id == "1997/98"
+        and operation.witness_rule_id
+        in {
+            FI_PART_REBOUND_HEADING_PROJECTION_RULE_ID,
+            FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID,
+        }
+    }
+    assert rebound_rows[
+        (
+            ("part", "5"),
+            ("chapter", "18"),
+            ("section", "15"),
+            ("heading", ""),
+        )
+    ].witness_rule_id == FI_PART_REBOUND_HEADING_PROJECTION_RULE_ID
+    assert rebound_rows[
+        (("part", "5"), ("chapter", "18"), ("section", "15"))
+    ].witness_rule_id == FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "1997/98"
+        and pathology.detail.get("op_id") in {"op_0", "op_2"}
+        for pathology in pathologies
+    )
+    exact_subsection_repeals = [
+        row
+        for row in operations
+        if row.source is not None
+        and row.source.statute_id == "2009/1688"
+        and row.target.path
+        == (
+            ("part", "2"),
+            ("chapter", "6"),
+            ("section", "1"),
+            ("subsection", "2"),
+        )
+    ]
+    assert len(exact_subsection_repeals) == 1
+    assert exact_subsection_repeals[0].action is StructuralAction.REPEAL
+    assert exact_subsection_repeals[0].payload is None
+
+
+def test_real_1994_674_section_move_insert_rebind_is_accounted() -> None:
+    operations: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    pinned_replay(
+        "1994/674",
+        mode="legal_pit",
+        quiet=True,
+        lo_ops_out=operations,
+        source_pathologies_out=pathologies,
+    )
+
+    expected_targets = {
+        (("part", "3"), ("chapter", "7"), ("section", label))
+        for label in ("2", "3")
+    }
+    emitted_targets = {
+        operation.target.path
+        for operation in operations
+        if operation.source is not None
+        and operation.source.statute_id == "2013/264"
+        and operation.op_id
+        in {"landed_recovery_timeline_op_0", "landed_recovery_timeline_op_1"}
+    }
+    assert expected_targets <= emitted_targets
+    assert not any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "2013/264"
+        and pathology.detail.get("op_id") in {"op_0", "op_1"}
         for pathology in pathologies
     )
 
@@ -3602,6 +4952,51 @@ def test_exact_repeal_proof_accepts_native_placeholder_receipt_only_for_placehol
         receipt,
         AppliedPathState(path, before, _section("6", _content("still live"))),
         path,
+    )
+
+
+def test_exact_repeal_proof_accepts_one_step_part_rebound_placeholder() -> None:
+    target = (
+        ("part", "2"),
+        ("chapter", "6"),
+        ("section", "1"),
+        ("subsection", "2"),
+    )
+    bound = target[1:]
+    before = _subsection("2", _content("live"))
+    placeholder = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="2",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    receipt = WriteReceipt(
+        op_id="part-rebound-subsection-repeal",
+        helper="fi.apply.resolved_op_write",
+        action="repeal",
+        bound_target_path=bound,
+        landed_primary_path=target,
+        replaced_paths=(target,),
+        recovery_rule_ids=(FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,),
+        divergence_kind=DivergenceKind.EXPLAINED_BY_RULE,
+    )
+
+    assert _receipt_proves_exact_repeal_landing(
+        receipt,
+        AppliedPathState(target, before, placeholder),
+        target,
+    )
+    # A sibling-qualified target or a non-placeholder after-state must remain
+    # refused even when the apply marker is present.
+    sibling = (*target[:-1], ("subsection", "3"))
+    assert not _receipt_proves_exact_repeal_landing(
+        receipt,
+        AppliedPathState(sibling, before, placeholder),
+        sibling,
+    )
+    assert not _receipt_proves_exact_repeal_landing(
+        receipt,
+        AppliedPathState(target, before, _subsection("2", _content("live"))),
+        target,
     )
 
 
@@ -10124,6 +11519,7 @@ def _emit_exact_intro_projection(
 def _section_intro_carrier_projection_fixture(
     *,
     semantic_attr: bool = False,
+    direct_intro_landing: bool = False,
 ) -> tuple[
     ResolvedOp,
     AppliedGroupMemberEvidence,
@@ -10211,27 +11607,34 @@ def _section_intro_carrier_projection_fixture(
         ),
         op_source=source,
     )
+    landed_path = (
+        (*carrier_path, ("intro", ""))
+        if direct_intro_landing
+        else carrier_path
+    )
     receipt = WriteReceipt(
         op_id=op.op_id,
         helper="fi.test.exact_section_intro",
         action="replace",
         bound_target_path=host_path,
-        landed_primary_path=carrier_path,
-        replaced_paths=(carrier_path,),
+        landed_primary_path=landed_path,
+        replaced_paths=(landed_path,),
         pre_hashes={
-            receipt_address_string(carrier_path):
-                structural_subtree_hash(before_carrier)
+            receipt_address_string(landed_path): structural_subtree_hash(
+                before_carrier.children[0] if direct_intro_landing else before_carrier
+            )
         },
         post_hashes={
-            receipt_address_string(carrier_path):
-                structural_subtree_hash(after_carrier)
+            receipt_address_string(landed_path): structural_subtree_hash(
+                after_carrier.children[0] if direct_intro_landing else after_carrier
+            )
         },
         divergence_kind=DivergenceKind.PREFIX_OF_LANDED,
     )
     audit = ObservedWriteAudit(
         op_id=op.op_id,
-        observed_changed_paths=(carrier_path,),
-        receipt_declared_paths=(carrier_path,),
+        observed_changed_paths=(landed_path,),
+        receipt_declared_paths=(landed_path,),
         undeclared_paths=(),
         unobserved_declared_paths=(),
         audit_status="clean",
@@ -10244,9 +11647,17 @@ def _section_intro_carrier_projection_fixture(
         write_audit=audit,
         path_states=(
             AppliedPathState(
-                carrier_path,
-                before_carrier,
-                after_carrier,
+                landed_path,
+                (
+                    before_carrier.children[0]
+                    if direct_intro_landing
+                    else before_carrier
+                ),
+                (
+                    after_carrier.children[0]
+                    if direct_intro_landing
+                    else after_carrier
+                ),
             ),
         ),
         exact_target_state=AppliedPathState(
@@ -10255,6 +11666,8 @@ def _section_intro_carrier_projection_fixture(
             after_host,
         ),
         apply_sequence=3,
+        full_tree_before=_body(before_host),
+        full_tree_after=_body(after_host),
     )
     return rop, evidence, ReplayState(ir=_body(after_host))
 
@@ -10353,6 +11766,27 @@ def test_section_intro_refuses_unproved_semantic_carrier_attrs() -> None:
     assert [row.detail["reason_code"] for row in pathologies] == [
         "exact_section_intro_carrier_semantic_projection_attrs_unproved"
     ]
+
+
+def test_section_intro_projects_exact_direct_intro_landing() -> None:
+    rop, evidence, state = _section_intro_carrier_projection_fixture(
+        direct_intro_landing=True,
+    )
+
+    emitted, pathologies = _emit_section_intro_carrier_projection(
+        rop,
+        evidence,
+        state,
+    )
+
+    assert pathologies == []
+    assert len(emitted) == 1
+    assert emitted[0].target.path == (
+        ("section", "17"),
+        ("subsection", "1"),
+        ("intro", ""),
+    )
+    assert emitted[0].payload == evidence.path_states[0].after_node
 
 
 def test_exact_intro_projects_intrinsic_child_without_parent_snapshot() -> None:

@@ -64,7 +64,12 @@ _OP_TYPE_TO_ACTION: dict[str, str] = {
 
 @dataclass(frozen=True, slots=True)
 class FiSectionResolverAttempt:
-    """One canonical resolver result and its single binding projection."""
+    """One canonical resolver result and its single binding projection.
+
+    The ladder result is retained as evidence. Section apply validates that it
+    agrees with the binding and then consumes ``binding.target_path`` as the
+    mutation-facing target.
+    """
 
     resolution: SectionPathResolution
     binding: ResolverBinding | None
@@ -573,12 +578,12 @@ def section_resolver_binding(
     resolution: SectionPathResolution,
     ctx_label: str,
 ) -> ResolverBinding:
-    """Project the section ladder's outcome into a passive ResolverBinding.
+    """Project the section ladder outcome into the apply-facing binding.
 
-    Binding provenance only: the binding records which rung produced the
-    path the legacy ladder returned; it does not (yet) drive the write.
-    Promotion to the binding-as-authority step happens per the apply
-    contract's vertical rollout, not here.
+    The binding records the rung and complete candidate evidence. Section
+    apply checks its path against the retained ladder result and consumes this
+    binding path for the write; this helper itself remains a pure projection
+    and never authorizes mutation.
     """
     target_address = rop.resolved_target_address
     target_text = (

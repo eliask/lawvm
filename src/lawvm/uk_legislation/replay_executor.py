@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 import os
-from typing_extensions import override
+from typing import override
 
 import time
 from collections import Counter

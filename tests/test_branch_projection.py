@@ -88,7 +88,7 @@ def test_branch_impact_projection_from_edges_filters_and_orders_branch_rows() ->
         branch,
         [later_edge, ignored_edge, earlier_edge],
     )
-    data = projection.to_dict()
+    data = cast(dict[str, Any], projection.to_dict())
 
     assert [row.row_id for row in projection.rows] == [
         "proposal:example:2026-1:if_enacted_as_introduced:would_insert:op-1",
@@ -178,6 +178,32 @@ def test_branch_impact_details_reject_nonstring_keys() -> None:
         match=r"branch_projection\.projection_detail_mapping",
     ):
         replace(projection, detail=cast(Any, {1: "malformed witness"}))
+
+
+def test_branch_impact_wire_projection_rejects_unsupported_detail() -> None:
+    branch = LegalBranch(
+        branch_id="proposal:example:2026-1",
+        authority_layer="proposal",
+        source_artifact_id="proposal/example/2026/1",
+    )
+    row = BranchImpactRow(
+        row_id="row-wire",
+        branch_id=branch.branch_id,
+        edge_kind="would_amend",
+        target_statute_id="base/1",
+    )
+    projection = BranchImpactProjection(branch=branch, rows=(row,))
+
+    with pytest.raises(
+        TypeError,
+        match=r"BranchImpactRow\.detail\.unsupported",
+    ):
+        replace(row, detail={"unsupported": object()}).to_dict()
+    with pytest.raises(
+        TypeError,
+        match=r"BranchImpactProjection\.detail\.unsupported",
+    ):
+        replace(projection, detail={"unsupported": object()}).to_dict()
 
     with pytest.raises(
         TypeError,

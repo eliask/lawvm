@@ -1,23 +1,26 @@
 """Extraction-context cache tests for provision_extractor._build_extraction_context.
 
-§1.11 Hot-path: _build_extraction_context builds parent_map / exact_id_map /
-sequence_map once per root ET._Element instead of repeating the walk on every
-call.  A WeakKeyDictionary keyed on root releases entries when root is GC'd.
+§1.11 Hot-path: _build_extraction_context builds the exact/sequence indexes
+once per root ET._Element instead of repeating the walk on every call, while a
+direct-parent view avoids duplicating the lxml parent relation.  Root-scoped
+entries are released by the explicit source-root eviction seam.
 
 Tests:
   1. Cache identity — same root → same context object (cache hit)
   2. Cache isolation — different roots → distinct contexts
   3. Cache speedup — 100 hot calls are an order of magnitude faster than cold
-  4. Cache invalidation — after root is GC'd the entry is released
+  4. Cache invalidation — explicit root eviction releases the entry
   5. Behavior parity — cached result matches uncached build for same root
 """
 from __future__ import annotations
 
 import time
 from lxml import etree as ET
+import pytest
 
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
+    _DirectParentMap,
     _build_extraction_context,
     extract_provision_element_from_bytes,
 )
@@ -134,9 +137,9 @@ def test_extraction_context_cache_speedup() -> None:
 def test_extraction_context_cache_entry_per_root_identity() -> None:
     """Cache entries are keyed on root identity; a new root (same XML) is a miss.
 
-    Note: UKExtractionContext holds ET._Element objects in parent_map (including
-    root as a parent value for its children), so the WeakKeyDictionary cannot
-    release entries purely via weak-reference expiry while the context is live.
+    Note: UKExtractionContext holds source-tree elements in its parent-map view
+    and indexes, so a root-scoped cache cannot release entries purely via
+    weak-reference expiry while the context is live.
     The cache is bounded per compile session: the extraction_cache dict in
     compile_ops_for_statute holds source_context.root alive for the session; when
     that dict drops at session end, the cyclic GC can collect the reference cycle
@@ -190,7 +193,7 @@ def test_extraction_context_cache_behavior_parity() -> None:
 
 
 def test_extraction_context_preserves_direct_parent_and_first_wins_indexes() -> None:
-    """The event-based builder keeps the exact old map ownership/order contract."""
+    """The builder keeps the exact old map ownership/order contract."""
     parser = ET.XMLParser(remove_comments=False, remove_pis=False)
     root = ET.fromstring(
         """

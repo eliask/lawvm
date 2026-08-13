@@ -66,6 +66,27 @@ FI_PARSE_WITNESS_CONTEXT_ANCHOR_RULE_ID = (
     "fi.source_anchor.parse_witness_preceding_citation.v1"
 )
 
+# Source-anchor projection is a pure evidence computation.  Cited-version
+# scope compilation can revisit one immutable amendment source under many live
+# master snapshots, so re-scanning the same raw bytes for the same typed parser
+# span is avoidable.  The key is content-addressed and carries no XML root;
+# retaining the bounded result across amendment boundaries is therefore safe.
+_SOURCE_ANCHOR_CACHE_MAX = 16_384
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceAnchorCacheKey:
+    source_artifact_id: str
+    source_sha256: str
+    parser_text_sha256: str
+    source_span: tuple[int, int]
+
+
+_source_anchor_cache: OrderedDict[
+    _SourceAnchorCacheKey,
+    SourceAnchor | None,
+] = OrderedDict()
+
 # A cited-version sidecar can mention both language manifestations of one
 # section while the operative source expression owns one exact descendant.
 # In that shape the sidecar is provenance evidence, not a reason to discard
@@ -76,6 +97,11 @@ FI_DESCENDANT_TARGET_VERSION_PROVENANCE_ONLY_RULE_ID = (
 )
 FI_HEADING_TARGET_VERSION_PROVENANCE_ONLY_RULE_ID = (
     "fi.target_version_selector.heading_provenance_only.v1"
+)
+# Names the proof boundary for the late target-version no-op pass.  The proof
+# remains observation-only and never grants replay authority.
+FI_TARGET_VERSION_BINDING_STABLE_PASS_RULE_ID = (
+    "fi.target_version_binding.stable_pass.v1"
 )
 
 if TYPE_CHECKING:
@@ -163,6 +189,11 @@ from lawvm.finland.source_language import (
     language_admission_source_witness,
     source_expression_language_witness,
 )
+from lawvm.finland.target_version_recovery import (
+    FI_TARGET_VERSION_RECOVERY_DEFER_RULE_ID,
+    TargetVersionRecoveryBinding,
+    TargetVersionRecoveryBindingSet,
+)
 from lawvm.finland.johtolause.totality import (
     PARSE_TOTALITY_OFF,
     PARSE_TOTALITY_SAMPLED,
@@ -174,6 +205,7 @@ from lawvm.finland.johtolause.dotted_target_resolution import (
     resolve_dotted_subprovision_operations,
 )
 from lawvm.finland.johtolause_supplements import (
+    _MIXED_EXPLICIT_TARGET_TAG,
     _NAMED_TABLE_ROW_SINGLE_RECOVERY_RULE_ID,
     _tag_explicit_item_shift_after_repeal_hints,
     _tag_numbered_table_target_clause_ops,
@@ -257,12 +289,23 @@ FI_BODY_ROOT_REPLACE_FALLBACK_RULE_ID = "fi.body_root_replace_fallback"
 FI_ENACTING_FORMULA_BODY_REPLACE_FALLBACK_RULE_ID = "fi.enacting_formula_body_replace_fallback"
 FI_ENACTING_FORMULA_BODY_INSERT_FALLBACK_RULE_ID = "fi.enacting_formula_body_insert_fallback"
 FI_TITLE_FALLBACK_RULE_ID = "fi.title_fallback"
+FI_MIXED_EXPLICIT_TARGET_CANONICAL_OPERATION_RULE_ID = (
+    "fi.mixed_explicit_target_canonical_operation.v1"
+)
 FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID = (
     "fi_body_part_scope_from_source_body"
 )
 FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID = (
     "fi_live_chapter_owner_part_scope_for_section_insert"
 )
+FI_OPERATION_SOURCE_PART_SCOPE_WITHOUT_CHAPTER_RULE_ID = (
+    "fi.operation_source_part_scope_without_chapter.v1"
+)
+FI_LETTER_SUFFIX_DESCENDANT_SCOPE_FROM_STEM_RULE_ID = (
+    "fi.letter_suffix_descendant_scope_from_stem.v1"
+)
+_OPERATION_SOURCE_PART_SCOPE_TAG = "operation_source_part_scope_without_chapter"
+_LETTER_SUFFIX_STEM_SCOPE_TAG = "chapter_scope_from_letter_suffix_stem_host"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1094,6 +1137,34 @@ class _TargetVersionBindingProduct:
                 return evidence
         return ()
 
+    def recovery_binding_set(self) -> TargetVersionRecoveryBindingSet:
+        """Project unique generic section evidence for body recovery.
+
+        Recovery can only rebind an exact section candidate.  Descendant/item
+        construction families and competing evidence stay out of this carrier;
+        they remain governed by the ordinary selector pass and its residuals.
+        """
+
+        bindings: list[TargetVersionRecoveryBinding] = []
+        for target_label, evidence in self.evidence_by_label:
+            if len(evidence) != 1:
+                continue
+            selected = evidence[0]
+            if selected.construction is not TargetVersionConstruction.GENERIC:
+                continue
+            bindings.append(
+                TargetVersionRecoveryBinding(
+                    target_label=target_label,
+                    cited_statute_id=selected.cited_statute_id,
+                    rule_id=selected.rule_id,
+                    source_span=selected.source_span,
+                )
+            )
+        return TargetVersionRecoveryBindingSet(
+            bindings=tuple(bindings),
+            rejected_target_labels=self.rejected_target_labels,
+        )
+
 
 def _build_target_version_binding_product(
     *,
@@ -1308,6 +1379,26 @@ def _build_target_version_binding_product(
     )
 
 
+def build_target_version_recovery_binding_set(
+    *,
+    parse_result: ClauseParseResult | None,
+    amendment_id: str,
+    source_language_witness: SourceExpressionLanguageWitness | None,
+) -> TargetVersionRecoveryBindingSet:
+    """Build the typed selector carrier consumed by uncovered recovery.
+
+    This is deliberately a projection of the already validated selector
+    product, not a second parser or a raw-text fallback.  The recovery lane
+    receives only one canonical generic section binding per label.
+    """
+
+    return _build_target_version_binding_product(
+        parse_result=parse_result,
+        amendment_id=amendment_id,
+        source_language_witness=source_language_witness,
+    ).recovery_binding_set()
+
+
 def _canonical_target_version_statute_id(
     cited_statute_id: str,
     *,
@@ -1478,6 +1569,106 @@ def _is_exact_body_heading_address(
         ("part",),
         ("chapter",),
         ("part", "chapter"),
+    )
+
+
+def _target_version_dependency_for_binding(
+    operation: LegalOperation,
+    *,
+    target_norm: str,
+    binding: _TargetVersionBindingEvidence,
+) -> TargetVersionDependency:
+    """Build the same typed dependency recipe used by selector attachment."""
+
+    dependency_path: tuple[tuple[str, str], ...] = (("section", target_norm),)
+    scoped_path: list[tuple[str, str]] = []
+    for kind, label in operation.target.path:
+        scoped_path.append((kind, label))
+        if kind == "section":
+            break
+    if scoped_path and scoped_path[-1][0] == "section":
+        dependency_path = tuple(scoped_path)
+    rule_id = (
+        FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID
+        if binding.construction is TargetVersionConstruction.ITEM_SCOPED
+        else binding.rule_id
+    )
+    return TargetVersionDependency(
+        source_statute_id=binding.cited_statute_id,
+        target=LegalAddress(path=dependency_path),
+        rule_id=rule_id,
+        source_span=binding.source_span,
+    )
+
+
+def _target_version_binding_pass_is_stable(
+    ops: Sequence[AmendmentOp],
+    binding_product: _TargetVersionBindingProduct,
+) -> bool:
+    """Prove a late selector pass is an observational no-op.
+
+    This proof is deliberately conservative.  Any product finding/rejection,
+    ambiguous or missing evidence, missing operation carrier, or stale typed
+    dependency falls back to the incumbent binder, which remains the sole
+    owner of selector findings and strict behavior.
+    """
+
+    if binding_product.findings or binding_product.reject_all:
+        return False
+    if not binding_product.evidence_by_label:
+        return True
+    for op in ops:
+        if (
+            op.target_cols.target_unit_kind != "section"
+            or not op.target_cols.target_section
+        ):
+            continue
+        target_norm = _norm_num_token(op.target_cols.target_section)
+        if target_norm in binding_product.rejected_target_labels:
+            return False
+        binding_evidence = binding_product.evidence_for(target_norm)
+        if not binding_evidence:
+            continue
+        if len(binding_evidence) != 1 or op.lo is None:
+            return False
+        binding = binding_evidence[0]
+        if op.target_version_statute_id != binding.cited_statute_id:
+            return False
+        dependency = _target_version_dependency_for_binding(
+            op.lo,
+            target_norm=target_norm,
+            binding=binding,
+        )
+        if (
+            op.lo.target_version_dependency != dependency
+            or op.provenance != op._derive_provenance_from_markers()
+        ):
+            return False
+    return True
+
+
+def _is_target_version_recovery_deferred_candidate(
+    op: AmendmentOp,
+    binding_evidence: Sequence[_TargetVersionBindingEvidence],
+) -> bool:
+    """Recognize the typed supplement family owned by body recovery.
+
+    A no-LO operation is normally a strict selector error.  The mixed-explicit
+    supplement is the one named producer whose section body is independently
+    recovered later; defer only when its parser-owned selector is unique and
+    generic.  This keeps the ordinary no-carrier rejection contract intact.
+    """
+
+    return (
+        op.lo is None
+        and op.op_type in {OpType.REPLACE, OpType.INSERT}
+        and op.target_cols.target_unit_kind == "section"
+        and has_recognizer(
+            op.provenance,
+            RecognizerId.MIXED_EXPLICIT_TARGET_SUPPLEMENT,
+        )
+        and len(binding_evidence) == 1
+        and binding_evidence[0].construction is TargetVersionConstruction.GENERIC
     )
 
 
@@ -1892,6 +2083,34 @@ def _attach_target_version_selectors(
         )
         source_span = binding.source_span
         if op.lo is None:
+            if _is_target_version_recovery_deferred_candidate(
+                op,
+                binding_evidence,
+            ):
+                findings.append(
+                    Finding(
+                        kind="ELAB.TARGET_VERSION_SELECTOR_RECOVERY_DEFERRED",
+                        role="observation",
+                        stage="frontend_compile",
+                        detail={
+                            "message": (
+                                "A unique generic cited-version selector matched "
+                                "a typed mixed-explicit section candidate without "
+                                "a canonical LegalOperation; the candidate was "
+                                "deferred to uncovered-body recovery."
+                            ),
+                            "rule_id": FI_TARGET_VERSION_RECOVERY_DEFER_RULE_ID,
+                            "description": op.description(),
+                            "target_section": op.target_cols.target_section,
+                            "candidate_statute_id": cited_id,
+                            "source_span": source_span,
+                            "replay_authorized": False,
+                        },
+                        source_statute=amendment_id,
+                        blocking=False,
+                    )
+                )
+                continue
             findings.append(
                 Finding(
                     kind="ELAB.STRICT_REJECTED_OPERATION",
@@ -2006,7 +2225,13 @@ def _restore_heading_facet_for_mixed_scope_section_replaces(
         facet = getattr(parsed, "facet", None)
         if facet == FacetKind.HEADING:
             heading_keys.add(key)
-        elif momentti > 0 or item:
+        elif facet is not None or momentti > 0 or item:
+            # An explicit non-heading facet (currently the section intro)
+            # narrows the same section; it is not a whole-section operation.
+            # Treating ``johd`` as an un-faceted section here made the
+            # heading-vs-body candidate set empty for clauses such as
+            # ``otsikko, johdantokappale ja 5 kohta`` and silently lost the
+            # typed heading-facet preservation proof.
             descendant_keys.add(key)
         else:
             whole_section_keys.add(key)
@@ -2051,6 +2276,9 @@ def _restore_heading_facet_for_mixed_scope_section_replaces(
 
 _CITED_SCOPE_CACHE_MAX = 4096
 _CITED_EFFECTIVE_DATE_CACHE_MAX = 4096
+FI_CITED_SCOPE_SOURCE_DIGEST_CACHE_RULE_ID = (
+    "perf.fi.cited_scope.source_digest_wrapper_index.v1"
+)
 _CITED_SCOPE_COMPILATION_DEPTH: contextvars.ContextVar[int] = contextvars.ContextVar(
     "lawvm_cited_scope_compilation_depth",
     default=0,
@@ -2069,6 +2297,36 @@ _ProvisionTopology = tuple[
         ...,
     ],
 ]
+
+
+@dataclass(frozen=True, slots=True)
+class _CitedSourceBodyChapterFact:
+    """One detached, source-only unique chapter fact for a body section.
+
+    The fact is deliberately smaller than ``AmendmentSourceModel``: it carries
+    no XML element, parsed root, operation, or target authority.  A cited
+    whole-section insert may consume it only through
+    ``CitedVersionScopeArtifact.from_legal_operations``, which still records
+    the source-body dependence and validates the exact live topology before a
+    scope map is returned.
+    """
+
+    section: str
+    chapter: str
+
+
+@dataclass(frozen=True, slots=True)
+class _CitedSourceBodyChapterCacheKey:
+    """Content identity for one detached cited-source body projection."""
+
+    cited_id: str
+    source_sha256: str
+
+
+_cited_source_body_chapter_cache: OrderedDict[
+    _CitedSourceBodyChapterCacheKey,
+    tuple[_CitedSourceBodyChapterFact, ...],
+] = OrderedDict()
 
 
 @dataclass(frozen=True, slots=True)
@@ -2144,6 +2402,20 @@ class _FlatBodyScopeInferenceCacheKey:
     target_special: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class _PartScopeCompletionCacheKey:
+    """Identity-local key for one typed source-body scope completion query."""
+
+    amendment_tree_identity: int
+    source_model_identity: int | None
+    master_tree_identity: int | None
+    op_type: str
+    target_unit_kind: str
+    target_section: str | None
+    target_chapter: str | None
+    target_part: str | None
+
+
 @dataclass(slots=True)
 class _FlatBodyScopeInferenceCache:
     """Bounded memo for repeated reads during one normalization call.
@@ -2161,6 +2433,13 @@ class _FlatBodyScopeInferenceCache:
     body_scope_entries: OrderedDict[
         tuple[int, str, str | None],
         tuple[str | None, str | None] | None,
+    ] = field(default_factory=OrderedDict)
+    # Root-free typed results for repeated source-body part/chapter completion
+    # queries. The enclosing normalization call owns the cache lifetime; no
+    # lxml root, source model, or replay state is retained in the value.
+    part_scope_completion_entries: OrderedDict[
+        _PartScopeCompletionCacheKey,
+        _PartScopeCompletion | None,
     ] = field(default_factory=OrderedDict)
     # Compact, call-local projection of the live section topology used by the
     # bracketing witness below.  It stores only normalized labels and
@@ -2192,6 +2471,25 @@ class _FlatBodyScopeInferenceCache:
         self.entries.move_to_end(key)
         while len(self.entries) > self.max_entries:
             self.entries.popitem(last=False)
+
+    def lookup_part_scope_completion(
+        self,
+        key: _PartScopeCompletionCacheKey,
+    ) -> tuple[bool, _PartScopeCompletion | None]:
+        if key not in self.part_scope_completion_entries:
+            return False, None
+        self.part_scope_completion_entries.move_to_end(key)
+        return True, self.part_scope_completion_entries[key]
+
+    def put_part_scope_completion(
+        self,
+        key: _PartScopeCompletionCacheKey,
+        value: _PartScopeCompletion | None,
+    ) -> None:
+        self.part_scope_completion_entries[key] = value
+        self.part_scope_completion_entries.move_to_end(key)
+        while len(self.part_scope_completion_entries) > self.max_entries:
+            self.part_scope_completion_entries.popitem(last=False)
 
 
 _FLAT_BODY_SCOPE_INFERENCE_SCOPE: contextvars.ContextVar[
@@ -2226,7 +2524,7 @@ def _memoize_flat_body_scope_inference(
     """Memoize the pure bracketing predicate when its call-local cache exists."""
 
     @wraps(function)
-    def wrapped(
+    def _wrapped(
         *args: object,
         **kwargs: object,
     ) -> tuple[str | None, str] | None:
@@ -2255,7 +2553,7 @@ def _memoize_flat_body_scope_inference(
         cache.put(key, result)
         return result
 
-    return wrapped
+    return _wrapped
 
 
 def _master_provision_topology(master: "ReplayState") -> _ProvisionTopology:
@@ -2673,6 +2971,56 @@ def _direct_cited_section_scopes_from_parse_result(
     return section_scopes or None
 
 
+def _cached_cited_source_body_chapter_facts(
+    *,
+    cited_id: str,
+    source_bytes: bytes,
+) -> tuple[_CitedSourceBodyChapterFact, ...]:
+    """Return detached unique body-chapter facts for one cited source.
+
+    Whole-section inserts are the one cited-scope shape that needs source-body
+    wrapper ancestry.  The old path rebuilt an XML tree and source model for
+    every exact-state query even when the cited bytes were unchanged.  Cache
+    only the resulting typed facts by content digest; no XML root or source
+    model crosses the cache boundary.  The caller still treats these facts as
+    evidence and routes them through the existing typed artifact and live
+    topology projection.
+    """
+
+    if type(source_bytes) is not bytes:
+        raise TypeError("cited source body facts require source bytes")
+    key = _CitedSourceBodyChapterCacheKey(
+        cited_id=cited_id,
+        source_sha256=hashlib.sha256(source_bytes).hexdigest(),
+    )
+    cached = _cited_source_body_chapter_cache.get(key)
+    if cached is not None:
+        _cited_source_body_chapter_cache.move_to_end(key)
+        return cached
+
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    cited_tree = parse_corpus_xml(source_bytes)
+    cited_source_model = AmendmentSourceModel.from_tree(
+        cited_tree,
+        source_ref=cited_id,
+        source_bytes=source_bytes,
+    )
+    wrapper_index = cited_source_model._body_section_wrapper_index()
+    facts = tuple(
+        _CitedSourceBodyChapterFact(section=section, chapter=next(iter(chapters)))
+        for section, chapters in sorted(
+            wrapper_index.section_chapters_by_label.items()
+        )
+        if len(chapters) == 1 and next(iter(chapters))
+    )
+    _cited_source_body_chapter_cache[key] = facts
+    _cited_source_body_chapter_cache.move_to_end(key)
+    while len(_cited_source_body_chapter_cache) > _CITED_SCOPE_CACHE_MAX:
+        _cited_source_body_chapter_cache.popitem(last=False)
+    return facts
+
+
 def _cited_scope_artifact_projection(
     *,
     cited_id: str,
@@ -2709,17 +3057,15 @@ def _cited_scope_artifact_projection(
         _is_unscoped_whole_section_insert_legal_operation(legal_op)
         for legal_op in typed_legal_ops
     ):
-        # This model is a call-local source-stage witness.  Only its compact
-        # unique chapter facts cross into the detached artifact; the XML root
-        # and model are never retained by a cited-scope cache.
-        from lawvm.finland.source_model import AmendmentSourceModel
-
-        cited_tree = parse_corpus_xml(source_bytes)
-        cited_source_model = AmendmentSourceModel.from_tree(
-            cited_tree,
-            source_ref=cited_id,
+        # Only compact unique chapter facts cross into the detached artifact;
+        # the XML root and source model are never retained by the cache.
+        body_chapter_facts = _cached_cited_source_body_chapter_facts(
+            cited_id=cited_id,
             source_bytes=source_bytes,
         )
+        body_chapters_by_section = {
+            fact.section: fact.chapter for fact in body_chapter_facts
+        }
         body_chapter_scopes = {}
         for legal_op in typed_legal_ops:
             if not _is_unscoped_whole_section_insert_legal_operation(legal_op):
@@ -2731,10 +3077,7 @@ def _cited_scope_artifact_projection(
                 continue
             for section in _expand_section_range(section_labels[0]):
                 section_norm = _norm_num_token(section)
-                body_chapter = cited_source_model.unique_body_section_chapter(
-                    section_norm,
-                    target_part=None,
-                )
+                body_chapter = body_chapters_by_section.get(section_norm)
                 if body_chapter is not None:
                     body_chapter_scopes[(section_norm, None)] = _norm_num_token(
                         body_chapter
@@ -2850,17 +3193,6 @@ def _compiled_cited_section_scopes(
         return cached
     topology_cache = _CITED_SCOPE_TOPOLOGY_SCOPE.get()
     topology_key: _CitedScopeTopologyCacheKey | None = None
-    if topology_cache is not None:
-        topology_key = _CitedScopeTopologyCacheKey(
-            parent_id=parent_id,
-            cited_id=cited_id,
-            topology=topology_cache.topology_for(master),
-            parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
-        )
-        cached = topology_cache.get(topology_key)
-        if cached is not None:
-            _store_cited_scope_cache(cache_key, cached)
-            return cached
 
     cs = get_corpus()
     xml_bytes = cs.read_source(cited_id)
@@ -2901,8 +3233,6 @@ def _compiled_cited_section_scopes(
     )
     if direct_scopes is not None:
         _store_cited_scope_cache(cache_key, direct_scopes)
-        if topology_cache is not None and topology_key is not None:
-            topology_cache.put(topology_key, direct_scopes)
         return direct_scopes
     artifact_scopes = _cited_scope_artifact_projection(
         cited_id=cited_id,
@@ -2919,9 +3249,22 @@ def _compiled_cited_section_scopes(
     )
     if artifact_scopes is not None:
         _store_cited_scope_cache(cache_key, artifact_scopes)
-        if topology_cache is not None and topology_key is not None:
-            topology_cache.put(topology_key, artifact_scopes)
         return artifact_scopes
+
+    # Direct and detached-artifact projections above either own the answer or
+    # decline without consulting the live topology cache.  Only the recursive
+    # fallback needs the exact topology key; defer this state walk until then.
+    if topology_cache is not None:
+        topology_key = _CitedScopeTopologyCacheKey(
+            parent_id=parent_id,
+            cited_id=cited_id,
+            topology=topology_cache.topology_for(master),
+            parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+        )
+        cached = topology_cache.get(topology_key)
+        if cached is not None:
+            _store_cited_scope_cache(cache_key, cached)
+            return cached
     cited_tree = parse_corpus_xml(xml_bytes)
     cited_title = _tree_title(cited_tree)
     # Build the call-local source-model waist before preflight so any typed
@@ -2929,7 +3272,14 @@ def _compiled_cited_section_scopes(
     # the recursive compiler below.  The model is never retained by a cache.
     from lawvm.finland.source_model import AmendmentSourceModel
 
-    cited_source_model = AmendmentSourceModel.from_tree(cited_tree)
+    # Rule id: FI_CITED_SCOPE_SOURCE_DIGEST_CACHE_RULE_ID.  The model is
+    # call-local, but the exact corpus bytes are already in hand.  Bind them
+    # so detached source-model projections can use their content-addressed
+    # cache; the bytes remain source evidence, never replay authority.
+    cited_source_model = AmendmentSourceModel.from_tree(
+        cited_tree,
+        source_bytes=xml_bytes,
+    )
     normalized_legal_operations: list[_CitedScopeNormalizedOperationProduct] = []
     if not _cited_scope_preflight_has_candidate(
         cited_parse_result=cited_parse_result,
@@ -3381,11 +3731,24 @@ def _body_chapter_scope_for_section_op(
             return None
 
     section_label = _norm_num_token(op.target_cols.target_section)
+    operation_scope_owned = False
     if source_model is not None:
-        chapter_label = source_model.unique_body_section_chapter(
+        # In a paired expression the FI operation tree owns structural
+        # containment.  A payload-language wrapper is only a prose lookup;
+        # never let a Swedish chapter wrapper override an FI operation section
+        # that is explicitly flat (or whose FI scope is ambiguous).
+        operation_scope = source_model.operation_body_section_wrapper_scope(
             section_label,
             target_part=op.target_cols.target_part,
         )
+        if operation_scope is not None:
+            operation_scope_owned = True
+            chapter_label = operation_scope[1]
+        else:
+            chapter_label = source_model.unique_body_section_chapter(
+                section_label,
+                target_part=op.target_cols.target_part,
+            )
         if chapter_label is None:
             return None
     else:
@@ -3446,6 +3809,12 @@ def _body_chapter_scope_for_section_op(
     ):
         return None
     if master.find_chapter(chapter_label) is None:
+        # A uniquely scoped FI operation chapter is also the source witness
+        # for a chapter shell that has not yet been materialized in the live
+        # tree.  The apply precreate seam will place that shell through the
+        # shared structural parent resolver before the section operation lands.
+        if operation_scope_owned:
+            return chapter_label
         if not (
             op.target_cols.target_chapter
             and scope_witness is not None
@@ -4254,7 +4623,17 @@ def _infer_flat_reinstated_section_scope_from_base(
     )
     if cited_scope is not None:
         cited_part, cited_chapter = cited_scope
-        if op.target_cols.target_part is not None and cited_part != op.target_cols.target_part:
+        # A johtolause citation usually names the section/chapter but not the
+        # enclosing part.  ``None`` therefore means "part not stated", not a
+        # conflicting root-level scope.  Preserve the FI operation/source
+        # part (or the unique base address below) when the citation leaves it
+        # open; treating it as a mismatch strands a reborn section beside the
+        # part and lets later chapter-precreation heuristics reparent it.
+        if (
+            op.target_cols.target_part is not None
+            and cited_part is not None
+            and cited_part != op.target_cols.target_part
+        ):
             return None
         if cited_chapter is not None and _container_path_exists_in_master(
             master=master,
@@ -4280,7 +4659,12 @@ def _infer_flat_reinstated_section_scope_from_base(
                 )
                 or (source_chunk_target_absent and cited_repeal_target_present)
             ):
-                return (cited_part, cited_chapter)
+                return (
+                    cited_part
+                    if cited_part is not None
+                    else op.target_cols.target_part,
+                    cited_chapter,
+                )
     if base_ir is None:
         return None
     base_scope = _base_section_scope_for_unique_section(base_ir=base_ir, section_norm=section_norm)
@@ -4749,13 +5133,16 @@ def _add_inferred_section_chapter_scope(
     part: str | None = None,
     chapter: str,
     rule_id: str,
+    scope_tag: str = "chapter_scope_carry_forward",
+    scope_source: ScopeResolutionSource = ScopeResolutionSource.CARRY_FORWARD,
+    scope_confidence: ScopeResolutionConfidence = ScopeResolutionConfidence.INFERRED,
 ) -> AmendmentOp:
-    tags = tuple(dict.fromkeys((*op.scope_provenance_tags, "chapter_scope_carry_forward")))
+    tags = tuple(dict.fromkeys((*op.scope_provenance_tags, scope_tag)))
     scoped_lo = _lo_with_path_update(op.lo, part=part, chapter=chapter) if op.lo is not None else op.lo
     if scoped_lo is not None:
         scoped_lo = dc_replace(
             scoped_lo,
-            provenance_tags=tuple(dict.fromkeys((*scoped_lo.provenance_tags, "chapter_scope_carry_forward"))),
+            provenance_tags=tuple(dict.fromkeys((*scoped_lo.provenance_tags, scope_tag))),
             witness_rule_id=rule_id,
         )
     return dc_replace(
@@ -4767,9 +5154,9 @@ def _add_inferred_section_chapter_scope(
         ),
         scope_provenance_tags=tags,
         scope_confidence=ScopeConfidence(
-            tag="chapter_scope_carry_forward",
-            source=ScopeResolutionSource.CARRY_FORWARD,
-            confidence=ScopeResolutionConfidence.INFERRED,
+            tag=scope_tag,
+            source=scope_source,
+            confidence=scope_confidence,
             resolved_chapter=chapter,
         ),
         lo=scoped_lo,
@@ -5097,6 +5484,25 @@ def _source_body_part_scope_completion(
         or op.target_cols.target_part is not None
     ):
         return None
+
+    cache = _FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+    cache_key: _PartScopeCompletionCacheKey | None = None
+    if cache is not None:
+        target = op.target_cols
+        cache_key = _PartScopeCompletionCacheKey(
+            amendment_tree_identity=id(muutos_tree),
+            source_model_identity=id(source_model) if source_model is not None else None,
+            master_tree_identity=id(master.ir) if master is not None else None,
+            op_type=str(op.op_type),
+            target_unit_kind=str(target.target_unit_kind),
+            target_section=target.target_section,
+            target_chapter=target.target_chapter,
+            target_part=target.target_part,
+        )
+        found, cached = cache.lookup_part_scope_completion(cache_key)
+        if found:
+            return cached
+
     body_scope = _body_scope_for_section_label(
         muutos_tree=muutos_tree,
         section_label=op.target_cols.target_section,
@@ -5104,48 +5510,56 @@ def _source_body_part_scope_completion(
         source_model=source_model,
     )
     if body_scope is None:
-        return None
-    body_part, body_chapter = body_scope
-    if (
-        not body_part
-        or not body_chapter
-        or _norm_num_token(body_chapter)
-        != _norm_num_token(op.target_cols.target_chapter)
-    ):
-        return None
-    # A whole-section INSERT into an already-live chapter cannot move that
-    # chapter merely because the amendment XML left the section inside an
-    # editorial part wrapper.  The live chapter path is the typed structural
-    # owner; use it when it is unique and retain the source wrapper only as
-    # evidence.  REPLACE keeps the historical body-wrapper lane because its
-    # differing part can witness an intentional cross-part relocation.
-    if master is not None and op.op_type is OpType.INSERT:
-        chapter_paths = tuple(
-            master.provision_index.get(
-                ("chapter", _norm_num_token(op.target_cols.target_chapter)),
-                (),
-            )
-        )
-        if len(chapter_paths) == 1:
-            live_part = next(
-                (label for kind, label in chapter_paths[0] if kind == "part"),
-                None,
-            )
-            live_chapter = next(
-                (label for kind, label in chapter_paths[0] if kind == "chapter"),
-                None,
-            )
-            if live_part and live_chapter:
-                return _PartScopeCompletion(
-                    part=live_part,
-                    chapter=live_chapter,
-                    rule_id=FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
+        result = None
+    else:
+        body_part, body_chapter = body_scope
+        if (
+            not body_part
+            or not body_chapter
+            or _norm_num_token(body_chapter)
+            != _norm_num_token(op.target_cols.target_chapter)
+        ):
+            result = None
+        else:
+            result = None
+            # A whole-section INSERT into an already-live chapter cannot move
+            # that chapter merely because the amendment XML left the section
+            # inside an editorial part wrapper.  The live chapter path is the
+            # typed structural owner; use it when it is unique and retain the
+            # source wrapper only as evidence.  REPLACE keeps the historical
+            # body-wrapper lane because its differing part can witness an
+            # intentional cross-part relocation.
+            if master is not None and op.op_type is OpType.INSERT:
+                chapter_paths = tuple(
+                    master.provision_index.get(
+                        ("chapter", _norm_num_token(op.target_cols.target_chapter)),
+                        (),
+                    )
                 )
-    return _PartScopeCompletion(
-        part=body_part,
-        chapter=body_chapter,
-        rule_id=FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID,
-    )
+                if len(chapter_paths) == 1:
+                    live_part = next(
+                        (label for kind, label in chapter_paths[0] if kind == "part"),
+                        None,
+                    )
+                    live_chapter = next(
+                        (label for kind, label in chapter_paths[0] if kind == "chapter"),
+                        None,
+                    )
+                    if live_part and live_chapter:
+                        result = _PartScopeCompletion(
+                            part=live_part,
+                            chapter=live_chapter,
+                            rule_id=FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
+                        )
+            if result is None:
+                result = _PartScopeCompletion(
+                    part=body_part,
+                    chapter=body_chapter,
+                    rule_id=FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID,
+                )
+    if cache is not None and cache_key is not None:
+        cache.put_part_scope_completion(cache_key, result)
+    return result
 
 
 def _unborn_source_chapter_labels(
@@ -5222,6 +5636,155 @@ def _master_has_any_chapter(master: "ReplayState") -> bool:
             return True
         stack.extend(reversed(node.children))
     return False
+
+
+def _rewrite_whole_section_insert_to_operation_part_scope(
+    *,
+    op: AmendmentOp,
+    master: "ReplayState",
+    johto: str,
+    source_model: "AmendmentSourceModel | None",
+) -> AmendmentOp | None:
+    """Reconcile a stale chapter carry with an FI source part-only section.
+
+    A Finnish operation body can carry a complete section directly under a
+    ``part`` while the ClauseAST scope pass has accidentally carried the
+    preceding chapter into that section.  The FI operation source is the
+    structural witness here; the payload expression is never used to invent a
+    hierarchy.  Restrict the rewrite to a complete section INSERT, require a
+    unique source ``(part, no chapter)`` scope, and refuse a clause that really
+    names the disputed chapter.  The returned op retains the original source
+    target through a typed rewrite witness so strict callers can reject it.
+    """
+    if source_model is None or not _is_whole_section_insert(op):
+        return None
+    if not op.target_cols.target_chapter or op.target_cols.target_part:
+        return None
+    section_norm = _norm_num_token(op.target_cols.target_section or "")
+    operation_scope = source_model.operation_body_section_wrapper_scope(section_norm)
+    if operation_scope is None:
+        return None
+    source_part, source_chapter = operation_scope
+    if not source_part or source_chapter is not None:
+        return None
+    if _johtolause_explicitly_mentions_chaptered_section_target(
+        johto,
+        op.target_cols.target_chapter,
+        section_norm,
+    ):
+        return None
+
+    # A paired payload that proves a conflicting container is a qualification
+    # frontier, not permission to let the FI source silently win.  Missing
+    # payload scope is acceptable: FI remains the sole structural witness.
+    if source_model.payload_tree is not None:
+        payload_scope = source_model.body_section_wrapper_scope(section_norm)
+        if payload_scope is not None and payload_scope != operation_scope:
+            return None
+
+    retained_scope_tags = tuple(
+        tag
+        for tag in op.scope_provenance_tags
+        if tag not in {"chapter_scope_carry_forward", "chapter_scope_from_explicit_chunk"}
+    )
+    scope_tags = tuple(
+        dict.fromkeys((*retained_scope_tags, _OPERATION_SOURCE_PART_SCOPE_TAG))
+    )
+    rewritten_lo = op.lo
+    if rewritten_lo is not None:
+        rewritten_lo = _lo_with_path_update(
+            rewritten_lo,
+            part=source_part,
+            chapter=None,
+        )
+        rewritten_lo = dc_replace(
+            rewritten_lo,
+            provenance_tags=tuple(
+                dict.fromkeys(
+                    (
+                        tag
+                        for tag in rewritten_lo.provenance_tags
+                        if tag
+                        not in {
+                            "chapter_scope_carry_forward",
+                            "chapter_scope_from_explicit_chunk",
+                        }
+                    )
+                )
+            )
+            + (_OPERATION_SOURCE_PART_SCOPE_TAG,),
+            witness_rule_id=FI_OPERATION_SOURCE_PART_SCOPE_WITHOUT_CHAPTER_RULE_ID,
+        )
+    return dc_replace(
+        op,
+        **replace_target(
+            op,
+            target_part=source_part,
+            target_chapter=None,
+        ),
+        scope_provenance_tags=scope_tags,
+        scope_confidence=ScopeConfidence(
+            tag=FI_OPERATION_SOURCE_PART_SCOPE_WITHOUT_CHAPTER_RULE_ID,
+            source=ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
+            confidence=ScopeResolutionConfidence.REWRITTEN,
+            resolved_chapter=None,
+        ),
+        witness_rule_id=FI_OPERATION_SOURCE_PART_SCOPE_WITHOUT_CHAPTER_RULE_ID,
+        lo=rewritten_lo,
+    )
+
+
+def _infer_letter_suffix_descendant_scope_from_stem_host(
+    *,
+    op: AmendmentOp,
+    master: "ReplayState",
+    source_model: "AmendmentSourceModel | None",
+) -> tuple[str | None, str] | None:
+    """Bind a partial letter-suffix edit to its unique live numeric stem.
+
+    Some Finnish acts edit ``N a/g §`` by intro/item without repeating the
+    chapter.  The amendment body is a flat source surface in that family, so
+    its direct wrapper cannot provide chapter scope.  A unique live ``N §``
+    stem is a typed structural host, however; use it only for a suffix target
+    whose own section is absent and whose FI source expression is uniquely
+    flat.  This is deliberately separate from the whole-section insert rule.
+    """
+    if source_model is None:
+        return None
+    if op.target_cols.target_unit_kind != "section":
+        return None
+    if op.op_type not in {OpType.REPLACE, OpType.REPEAL, OpType.INSERT}:
+        return None
+    if op.target_cols.target_chapter is not None or op.target_cols.target_part is not None:
+        return None
+    if not (
+        op.target_cols.target_paragraph is not None
+        or bool(op.target_cols.target_item)
+        or bool(op.target_cols.target_special)
+    ):
+        return None
+    section_norm = _norm_num_token(op.target_cols.target_section or "")
+    match = _LETTER_SUFFIX_SECTION_RE.fullmatch(section_norm)
+    if match is None:
+        return None
+    if master.find_section_path(section_norm, None, None) is not None:
+        return None
+    source_scope = source_model.operation_body_section_wrapper_scope(section_norm)
+    if source_scope is None or source_scope != (None, None):
+        return None
+    stem_norm = match.group("stem")
+    stem_path = master.find_section_path(stem_norm, None, None)
+    if stem_path is None or section_norm in master.duplicate_section_labels:
+        return None
+    chapter = next((label for kind, label in stem_path if kind == "chapter"), None)
+    if not chapter:
+        return None
+    part = next((label for kind, label in stem_path if kind == "part"), None)
+    # The FI source must carry the exact suffix section; do not infer from a
+    # stem-only johto mention when the body has no corresponding payload.
+    if not source_model.body_has_section(section_norm):
+        return None
+    return part, chapter
 
 
 def _strip_impossible_chapter_scope_for_bare_body_section_op(
@@ -5509,7 +6072,7 @@ def _amendment_tree_metadata(
     )
 
 
-def _source_anchor_from_parse_witness(
+def _source_anchor_from_parse_witness_uncached(
     *,
     source_artifact_id: str,
     source_bytes: bytes | None,
@@ -5619,6 +6182,61 @@ def _source_anchor_from_parse_witness(
     )
 
 
+def _source_anchor_from_parse_witness(
+    *,
+    source_artifact_id: str,
+    source_bytes: bytes | None,
+    parse_witness: ParseWitness | None,
+    parser_evidence: ClauseParserEvidenceTape | None,
+    source_sha256: str | None = None,
+    parser_text_sha256: str | None = None,
+) -> SourceAnchor | None:
+    """Reuse one exact typed-span→raw-byte evidence projection.
+
+    The cache is entered only when both content digests are supplied by the
+    owning enrichment call.  Callers that do not have those detached
+    identities retain the fail-closed uncached path.  A cached ``None`` is a
+    real negative proof (ambiguous/missing source anchor), not a permission to
+    retry with a raw-text fallback.
+    """
+
+    source_span = parse_witness.source_span if parse_witness is not None else None
+    cacheable = (
+        type(source_sha256) is str
+        and bool(source_sha256)
+        and type(parser_text_sha256) is str
+        and bool(parser_text_sha256)
+        and source_span is not None
+    )
+    if not cacheable:
+        return _source_anchor_from_parse_witness_uncached(
+            source_artifact_id=source_artifact_id,
+            source_bytes=source_bytes,
+            parse_witness=parse_witness,
+            parser_evidence=parser_evidence,
+        )
+    key = _SourceAnchorCacheKey(
+        source_artifact_id=source_artifact_id,
+        source_sha256=cast(str, source_sha256),
+        parser_text_sha256=cast(str, parser_text_sha256),
+        source_span=source_span,
+    )
+    if key in _source_anchor_cache:
+        _source_anchor_cache.move_to_end(key)
+        return _source_anchor_cache[key]
+    result = _source_anchor_from_parse_witness_uncached(
+        source_artifact_id=source_artifact_id,
+        source_bytes=source_bytes,
+        parse_witness=parse_witness,
+        parser_evidence=parser_evidence,
+    )
+    _source_anchor_cache[key] = result
+    _source_anchor_cache.move_to_end(key)
+    while len(_source_anchor_cache) > _SOURCE_ANCHOR_CACHE_MAX:
+        _source_anchor_cache.popitem(last=False)
+    return result
+
+
 def _enrich_ops_from_amendment_tree(
     ops: List[AmendmentOp],
     amendment_id: str,
@@ -5629,7 +6247,9 @@ def _enrich_ops_from_amendment_tree(
     parent_id: str = "",
     metadata: _AmendmentTreeMetadata | None = None,
     source_model: "AmendmentSourceModel | None" = None,
+    target_version_binding_product: _TargetVersionBindingProduct | None = None,
     parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
+    parser_evidence: ClauseParserEvidenceTape | None = None,
 ) -> List[AmendmentOp]:
     """Stamp source-statute metadata (date, title, expiry) onto every op.
 
@@ -5670,11 +6290,17 @@ def _enrich_ops_from_amendment_tree(
         ),
     )
     source_bytes = source_model.source_bytes if source_model is not None else None
-    parser_evidence: ClauseParserEvidenceTape | None = None
-    parser_evidence_ready = False
+    source_sha256 = (
+        source_model.source_digest.digest
+        if source_model is not None
+        and source_model.source_digest is not None
+        else None
+    )
+    parser_evidence_ready = parser_evidence is not None
+    parser_text_sha256: str | None = None
 
     def _source_for_scoped_op(scoped_op: AmendmentOp) -> OperationSource:
-        nonlocal parser_evidence, parser_evidence_ready
+        nonlocal parser_evidence, parser_evidence_ready, parser_text_sha256
         if (
             source_bytes is None
             or not johto
@@ -5685,11 +6311,16 @@ def _enrich_ops_from_amendment_tree(
         if not parser_evidence_ready:
             parser_evidence_ready = True
             parser_evidence = prepare_clause_parser_evidence(johto)
+            parser_text_sha256 = hashlib.sha256(
+                parser_evidence.parser_text.encode("utf-8")
+            ).hexdigest()
         anchor = _source_anchor_from_parse_witness(
             source_artifact_id=amendment_id,
             source_bytes=source_bytes,
             parse_witness=scoped_op.lo.parse_witness,
             parser_evidence=parser_evidence,
+            source_sha256=source_sha256,
+            parser_text_sha256=parser_text_sha256,
         )
         if anchor is None:
             return op_source
@@ -5704,13 +6335,23 @@ def _enrich_ops_from_amendment_tree(
         scoped_op = op
         body_scoped = False
         if master is not None:
-            stripped_op = _strip_impossible_chapter_scope_for_bare_body_section_op(
+            source_part_rewrite = _rewrite_whole_section_insert_to_operation_part_scope(
                 op=scoped_op,
-                sibling_ops=ops,
-                muutos_tree=muutos_tree,
                 master=master,
                 johto=johto,
                 source_model=source_model,
+            )
+            stripped_op = (
+                source_part_rewrite
+                if source_part_rewrite is not None
+                else _strip_impossible_chapter_scope_for_bare_body_section_op(
+                    op=scoped_op,
+                    sibling_ops=ops,
+                    muutos_tree=muutos_tree,
+                    master=master,
+                    johto=johto,
+                    source_model=source_model,
+                )
             )
             if stripped_op is not None:
                 scoped_op = stripped_op
@@ -5821,6 +6462,17 @@ def _enrich_ops_from_amendment_tree(
                         source_model=source_model,
                     )
                     inferred_rule_id = "fi_letter_suffix_insert_scope_from_stem_host"
+                if inferred_chapter is None:
+                    stem_scope = _infer_letter_suffix_descendant_scope_from_stem_host(
+                        op=scoped_op,
+                        master=master,
+                        source_model=source_model,
+                    )
+                    if stem_scope is not None:
+                        inferred_part, inferred_chapter = stem_scope
+                        inferred_rule_id = (
+                            FI_LETTER_SUFFIX_DESCENDANT_SCOPE_FROM_STEM_RULE_ID
+                        )
                 if inferred_chapter is None and not _is_whole_section_insert(scoped_op):
                     inferred_chapter = _infer_unique_live_section_chapter_scope(
                         op=scoped_op,
@@ -5912,11 +6564,22 @@ def _enrich_ops_from_amendment_tree(
                     inferred_rule_id = "fi_flat_body_insert_scope_from_base_family_continuation"
             if inferred_chapter is not None:
                 body_scoped = True
+                inferred_scope_tag = (
+                    _LETTER_SUFFIX_STEM_SCOPE_TAG
+                    if inferred_rule_id == FI_LETTER_SUFFIX_DESCENDANT_SCOPE_FROM_STEM_RULE_ID
+                    else "chapter_scope_carry_forward"
+                )
                 scoped_op = _add_inferred_section_chapter_scope(
                     scoped_op,
                     part=inferred_part,
                     chapter=inferred_chapter,
                     rule_id=inferred_rule_id,
+                    scope_tag=inferred_scope_tag,
+                    scope_source=(
+                        ScopeResolutionSource.LIVE_STEM_HOST
+                        if inferred_scope_tag == _LETTER_SUFFIX_STEM_SCOPE_TAG
+                        else ScopeResolutionSource.CARRY_FORWARD
+                    ),
                 )
             elif scope_witness is not None and scope_witness.source in {
                 ScopeResolutionSource.EXPLICIT_SCOPE_REWRITE,
@@ -6129,6 +6792,30 @@ def _enrich_ops_from_amendment_tree(
             # version selector stage to reject.
             canonical_fallback_rule_id = (
                 _NAMED_TABLE_ROW_SINGLE_RECOVERY_RULE_ID
+            )
+        elif (
+            _MIXED_EXPLICIT_TARGET_TAG in enriched[-1].extraction_provenance_tags
+            and (
+                target_version_binding_product is None
+                or not target_version_binding_product.evidence_for(
+                    enriched[-1].target_cols.target_section or ""
+                )
+            )
+        ):
+            # The mixed explicit-target supplement is a typed extraction
+            # recovery: its source clause names each additional target, and
+            # scope enrichment above composes the chapter/part when the
+            # source-owned selector proves it. A parser-owned cited-version
+            # selector remains on the deferred-recovery lane: that lane
+            # deliberately requires ``lo is None`` so the body-recovery stage
+            # can rebind the exact historical target. Keep the original
+            # extraction witness on the AmendmentOp, but otherwise promote a
+            # complete selector to the canonical operation waist so
+            # timeline/source-effect export cannot mistake an applied
+            # operation for an unowned write. The binder remains fail-closed
+            # for unresolved selectors.
+            canonical_fallback_rule_id = (
+                FI_MIXED_EXPLICIT_TARGET_CANONICAL_OPERATION_RULE_ID
             )
         if enriched[-1].lo is None and canonical_fallback_rule_id is not None:
             enriched[-1] = _bind_fallback_canonical_operation(
@@ -8063,7 +8750,9 @@ def normalize_and_compile_ops(
         parent_id=parent_id or "",
         metadata=tree_metadata,
         source_model=source_model,
+        target_version_binding_product=target_version_binding_product,
         parse_totality_policy=resolved_parse_totality_policy,
+        parser_evidence=parser_evidence,
     )
     ops, same_destination_move_findings = _normalize_same_destination_move_replace_riders(
         ops,
@@ -8083,13 +8772,19 @@ def normalize_and_compile_ops(
         amendment_id=amendment_id,
     )
     frontend_findings_out.extend(historical_kohta_findings)
-    ops, final_target_version_findings = _attach_target_version_selectors(
+    if _target_version_binding_pass_is_stable(
         ops,
-        parse_result=parse_result_local,
-        amendment_id=amendment_id,
-        source_language_witness=tree_metadata.source_language_witness,
-        binding_product=target_version_binding_product,
-    )
+        target_version_binding_product,
+    ):
+        final_target_version_findings: list[Finding] = []
+    else:
+        ops, final_target_version_findings = _attach_target_version_selectors(
+            ops,
+            parse_result=parse_result_local,
+            amendment_id=amendment_id,
+            source_language_witness=tree_metadata.source_language_witness,
+            binding_product=target_version_binding_product,
+        )
     extend_target_version_findings(final_target_version_findings)
     ops = _retime_ops_from_cited_version_effective_dates(
         ops,
@@ -8320,6 +9015,7 @@ def normalize_and_compile_ops(
             metadata=tree_metadata,
             source_model=source_model,
             parse_totality_policy=resolved_parse_totality_policy,
+            parser_evidence=parser_evidence,
         )
         fallback_plain_insert_count = sum(
             1
@@ -8398,6 +9094,7 @@ def normalize_and_compile_ops(
                     metadata=tree_metadata,
                     source_model=source_model,
                     parse_totality_policy=resolved_parse_totality_policy,
+                    parser_evidence=parser_evidence,
                 )
                 for op in ops:
                     # M2: stamp the recognizer directly (replaces the deleted
@@ -8470,6 +9167,7 @@ def normalize_and_compile_ops(
                     metadata=tree_metadata,
                     source_model=source_model,
                     parse_totality_policy=resolved_parse_totality_policy,
+                    parser_evidence=parser_evidence,
                 )
                 for op in ops:
                     # Enrichment may retarget the canonical operation after
@@ -8514,6 +9212,7 @@ def normalize_and_compile_ops(
                     metadata=tree_metadata,
                     source_model=source_model,
                     parse_totality_policy=resolved_parse_totality_policy,
+                    parser_evidence=parser_evidence,
                 )
                 for op in ops:
                     op._from_fallback = True
@@ -8564,6 +9263,7 @@ def normalize_and_compile_ops(
                     metadata=tree_metadata,
                     source_model=source_model,
                     parse_totality_policy=resolved_parse_totality_policy,
+                    parser_evidence=parser_evidence,
                 )
                 for op in ops:
                     op._from_fallback = True
@@ -8610,6 +9310,7 @@ def normalize_and_compile_ops(
                     metadata=tree_metadata,
                     source_model=source_model,
                     parse_totality_policy=resolved_parse_totality_policy,
+                    parser_evidence=parser_evidence,
                 )
                 for op in ops:
                     op._from_fallback = True
@@ -8667,6 +9368,7 @@ def normalize_and_compile_ops(
                     metadata=tree_metadata,
                     source_model=source_model,
                     parse_totality_policy=resolved_parse_totality_policy,
+                    parser_evidence=parser_evidence,
                 )
                 for op in ops:
                     op._from_fallback = True
@@ -8741,13 +9443,19 @@ def normalize_and_compile_ops(
                 )
             )
         ops = reinstated_scope_ops
-    ops, final_target_version_findings = _attach_target_version_selectors(
+    if _target_version_binding_pass_is_stable(
         ops,
-        parse_result=parse_result_local,
-        amendment_id=amendment_id,
-        source_language_witness=tree_metadata.source_language_witness,
-        binding_product=target_version_binding_product,
-    )
+        target_version_binding_product,
+    ):
+        final_target_version_findings = []
+    else:
+        ops, final_target_version_findings = _attach_target_version_selectors(
+            ops,
+            parse_result=parse_result_local,
+            amendment_id=amendment_id,
+            source_language_witness=tree_metadata.source_language_witness,
+            binding_product=target_version_binding_product,
+        )
     extend_target_version_findings(final_target_version_findings)
     ops = _retime_ops_from_cited_version_effective_dates(
         ops,

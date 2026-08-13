@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from collections.abc import Iterable as IterableABC
 from typing import Any, Iterable, Mapping, Sequence
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import (
@@ -40,7 +41,7 @@ class DigestWitness:
         if not self.digest:
             raise ValueError("DigestWitness.digest is required")
 
-    def to_dict(self) -> dict[str, str]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "digest_algorithm": self.digest_algorithm,
             "digest": self.digest,
@@ -90,8 +91,8 @@ class SourceWitness:
             _freeze_metadata(self.metadata),
         )
 
-    def to_dict(self) -> dict[str, Any]:
-        payload = _plain_jsonable(self.metadata)
+    def to_dict(self) -> dict[str, WireValue]:
+        payload = _wire_mapping(self.metadata, path="SourceWitness.metadata")
         payload.update(
             {
                 "source_role": self.source_role,
@@ -473,22 +474,13 @@ def _counts(values: Iterable[Any]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        normalized: dict[str, Any] = {}
-        for key, inner in value.items():
-            if not isinstance(key, str):
-                raise TypeError(
-                    "SourceWitness.metadata keys must be strings; "
-                    f"rule_id={SOURCE_WITNESS_METADATA_RULE_ID}"
-                )
-            normalized[key] = _plain_jsonable(inner)
-        return normalized
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project source metadata through the exact public/storage wire waist."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 def _freeze_metadata(value: object) -> FrozenDict:

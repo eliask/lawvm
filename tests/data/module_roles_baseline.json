@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 92,
-    "live": 1396,
-    "test_only_live": 40
+    "dead": 84,
+    "live": 1397,
+    "test_only_live": 33
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 270,
-    "in_scope": 508
+    "cold": 259,
+    "in_scope": 497
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -31,13 +31,6 @@
     "lawvm.estonia.replayability_frontier",
     "lawvm.estonia.witness_attribution",
     "lawvm.eu.acquire_corpus",
-    "lawvm.finland.conformance_corpus.actors.fixtures",
-    "lawvm.finland.conformance_corpus.he_projection.fixtures",
-    "lawvm.finland.conformance_corpus.inline.fixtures",
-    "lawvm.finland.conformance_corpus.pools.fixtures",
-    "lawvm.finland.conformance_corpus.preparatory.fixtures",
-    "lawvm.finland.conformance_corpus.refs.fixtures",
-    "lawvm.finland.conformance_corpus.sections_text.fixtures",
     "lawvm.finland.editorial_adjudication",
     "lawvm.finland.expected_expression",
     "lawvm.finland.fi_assumptions",
@@ -98,7 +91,6 @@
     "lawvm.uk_legislation.uk_assumptions",
     "lawvm.us_federal.apply_profile",
     "lawvm.us_federal.effect_candidates",
-    "lawvm.us_federal.generated",
     "lawvm.us_federal.import_statute",
     "lawvm.us_federal.import_usc_release",
     "lawvm.us_federal.measurement",
@@ -123,13 +115,6 @@
     "lawvm.core.stage_artifact_store",
     "lawvm.eu.eu_acquire_closure",
     "lawvm.eu.eu_enumerate",
-    "lawvm.finland.conformance_corpus.actors",
-    "lawvm.finland.conformance_corpus.he_projection",
-    "lawvm.finland.conformance_corpus.inline",
-    "lawvm.finland.conformance_corpus.pools",
-    "lawvm.finland.conformance_corpus.preparatory",
-    "lawvm.finland.conformance_corpus.refs",
-    "lawvm.finland.conformance_corpus.sections_text",
     "lawvm.finland.fi_fi_attribution",
     "lawvm.finland.fi_fi_checkpoints",
     "lawvm.finland.fi_fi_dossiers",
@@ -430,6 +415,26 @@
         "reason": "Added after the pinned full replay artifact as a phase-local A5 apply-evidence crosswalk; it is not covered by the full replay census and grants no mutation authority.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-12"
+      },
+      "lawvm.finland.fi_s2_member_account": {
+        "reason": "Added after the pinned full replay artifact as an evidence-only S2 member/slot/scope account; its replay sink is opt-in and its output grants no mutation authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-12"
+      },
+      "lawvm.finland.fi_s2_apply_subject": {
+        "reason": "Added after the pinned full replay artifact as a phase-local S2 apply-subject evidence adapter; it is not covered by the full replay census and grants no mutation authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-12"
+      },
+      "lawvm.finland.selection_dossier": {
+        "reason": "Added after the pinned full replay artifact as an opt-in R4b relative-selection evidence sink; it is built after complete replay and grants no mutation authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-12"
+      },
+      "lawvm.finland.target_version_recovery": {
+        "reason": "Added after the pinned full replay artifact as a typed cited-version recovery carrier; focused recovery tests exercise it, but the full replay census has not been refreshed and the carrier grants no replay authority by itself.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-13"
       }
     },
     "post_snapshot_targeted_additions": {
@@ -518,20 +523,6 @@
     "lawvm.finland.compile_group_lowering": true,
     "lawvm.finland.compile_group_scope_recovery": true,
     "lawvm.finland.compile_group_surface": true,
-    "lawvm.finland.conformance_corpus.actors": false,
-    "lawvm.finland.conformance_corpus.actors.fixtures": false,
-    "lawvm.finland.conformance_corpus.he_projection": false,
-    "lawvm.finland.conformance_corpus.he_projection.fixtures": false,
-    "lawvm.finland.conformance_corpus.inline": false,
-    "lawvm.finland.conformance_corpus.inline.fixtures": false,
-    "lawvm.finland.conformance_corpus.pools": false,
-    "lawvm.finland.conformance_corpus.pools.fixtures": false,
-    "lawvm.finland.conformance_corpus.preparatory": false,
-    "lawvm.finland.conformance_corpus.preparatory.fixtures": false,
-    "lawvm.finland.conformance_corpus.refs": false,
-    "lawvm.finland.conformance_corpus.refs.fixtures": false,
-    "lawvm.finland.conformance_corpus.sections_text": false,
-    "lawvm.finland.conformance_corpus.sections_text.fixtures": false,
     "lawvm.finland.consolidated_artifacts": true,
     "lawvm.finland.consolidated_store": true,
     "lawvm.finland.constraints": true,
@@ -565,6 +556,7 @@
     "lawvm.finland.fi_fi_closure": false,
     "lawvm.finland.fi_fi_dossiers": false,
     "lawvm.finland.fi_pilot_scope_manifest": false,
+    "lawvm.finland.fi_s2_apply_subject": false,
     "lawvm.finland.fi_s2_member_account": false,
     "lawvm.finland.fi_source_corrections": false,
     "lawvm.finland.finlex_api": true,
@@ -750,6 +742,7 @@
     "lawvm.finland.ordinary_apply_subject_crosswalk": false,
     "lawvm.finland.ordinary_candidate_population": false,
     "lawvm.finland.ordinary_operation_account": true,
+    "lawvm.finland.target_version_recovery": false,
     "lawvm.finland.parameter_update": false,
     "lawvm.finland.parser_facade": true,
     "lawvm.finland.pathology_failed_op_projector": false,
@@ -895,6 +888,7 @@
     "lawvm.finland.scoped_section_resolver": true,
     "lawvm.finland.section_resolver": false,
     "lawvm.finland.section_text_extractor": false,
+    "lawvm.finland.selection_dossier": false,
     "lawvm.finland.source_adjudication": true,
     "lawvm.finland.source_coordinate_lexer": false,
     "lawvm.finland.source_document": false,

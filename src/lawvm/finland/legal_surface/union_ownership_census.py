@@ -61,6 +61,7 @@ from lawvm.core.legal_surface_tokens import ClauseIndex, Token, TokenTape
 # owns nothing (one residual spanning the whole span with a decline reason); an
 # owning parse leaves only ``benign_uninterpreted_prose`` residuals.
 from lawvm.finland.legal_surface.condition_exception_parse import (
+    ConditionExceptionParse,
     parse_condition_exception_sentence,
 )
 from lawvm.finland.legal_surface.definition_parse import parse_definition_block
@@ -445,7 +446,7 @@ class SentenceUnionAnalysis:
     union: _SentenceUnion
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class BodyUnionAnalysis:
     """Body-level union ownership analysis with reusable sentence unions."""
 
@@ -477,8 +478,12 @@ def union_over_sentence(sentence_text: str) -> _SentenceUnion:
     for family_id, parse_fn in FAMILY_PARSERS:
         parse_obj = parse_fn(sentence_text)
         if family_id == "condition_exception":
-            for q in getattr(parse_obj, "qualifiers", ()):
-                if getattr(q, "kind", "") == "exception":
+            if not isinstance(parse_obj, ConditionExceptionParse):
+                raise TypeError(
+                    "condition_exception parser must return ConditionExceptionParse"
+                )
+            for qualifier in parse_obj.qualifiers:
+                if qualifier.kind == "exception":
                     family_kinds[family_id] = "exception"
                     break
         for s, e in _family_owned_spans(parse_obj):
@@ -542,19 +547,14 @@ def classify_body(
     body: str,
     *,
     max_examples_per_shape: int = 3,
-) -> tuple[
-    Counter[str],
-    Counter[str],
-    Counter[str],
-    list[UnownedSignalSpan],
-    int,
-]:
+) -> BodyUnionAnalysis:
     """Classify every non-whitespace token of one body into the union partition.
 
-    Returns ``(bucket_counts, family_counts, unowned_shape_counts,
-    unowned_examples, sentence_count)`` for this body, to be accumulated by the
-    corpus driver. ``bucket_counts`` keys are
-    ``owned`` / ``benign`` / ``residual`` / ``silent``.
+    Returns the named :class:`BodyUnionAnalysis` carrier for this body, to be
+    accumulated by the corpus driver. ``bucket_counts`` keys are ``owned`` /
+    ``benign`` / ``residual`` / ``silent``. The carrier also retains the
+    sentence-local unions so downstream surface analysis can reuse the exact
+    ownership evidence rather than reconstructing a positional projection.
 
     Builds the body token tape, segments the body into sentences, runs the union
     over each sentence (offsetting owned spans + cheap-signal spans to body
@@ -565,13 +565,7 @@ def classify_body(
         body,
         max_examples_per_shape=max_examples_per_shape,
     )
-    return (
-        analysis.bucket_counts,
-        analysis.family_counts,
-        analysis.unowned_shape_counts,
-        list(analysis.unowned_examples),
-        analysis.sentence_count,
-    )
+    return analysis
 
 
 def analyze_body_union(
@@ -770,13 +764,11 @@ def run_union_ownership_census(
 
     for sid, body in _iter_corpus_ids(limit, min_year, skips_out=skips):
         try:
-            (
-                bc,
-                fc,
-                usc,
-                examples,
-                sent_count,
-            ) = classify_body(sid, body, max_examples_per_shape=max_examples_per_shape)
+            analysis = classify_body(
+                sid,
+                body,
+                max_examples_per_shape=max_examples_per_shape,
+            )
         except Exception as exc:
             # Do NOT silently drop a classification failure: count it as a
             # self-evidencing skip so the partition denominator stays honest.
@@ -785,11 +777,11 @@ def run_union_ownership_census(
             )
             continue
         statutes_scanned += 1
-        sentences += sent_count
-        bucket_counts.update(bc)
-        family_counts.update(fc)
-        unowned_shape_counts.update(usc)
-        for ex in examples:
+        sentences += analysis.sentence_count
+        bucket_counts.update(analysis.bucket_counts)
+        family_counts.update(analysis.family_counts)
+        unowned_shape_counts.update(analysis.unowned_shape_counts)
+        for ex in analysis.unowned_examples:
             if shape_example_count[ex.shape] < max_examples_per_shape:
                 shape_example_count[ex.shape] += 1
                 unowned_examples.append(ex)

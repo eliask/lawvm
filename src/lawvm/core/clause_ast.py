@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import List, Optional, Tuple, Union
 
+from lawvm.contracts import WireValue
 from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
@@ -339,8 +340,8 @@ class ClauseAstLoweringDiagnostic:
     scope: Optional[LegalAddress] = None
     detail: Optional[str] = None
 
-    def to_dict(self) -> dict[str, object]:
-        result: dict[str, object] = {
+    def to_dict(self) -> dict[str, WireValue]:
+        result: dict[str, WireValue] = {
             "kind": self.kind,
             "rule_id": self.rule_id,
             "phase": self.phase,
@@ -350,7 +351,7 @@ class ClauseAstLoweringDiagnostic:
             "reason": self.reason,
             "blocking": self.blocking,
             "strict_disposition": self.strict_disposition,
-            "quirks_disposition": self.quirks_disposition,
+            "quirks_disposition": self.quirks_disposition.value,
         }
         if self.scope is not None:
             result["scope"] = str(self.scope)

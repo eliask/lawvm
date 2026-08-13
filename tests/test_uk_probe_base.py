@@ -183,9 +183,8 @@ def test_make_probe_observed_adjudication_omits_core_registry_kind_when_empty() 
     assert "core_registry_finding_kind" not in obs.detail
 
 
-def test_detail_mapping_to_json_safe_dict_handles_nested_mappings() -> None:
-    """The JSON-safe converter recurses into sub-mappings; primitives
-    pass through; non-JSON-shaped values are stringified."""
+def test_detail_mapping_to_json_safe_dict_handles_exact_wire_values() -> None:
+    """The evidence projector accepts only exact public wire values."""
     out = detail_mapping_to_json_safe_dict(
         {
             "a": 1,
@@ -193,17 +192,19 @@ def test_detail_mapping_to_json_safe_dict_handles_nested_mappings() -> None:
             "c": None,
             "d": {"nested": "value", "n2": {"deep": True}},
             "e": ("tuple", "value"),
-            "f": object(),  # non-JSON-shaped — must stringify.
         }
     )
     assert out["a"] == 1
     assert out["b"] == "text"
     assert out["c"] is None
     assert out["d"] == {"nested": "value", "n2": {"deep": True}}
-    # Tuple: iterable but has no ``items`` callable — falls through to
-    # stringification (consistent defensive posture).
-    assert isinstance(out["e"], str)
-    assert isinstance(out["f"], str)
+    assert out["e"] == ["tuple", "value"]
+
+
+def test_detail_mapping_to_json_safe_dict_rejects_untyped_values() -> None:
+    """An unsupported evidence object cannot acquire wire authority by repr."""
+    with pytest.raises(TypeError, match=r"probe_detail\.f"):
+        detail_mapping_to_json_safe_dict({"f": object()})
 
 
 def test_detail_mapping_to_json_safe_dict_returns_empty_for_empty_input() -> None:

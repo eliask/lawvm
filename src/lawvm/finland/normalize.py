@@ -53,6 +53,7 @@ _RE_NON_ALNUM = re.compile(r"[^\d\w]")
 _RE_WHITESPACE = re.compile(r"\s+")
 _RE_COMMA_OR_JA = re.compile(r"\s*,\s*|\s+ja\s+")
 _RE_COMMA_OR_JA_ALT = re.compile(r"\s*(?:,|ja)\s*")
+_RE_DIGITS = re.compile(r"\d+")
 _RE_PARENS_STATUTE_REF = re.compile(r"\(\s*(\d+)\s*/\s*(\d{2,4})\s*\)")
 _RE_SECTION_SIGN = re.compile(r"\b\d+\s*[a-z]?\s*§")
 _RE_NUMBERED_LIST = re.compile(r"\b\d+\)\s")
@@ -955,7 +956,7 @@ def _extract_replace_ops_from_muutetaan_tail(cleaned: str) -> List[AmendmentOp]:
 
 def _expand_numeric_section_list_ir(text: str) -> List[str]:
     labels: List[str] = []
-    for token in re.split(r"\s*(?:,|ja)\s*", text):
+    for token in _RE_COMMA_OR_JA_ALT.split(text):
         token = token.strip()
         if not token:
             continue
@@ -1092,7 +1093,7 @@ def parse_ops_fallback_heuristic(johto: str) -> List[AmendmentOp]:
         flags=re.I,
     ):
         # lawvm-regex: owning_parser moment-label tokenizer; lexer-shaped
-        refs.extend((sec, mom) for mom in re.findall(r"\d+", moments))
+        refs.extend((sec, mom) for mom in _RE_DIGITS.findall(moments))
     refs.extend(
         (sec, None)
         # lawvm-regex: owning_parser N-fallback-heuristic whole-section target recognizer; part of the RETAINED rank-3 load-bearing fallback residual (census-proven; see normalize_fallback_heuristic_census)

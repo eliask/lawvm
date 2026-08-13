@@ -1,6 +1,7 @@
 """Tests for FI abstraction iteration modules."""
 from __future__ import annotations
 
+import typing
 from typing import Any, cast
 
 import pytest
@@ -28,6 +29,7 @@ from lawvm.finland.recovery_authorization_registry import (
     recovery_authorization_rule,
 )
 from lawvm.finland.pathology_failed_op_projector import (
+    failed_operation_row,
     source_pathology_execution_authorization,
     source_pathology_proof_surface_rows,
 )
@@ -58,6 +60,23 @@ from lawvm.finland.recovery_rule_registry import recovery_rule_ids
 from lawvm.finland.replay_fold_projection import ReplayFoldProjectionRequest, project_replay_fold
 from lawvm.finland.statute import ReplayState
 from lawvm.tools.audit_channels import normalize_warning_message, warnings_channel_spec
+
+
+def test_amendment_selection_resolution_uses_named_projection_carrier() -> None:
+    from lawvm.finland import amendment_selection
+
+    resolved = typing.get_type_hints(
+        amendment_selection.resolve_applicable_amendment_records
+    )
+    assert resolved["return"] is amendment_selection.AmendmentSelectionResolution
+    assert typing.get_type_hints(amendment_selection.AmendmentSelectionRecord)
+
+
+def test_amendment_selection_legacy_tuple_shape_fails_loud() -> None:
+    from lawvm.finland.replay_pipeline import _coerce_amendment_selection_resolution
+
+    with pytest.raises(TypeError, match="three-field legacy tuple"):
+        _coerce_amendment_selection_resolution(cast(Any, ([], None)))
 
 
 def test_elaboration_rule_registry_has_uncovered_rules() -> None:
@@ -338,6 +357,14 @@ def test_pathology_failed_op_projector_emits_authorization_rows() -> None:
     assert len(rows["source_pathology_execution_authorizations"]) == 1
     auth = source_pathology_execution_authorization(pathology)
     assert auth.effect_execution_authorization is False
+
+
+def test_failed_operation_row_rejects_non_text_optional_scope() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"failed-operation projection target_chapter must be str or None",
+    ):
+        failed_operation_row({"target_chapter": 7})
 
 
 def test_merge_event_carries_findings_not_logger_only() -> None:

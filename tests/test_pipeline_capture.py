@@ -105,3 +105,20 @@ def test_capture_store_accepts_minimal_canonical_json_row(tmp_path) -> None:
     assert len(loaded) == 1
     assert loaded[0].preamble_raw == ""
     assert loaded[0].citation_match is True
+
+
+def test_capture_store_stats_has_fixed_counter_shape(tmp_path) -> None:
+    store = CaptureStore(str(tmp_path / "pipeline_gold.db"))
+    store.save_batch(
+        [
+            AmendmentCapture(statute_id="1958/370", amendment_id="2017/794"),
+            AmendmentCapture(statute_id="1958/370", amendment_id="2017/1000"),
+            AmendmentCapture(statute_id="1734/3", amendment_id="1929/237"),
+        ]
+    )
+
+    stats = store.stats()
+
+    assert stats == {"total_amendments": 3, "statutes": 2}
+    assert set(stats) == {"total_amendments", "statutes"}
+    assert all(type(value) is int for value in stats.values())

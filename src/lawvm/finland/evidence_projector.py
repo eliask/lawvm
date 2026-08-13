@@ -6,6 +6,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
+from lawvm.core.phase_result import Finding
+
 
 @dataclass(frozen=True, slots=True)
 class MetaProjection:
@@ -20,7 +22,7 @@ class MetaProjection:
 class EvidenceProjectionRequest:
     """Unified evidence projection inputs for one replay evidence pass."""
 
-    findings: tuple[object, ...] = ()
+    findings: tuple[Finding, ...] = ()
     meta_projections: tuple[MetaProjection, ...] = ()
     proof_rows: tuple[Mapping[str, Any], ...] = ()
     replay_meta_out: dict[str, object] | None = None
@@ -71,7 +73,7 @@ def project_meta_rows(
 
 
 def project_finding_details(
-    findings: list[object],
+    findings: Sequence[Finding],
     *,
     meta_key: str,
     replay_meta_out: dict[str, object] | None,
@@ -80,12 +82,10 @@ def project_finding_details(
     """Project finding details into replay_meta_out without message duplication."""
     rows: list[dict[str, object]] = []
     for finding in findings:
-        detail = getattr(finding, "detail", None) or {}
-        if not isinstance(detail, dict):
-            continue
+        detail = finding.detail
         row = {key: detail.get(key) for key in detail_keys if key in detail}
-        row["kind"] = getattr(finding, "kind", row.get("kind"))
-        row["source_statute"] = getattr(finding, "source_statute", "")
+        row["kind"] = finding.kind
+        row["source_statute"] = finding.source_statute
         rows.append(row)
     return project_meta_rows(
         rows,

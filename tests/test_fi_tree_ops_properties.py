@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import string
 from itertools import pairwise
-from typing import List, Optional, Tuple, cast
+from typing import List, Optional, cast
 
 from hypothesis import given, settings, assume
 from hypothesis import strategies as st
@@ -37,6 +37,7 @@ from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.target_kind import TargetKind
 from lawvm.core.tree_ops import (
+    DefaultLabelSortKey,
     Path,
     TreeInvariantViolation,
     build_label_index,
@@ -595,7 +596,7 @@ def _collect_labels(node: IRNode, kind: str) -> List[Optional[str]]:
     return [c.label for c in node.children if c.kind == kind]
 
 
-def _all_sort_keys(node: IRNode, kind: str) -> List[Tuple[int, str, int]]:
+def _all_sort_keys(node: IRNode, kind: str) -> List[DefaultLabelSortKey]:
     """Collect sort keys for children of given kind."""
     return [default_label_sort_key(c.label) for c in node.children if c.kind == kind and c.label is not None]
 
@@ -1676,7 +1677,11 @@ def test_check_invariants_no_false_positive_for_distinct_normalized_labels() -> 
 
 def test_public_label_helpers_project_legacy_core_behavior() -> None:
     assert normalized_label_key(" 1-A ") == "1a"
-    assert default_label_sort_key("12b") == (12, "b", 0)
+    key = default_label_sort_key("12b")
+    assert key == (12, "b", 0)
+    assert key.numeric_value == 12
+    assert key.letter_suffix == "b"
+    assert key.sub_number == 0
     assert default_label_sort_key("26_1") == (26, "", 1)
     assert default_label_sort_key(None) == (-1, "", 0)
 

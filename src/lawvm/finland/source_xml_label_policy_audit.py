@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Iterable, cast
 
 import lxml.etree as etree
 
+from lawvm.contracts import WireValue
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.helpers import (
     _fi_label_postprocessor,
@@ -35,7 +36,7 @@ class SourceXmlLabelAuditRow:
     def divergent(self) -> bool:
         return len({item.value for item in self.policies}) > 1
 
-    def to_jsonable(self) -> dict[str, object]:
+    def to_jsonable(self) -> dict[str, WireValue]:
         return {
             "statute_id": self.statute_id,
             "element_kind": self.element_kind,
@@ -43,7 +44,10 @@ class SourceXmlLabelAuditRow:
             "sourceline": self.sourceline,
             "path": [f"{kind}:{label}" for kind, label in self.path],
             "divergent": self.divergent,
-            "policies": {item.policy: item.value for item in self.policies},
+            "policies": cast(
+                dict[str, WireValue],
+                {item.policy: item.value for item in self.policies},
+            ),
         }
 
 
@@ -82,11 +86,11 @@ def audit_source_xml_label_policies(
     return tuple(rows)
 
 
-def summarize_label_policy_rows(rows: Iterable[SourceXmlLabelAuditRow]) -> dict[str, object]:
+def summarize_label_policy_rows(rows: Iterable[SourceXmlLabelAuditRow]) -> dict[str, WireValue]:
     rows_tuple = tuple(rows)
     by_kind: dict[str, int] = {}
     divergent_by_kind: dict[str, int] = {}
-    raw_examples: list[dict[str, object]] = []
+    raw_examples: list[dict[str, WireValue]] = []
     for row in rows_tuple:
         by_kind[row.element_kind] = by_kind.get(row.element_kind, 0) + 1
         if row.divergent:
@@ -96,9 +100,9 @@ def summarize_label_policy_rows(rows: Iterable[SourceXmlLabelAuditRow]) -> dict[
     return {
         "rows": len(rows_tuple),
         "divergent_rows": sum(1 for row in rows_tuple if row.divergent),
-        "by_kind": by_kind,
-        "divergent_by_kind": divergent_by_kind,
-        "examples": raw_examples,
+        "by_kind": cast(dict[str, WireValue], by_kind),
+        "divergent_by_kind": cast(dict[str, WireValue], divergent_by_kind),
+        "examples": cast(list[WireValue], raw_examples),
     }
 
 

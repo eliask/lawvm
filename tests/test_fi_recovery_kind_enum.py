@@ -12,10 +12,12 @@ from __future__ import annotations
 import ast
 import re
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from lawvm.core.recovery_kind import (
+    InvalidRecoveryKindType,
     RecoveryKind,
     UnregisteredRecoveryKind,
     coerce_recovery_kind,
@@ -118,6 +120,11 @@ def test_coerce_recovery_kind_fails_loud_on_unregistered_member() -> None:
     # A registered string round-trips to the singleton member.
     member = coerce_recovery_kind("sparse_item_tail_subsection_prune")
     assert member is RecoveryKind.SPARSE_ITEM_TAIL_SUBSECTION_PRUNE
+
+
+def test_coerce_recovery_kind_rejects_non_string_wire_values() -> None:
+    with pytest.raises(InvalidRecoveryKindType, match="must be a string"):
+        coerce_recovery_kind(cast(Any, 1))
 
 
 def test_known_recovery_path_still_allowed_by_consumer() -> None:

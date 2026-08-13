@@ -14,7 +14,7 @@ Per AGENTS.md §15 test categories:
 Module coverage:
   - lawvm.core.preparatory_reference (PreparatoryReference, enums, observations)
   - lawvm.finland.references.preparatory_reference_extractor (extraction entry point)
-  - lawvm.finland.conformance_corpus.preparatory.fixtures (conformance fixtures)
+  - tests.fi_conformance_corpus.preparatory.fixtures (conformance fixtures)
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ from lawvm.finland.references.preparatory_reference_extractor import (
 from lawvm.finland.references.preparatory_reference_extractor import (
     _normalize_domestic_year,
 )
-from lawvm.finland.conformance_corpus.preparatory.fixtures import (
+from tests.fi_conformance_corpus.preparatory.fixtures import (
     COMMITTEE_OPINION_ONLY,
     EU_DIRECTIVE,
     EVK_RESPONSE,
@@ -919,7 +919,7 @@ class TestPreparatoryLaneDefectRegressions:
 
     def test_f1_footer_block_committee_and_ev_captured(self) -> None:
         """F1: committee + EV in an amendmentEntryIntoForce* footer are scanned."""
-        from lawvm.finland.conformance_corpus.preparatory.fixtures import (
+        from tests.fi_conformance_corpus.preparatory.fixtures import (
             AMENDMENT_FOOTER_PACKED,
         )
         result = extract_preparatory_refs(
@@ -933,7 +933,7 @@ class TestPreparatoryLaneDefectRegressions:
 
     def test_f1_footer_block_no_double_visit(self) -> None:
         """F1: nested entryIntoForce inside the wrapper is visited ONCE, not twice."""
-        from lawvm.finland.conformance_corpus.preparatory.fixtures import (
+        from tests.fi_conformance_corpus.preparatory.fixtures import (
             AMENDMENT_FOOTER_PACKED,
         )
         result = extract_preparatory_refs(
@@ -1060,7 +1060,7 @@ class TestPreparatoryLaneDefectRegressions:
         from lawvm.finland.references.ref_mention_extractor import (
             extract_preparatory_reference_mentions,
         )
-        from lawvm.finland.conformance_corpus.preparatory.fixtures import (
+        from tests.fi_conformance_corpus.preparatory.fixtures import (
             AMENDMENT_FOOTER_PACKED,
         )
         mentions = extract_preparatory_reference_mentions(

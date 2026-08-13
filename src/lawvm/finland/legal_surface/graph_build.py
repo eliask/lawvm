@@ -14,7 +14,7 @@ context.
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from lawvm.core.legal_surface_assembler import (
     SurfaceEdgePass,
@@ -632,7 +632,7 @@ def _assemble_surface_graph_value(
 def lint_surface_graph(
     graph: LegalSurfaceGraph,
     *,
-    lint_passes: tuple[SurfaceLintPass, ...] = DEFAULT_LINT_PASSES,
+    lint_passes: Iterable[SurfaceLintPass] = DEFAULT_LINT_PASSES,
 ) -> LintRunReport:
     """Derive lints from an assembled graph (Pro r5 §D6: lints are graph queries).
 

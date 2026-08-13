@@ -14,14 +14,20 @@ from lawvm.core.phase_result import Finding, PhaseBuilder, PhaseResult
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.helpers import _is_omission_ir, _norm_num_token
 from lawvm.finland.op_provenance import Recovered, RecoverySurface
-from lawvm.finland.ops import AmendmentOp, OpType
+from lawvm.finland.ops import AmendmentOp, OpType, ReplayProfile
 from lawvm.finland.payload_normalize import payload_slot_contains_typed_item
+from lawvm.finland.payload_realization_binding import PayloadRealizationBindingStatus
 from lawvm.finland.sparse_tail_claims import (
     SPARSE_OMISSION_TAIL_CLAIM_RULE,
     SparseOmissionTailClaim,
     sparse_tail_claim_for_target,
 )
-from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.source_model import (
+    FI_PRECEDING_CROSS_HEADING_PAYLOAD_RULE_ID,
+    FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID,
+    AmendmentSourceModel,
+    ExpressionPayloadStructureProjection,
+)
 from lawvm.finland.source_normalize import (
     SourceNormalizationProfile,
     normalize_source_ir,
@@ -411,6 +417,7 @@ def _withhold_unclaimed_preceding_cross_heading(
     cross_ir: IRNode | None,
     *,
     group_ops: list[AmendmentOp],
+    recovered_cross_heading: bool = False,
     source_statute: str,
     target_unit_kind: str,
     target_norm: str,
@@ -426,7 +433,11 @@ def _withhold_unclaimed_preceding_cross_heading(
     from lowering unless the canonical operation family owns it.
     """
 
-    if cross_ir is None or _group_claims_preceding_cross_heading(group_ops):
+    if (
+        cross_ir is None
+        or recovered_cross_heading
+        or _group_claims_preceding_cross_heading(group_ops)
+    ):
         return cross_ir, None
     op_ids = tuple(
         str(op.op_id or "")
@@ -718,6 +729,11 @@ class BuildGroupSurfaceRequest:
     target_chapter: Optional[str]
     target_part: Optional[str]
     source_model: AmendmentSourceModel
+    # ``None`` is the observation-only surface seam used by isolated source
+    # projection callers.  The production compile-group owner passes the
+    # typed replay profile explicitly so a proved paired projection can be
+    # promoted to a profile-local strict obligation without rescanning source.
+    replay_profile: ReplayProfile | None = None
     sparse_omission_tail_claims: tuple[SparseOmissionTailClaim, ...] = ()
     amendment_group_ops: tuple[AmendmentOp, ...] = ()
 
@@ -749,6 +765,87 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
         target_chapter,
         target_part,
     )
+    preceding_cross_heading_recovered = False
+    if (
+        source_payload.payload_binding is not None
+        and source_payload.payload_binding.binding_status
+        is PayloadRealizationBindingStatus.PROVED
+        and FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID
+        in source_payload.payload_binding.proof_refs
+    ):
+        surface_findings.append(
+            Finding(
+                kind="ELAB.SOURCE_PATHOLOGY",
+                role="observation",
+                stage="_build_group_surface",
+                detail={
+                    "code": FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID,
+                    "rule_id": FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID,
+                    "target_unit_kind": target_unit_kind,
+                    "target_norm": target_norm,
+                    "target_chapter": target_chapter or "",
+                    "target_part": target_part or "",
+                    "payload_source_address": str(
+                        source_payload.payload_binding.payload_source_address
+                    ),
+                    "message": (
+                        "A uniquely bound root-level payload leaf was selected "
+                        "for the explicit Finnish structural scope."
+                    ),
+                    "strict_disposition": "record_exact_typed_scope_reconciliation",
+                },
+                source_statute=source_statute,
+                blocking=False,
+            )
+        )
+    if (
+        source_payload.payload_ir is None
+        and target_unit_kind == "section"
+        and any(
+            op.target_cols.target_special in {"otsikko", "otsikko_edella"}
+            for op in group_ops
+        )
+    ):
+        preceding_heading_payload = (
+            request.source_model.lookup_preceding_cross_heading_payload(
+                target_norm,
+                target_chapter=target_chapter,
+                target_part=target_part,
+            )
+        )
+        if (
+            preceding_heading_payload.lookup_status == "unique"
+            and preceding_heading_payload.cross_heading_ir is not None
+            and preceding_heading_payload.payload_binding is not None
+            and preceding_heading_payload.payload_binding.binding_status
+            is PayloadRealizationBindingStatus.PROVED
+        ):
+            source_payload = preceding_heading_payload
+            preceding_cross_heading_recovered = True
+            surface_findings.append(
+                Finding(
+                    kind="ELAB.SOURCE_PATHOLOGY",
+                    role="observation",
+                    stage="_build_group_surface",
+                    detail={
+                        "code": FI_PRECEDING_CROSS_HEADING_PAYLOAD_RULE_ID,
+                        "rule_id": FI_PRECEDING_CROSS_HEADING_PAYLOAD_RULE_ID,
+                        "message": (
+                            "A uniquely paired preceding cross-heading supplied "
+                            "the explicit heading-facet payload."
+                        ),
+                        "target_unit_kind": target_unit_kind,
+                        "target_norm": target_norm,
+                        "target_chapter": target_chapter or "",
+                        "target_part": target_part or "",
+                        "payload_basis": preceding_heading_payload.payload_basis,
+                        "payload_binding": preceding_heading_payload.payload_binding.as_detail(),
+                        "strict_disposition": "record_exact_typed_cross_heading",
+                    },
+                    source_statute=source_statute,
+                    blocking=False,
+                )
+            )
     if (
         source_payload.payload_ir is None
         and target_unit_kind == "section"
@@ -1092,15 +1189,24 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
             )
 
     projection_target_subsection = _single_plain_subsection_target(group_ops)
-    structure_projection = request.source_model.project_expression_payload_operation_structure(
-        target_unit_kind,
-        target_norm,
-        target_chapter,
-        target_part,
-        projection_target_subsection or "",
-        muutos_ir,
-    )
-    if structure_projection.status != "not_applicable":
+    if any(op.op_type in {OpType.REPLACE, OpType.INSERT} for op in group_ops):
+        # A paired body projection is a replacement/insert payload seam.  A
+        # repeal, renumber, or metadata-only group may still have a Swedish
+        # source alias in the shared body inventory, but that text is not a
+        # replacement payload and must not trigger a structure residual.
+        structure_projection = request.source_model.project_expression_payload_operation_structure(
+            target_unit_kind,
+            target_norm,
+            target_chapter,
+            target_part,
+            projection_target_subsection or "",
+            muutos_ir,
+        )
+    else:
+        structure_projection = ExpressionPayloadStructureProjection(
+            projection_status="not_applicable"
+        )
+    if structure_projection.projection_status != "not_applicable":
         surface_findings.append(
             Finding(
                 kind=_PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION,
@@ -1182,6 +1288,7 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
         _withhold_unclaimed_preceding_cross_heading(
             cross_ir,
             group_ops=group_ops,
+            recovered_cross_heading=preceding_cross_heading_recovered,
             source_statute=source_statute,
             target_unit_kind=target_unit_kind,
             target_norm=target_norm,

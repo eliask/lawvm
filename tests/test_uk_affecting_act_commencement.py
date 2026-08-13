@@ -4,6 +4,7 @@ from __future__ import annotations
 from lawvm.uk_legislation.affecting_act_commencement import (
     START_DATE_PROVENANCE_EXACT,
     START_DATE_PROVENANCE_INHERITED,
+    _provision_kind_for_id,
     affecting_provision_in_force,
     affecting_provision_start_date_witnesses,
     affecting_provision_start_dates,
@@ -72,6 +73,19 @@ class TestParseRefs:
         refs = parse_affecting_provision_refs("Sch. 3 para. 1A")
         assert refs["schedule"] == set()
         assert refs["schedule_paragraph"] == {"3/1a"}
+
+    def test_id_uri_kind_parser_preserves_supported_shapes(self) -> None:
+        assert _provision_kind_for_id("/section/17") == ("section", "17")
+        assert _provision_kind_for_id("/schedule/3/paragraph/p13") == (
+            "schedule_paragraph",
+            "3/13",
+        )
+        assert _provision_kind_for_id("/schedules/4/part/III") == (
+            "schedule_part",
+            "4/iii",
+        )
+        assert _provision_kind_for_id("/schedule/5") == ("schedule", "5")
+        assert _provision_kind_for_id("/chapter/2") is None
 
 
 class TestStartDates:

@@ -15,6 +15,7 @@ from lawvm.finland.fi_fi_attribution import (
 )
 from lawvm.finland.fi_fi_closure import evaluate_fi_fi_closure
 from lawvm.finland.fi_source_corrections import (
+    FiSourceCorrectionCensus,
     FiSourceCorrectionKind,
     FiSourceUnitDisposition,
     FiUntouchedSourceComparison,
@@ -56,7 +57,7 @@ def _ledger():
 
 
 def test_source_census_keeps_unresolved_text_change_blocking() -> None:
-    rows, events, deltas = census_untouched_fi_units(
+    census = census_untouched_fi_units(
         [
             FiUntouchedSourceComparison(
                 work_id="2006/395",
@@ -72,6 +73,8 @@ def test_source_census_keeps_unresolved_text_change_blocking() -> None:
             )
         ]
     )
+    assert isinstance(census, FiSourceCorrectionCensus)
+    rows, events, deltas = census.rows, census.events, census.deltas
     assert rows[0].disposition is FiSourceUnitDisposition.UNTOUCHED_DIFFERENCE
     assert not events
     assert len(deltas) == 1
@@ -80,7 +83,7 @@ def test_source_census_keeps_unresolved_text_change_blocking() -> None:
 
 
 def test_keeper_correction_reuses_typed_event_carrier() -> None:
-    rows, events, deltas = census_untouched_fi_units(
+    census = census_untouched_fi_units(
         [
             FiUntouchedSourceComparison(
                 work_id="2006/395",
@@ -97,13 +100,13 @@ def test_keeper_correction_reuses_typed_event_carrier() -> None:
             )
         ]
     )
-    assert rows[0].correction_event_id
-    assert events[0].correction_event_id == rows[0].correction_event_id
-    assert deltas[0].source_unit_delta == "text_changed"
+    assert census.rows[0].correction_event_id
+    assert census.events[0].correction_event_id == census.rows[0].correction_event_id
+    assert census.deltas[0].source_unit_delta == "text_changed"
 
 
 def test_official_correction_enum_and_reference_cannot_mint_event() -> None:
-    rows, events, deltas = census_untouched_fi_units(
+    census = census_untouched_fi_units(
         [
             FiUntouchedSourceComparison(
                 work_id="2006/395",
@@ -121,11 +124,11 @@ def test_official_correction_enum_and_reference_cannot_mint_event() -> None:
             )
         ]
     )
-    assert rows[0].disposition is FiSourceUnitDisposition.UNTOUCHED_DIFFERENCE
-    assert rows[0].correction_event_id == ""
-    assert "validated instrument" in rows[0].reason
-    assert events == ()
-    assert len(deltas) == 1
+    assert census.rows[0].disposition is FiSourceUnitDisposition.UNTOUCHED_DIFFERENCE
+    assert census.rows[0].correction_event_id == ""
+    assert "validated instrument" in census.rows[0].reason
+    assert census.events == ()
+    assert len(census.deltas) == 1
 
 
 def test_validated_official_instrument_is_evidence_only_and_bound() -> None:
@@ -137,7 +140,7 @@ def test_validated_official_instrument_is_evidence_only_and_bound() -> None:
         instrument_ref="FI-CORRIGENDUM-2026-01",
         instrument_bytes=b"official correction bytes",
     )
-    rows, events, deltas = census_untouched_fi_units(
+    census = census_untouched_fi_units(
         [
             FiUntouchedSourceComparison(
                 work_id="2006/395",
@@ -156,9 +159,9 @@ def test_validated_official_instrument_is_evidence_only_and_bound() -> None:
             )
         ]
     )
-    assert rows[0].correction_event_id == events[0].correction_event_id
-    assert events[0].legal_effect == "evidence_only"
-    assert deltas[0].source_unit_delta == "text_changed"
+    assert census.rows[0].correction_event_id == census.events[0].correction_event_id
+    assert census.events[0].legal_effect == "evidence_only"
+    assert census.deltas[0].source_unit_delta == "text_changed"
 
 
 def test_validated_official_instrument_cannot_bind_foreign_work_or_relation() -> None:
@@ -170,7 +173,7 @@ def test_validated_official_instrument_cannot_bind_foreign_work_or_relation() ->
         instrument_ref="FI-CORRIGENDUM-2026-01",
         instrument_bytes=b"official correction bytes",
     )
-    rows, events, _deltas = census_untouched_fi_units(
+    census = census_untouched_fi_units(
         [
             FiUntouchedSourceComparison(
                 work_id="2006/395",
@@ -189,8 +192,8 @@ def test_validated_official_instrument_cannot_bind_foreign_work_or_relation() ->
             )
         ]
     )
-    assert events == ()
-    assert "validated instrument" in rows[0].reason
+    assert census.events == ()
+    assert "validated instrument" in census.rows[0].reason
 
 
 def test_confirmed_adjudication_changes_only_descriptive_cause() -> None:
@@ -205,6 +208,9 @@ def test_confirmed_adjudication_changes_only_descriptive_cause() -> None:
         detail="typed keeper witness says consolidated wording is editorial",
         witness_kind="keeper_correction_event",
     )
+    candidate_row = candidate.to_dict()
+    assert candidate_row["agreement_family"] == candidate.family
+    assert candidate_row["replay_authorized"] is False
     joined = apply_fi_fi_adjudications(
         ledger,
         [confirm_adjudication(candidate, witness_refs=("correction:test",))],
@@ -221,6 +227,12 @@ def test_closure_reports_unclassified_and_does_not_silently_filter() -> None:
     assert not report.passed
     assert report.excluded_event_ids == (ledger.event_rows[0].event_id,)
     assert any(blocker.code == "EVENT_PROFILE_EXCLUSION_RECEIPT" for blocker in report.blockers)
+    report_row = report.to_dict()
+    assert report_row["replay_authorized"] is False
+    summary = report_row["summary"]
+    assert isinstance(summary, dict)
+    assert summary["selected_event_count"] == 0
+    assert report_row["blockers"]
 
 
 def test_confirm_requires_exact_witness() -> None:

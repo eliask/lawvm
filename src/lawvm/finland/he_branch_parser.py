@@ -73,6 +73,7 @@ from typing import Optional
 
 from lxml import etree
 
+from lawvm.contracts import WireValue
 from lawvm.finland.fi_dates import parse_fi_day_month_year
 from lawvm.finland.provenance_tail import HISTORY_MARKER_RE
 
@@ -1189,7 +1190,7 @@ def parse_he_branch(
 # ---------------------------------------------------------------------------
 
 
-def branch_op_to_parquet_row(op: BranchProposedOp) -> dict[str, object]:
+def branch_op_to_parquet_row(op: BranchProposedOp) -> dict[str, WireValue]:
     """Project a BranchProposedOp to a flat Parquet row dict.
 
     Columns per the feature brief §3:
@@ -1218,7 +1219,7 @@ def branch_op_to_parquet_row(op: BranchProposedOp) -> dict[str, object]:
 
 def branch_to_parquet_rows(
     branch: HEParsedBranch,
-) -> list[dict[str, object]]:
+) -> list[dict[str, WireValue]]:
     """Project an HEParsedBranch to a list of Parquet rows.
 
     Each BranchProposedOp becomes one row; HE-level fields are repeated.

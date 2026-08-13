@@ -15,8 +15,7 @@ Enum design:
 """
 
 from __future__ import annotations
-from typing import Optional, Protocol
-from typing_extensions import override
+from typing import Optional, Protocol, override
 
 from dataclasses import dataclass
 from enum import Enum

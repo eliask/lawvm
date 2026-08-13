@@ -95,6 +95,8 @@ def test_checkpoint_proof_rejects_gap_on_complete_coverage() -> None:
     checkpoint_proof = _oracle_commensurability().checkpoint_proof
     assert checkpoint_proof is not None
     with pytest.raises(ValueError, match="complete checkpoint proof"):
+        proof = _oracle_commensurability().checkpoint_proof
+        assert proof is not None
         replace(
             checkpoint_proof,
             gap_reasons=(OracleCheckpointGap.SELECTED_EFFECT_AFTER_CUTOFF,),
@@ -334,7 +336,7 @@ def test_adjudication_finding_rows_expose_raw_and_normalized_details() -> None:
         as_of="2025-02-15",
     )
 
-    row = rows[0].to_dict()
+    row = cast(dict[str, Any], rows[0].to_dict())
     assert row["rule_id"] == "no.replay.missing_amendment_source"
     assert row["phase"] == "acquisition"
     assert row["blocking"] is True
@@ -369,9 +371,13 @@ def test_opless_adjudication_finding_identity_is_stable_across_order() -> None:
         (other, op_less), frontend_id="test", base_id="base/1", as_of="2026-01-01"
     )
     mixed_row = next(row for row in mixed if row.family == "source_gap")
+    mixed_data = cast(dict[str, Any], mixed_row.to_dict())
 
     assert mixed_row.finding_id == alone.finding_id
     assert "adjudication-1" not in mixed_row.finding_id
+    evidence = cast(dict[str, Any], mixed_data["evidence"])
+    detail = cast(dict[str, Any], evidence["detail"])
+    assert detail["tags"] == ["gap", "source"]
 
 
 def test_duplicate_opless_adjudications_fail_instead_of_using_ordinals() -> None:

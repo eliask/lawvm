@@ -5,6 +5,7 @@ import copy
 import re
 from lxml import etree as ET
 from dataclasses import dataclass, field
+from collections.abc import Mapping
 from typing import Any, Callable, NamedTuple, Optional, Sequence
 
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -131,7 +132,7 @@ _SHARED_BLOCK_AMENDMENT_PLACEMENT_RE = re.compile(
 class UKAffectingSourceContext:
     xml_bytes: Optional[bytes]
     root: Optional[ET._Element]
-    parent_map: Optional[dict[ET._Element, ET._Element]]
+    parent_map: Optional[Mapping[ET._Element, ET._Element]]
     exact_id_map: dict[str, ET._Element]
     sequence_map: dict[tuple[str, ...], ET._Element]
     source_status: str
@@ -298,11 +299,13 @@ def evict_source_root_caches(root: Optional[ET._Element]) -> None:
     from lawvm.uk_legislation.table_sources import (
         _REPEAL_EXTENT_TABLE_CACHE,
         _SOURCE_ID_ELEMENTS_CACHE,
+        _UK_FEE_TARGET_REFINEMENT_CACHE,
         _UK_TABLE_ROWSPAN_ROWS_CACHE,
         _UK_FEE_TABLE_INDEX_CACHE,
     )
     _REPEAL_EXTENT_TABLE_CACHE.evict_root(root)
     _SOURCE_ID_ELEMENTS_CACHE.evict_root(root)
+    _UK_FEE_TARGET_REFINEMENT_CACHE.evict_root(root)
     _UK_FEE_TABLE_INDEX_CACHE.evict_root(root)
     _UK_TABLE_ROWSPAN_ROWS_CACHE.evict_root(root)
     from lawvm.uk_legislation.table_selectors import (
@@ -345,26 +348,32 @@ def clear_all_source_root_caches() -> None:
 
     from lawvm.uk_legislation.table_sources import (
         _REPEAL_EXTENT_TABLE_CACHE,
+        _UK_FEE_TARGET_REFINEMENT_CACHE,
         _UK_TABLE_ROWSPAN_ROWS_CACHE,
         _UK_FEE_TABLE_INDEX_CACHE,
     )
     _REPEAL_EXTENT_TABLE_CACHE.clear()
+    _UK_FEE_TARGET_REFINEMENT_CACHE.clear()
     _UK_TABLE_ROWSPAN_ROWS_CACHE.clear()
     _UK_FEE_TABLE_INDEX_CACHE.clear()
 
-    from lawvm.uk_legislation.table_selectors import _NORMALIZED_ELEMENT_TEXT_CACHE
+    from lawvm.uk_legislation.table_selectors import (
+        _NORMALIZED_ELEMENT_TEXT_CACHE,
+        _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE,
+    )
     from lawvm.uk_legislation.xml_helpers import (
         _DIRECT_STRUCTURAL_NUM_CACHE,
         _TEXT_CONTENT_CACHE,
     )
     _NORMALIZED_ELEMENT_TEXT_CACHE.clear()
+    _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE.clear()
     _TEXT_CONTENT_CACHE.clear()
     _DIRECT_STRUCTURAL_NUM_CACHE.clear()
 
 
 def _source_parent_map(
     source_root: ET._Element,
-) -> dict[ET._Element, ET._Element]:
+) -> Mapping[ET._Element, ET._Element]:
     """Return a cached parent map for source XML ancestor queries."""
     cached = _source_parent_map_cache.get(source_root)
     if cached is not None:

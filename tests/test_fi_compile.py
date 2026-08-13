@@ -322,6 +322,21 @@ def test_legal_operation_descendant_only_target_is_not_coerced_to_section() -> N
     assert AmendmentOp.from_lo(lo, 0) == []
 
 
+def test_amendment_op_from_lo_reuses_canonical_noop_legal_operation() -> None:
+    """A canonical single-section conversion must not rebuild an equal carrier."""
+    lo = LegalOperation(
+        op_id="same-op",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "4"),)),
+    )
+
+    (op,) = AmendmentOp.from_lo(lo, 0)
+
+    assert op.op_id == "same-op"
+    assert op.lo is lo
+
+
 def test_amendment_op_with_lo_derives_target_unit_without_section_default() -> None:
     lo = LegalOperation(
         op_id="part-scoped-section",
@@ -1495,11 +1510,13 @@ def test_compile_fi_facade_rejects_conflicting_duplicate_lifecycle_events(monkey
         source=OperationSource(statute_id="2020/1", expires="2025-01-01"),
         group_id="g:2020/1:expiry",
     )
-    source_effects, _relations, derived_lifecycle_events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="2009/953",
         canonical_ops=(),
         temporal_events=(temporal,),
     )
+    source_effects = lifecycle_projection.source_effects
+    derived_lifecycle_events = lifecycle_projection.lifecycle_events
     derived_lifecycle = derived_lifecycle_events[0]
     conflicting_lifecycle = EffectLifecycleEvent(
         lifecycle_event_id=derived_lifecycle.lifecycle_event_id,
@@ -1548,7 +1565,7 @@ def test_compile_fi_facade_uses_resolved_temporal_lifecycle_over_stale_product_p
         fake_compile_artifacts_from_replay,
     )
     address = LegalAddress(path=(("chapter", "12"), ("section", "127a")))
-    op_effects, _relations, _events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="2003/393",
         canonical_ops=(
             LegalOperation(
@@ -1567,6 +1584,7 @@ def test_compile_fi_facade_uses_resolved_temporal_lifecycle_over_stale_product_p
         ),
         temporal_events=(),
     )
+    op_effects = lifecycle_projection.source_effects
     stale_temporal = TemporalEvent(
         event_id="fi-temporary:2008/119:op_0:expire",
         kind="expire",
@@ -1580,12 +1598,13 @@ def test_compile_fi_facade_uses_resolved_temporal_lifecycle_over_stale_product_p
         expires="2012-07-01",
         source=OperationSource(statute_id="2008/119", expires="2012-07-01"),
     )
-    _source_effects, _relations, stale_lifecycle_events = build_finland_effect_lifecycle(
+    stale_projection = build_finland_effect_lifecycle(
         target_statute="2003/393",
         canonical_ops=(),
         temporal_events=(stale_temporal,),
         known_source_effects=op_effects,
     )
+    stale_lifecycle_events = stale_projection.lifecycle_events
 
     facade = compile_fi_facade_from_replay(
         parent_id="2003/393",
@@ -1627,7 +1646,7 @@ def test_compile_fi_facade_reuses_product_source_effects_for_temporal_lifecycle(
         fake_compile_artifacts_from_replay,
     )
     address = LegalAddress(path=(("section", "4a"),))
-    op_effects, _relations, _events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="1995/903",
         canonical_ops=(
             LegalOperation(
@@ -1641,6 +1660,7 @@ def test_compile_fi_facade_reuses_product_source_effects_for_temporal_lifecycle(
         ),
         temporal_events=(),
     )
+    op_effects = lifecycle_projection.source_effects
     temporal = TemporalEvent(
         event_id="fi-temporary:2021/538:op_0:expire",
         kind="expire",
@@ -1652,12 +1672,13 @@ def test_compile_fi_facade_reuses_product_source_effects_for_temporal_lifecycle(
         source=OperationSource(statute_id="2021/538", expires="2025-01-01"),
         group_id="2021/538",
     )
-    _source_effects, _relations, lifecycle_events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="1995/903",
         canonical_ops=(),
         temporal_events=(temporal,),
         known_source_effects=op_effects,
     )
+    lifecycle_events = lifecycle_projection.lifecycle_events
 
     facade = compile_fi_facade_from_replay(
         parent_id="1995/903",
@@ -6815,6 +6836,75 @@ def test_group_surface_preserves_cross_heading_for_typed_preceding_heading_op() 
     )
 
 
+def test_group_surface_recovers_paired_preceding_cross_heading_without_section_payload() -> None:
+    from lawvm.finland.compile_group_surface import (
+        BuildGroupSurfaceRequest,
+        build_group_surface,
+    )
+    from lawvm.finland.source_model import AmendmentSourceModel
+    from lawvm.core.expression_account import LanguageTag
+
+    operation_tree = etree.fromstring(
+        """
+        <act><body><chapter><num>5 luku</num>
+          <crossHeading>FI heading</crossHeading>
+          <section><num>72 §</num><subsection><content>FI payload.</content></subsection></section>
+        </chapter></body></act>
+        """
+    )
+    payload_tree = etree.fromstring(
+        """
+        <act><body><chapter><num>5 kap.</num>
+          <crossHeading>SV heading</crossHeading>
+          <section><num>72 §</num><subsection><content>SV payload.</content></subsection></section>
+        </chapter></body></act>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(
+        operation_tree,
+        source_ref="2013/1218",
+        payload_tree=payload_tree,
+        payload_language=LanguageTag(value="sv"),
+    )
+    op = AmendmentOp(
+        op_id="heading-70",
+        op_type=OpType.INSERT,
+        target_section="70",
+        target_special="otsikko",
+        target_unit_kind="section",
+        source_statute="2013/1218",
+    )
+
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[op],
+            target_unit_kind="section",
+            target_norm="70",
+            target_chapter=None,
+            target_part=None,
+            source_model=model,
+        )
+    )
+
+    assert result.output.body_ir is not None
+    assert result.output.body_ir.kind is IRNodeKind.SECTION
+    assert result.output.body_ir.label == "70"
+    assert any(
+        child.kind is IRNodeKind.HEADING
+        and irnode_to_text(child) == "SV heading"
+        for child in result.output.body_ir.children
+    )
+    assert result.output.cross_heading_ir is not None
+    assert irnode_to_text(result.output.cross_heading_ir) == "SV heading"
+    finding = next(
+        finding
+        for finding in result.findings()
+        if finding.kind == "ELAB.SOURCE_PATHOLOGY"
+        and finding.detail.get("rule_id") == "fi.payload.preceding_cross_heading.v1"
+    )
+    assert finding.detail["rule_id"] == "fi.payload.preceding_cross_heading.v1"
+
+
 def test_replay_xml_1932_244_updates_section_54_after_1971_304_label_mismatch() -> None:
     from tests.corpus_pin_helpers import replay_xml_for_test
 
@@ -7188,16 +7278,92 @@ def test_cited_scope_direct_parse_witness_skips_recursive_compiler(
             "explicit cited scope must not recurse through the full compiler"
         ),
     )
+    monkeypatch.setattr(
+        frontend_compile._CitedScopeTopologyCache,
+        "topology_for",
+        lambda *_args, **_kwargs: pytest.fail(
+            "direct cited scope must not build live topology"
+        ),
+    )
     frontend_compile._cited_scope_cache.clear()
     try:
-        assert frontend_compile._compiled_cited_section_scopes(
+        with frontend_compile.cited_scope_topology_cache_scope():
+            assert frontend_compile._compiled_cited_section_scopes(
+                cited_id="2018/575",
+                amendment_id="1993/1501",
+                parent_id="1968/360",
+                master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=())),
+            ) == {"9": ("1", "2")}
+    finally:
+        frontend_compile._cited_scope_cache.clear()
+
+
+def test_cited_scope_recursive_model_binds_source_bytes_for_projection_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The recursive cited model carries the exact bytes behind its detached cache."""
+    from lawvm.finland import frontend_compile
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    source_bytes = (
+        b"<akomaNtoso><act><body><section><num>9</num></section>"
+        b"</body></act></akomaNtoso>"
+    )
+    parse_result = cast(
+        ClauseParseResult,
+        SimpleNamespace(
+            parse_error=ValueError("force recursive source-model lane"),
+            used_legacy_fallback=False,
+            residuals=(),
+        ),
+    )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return source_bytes
+
+    seen: list[bytes | None] = []
+    original_from_tree = AmendmentSourceModel.from_tree
+
+    def spy_from_tree(tree: etree._Element, **kwargs: object) -> AmendmentSourceModel:
+        seen.append(cast(bytes | None, kwargs.get("source_bytes")))
+        return original_from_tree(tree, **kwargs)
+
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cited_scope_artifact_projection",
+        lambda **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cited_scope_preflight_has_candidate",
+        lambda **_kwargs: False,
+    )
+    monkeypatch.setattr(AmendmentSourceModel, "from_tree", spy_from_tree)
+    frontend_compile._cited_scope_cache.clear()
+    try:
+        result = frontend_compile._compiled_cited_section_scopes(
             cited_id="2018/575",
             amendment_id="1993/1501",
             parent_id="1968/360",
             master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=())),
-        ) == {"9": ("1", "2")}
+        )
     finally:
         frontend_compile._cited_scope_cache.clear()
+
+    assert result == {}
+    assert seen == [source_bytes]
 
 
 def test_cited_scope_preflight_requires_typed_scope_or_body_witness(

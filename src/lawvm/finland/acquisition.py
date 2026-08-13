@@ -8,6 +8,7 @@ from typing import Optional, Sequence
 import lxml.etree as etree
 
 from lawvm.core.compile_result import StrictProfile
+from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.provenance import SourceAnchor, compute_source_anchor
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.finland.citation_routing import (
@@ -113,7 +114,9 @@ class Sec1ParentTargetSpanEvidence:
     reason: str
 
 
-def operative_lane_selection_evidence(result: AmendmentAcquisitionResult) -> dict[str, object]:
+def operative_lane_selection_evidence(
+    result: AmendmentAcquisitionResult,
+) -> dict[str, FrozenDiagnosticValue]:
     """Project operative-text lane selection through the shared source-lane carrier."""
 
     selected_attempt_lane = next((candidate.lane for candidate in result.candidates if candidate.selected), "")

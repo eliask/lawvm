@@ -11,6 +11,7 @@ from datetime import date
 from enum import Enum
 from typing import Optional, Tuple
 
+from lawvm.contracts import WireValue
 from lawvm.core.locator import HierarchicalLocator
 
 
@@ -168,7 +169,7 @@ def _work_id(work: Optional[LegalWorkRef]) -> Optional[str]:
     return work.canonical_id or f"{work.jurisdiction}:{work.work_kind}:{work.local_id}"
 
 
-def legal_interlink_to_row(link: LegalInterlink) -> dict[str, object]:
+def legal_interlink_to_row(link: LegalInterlink) -> dict[str, WireValue]:
     """Serialize a LegalInterlink to a stable flat projection row."""
     target_locator = link.target.locator.serialized() if link.target.locator else None
     source_locator = link.source_locator.serialized() if link.source_locator else None
@@ -224,4 +225,3 @@ INTERLINK_ROW_COLUMNS = tuple(legal_interlink_to_row(
         resolver_id="schema",
     )
 ).keys())
-

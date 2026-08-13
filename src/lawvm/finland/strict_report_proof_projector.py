@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.candidate_set_coverage import (
     CANDIDATE_SET_COMPLETE,
     CANDIDATE_SET_PARTIAL,
@@ -22,6 +23,7 @@ from lawvm.core.potential_operation import (
     POTENTIAL_OPERATION_COMPILED,
     POTENTIAL_OPERATION_FAILED,
     PotentialOperation,
+    PotentialOperationWire,
 )
 from lawvm.core.source_unit_coverage import (
     SOURCE_UNIT_FRONTIER_WITNESSED,
@@ -213,20 +215,30 @@ def finland_strict_report_potential_operation_rows(
     rows: list[dict[str, Any]] = []
     for index, op_id in enumerate(canonical_op_ids[:canonical_count], start=1):
         visible_id = op_id or f"canonical-op:{index}"
-        rows.append(_strict_report_canonical_potential_operation(
-            statute_id=statute_id,
-            visible_id=visible_id,
-            visible_index=index,
-            synthesized=False,
-        ))
+        rows.append(
+            cast(
+                dict[str, Any],
+                _strict_report_canonical_potential_operation(
+                    statute_id=statute_id,
+                    visible_id=visible_id,
+                    visible_index=index,
+                    synthesized=False,
+                ),
+            )
+        )
     for index in range(len(rows), canonical_count):
         visible_id = f"canonical-op:{index + 1}"
-        rows.append(_strict_report_canonical_potential_operation(
-            statute_id=statute_id,
-            visible_id=visible_id,
-            visible_index=index + 1,
-            synthesized=True,
-        ))
+        rows.append(
+            cast(
+                dict[str, Any],
+                _strict_report_canonical_potential_operation(
+                    statute_id=statute_id,
+                    visible_id=visible_id,
+                    visible_index=index + 1,
+                    synthesized=True,
+                ),
+            )
+        )
     for index, row in enumerate(failed_ops):
         candidate_id = _failed_operation_candidate_id(index=index, row=row)
         failed_row = failed_operation_row(row)
@@ -234,7 +246,7 @@ def finland_strict_report_potential_operation_rows(
             failed_operation_frontiers.get(candidate_id)
         )
         rows.append(
-            PotentialOperation(
+            cast(dict[str, Any], PotentialOperation(
                 potential_operation_id=candidate_id,
                 jurisdiction="fi",
                 source_artifact_id=str(
@@ -262,7 +274,7 @@ def finland_strict_report_potential_operation_rows(
                     "failed_operation": failed_row,
                     "projection_only": True,
                 },
-            ).to_dict()
+            ).to_dict())
         )
     return rows
 
@@ -391,7 +403,7 @@ def finland_strict_report_candidate_set_execution_authorizations(
             "candidate_set_completion_proof",
             "execution_authorization",
         )
-        authorization = ExecutionAuthorization(
+        authorization = dict(ExecutionAuthorization(
             executable=False,
             effect_execution_authorization=False,
             authorization_status=(
@@ -425,7 +437,7 @@ def finland_strict_report_candidate_set_execution_authorizations(
                 "blocker_counts": dict(row.get("blocker_counts") or {}),
                 "projection_only": True,
             },
-        ).to_dict()
+        ).to_dict())
         authorization["row_id"] = _strict_report_candidate_set_authorization_row_id(
             candidate_set_kind=candidate_set_kind,
             scope_id=str(row.get("scope_id") or ""),
@@ -583,13 +595,15 @@ def finland_strict_report_candidate_set_frontier_work_items(
                 ],
             },
         )
-        frontier_items.append(with_finland_claim_template(item).to_dict())
+        frontier_items.append(
+            cast(dict[str, Any], with_finland_claim_template(item).to_dict())
+        )
     return frontier_items
 
 
 def finland_strict_report_ownership_closure_coverage(
     payload: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Build a passive ownership-closure certificate for strict-report facts.
 
     This certificate is deliberately scoped to the strict-report proof surfaces.
@@ -856,7 +870,7 @@ def finland_strict_report_ownership_closure_coverage(
 
 def finland_strict_report_ownership_closure_report(
     certificate: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Wrap one strict-report closure certificate in a passive evidence report."""
 
     cert = OwnershipClosureCoverage(
@@ -1039,7 +1053,7 @@ def _strict_report_canonical_potential_operation(
     visible_id: str,
     visible_index: int,
     synthesized: bool,
-) -> dict[str, Any]:
+) -> PotentialOperationWire:
     detail: dict[str, Any] = {
         "statute_id": statute_id,
         "visible_index": visible_index,

@@ -16,7 +16,7 @@ Module coverage:
     PoolResolutionConfidence, pool_canonical_id, pool_mention_to_row, etc.)
   - lawvm.finland.pool_mention_extractor (extraction entry points)
   - lawvm.finland.canonical_budget_line_registry (REGISTRY, BudgetLine)
-  - lawvm.finland.conformance_corpus.pools.fixtures (conformance fixtures)
+  - tests.fi_conformance_corpus.pools.fixtures (conformance fixtures)
 """
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ from lawvm.finland.pool_mention_extractor import (
     extract_pool_mentions,
 )
 from lawvm.finland.canonical_budget_line_registry import REGISTRY
-from lawvm.finland.conformance_corpus.pools.fixtures import (
+from tests.fi_conformance_corpus.pools.fixtures import (
     ALL_FIXTURES,
     APPROXIMATE_BUDGET_LINE_RENUMBERED,
     EXACT_BUDGET_LINE,
@@ -986,7 +986,7 @@ class TestCrossModuleMoveRegression:
         confirm that no stage was broken by the import rewiring.
         Mirrors the focus of the wave-2 ``tarkoitetaan`` regression.
         """
-        from lawvm.finland.conformance_corpus.pools.fixtures import EXACT_BUDGET_LINE
+        from tests.fi_conformance_corpus.pools.fixtures import EXACT_BUDGET_LINE
 
         result = extract_pool_mentions(
             EXACT_BUDGET_LINE.xml_bytes,

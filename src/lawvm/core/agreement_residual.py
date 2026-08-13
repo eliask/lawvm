@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal, Mapping, cast
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import (
@@ -146,7 +147,7 @@ class AgreementResidual:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "residual_id": self.residual_id,
             "jurisdiction": self.jurisdiction,
@@ -161,7 +162,7 @@ class AgreementResidual:
             "missing_proofs": list(self.missing_proofs),
             "safe_default": self.safe_default,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="AgreementResidual.detail"),
         }
 
 
@@ -260,7 +261,7 @@ class AgreementSurface:
             raise ValueError("AgreementSurface.residuals must contain AgreementResidual objects")
         object.__setattr__(self, "residuals", residuals)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "surface_id": self.surface_id,
             "jurisdiction": self.jurisdiction,
@@ -272,7 +273,9 @@ class AgreementSurface:
             "comparison_materialization_kind": self.comparison_materialization_kind,
             "profile_id": self.profile_id,
             "exact_ratio": self.exact_ratio,
-            "residuals": [residual.to_dict() for residual in self.residuals],
+            "residuals": [
+                cast(WireValue, residual.to_dict()) for residual in self.residuals
+            ],
         }
 
 
@@ -632,11 +635,10 @@ def _counts(values: Any) -> dict[str, int]:
     return counts
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project adjudication detail through the exact wire boundary."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded

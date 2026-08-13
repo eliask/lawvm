@@ -7,9 +7,11 @@ authorize replay and it does not prove that a frontier has been closed.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_mapping_rows, require_string_tuple
 from lawvm.core.temporal_resolution import (
@@ -226,8 +228,10 @@ class ProofGateSummary:
         if "replay_authorization" not in self.does_not_claim:
             raise ValueError("ProofGateSummary.does_not_claim must include replay_authorization")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
+    def to_dict(self) -> dict[str, WireValue]:
+        return cast(
+            dict[str, WireValue],
+            {
             "schema": self.schema,
             "scope": self.scope,
             "closed": self.closed,
@@ -316,7 +320,8 @@ class ProofGateSummary:
             ),
             "safe_default": self.safe_default,
             "does_not_claim": list(self.does_not_claim),
-        }
+            },
+        )
 
 
 def proof_gate_summary_from_surfaces(
@@ -324,7 +329,7 @@ def proof_gate_summary_from_surfaces(
     schema: str,
     scope: str,
     closed: bool,
-    failed_gates: object,
+    failed_gates: Sequence[str] | None,
     unowned_counts: Mapping[str, Any] | None = None,
     manual_or_other_frontier_work_items: Any = (),
     coverage_frontier_work_items: Any = (),

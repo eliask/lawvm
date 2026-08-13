@@ -48,7 +48,11 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from typing import Literal, cast
 
-from lawvm.finland.op_provenance import ProvenanceBag, serialized_provenance_bag
+from lawvm.finland.op_provenance import (
+    ProvenanceBag,
+    _as_serialized_provenance,
+    serialized_provenance_bag,
+)
 
 # ---------------------------------------------------------------------------
 # The extraction-provenance tag each heuristic stamps onto a load-bearing op.
@@ -110,7 +114,10 @@ def _scan_one(sid: str) -> tuple[str, dict[str, int]] | None:
         pass
     counts: dict[str, int] = {tag: 0 for tag in HEURISTIC_TAGS}
     for row in compiled_ops:
-        tags = serialized_provenance_bag(row.get("provenance"), ProvenanceBag.EXTRACTION)
+        tags = serialized_provenance_bag(
+            _as_serialized_provenance(row.get("provenance")),
+            ProvenanceBag.EXTRACTION,
+        )
         for tag in HEURISTIC_TAGS:
             if tag in tags:
                 counts[tag] += 1

@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Tuple, Union
+from typing import Iterator, Union, cast
 
 from lawvm.roman import roman_to_arabic as _roman_to_arabic_shared
 
@@ -112,6 +112,32 @@ class SymbolicLabel(FinlandLabel):
     Token preserves original case.
     """
     token: str
+
+
+@dataclass(frozen=True, slots=True, order=True)
+class FinlandLabelSortKey:
+    """Named ordering key for the Finland label algebra.
+
+    The sequence protocol is retained as a compatibility view for callers
+    that only sort or unpacked the former positional tuple.  The named fields
+    are the semantic contract at the profile boundary.
+    """
+
+    category: int
+    numeric_value: int
+    suffix_or_token: str
+
+    def _as_tuple(self) -> tuple[int, int, str]:
+        return (self.category, self.numeric_value, self.suffix_or_token)
+
+    def __iter__(self) -> Iterator[int | str]:
+        return iter(self._as_tuple())
+
+    def __len__(self) -> int:
+        return 3
+
+    def __getitem__(self, index: int | slice) -> int | str | tuple[int, int, str]:
+        return cast(int | str | tuple[int, int, str], self._as_tuple()[index])
 
 
 # ---------------------------------------------------------------------------
@@ -398,10 +424,10 @@ def render_label(label: AnyFinlandLabel, unit_kind: str) -> str:
 # Label comparison and sorting
 # ---------------------------------------------------------------------------
 
-def label_sort_key(label: AnyFinlandLabel) -> Tuple[int, int, str]:
+def label_sort_key(label: AnyFinlandLabel) -> FinlandLabelSortKey:
     """Return a sort key for ordering labels of the same unit kind.
 
-    The tuple ``(category, numeric_value, suffix_or_token)`` ensures:
+    The named key ``(category, numeric_value, suffix_or_token)`` ensures:
     - Numeric labels sort by number, then by suffix alphabetically.
     - Roman labels sort by numeric value.
     - Alpha labels sort lexicographically.
@@ -411,16 +437,16 @@ def label_sort_key(label: AnyFinlandLabel) -> Tuple[int, int, str]:
     Categories: 0=numeric/insertable, 1=roman, 2=alpha, 3=symbolic, 4=implicit.
     """
     if isinstance(label, InsertableArabic):
-        return (0, label.base, label.suffix)
+        return FinlandLabelSortKey(0, label.base, label.suffix)
     if isinstance(label, RomanOrdinal):
-        return (1, label.value, label.token.lower())
+        return FinlandLabelSortKey(1, label.value, label.token.lower())
     if isinstance(label, AlphaSequence):
-        return (2, _alpha_sort_value(label.token), label.token)
+        return FinlandLabelSortKey(2, _alpha_sort_value(label.token), label.token)
     if isinstance(label, SymbolicLabel):
-        return (3, ord(label.token[0]) if label.token else 0, label.token)
+        return FinlandLabelSortKey(3, ord(label.token[0]) if label.token else 0, label.token)
     if isinstance(label, ImplicitOrdinal):
-        return (4, label.index, "")
-    return (99, 0, "")  # pragma: no cover
+        return FinlandLabelSortKey(4, label.index, "")
+    return FinlandLabelSortKey(99, 0, "")  # pragma: no cover
 
 
 def _alpha_sort_value(token: str) -> int:

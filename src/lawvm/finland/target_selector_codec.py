@@ -65,6 +65,19 @@ _SPECIAL_TOKEN_TO_FACET: dict[str, FacetKind] = {
 }
 
 
+def facet_for_legacy_target_special(token: str | None) -> FacetKind | None:
+    """Return the typed facet for one legacy ``target_special`` token.
+
+    The legacy token is a FI lowering representation; callers at later
+    evidence seams should use this adapter rather than maintaining another
+    ``otsikko``/``johd`` mapping.  Unknown or blank tokens remain unresolved.
+    """
+
+    if not token:
+        return None
+    return _SPECIAL_TOKEN_TO_FACET.get(token.strip())
+
+
 @dataclass(frozen=True, slots=True)
 class AmendmentOpV1Record:
     """Mirrors the current ``AmendmentOp`` ``target_*`` columns EXACTLY.

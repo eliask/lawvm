@@ -5,14 +5,16 @@ Report/read-model adapters only; no replay authorization semantics.
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.source_pathology import source_pathology_evidence_report
 from lawvm.core.source_witness import source_witness_digest_coverage_counts
 from lawvm.finland.pathology_failed_op_projector import (
     source_pathology_projections as _source_pathology_projections,
 )
+from lawvm.finland.bench_run_manifest import FINLAND_BENCH_RUN_MANIFEST_RULE_ID
 from lawvm.finland.proof_surface_row_helpers import (
     mapping_sequence as _mapping_sequence,
     string_sequence as _string_sequence,
@@ -21,7 +23,7 @@ from lawvm.finland.proof_surface_row_helpers import (
 
 def finland_bench_run_evidence_surface(
     payload: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Wrap a saved Finland benchmark run in a passive evidence envelope."""
 
     stats_raw = payload.get("stats")
@@ -106,7 +108,7 @@ def finland_bench_run_evidence_surface(
             "selection_as_of": str(payload.get("selection_as_of") or ""),
             "performance": dict(payload.get("performance") or {}),
             "manifest_path": str(payload.get("manifest_path") or ""),
-            "manifest_rule_id": "fi.bench.run_manifest.v1",
+            "manifest_rule_id": FINLAND_BENCH_RUN_MANIFEST_RULE_ID,
             "semantic_event_sidecar_path": str(
                 payload.get("semantic_event_sidecar_path") or ""
             ),
@@ -117,7 +119,7 @@ def finland_bench_run_evidence_surface(
 
 def finland_evidence_bundle_evidence_surface(
     payload: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Wrap Finland evidence-bundle JSON in the shared evidence envelope."""
 
     html_topology = payload.get("html_topology")
@@ -139,6 +141,10 @@ def finland_evidence_bundle_evidence_surface(
         jurisdiction="fi",
         report_kind="finland_evidence_bundle_source_pathology",
     ).to_dict()
+    source_pathology_summary = cast(
+        Mapping[str, WireValue],
+        source_pathology_report.get("summary", {}),
+    )
     source_pathology_rows = _mapping_sequence(source_pathology_report.get("rows"))
     context_diagnostics = _mapping_sequence(payload.get("evidence_context_diagnostics"))
     section_bisect = _mapping_sequence(payload.get("section_bisect"))
@@ -158,13 +164,22 @@ def finland_evidence_bundle_evidence_surface(
         "section_claim_count": len(section_claims),
         "source_pathology_count": len(source_pathology_rows),
         "source_pathology_kind_counts": dict(
-            source_pathology_report.get("summary", {}).get("pathology_kind_counts", {})
+            cast(
+                Mapping[str, WireValue],
+                source_pathology_summary.get("pathology_kind_counts", {}),
+            )
         ),
         "source_pathology_affected_phase_counts": dict(
-            source_pathology_report.get("summary", {}).get("affected_phase_counts", {})
+            cast(
+                Mapping[str, WireValue],
+                source_pathology_summary.get("affected_phase_counts", {}),
+            )
         ),
         "source_pathology_suggested_lane_counts": dict(
-            source_pathology_report.get("summary", {}).get("suggested_lane_counts", {})
+            cast(
+                Mapping[str, WireValue],
+                source_pathology_summary.get("suggested_lane_counts", {}),
+            )
         ),
         "supporting_amendment_count": len(supporting_amendments),
         "source_witness_count": len(source_witnesses),
@@ -226,7 +241,7 @@ def finland_frontier_proof_evidence_surface(
     mode: str,
     top: int | None = None,
     bucket_filter: str = "",
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Wrap Finland frontier proof rows in the shared evidence envelope."""
 
     normalized_rows = tuple(dict(row) for row in rows)

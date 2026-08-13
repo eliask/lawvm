@@ -8,6 +8,7 @@ Covers:
 """
 from __future__ import annotations
 
+from dataclasses import fields
 from datetime import datetime, timezone
 
 import pytest
@@ -148,6 +149,14 @@ def test_strict_profile_fingerprint_same_name_different_fields() -> None:
     p1 = StrictProfile(name="same", allows_estimated_dates=True)
     p2 = StrictProfile(name="same", allows_estimated_dates=False)
     assert compute_strict_profile_fingerprint(p1) != compute_strict_profile_fingerprint(p2)
+
+
+def test_strict_profile_fingerprint_payload_covers_every_profile_field() -> None:
+    """The explicit fingerprint owner must account for future carrier fields."""
+    profile = StrictProfile(name="coverage")
+    payload = profile.fingerprint_payload()
+    assert set(payload) == {field.name for field in fields(profile)}
+    assert all(type(value) in (str, bool) for value in payload.values())
 
 
 # ---------------------------------------------------------------------------

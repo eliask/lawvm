@@ -26,7 +26,10 @@ from lawvm.finland.source_normalize import (
     SourceNormalizationProfile,
     normalize_source_ir,
 )
-from lawvm.finland.projection_rows import projection_rows as _projection_rows
+from lawvm.finland.projection_rows import (
+    FindingProjectionRow,
+    projection_rows as _projection_rows,
+)
 from lawvm.finland.scoped_section_resolver import find_scoped_section_path
 
 if TYPE_CHECKING:
@@ -926,7 +929,7 @@ class ReplayResult:
 
         return qualify_fi_replay_source_history(self)
 
-    def projection_rows(self) -> tuple[dict[str, object], ...]:
+    def projection_rows(self) -> tuple[FindingProjectionRow, ...]:
         """Preferred compatibility read model for replay-facing tooling/tests."""
         return _projection_rows(self.findings)
 

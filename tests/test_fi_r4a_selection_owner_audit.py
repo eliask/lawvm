@@ -1,6 +1,19 @@
-"""Guard the real R4a finite-selection owner-fit boundary."""
+"""Guard the real R4a/R4b finite-selection owner-fit boundaries."""
 
+from dataclasses import replace
+
+from lawvm.core.ir import LegalAddress
 from lawvm.core.timeline_selection import select_active_version_ex
+from lawvm.substrate.timeline_selection_account import (
+    TimelineSelectionAccountStatus,
+    TimelineSelectionCellStatus,
+    TimelineSelectionResidualCode,
+)
+from lawvm.finland.selection_dossier import (
+    FI_R4B_SELECTION_ADDRESSES,
+    FI_R4B_SELECTION_DATES,
+    build_fi_2026_87_relative_selection_account,
+)
 from lawvm.finland.source_history_qualification import (
     FiReplaySourceHistoryQualificationStatus,
 )
@@ -49,3 +62,176 @@ def test_fi_r4a_real_four_cells_are_observed_but_population_is_unqualified() -> 
         FiReplaySourceHistoryQualificationStatus.NOT_COMPUTED
     )
     assert replay.identity_ledger.events == ()
+
+
+def _r4b_real_replay():
+    return replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        build_full_products=True,
+    )
+
+
+def test_fi_r4b_production_sink_is_live_and_neutral() -> None:
+    accounts = []
+    with_sink = replay_xml_for_test(
+        "2023/127",
+        mode="legal_pit",
+        quiet=True,
+        build_full_products=True,
+        fi_r4b_selection_accounts_out=accounts,
+    )
+    without_sink = _r4b_real_replay()
+
+    assert len(accounts) == 1
+    account = accounts[0]
+    assert account.qualified
+    assert account.authorizes_mutation is False
+    assert account.replay_authorized is False
+    assert with_sink.state.ir == without_sink.state.ir
+    assert with_sink.write_receipts == without_sink.write_receipts
+    assert with_sink.findings == without_sink.findings
+    assert with_sink.temporal_events == without_sink.temporal_events
+    assert with_sink.migration_events == without_sink.migration_events
+
+
+def _r4b_cell_map(account):
+    return {(cell.address.path, cell.as_of): cell for cell in account.cells}
+
+
+def test_fi_r4b_real_account_is_qualified_relative_to_two_target_timelines() -> None:
+    replay = _r4b_real_replay()
+    account = build_fi_2026_87_relative_selection_account(replay)
+
+    assert account.status is TimelineSelectionAccountStatus.QUALIFIED
+    assert account.qualified
+    assert len(account.population.timelines) == 2
+    assert set(item.address for item in account.population.timelines) == set(
+        FI_R4B_SELECTION_ADDRESSES
+    )
+    assert len(account.cells) == 4
+    assert all(cell.status is TimelineSelectionCellStatus.SELECTED for cell in account.cells)
+    assert account.authorizes_mutation is False
+    assert account.replay_authorized is False
+    assert account.source_currentness_not_computed is True
+    assert account.portable_version_identity_not_computed is True
+    assert {
+        finding.code for finding in account.findings
+    } >= {
+        "source_currentness_not_computed",
+        "portable_version_identity_not_computed",
+        "fi_r4b.population_scope_precommitted",
+    }
+
+    cells = _r4b_cell_map(account)
+    for address in FI_R4B_SELECTION_ADDRESSES:
+        timeline = replay.timelines[address]
+        for as_of in FI_R4B_SELECTION_DATES:
+            core_result = select_active_version_ex(
+                timeline,
+                as_of,
+                query_type="governing",
+            )
+            cell = cells[(address.path, as_of)]
+            assert core_result.selection_status == "selected"
+            assert core_result.version is not None
+            assert cell.selected_candidate_id is not None
+            assert cell.selected_state_root is not None
+            assert any(
+                row.candidate.content_root == core_result.version.content_hash
+                for row in cell.candidates
+                if row.candidate.candidate_id == cell.selected_candidate_id
+            )
+
+
+def test_fi_r4b_replay_timeline_mapping_order_is_not_selection_identity() -> None:
+    replay = _r4b_real_replay()
+    baseline = build_fi_2026_87_relative_selection_account(replay)
+    reversed_timelines = dict(reversed(tuple(replay.timelines.items())))
+    permuted = replace(
+        replay,
+        products=replace(replay.products, timelines=reversed_timelines),
+    )
+
+    account = build_fi_2026_87_relative_selection_account(permuted)
+    assert account.qualified
+    assert account.account_root == baseline.account_root
+    assert account.population.population_root == baseline.population.population_root
+
+
+def test_fi_r4b_foreign_replay_id_is_blocked_and_not_relabeled() -> None:
+    replay = _r4b_real_replay()
+    foreign = replace(replay, ctx=replace(replay.ctx, id="2022/1"))
+
+    account = build_fi_2026_87_relative_selection_account(foreign)
+
+    assert not account.qualified
+    assert account.population.work_id == "2022/1"
+    assert any(
+        residual.code is TimelineSelectionResidualCode.POPULATION_ROOT_MISMATCH
+        for residual in account.residuals
+    )
+
+
+def test_fi_r4b_missing_target_timeline_is_a_typed_population_residual() -> None:
+    replay = _r4b_real_replay()
+    missing = dict(replay.timelines)
+    missing.pop(LegalAddress(path=(("section", "4"),)))
+    replay_without_section_4 = replace(
+        replay,
+        products=replace(replay.products, timelines=missing),
+    )
+
+    account = build_fi_2026_87_relative_selection_account(replay_without_section_4)
+
+    assert not account.qualified
+    assert any(
+        residual.code is TimelineSelectionResidualCode.MISSING_TIMELINE
+        for residual in account.residuals
+    )
+    assert account.cells
+    assert any(
+        cell.status is TimelineSelectionCellStatus.BLOCKED for cell in account.cells
+    )
+
+
+def test_fi_r4b_temporal_owner_tamper_blocks_without_selection_authority() -> None:
+    replay = _r4b_real_replay()
+    tampered_events = tuple(
+        replace(event, effective="2026-01-27") for event in replay.temporal_events
+    )
+    tampered = replace(
+        replay,
+        products=replace(replay.products, temporal_events=tampered_events),
+    )
+
+    account = build_fi_2026_87_relative_selection_account(tampered)
+
+    assert not account.qualified
+    assert account.replay_authorized is False
+    assert any(
+        residual.code is TimelineSelectionResidualCode.BOUNDARY_NOT_QUALIFIED
+        for residual in account.residuals
+    )
+    assert any(
+        finding.code == "fi_r4b.temporal_boundary_owner_not_qualified"
+        for finding in account.findings
+    )
+
+
+def test_fi_r4b_missing_temporal_event_is_not_a_positive_selection_claim() -> None:
+    replay = _r4b_real_replay()
+    missing_event = replace(
+        replay,
+        products=replace(replay.products, temporal_events=()),
+    )
+
+    account = build_fi_2026_87_relative_selection_account(missing_event)
+
+    assert account.status is TimelineSelectionAccountStatus.BLOCKED
+    assert not account.qualified
+    assert any(
+        residual.code is TimelineSelectionResidualCode.BOUNDARY_NOT_QUALIFIED
+        for residual in account.residuals
+    )

@@ -624,3 +624,51 @@ def test_cited_scope_recursive_lane_reuses_typed_operation_product(
     assert isinstance(product, frontend_compile._LegalOperationProduct)
     assert product.operations == (legal_op,)
     assert product.lowering_diagnostics == ()
+
+
+def test_cited_source_body_chapter_facts_reuse_detached_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reuse only typed source facts, never a parsed cited-source root."""
+    from lawvm.finland import frontend_compile
+
+    source_bytes = (
+        b"<body><chapter><num>2</num><section><num>9</num></section>"
+        b"</chapter></body>"
+    )
+    ambiguous_bytes = (
+        b"<body><chapter><num>1</num><section><num>9</num></section>"
+        b"</chapter><chapter><num>2</num><section><num>9</num></section>"
+        b"</chapter></body>"
+    )
+    parse_calls = 0
+    original_parse = frontend_compile.parse_corpus_xml
+
+    def _parse(raw: bytes) -> object:
+        nonlocal parse_calls
+        parse_calls += 1
+        return original_parse(raw)
+
+    monkeypatch.setattr(frontend_compile, "parse_corpus_xml", _parse)
+    frontend_compile._cited_source_body_chapter_cache.clear()
+    try:
+        first = frontend_compile._cached_cited_source_body_chapter_facts(
+            cited_id="2018/575",
+            source_bytes=source_bytes,
+        )
+        second = frontend_compile._cached_cited_source_body_chapter_facts(
+            cited_id="2018/575",
+            source_bytes=source_bytes,
+        )
+        ambiguous = frontend_compile._cached_cited_source_body_chapter_facts(
+            cited_id="2018/575",
+            source_bytes=ambiguous_bytes,
+        )
+    finally:
+        frontend_compile._cited_source_body_chapter_cache.clear()
+
+    assert parse_calls == 2
+    assert first is second
+    assert tuple((fact.section, fact.chapter) for fact in first) == (("9", "2"),)
+    assert ambiguous == ()
+    assert all(not hasattr(fact, "muutos_tree") for fact in first)

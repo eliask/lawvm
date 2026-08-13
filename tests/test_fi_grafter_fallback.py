@@ -39,6 +39,7 @@ from lawvm.finland.source_language import (
     FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID,
     FI_TARGET_VERSION_LANGUAGE_ADMISSION_RULE_ID,
     SourceExpressionLanguageWitness,
+    TargetVersionConstruction,
     TargetVersionLanguage,
 )
 from lawvm.core.compile_result import SourcePathology
@@ -239,7 +240,9 @@ from lawvm.tools.section_keys import extract_ir_sections
 from lawvm.finland.frontend_compile import (
     FI_ADDITIVE_FALLBACK_CANONICAL_TARGET_OWNED_REASON,
     FI_BODY_PART_SCOPE_FROM_SOURCE_BODY_RULE_ID,
+    FI_MIXED_EXPLICIT_TARGET_CANONICAL_OPERATION_RULE_ID,
     FI_LIVE_CHAPTER_OWNER_PART_SCOPE_RULE_ID,
+    _build_target_version_binding_product,
     _admit_additive_fallback_candidates,
     _attach_target_version_selectors,
     _ambiguous_unscoped_additive_fallback_insert_observation,
@@ -249,9 +252,11 @@ from lawvm.finland.frontend_compile import (
     _lift_explicit_scopes_from_cited_version_ops,
     _retime_ops_from_cited_version_effective_dates,
     _retarget_stale_body_scope_for_section_op,
+    _target_version_binding_pass_is_stable,
     _extract_enacting_formula_body_replace_ops_fallback,
     normalize_and_compile_ops,
 )
+from lawvm.finland.johtolause_supplements import _MIXED_EXPLICIT_TARGET_TAG
 from lawvm.finland.fallback_op_ids import stamp_fallback_op_ids
 from lawvm.finland.apply_resolved_op import FI_APPLY_RESOLVED_OP_RULE_ID
 from lawvm.finland.future_repeal_prescan import (
@@ -9580,6 +9585,57 @@ def test_enrich_ops_mints_deterministic_ids_for_blank_fallback_ops() -> None:
 
     assert got[0].op_id
     assert got[0].op_id.startswith("fi:2024/1:")
+
+
+def test_enrich_ops_promotes_complete_mixed_explicit_target_to_canonical_operation() -> None:
+    """A proved mixed-target scope must reach the canonical timeline waist."""
+
+    muutos_tree = etree.fromstring("<akn><docTitle>Mixed target test</docTitle></akn>")
+    op = AmendmentOp(
+        op_id="mixed-17",
+        op_type=OpType.REPLACE,
+        target_section="17",
+        target_chapter="2",
+        target_unit_kind="section",
+        extraction_provenance_tags=(_MIXED_EXPLICIT_TARGET_TAG,),
+        witness_rule_id="fi.mixed_explicit_target_supplement.v1",
+        scope_confidence=ScopeConfidence(
+            tag="target_scope_from_mixed_explicit_clause",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+            resolved_chapter="2",
+        ),
+    )
+
+    got = _enrich_ops_from_amendment_tree([op], "2020/937", muutos_tree, master=None)
+
+    assert got[0].lo is not None
+    assert got[0].lo.target == LegalAddress(
+        path=(("chapter", "2"), ("section", "17"))
+    )
+    assert got[0].lo.witness_rule_id == (
+        FI_MIXED_EXPLICIT_TARGET_CANONICAL_OPERATION_RULE_ID
+    )
+    assert got[0].lo.source is not None
+    assert got[0].lo.source.statute_id == "2020/937"
+
+
+def test_enrich_ops_keeps_unscoped_mixed_explicit_target_unbound() -> None:
+    """An incomplete selector cannot acquire canonical authority by tagging."""
+
+    muutos_tree = etree.fromstring("<akn><docTitle>Mixed target test</docTitle></akn>")
+    op = AmendmentOp(
+        op_id="mixed-unscoped",
+        op_type=OpType.REPLACE,
+        target_section="17",
+        target_unit_kind="section",
+        extraction_provenance_tags=(_MIXED_EXPLICIT_TARGET_TAG,),
+        witness_rule_id="fi.mixed_explicit_target_supplement.v1",
+    )
+
+    got = _enrich_ops_from_amendment_tree([op], "2020/937", muutos_tree, master=None)
+
+    assert got[0].lo is None
 
 
 def test_enrich_ops_preserves_johtolause_source_witness_on_legal_operation() -> None:
@@ -20103,6 +20159,62 @@ def test_emit_restructure_renumber_owns_exact_destination_payload() -> None:
     )
 
 
+def test_emit_restructure_renumber_suffix_join_preserves_ambiguous_candidates() -> None:
+    """Suffix indexing must not turn two matching relabels into one authority."""
+    from lawvm.core.provenance import MigrationEvent
+    from lawvm.finland.restructure_plan import (
+        ExecutedOp,
+        StructuralTransformOp,
+        TransformOpKind,
+    )
+    from lawvm.finland.restructure_plan_replay import (
+        emit_restructure_plan_renumber_legal_operations,
+    )
+
+    def relabel(op_id: str) -> ExecutedOp:
+        return ExecutedOp(
+            op=StructuralTransformOp(
+                kind=TransformOpKind.RELABEL,
+                target="section:73",
+                destination="chapter:7/section:61",
+                op_id=op_id,
+                sequence=17,
+            ),
+            success=True,
+        )
+
+    lo_ops: list[LegalOperation] = []
+    emitted = emit_restructure_plan_renumber_legal_operations(
+        lo_ops_out=lo_ops,
+        migration_events=(
+            MigrationEvent(
+                event_id="mig:ambiguous",
+                kind="renumber",
+                from_address=LegalAddress(
+                    path=(("chapter", "7"), ("section", "73"))
+                ),
+                to_address=LegalAddress(
+                    path=(("chapter", "7"), ("section", "61"))
+                ),
+                effective="1994-07-01",
+                source_statute="1994/318",
+            ),
+        ),
+        amendment_id="1994/318",
+        source_title="Test",
+        amendment_issue_date=dt.date(1994, 3, 30),
+        amendment_effective_date=dt.date(1994, 7, 1),
+        executed_ops=(relabel("first"), relabel("second")),
+    )
+
+    assert emitted == 1
+    assert len(lo_ops) == 1
+    # The incumbent ambiguity rule remains visible: no candidate's identity
+    # or sequence may be selected merely because it appeared first.
+    assert lo_ops[0].op_id == "restructure_renumber_1994/318_1"
+    assert lo_ops[0].sequence == 0
+
+
 def test_emit_restructure_plan_section_snapshot_uses_live_applied_path() -> None:
     from lawvm.core.ir import LegalAddress
     from lawvm.finland.restructure_plan import ExecutedOp, StructuralTransformOp, TransformOpKind
@@ -22109,6 +22221,42 @@ def test_restore_heading_facet_preserves_explicit_heading_only_clause() -> None:
     assert findings == []
 
 
+def test_restore_heading_facet_ignores_explicit_intro_when_scoping_heading() -> None:
+    parse_result = parse_clause(
+        "muutetaan 6 §:n otsikko, johdantokappale ja 5 kohta"
+    )
+    heading_op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="6",
+        target_special="otsikko",
+    )
+    intro_op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="6",
+        target_special="johd",
+    )
+    item_op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="6",
+        target_paragraph=1,
+        target_item="5",
+    )
+
+    patched, findings = _restore_heading_facet_for_mixed_scope_section_replaces(
+        [heading_op, intro_op, item_op],
+        parse_result=parse_result,
+        amendment_id="2010/1138",
+    )
+
+    assert patched[0].preserve_explicit_heading_facet is True
+    assert patched[1].preserve_explicit_heading_facet is False
+    assert patched[2].preserve_explicit_heading_facet is False
+    assert findings == []
+
+
 def test_restore_heading_facet_aligns_canonical_action_with_source_replace() -> None:
     parse_result = parse_clause("muutetaan 8 §:n otsikko ja 1 momentti")
     source = OperationSource(statute_id="2023/1132")
@@ -23189,3 +23337,113 @@ def test_replay_xml_2007_1024_section_3_restored_after_2020_818(
     )
     sub3_text = irnode_to_text(subs[2])
     assert "Osaston ja toimintayksiköiden sisäisestä organisaatiosta" in sub3_text
+
+
+def test_target_version_binding_stable_pass_requires_exact_typed_state() -> None:
+    """The late-pass proof admits only a fully bound, provenance-consistent op."""
+
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("23",),
+                cited_statute_id="2015/195",
+                construction=TargetVersionConstruction.GENERIC,
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(1, 4),
+                ),
+            ),
+        )
+    )
+    source_language_witness = _source_language_witness(
+        TargetVersionLanguage.FINNISH
+    )
+    product = _build_target_version_binding_product(
+        parse_result=cast(Any, parse_result),
+        amendment_id="2018/945",
+        source_language_witness=source_language_witness,
+    )
+    target = LegalAddress(path=(("section", "23"),))
+    dependency = TargetVersionDependency(
+        source_statute_id="2015/195",
+        target=target,
+        rule_id="fi.target_version_binding",
+        source_span=(1, 4),
+    )
+    operation = LegalOperation(
+        op_id="replace-23",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        target_version_dependency=dependency,
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_unit_kind="section",
+        target_version_statute_id="2015/195",
+        lo=operation,
+    )
+
+    assert _target_version_binding_pass_is_stable([op], product)
+    op.target_version_statute_id = None
+    assert not _target_version_binding_pass_is_stable([op], product)
+
+
+def test_normalize_compile_skips_only_stable_late_target_version_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production lane keeps the first binder and proves the two late skips."""
+
+    from lawvm.finland import frontend_compile as frontend_compile_module
+
+    johto = "muutetaan 3 § seuraavasti:"
+    muutos_tree = etree.fromstring(
+        "<akomaNtoso><act><meta><identification><FRBRExpression/>"
+        "</identification></meta><body><section><num>3 §</num>"
+        "<subsection><num>1 mom.</num><content>Uusi teksti.</content>"
+        "</subsection></section></body></act></akomaNtoso>"
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="3",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SUBSECTION,
+                            label="1",
+                            text="Vanha teksti.",
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    incumbent = frontend_compile_module._attach_target_version_selectors
+    call_count = 0
+
+    def counting_attach(*args: Any, **kwargs: Any) -> tuple[list[AmendmentOp], list[Finding]]:
+        nonlocal call_count
+        call_count += 1
+        return incumbent(*args, **kwargs)
+
+    monkeypatch.setattr(
+        frontend_compile_module,
+        "_attach_target_version_selectors",
+        counting_attach,
+    )
+    frontend_compile_module.normalize_and_compile_ops(
+        johto=johto,
+        muutos_tree=muutos_tree,
+        master=master,
+        amendment_id="synthetic/stable-target-version-pass",
+        source_title="Laki 3 §:n muuttamisesta",
+        used_preamble_body_fallback=False,
+        parent_id="1969/10",
+        strict_profile=None,
+    )
+
+    assert call_count == 1

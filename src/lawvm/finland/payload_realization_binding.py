@@ -16,6 +16,7 @@ from enum import StrEnum
 from lawvm.core.expression_account import ExpressionAddressRef
 from lawvm.core.ir import LegalAddress
 from lawvm.core.source_witness import DigestWitness
+from lawvm.contracts import WireValue
 from lawvm.finland.helpers import canonical_structural_address
 
 
@@ -113,15 +114,17 @@ class PayloadRealizationBinding:
 
         return False
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.validator_rule_id,
             "effect_occurrence_id": self.effect_occurrence_id,
             "legal_target": str(self.legal_target),
-            "legal_target_path": self.legal_target.path,
+            "legal_target_path": [list(segment) for segment in self.legal_target.path],
             "payload_expression": self.payload_expression_ref.expression.derived_id(),
             "payload_source_address": str(self.payload_source_address),
-            "payload_source_address_path": self.payload_source_address.path,
+            "payload_source_address_path": [
+                list(segment) for segment in self.payload_source_address.path
+            ],
             "payload_source_unit_id": self.payload_source_unit_id,
             "binding_ref": (
                 f"{self.validator_rule_id}:{self.effect_occurrence_id}:"

@@ -38,6 +38,9 @@ from lxml import etree as ET
 import pytest
 
 from lawvm.core.ir import LegalAddress
+from lawvm.uk_legislation.source_parent_payloads import (
+    source_local_instruction_is_table_context,
+)
 from lawvm.uk_legislation.table_selectors import (
     _source_names_containing_target_for_table_cell,
     _source_root_element_by_id,
@@ -66,6 +69,24 @@ def _make_element_with_id(tag: str = "Amendment", eid: str = "e-001") -> ET._Ele
     el = ET.Element(tag)
     el.set("id", eid)
     return el
+
+
+@pytest.mark.parametrize(
+    "instruction",
+    [
+        "the words ‘x’ shall be inserted before ‘y’",
+        "after the entry relating to 'x' there shall be inserted 'y'",
+        "in the first column of the table insert 'x'",
+    ],
+)
+def test_table_context_prefilter_keeps_each_grammar_family(instruction: str) -> None:
+    """The cheap routing guard must not reject a supported table production."""
+    assert source_local_instruction_is_table_context(instruction) is True
+
+
+def test_table_context_prefilter_rejects_non_grammar_insert_text() -> None:
+    """An unrelated insertion is not admitted as table context by the guard."""
+    assert source_local_instruction_is_table_context("the new subsection is inserted") is False
 
 
 # ---------------------------------------------------------------------------
@@ -340,6 +361,33 @@ def test_site2_negative_no_entries_relating_to() -> None:
         extracted_el=child,
         source_root=root,
         target=target,
+    )
+    assert result is None
+
+
+def test_site2_negative_without_table_skips_source_context_scan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A non-table target/text pair is rejected before ancestor resolution."""
+    import lawvm.uk_legislation.table_selectors as selectors
+
+    def fail_if_called(**_: object) -> object:
+        raise AssertionError("source context must not run for a proven-negative pair")
+
+    monkeypatch.setattr(
+        selectors,
+        "_source_or_parent_names_containing_target_for_table_cell",
+        fail_if_called,
+    )
+    root, child = _build_source_root_with_parent_instruction(
+        "in the first column of the table omit the entries relating to —"
+    )
+    result = _uk_table_column_entry_omission_text_patch_claim(
+        target_ref="ukpga/1970/9/section/5",
+        target=_addr_section("5"),
+        extracted_text="omit the entry relating to Taxes Management Act 1970",
+        extracted_el=child,
+        source_root=root,
     )
     assert result is None
 

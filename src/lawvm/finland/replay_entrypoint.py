@@ -52,6 +52,7 @@ from lawvm.finland.replay_notices import (
     set_replay_verbose as _set_replay_verbose,
 )
 from lawvm.finland.replay_cache_scope import clear_fi_replay_local_caches
+from lawvm.finland.source_model import clear_source_model_detached_caches
 from lawvm.finland.replay_pipeline import (
     ReplaySignalBuffers,
     build_amendment_selection_source_pathologies,
@@ -138,10 +139,12 @@ def replay_xml(
     source_group_binding_results_out = (
         replay_call.source_group_binding_results_out
     )
+    fi_r4b_selection_accounts_out = replay_call.fi_r4b_selection_accounts_out
     ordinary_candidate_dossiers_out = (
         replay_call.ordinary_candidate_dossiers_out
     )
     fi_s2_member_accounts_out = replay_call.fi_s2_member_accounts_out
+    fi_s2_group_apply_accounts_out = replay_call.fi_s2_group_apply_accounts_out
     promotion_apply_occurrences_out = (
         replay_call.promotion_apply_occurrences_out
     )
@@ -165,6 +168,7 @@ def replay_xml(
     verbose_token = _set_replay_verbose(not quiet)
     ordinary_candidate_dossiers_exported = False
     fi_s2_member_accounts_exported = False
+    fi_s2_group_apply_accounts_exported = False
     ordinary_operation_accounts_exported = False
     signals = ReplaySignalBuffers.empty()
     try:
@@ -297,7 +301,10 @@ def replay_xml(
                 or ordinary_apply_subject_crosswalk_rejections_out is not None
                 or promotion_apply_terminal_residuals_out is not None
             ),
-            capture_fi_s2_member_accounts=(fi_s2_member_accounts_out is not None),
+            capture_fi_s2_member_accounts=(
+                fi_s2_member_accounts_out is not None
+                or fi_s2_group_apply_accounts_out is not None
+            ),
             ordinary_apply_subject_crosswalk_rejections_out=(
                 ordinary_apply_subject_crosswalk_rejections_out
             ),
@@ -447,6 +454,17 @@ def replay_xml(
             ),
             write_receipts=tuple(signals.write_receipts),
         )
+        if fi_r4b_selection_accounts_out is not None:
+            # Build only after the complete replay result exists.  The R4b
+            # adapter is an evidence-plane projection over owned timelines and
+            # temporal events; it is never fed back into the fold or selector.
+            from lawvm.finland.selection_dossier import (
+                build_fi_2026_87_relative_selection_account,
+            )
+
+            fi_r4b_selection_accounts_out.append(
+                build_fi_2026_87_relative_selection_account(result)
+            )
         if pilot_inclusions_out is not None:
             if pilot_inputs is None:
                 pilot_terminal = reject_fi_pilot_replay_entrypoint_inclusion(
@@ -509,6 +527,19 @@ def replay_xml(
         if fi_s2_member_accounts_out is not None:
             fi_s2_member_accounts_out.extend(signals.fi_s2_member_accounts)
             fi_s2_member_accounts_exported = True
+        if fi_s2_group_apply_accounts_out is not None:
+            from lawvm.finland.fi_s2_member_account import (
+                build_fi_s2_group_apply_account,
+            )
+
+            fi_s2_group_apply_accounts_out.extend(
+                build_fi_s2_group_apply_account(
+                    account,
+                    tuple(signals.promotion_apply_occurrences),
+                )
+                for account in signals.fi_s2_member_accounts
+            )
+            fi_s2_group_apply_accounts_exported = True
         if ordinary_operation_account_results_out is not None:
             from lawvm.finland.ordinary_candidate_population import (
                 FiOrdinaryCandidateDossier,
@@ -590,6 +621,23 @@ def replay_xml(
         ):
             fi_s2_member_accounts_out.extend(signals.fi_s2_member_accounts)
         if (
+            fi_s2_group_apply_accounts_out is not None
+            and not fi_s2_group_apply_accounts_exported
+            and signals.fi_s2_member_accounts
+        ):
+            from lawvm.finland.fi_s2_member_account import (
+                build_fi_s2_group_apply_account,
+            )
+
+            fi_s2_group_apply_accounts_out.extend(
+                build_fi_s2_group_apply_account(
+                    account,
+                    tuple(signals.promotion_apply_occurrences),
+                )
+                for account in signals.fi_s2_member_accounts
+            )
+            fi_s2_group_apply_accounts_exported = True
+        if (
             ordinary_operation_account_results_out is not None
             and not ordinary_operation_accounts_exported
             and signals.ordinary_candidate_dossiers
@@ -621,6 +669,7 @@ def replay_xml(
         # bench worker accepts its next row.  The transparent oracle store has
         # the same lifecycle for its selected PIT locators.
         clear_fi_replay_local_caches()
+        clear_source_model_detached_caches()
         if isinstance(corpus, TransparentCorpusStore):
             corpus.clear_replay_caches()
         _reset_replay_verbose(verbose_token)

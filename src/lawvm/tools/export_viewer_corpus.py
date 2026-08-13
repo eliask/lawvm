@@ -65,8 +65,11 @@ _DEFAULT_CENSUS = {
 }
 _MANIFEST_SCHEMA = "lawvm.viewer-manifest.v2"
 _DEFAULT_WORKERS = 2
-_DEFAULT_WORKER_MEMORY_MIB = 4096
-_DEFAULT_MEMORY_BUDGET_MIB = 8192
+# Keep the default admission envelope below the repository's normal
+# sub-gigabyte worker budget.  Callers can opt into a larger bounded envelope
+# explicitly, but a plain export must not reserve multi-gigabyte workers.
+_DEFAULT_WORKER_MEMORY_MIB = 768
+_DEFAULT_MEMORY_BUDGET_MIB = 4096
 _DEFAULT_MAX_TASKS_PER_WORKER = 1
 _MAX_WORKERS = 8
 _ARTIFACT_LAYOUT = "jurisdiction-year-sharded.v1"
@@ -1188,13 +1191,29 @@ def _export_job_worker(job: ViewerExportJob) -> ViewerExportOutcome:
     to pickle or retain a whole corpus cache in the parent process.
     """
 
+    temporary_path: Path | None = None
     try:
+        # Publish a complete SQLite artifact atomically.  The transition-graph
+        # exporter creates/truncates its output before replay; pointing it at
+        # the manifest path directly would leave a zero-byte or partial DB
+        # behind when a worker is killed or its source lane raises.  Keep the
+        # prior certified artifact intact until the new one has returned
+        # stats, then replace it in one filesystem operation.
+        job.db_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary_name = tempfile.mkstemp(
+            prefix=f".{job.db_path.name}.",
+            suffix=".tmp",
+            dir=job.db_path.parent,
+        )
+        os.close(fd)
+        temporary_path = Path(temporary_name)
+        temporary_path.unlink()
         adapter, profile = _profile_for_jurisdiction(job.jurisdiction, job.language)
         runner = _runner_for_jurisdiction(job.jurisdiction, job.language, adapter)
         with transition_graph_task_scope(adapter):
             stats = export_transition_graph(
                 job.work_id,
-                job.db_path,
+                temporary_path,
                 granularity=job.granularity,
                 quiet=True,
                 profile=profile,
@@ -1206,6 +1225,8 @@ def _export_job_worker(job: ViewerExportJob) -> ViewerExportOutcome:
                 if adapter.title_resolver is not None
                 else None
             )
+            os.replace(temporary_path, job.db_path)
+            temporary_path = None
             return ViewerExportOutcome(
                 job=job,
                 entry=_entry_from_stats(
@@ -1229,6 +1250,12 @@ def _export_job_worker(job: ViewerExportJob) -> ViewerExportOutcome:
                 str(exc),
             ),
         )
+    finally:
+        # ``finally`` also covers worker interruption (KeyboardInterrupt or a
+        # cancellation propagated by the process supervisor), so aborted
+        # exports cannot accumulate misleading temporary database files.
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 def _available_memory_mib() -> int | None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any, cast
 
 import pytest
 
@@ -82,8 +83,10 @@ def test_date_window_brackets_between_versions_without_effectivity_claim() -> No
     assert detail["family"] == "source_version_window"
     assert detail["truth_claim"] == SOURCE_VERSION_DATE_WINDOW_TRUTH_CLAIM
     assert detail["replay_claims"] is False
-    assert detail["on_or_before"]["version_id"] == "v1"
-    assert detail["on_or_after"]["version_id"] == "v2"
+    before_detail = cast(dict[str, Any], detail["on_or_before"])
+    after_detail = cast(dict[str, Any], detail["on_or_after"])
+    assert before_detail["version_id"] == "v1"
+    assert after_detail["version_id"] == "v2"
 
 
 def test_change_window_uses_strict_before_and_on_or_after() -> None:
@@ -106,8 +109,10 @@ def test_change_window_uses_strict_before_and_on_or_after() -> None:
         witness_detail=_detail,
         phase="test_source_window",
     )
-    assert detail["before"]["version_id"] == "before"
-    assert detail["on_or_after"]["version_id"] == "exact"
+    before_detail = cast(dict[str, Any], detail["before"])
+    after_detail = cast(dict[str, Any], detail["on_or_after"])
+    assert before_detail["version_id"] == "before"
+    assert after_detail["version_id"] == "exact"
 
 
 def test_source_version_window_ignores_undated_candidates_and_preserves_duplicate_tie_order() -> None:
@@ -141,6 +146,20 @@ def test_source_version_window_reports_missing_witnesses_as_null_details() -> No
     assert detail["requested_version_date"] == "2026-05-29"
     assert detail["on_or_before"] is None
     assert detail["on_or_after"] is None
+
+
+def test_source_version_window_wire_projection_rejects_unsupported_witness_detail() -> None:
+    window = select_source_version_date_window(
+        (_Witness("v1", "2026-01-01"),),
+        requested_version_date="2026-05-29",
+        version_date=_date,
+    )
+
+    with pytest.raises(TypeError, match=r"SourceVersionWindow\.witness_detail\.unsupported"):
+        source_version_date_window_diagnostic_detail(
+            window,
+            witness_detail=lambda _witness: {"unsupported": object()},
+        )
 
 
 def test_source_version_window_rejects_invalid_requested_date() -> None:

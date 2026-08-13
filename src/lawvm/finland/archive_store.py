@@ -13,7 +13,7 @@ frontends own their locality, generic core owns the shared waist).
 from __future__ import annotations
 from typing import TYPE_CHECKING
 
-from typing_extensions import override
+from typing import override
 
 import re
 from pathlib import Path

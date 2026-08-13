@@ -54,6 +54,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Optional, cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.legal_surface_graph import (
     LegalSurfaceGraph,
     SurfaceNode,
@@ -574,7 +575,7 @@ def graph_to_reference_mentions(
     return mentions
 
 
-def graph_to_fi_refs_rows(graph: LegalSurfaceGraph) -> list[dict[str, object]]:
+def graph_to_fi_refs_rows(graph: LegalSurfaceGraph) -> list[dict[str, WireValue]]:
     """Project the graph to ``fi_refs`` rows via the SAME row function.
 
     Reconstructs ``ReferenceMention`` records from the graph

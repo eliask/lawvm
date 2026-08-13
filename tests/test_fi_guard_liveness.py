@@ -46,6 +46,7 @@ from lawvm.core.compile_result import (
     strict_fail_reasons_from_finding_ledger,
 )
 from lawvm.core.elaboration_context import PayloadElaborationContext, ReplayLookups
+from lawvm.core.expression_account import LanguageTag
 from lawvm.core.fire_drill_registry import (
     GuardLivenessDebtEntry,
     RECORDED_DEAD,
@@ -71,7 +72,9 @@ from lawvm.finland.compile_group_scope_recovery import (
 )
 from lawvm.finland.compile_group_surface import BuildGroupSurfaceRequest, build_group_surface
 from lawvm.finland.corpus import get_corpus_store
+from lawvm.finland.expression_lane import FinlandExpressionLane
 from lawvm.finland.frontend_compile import normalize_and_compile_ops
+from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.finland.metadata import get_johtolause
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.apply_loop_state import admit_final_timeline_candidates
@@ -1117,6 +1120,194 @@ def drill_typed_descendant_payload_projection() -> None:
     )
 
 
+def drill_paired_expression_operation_structure_projection() -> None:
+    """ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION reaches the live surface seam."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    operation_xml = b"""
+        <akomaNtoso><act>
+          <preamble><formula><p>muutetaan 17 &#xA7; seuraavasti:</p></formula></preamble>
+          <body><section><num>17 &#xA7;</num><subsection>
+            <intro><p>FI intro</p></intro>
+            <paragraph><num>3)</num><content><p>FI three; 4) FI four;</p></content></paragraph>
+            <paragraph><num>5)</num><content><p>FI five.</p></content></paragraph>
+          </subsection></section></body>
+        </act></akomaNtoso>
+    """
+    payload_xml = b"""
+        <akomaNtoso><act>
+          <preamble><formula name="enactingClause"><p>17 &#xA7; follows</p></formula></preamble>
+          <body><section><num>17 &#xA7;</num><subsection>
+            <intro><p>SV intro</p></intro>
+            <paragraph><num>3)</num><content><p>sv three,</p></content></paragraph>
+            <paragraph><num>4)</num><content><p>sv four,</p></content></paragraph>
+            <paragraph><num>5)</num><content><p>sv five.</p></content></paragraph>
+          </subsection></section></body>
+        </act></akomaNtoso>
+    """
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(operation_xml),
+        source_ref="2011/266",
+        source_bytes=operation_xml,
+        payload_tree=lane.normalized_payload_tree(payload_xml),
+        payload_source_bytes=payload_xml,
+        payload_language=LanguageTag(value="sv"),
+    )
+    operation = AmendmentOp(
+        op_id="guard-liveness/paired-expression-structure-projection",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="17",
+        source_statute="2011/266",
+    )
+    result = build_group_surface(
+        BuildGroupSurfaceRequest(
+            group_ops=[operation],
+            amendment_group_ops=(operation,),
+            target_unit_kind="section",
+            target_norm="17",
+            target_chapter=None,
+            target_part=None,
+            source_model=source_model,
+        )
+    )
+    hits = [
+        finding
+        for finding in result.findings()
+        if finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
+    ]
+    assert hits, "paired-expression structure projection did not reach the finding ledger"
+    assert hits[0].detail.get("projection_status") == "proved"
+    assert "fi.expression_payload.embedded_numeric_item.v1" in hits[0].detail.get(
+        "proof_refs", ()
+    )
+    assert result.output.body_ir is not None
+    assert "sv four" in irnode_to_text(result.output.body_ir)
+
+    # The same typed source model must reach the production compile-group
+    # boundary with an explicit replay profile.  A proved projection is an
+    # observation plus its proof carrier; it must not be reclassified as a
+    # rejected canonical operation.
+    from lawvm.finland.compile_group import compile_group_typed
+    from lawvm.finland.compile_group_boundary import CompileGroupRequest
+    from lawvm.finland.ops import get_replay_profile
+
+    production_result = compile_group_typed(
+        CompileGroupRequest(
+            master=ReplayState(
+                ir=IRNode(
+                    kind=IRNodeKind.BODY,
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="17"),),
+                )
+            ),
+            target_unit_kind="section",
+            target_norm="17",
+            target_chapter=None,
+            target_part=None,
+            group_ops=[operation],
+            standalone_section_targets=set(),
+            inserted_chapter_labels=set(),
+            source_model=source_model,
+            johto="",
+            profile=get_replay_profile("official_consolidation"),
+            strict_profile=None,
+            foreign_scoped_standalone_section_targets=set(),
+            foreign_scoped_replace_section_targets=set(),
+        )
+    )
+    required = [
+        finding
+        for finding in production_result.findings()
+        if finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED"
+    ]
+    assert not required
+
+
+def drill_paired_expression_operation_structure_required() -> None:
+    """An unresolved paired projection reaches the profile-bound guard."""
+
+    operation_xml = b"""
+        <akomaNtoso><act>
+          <preamble><formula><p>muutetaan 17 &#xA7; seuraavasti:</p></formula></preamble>
+          <body><section><num>17 &#xA7;</num><subsection>
+            <intro><p>FI intro</p></intro>
+            <paragraph><num>3)</num><content><p>FI three; 4) FI four;</p></content></paragraph>
+            <paragraph><num>5)</num><content><p>FI five.</p></content></paragraph>
+          </subsection></section></body>
+        </act></akomaNtoso>
+    """
+    # The Swedish payload introduces item 6 rather than the FI-witnessed gap
+    # item 4.  The paired projection must remain unresolved, so the production
+    # profile guard is live and the operation is withheld.
+    payload_xml = b"""
+        <akomaNtoso><act>
+          <preamble><formula name="enactingClause"><p>17 &#xA7; follows</p></formula></preamble>
+          <body><section><num>17 &#xA7;</num><subsection>
+            <intro><p>SV intro</p></intro>
+            <paragraph><num>3)</num><content><p>sv three,</p></content></paragraph>
+            <paragraph><num>6)</num><content><p>sv six,</p></content></paragraph>
+            <paragraph><num>5)</num><content><p>sv five.</p></content></paragraph>
+          </subsection></section></body>
+        </act></akomaNtoso>
+    """
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(operation_xml),
+        source_ref="2011/266",
+        source_bytes=operation_xml,
+        payload_tree=lane.normalized_payload_tree(payload_xml),
+        payload_source_bytes=payload_xml,
+        payload_language=LanguageTag(value="sv"),
+    )
+    operation = AmendmentOp(
+        op_id="guard-liveness/paired-expression-structure-required",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="17",
+        source_statute="2011/266",
+    )
+    from lawvm.finland.compile_group import compile_group_typed
+    from lawvm.finland.compile_group_boundary import CompileGroupRequest
+    from lawvm.finland.ops import get_replay_profile
+
+    production_result = compile_group_typed(
+        CompileGroupRequest(
+            master=ReplayState(
+                ir=IRNode(
+                    kind=IRNodeKind.BODY,
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="17"),),
+                )
+            ),
+            target_unit_kind="section",
+            target_norm="17",
+            target_chapter=None,
+            target_part=None,
+            group_ops=[operation],
+            standalone_section_targets=set(),
+            inserted_chapter_labels=set(),
+            source_model=source_model,
+            johto="",
+            profile=get_replay_profile("official_consolidation"),
+            strict_profile=None,
+            foreign_scoped_standalone_section_targets=set(),
+            foreign_scoped_replace_section_targets=set(),
+        )
+    )
+    required = [
+        finding
+        for finding in production_result.findings()
+        if finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED"
+    ]
+    assert required and required[0].role == "obligation"
+    assert required[0].blocking is True
+    assert required[0].detail.get("projection_status") == "unresolved"
+    assert required[0].detail.get("replay_profile_mode") == "official_consolidation"
+
+
 def drill_sparse_omission_tail_pruned_from_carrier_compile_surface() -> None:
     """ELAB.SPARSE_OMISSION_TAIL_PRUNED_FROM_CARRIER reaches compile findings.
 
@@ -1328,7 +1519,7 @@ def drill_effect_lifecycle_target_unresolved_apply_lane() -> None:
     )
     from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
 
-    _source_effects, _relations, lifecycle_events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute="1990/1",
         canonical_ops=(),
         temporal_events=(),
@@ -1342,6 +1533,7 @@ def drill_effect_lifecycle_target_unresolved_apply_lane() -> None:
             ),
         ),
     )
+    lifecycle_events = lifecycle_projection.lifecycle_events
     assert any(e.kind == "unresolved_effect_target" for e in lifecycle_events), (
         "the lifecycle builder did not produce an unresolved-effect-target event"
     )
@@ -5109,6 +5301,12 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION": (
         drill_typed_descendant_payload_projection
     ),
+    "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION": (
+        drill_paired_expression_operation_structure_projection
+    ),
+    "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED": (
+        drill_paired_expression_operation_structure_required
+    ),
     "ELAB.SPARSE_OMISSION_TAIL_PRUNED_FROM_CARRIER": drill_sparse_omission_tail_pruned_from_carrier_compile_surface,
     "ELAB.SPARSE_PLAIN_SUBSECTION_SHELL_CONTINUATION_MERGE": (
         drill_sparse_plain_subsection_shell_continuation_merge_payload_elaboration
@@ -6492,6 +6690,9 @@ _PRODUCTION_BUILDER_CALLS = (
     "admit_final_timeline_candidates(",
     "project_replay_products(",
     "compile_amendment_ops",
+    # The typed same-target compiler is the production deciding guard for
+    # profile-bound paired-expression structure obligations.
+    "compile_group_typed(",
     "elaborate_group",
     "elaborate_payload_against_live",
     # Consumer-visible production/debug bundle used by divergence triage; it

@@ -43,6 +43,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from typing import cast
 
 from lawvm.finland.legal_surface.family_census import (
     CensusRow,
@@ -53,6 +54,7 @@ from lawvm.finland.legal_surface.family_census import (
 )
 from lawvm.finland.legal_surface.sentence_parse import (
     SENTENCE_LANE_DECLINED,
+    _FullOracleContext,
     assert_total_ownership,
     build_full_extractor_oracle,
     full_oracle_reference_keys,
@@ -194,7 +196,10 @@ def _citation_oracle_full(unit: CensusUnit, ctx: object) -> set[str]:
     Uses the per-statute :class:`_FullOracleContext` the engine prepared via
     :func:`build_full_extractor_oracle`. This is the FLIP-GATE oracle.
     """
-    return full_oracle_reference_keys(unit.text, ctx)
+    return full_oracle_reference_keys(
+        unit.text,
+        cast(_FullOracleContext | None, ctx),
+    )
 
 
 def run_sentence_census(

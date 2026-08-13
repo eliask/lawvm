@@ -1,6 +1,6 @@
 """U.S. federal's concrete ``LabelAlgebra`` — numeric stem + letter suffix (#186).
 
-Design reference: ``notes_internal/FABLE_UNIVERSAL_ALGEBRA.md`` §4.2 item 4 +
+Design reference:  §4.2 item 4 +
 §7 delta #4. This encodes the U.S. Code SECTION-label calculus as data for the
 neutral ``core.label_algebra.LabelAlgebra`` seam type, so the calculus that today
 lives IMPLICITLY in the shared kernel label helpers the US frontend uses
@@ -115,7 +115,7 @@ def us_parse_label(label: str) -> ParsedLabel:
     the algebra fails the conformance test the moment US's section-label ordering
     logic drifts.
     """
-    sort_key = default_label_sort_key(label)
+    sort_key = default_label_sort_key(label)._as_tuple()
     collision_key = normalized_label_key(label)
     stem, components = _us_stem_and_components(sort_key)
     return ParsedLabel(

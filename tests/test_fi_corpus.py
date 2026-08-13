@@ -87,12 +87,35 @@ class _LanguageArchive:
         )
 
 
+def test_archive_source_adapter_keeps_direct_fallback_explicit() -> None:
+    source = object()
+
+    assert corpus._archive_from_source(source) is source
+    assert corpus._archive_from_source(source, allow_direct_source=False) is None
+
+
 def test_transparent_corpus_store_close_tolerates_archive_without_close() -> None:
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
     store = TransparentCorpusStore(cast(Any, object()))
 
     store.close()
+
+
+def test_transparent_corpus_store_closes_archive_through_typed_lifecycle_seam() -> None:
+    from lawvm.finland.transparent_store import TransparentCorpusStore
+
+    class _Closable:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    archive = _Closable()
+    TransparentCorpusStore(cast(Any, archive)).close()
+
+    assert archive.closed is True
 
 
 def _consolidated_xml(*, version: str, date_consolidated: str) -> bytes:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from typing import Any, cast
 
@@ -120,6 +121,20 @@ def test_source_locator_keeps_valid_empty_optional_fields() -> None:
     assert locator.document_uri == ""
     assert locator.structural_path == ""
     assert locator.artifact_digest == ""
+
+
+def test_source_locator_wire_projection_uses_exact_builtin_values() -> None:
+    locator = replace(
+        _locator(char_span=(1, 3), byte_span=(2, 5)),
+        detail={"evidence": ("source", "quote")},
+    )
+
+    row = locator.to_dict()
+
+    assert row["char_span"] == [1, 3]
+    assert row["byte_span"] == [2, 5]
+    assert row["detail"] == {"evidence": ["source", "quote"]}
+    json.dumps(row, sort_keys=True)
 
 
 def test_source_locator_rejects_untyped_or_inverted_spans() -> None:

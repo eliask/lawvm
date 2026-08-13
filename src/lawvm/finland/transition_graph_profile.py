@@ -9,7 +9,11 @@ from typing import cast
 from lawvm.core.ir import LegalAddress, ProvisionTimeline
 from lawvm.corpus_store import CorpusStore
 from lawvm.finland.statute_id import canonical_statute_id, engine_statute_id
-from lawvm.tools.transition_graph_profile import TransitionGraphExportProfile
+from lawvm.tools.transition_graph_profile import (
+    CommencementDateResolver,
+    SourceReferenceExtractor,
+    TransitionGraphExportProfile,
+)
 
 _HE_HREF_RE = re.compile(r"/akn/fi/doc/government-proposal/(\d{4})/(\d{1,4}-\d{1,4}|\d{1,4})")
 _HE_TEXT_RE = compile_classifier_regex(r"\bHE\s{1,4}(\d{1,4}-\d{1,4}|\d{1,4})/(\d{4})\s{0,4}vp", re.IGNORECASE, classifier_id="fi.transition_graph_profile.he_text_re")
@@ -29,7 +33,7 @@ def fi_amendment_url(_canonical_id: str, engine_id: str) -> str:
     return f"https://www.finlex.fi/fi/lainsaadanto/saadoskokoelma/{year}/{num}"
 
 
-def extract_fi_source_reference(corpus: object, engine_source_id: str) -> str:
+def extract_fi_source_reference(corpus: CorpusStore, engine_source_id: str) -> str:
     """Return the first Finnish HE reference attached to an amendment source.
 
     log_emitter sanctioned (iter3 W2 §3.2 STOP-and-report, applies to BOTH
@@ -45,8 +49,7 @@ def extract_fi_source_reference(corpus: object, engine_source_id: str) -> str:
     transition-graph export is Wave-N+1 work for the orchestrator.
     """
     try:
-        store = cast(CorpusStore, corpus)
-        amendment_xml = store.read_amendment(engine_source_id)
+        amendment_xml = corpus.read_amendment(engine_source_id)
     except Exception as exc:
         # Unexpected corpus-read failure: previously ``return ""`` silently
         # swallowed; now route through ``named_swallow`` so a typed Finding is
@@ -98,17 +101,18 @@ def extract_fi_source_reference(corpus: object, engine_source_id: str) -> str:
     return ""
 
 
-def fi_transition_graph_corpus() -> object:
+def fi_transition_graph_corpus() -> CorpusStore:
     from lawvm.finland.corpus import _get_corpus_store
 
     return _get_corpus_store()
 
 
-def fi_transition_graph_commencement_date(timelines: object) -> str:
+def fi_transition_graph_commencement_date(
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+) -> str:
     from lawvm.finland.fixed_term_expiry import _scan_statute_commencements
 
-    typed_timelines = cast(Mapping[LegalAddress, ProvisionTimeline], timelines)
-    commencements = _scan_statute_commencements(typed_timelines)
+    commencements = _scan_statute_commencements(timelines)
     if len(commencements) == 1:
         return commencements[0]
     return ""
@@ -122,7 +126,15 @@ def finland_transition_graph_export_profile() -> TransitionGraphExportProfile:
         engine_statute_id=engine_statute_id,
         statute_url=fi_current_statute_url,
         amendment_url=fi_amendment_url,
-        source_reference=extract_fi_source_reference,
+        # The neutral profile hook is intentionally object-typed because it is
+        # shared by jurisdictions with different corpus waists.  Finland's
+        # implementation has a concrete owner; this named adapter cast keeps
+        # that generic seam explicit instead of leaking ``object`` into the
+        # jurisdiction phase boundary.
+        source_reference=cast(SourceReferenceExtractor, extract_fi_source_reference),
         corpus=fi_transition_graph_corpus,
-        commencement_date=fi_transition_graph_commencement_date,
+        commencement_date=cast(
+            CommencementDateResolver,
+            fi_transition_graph_commencement_date,
+        ),
     )

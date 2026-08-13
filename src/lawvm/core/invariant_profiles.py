@@ -5,8 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, Sequence
 
+from lawvm.contracts import WireValue
 from lawvm.core.tree_ops import TreeInvariantKind, TreeInvariantNode, TreeInvariantViolation
 from lawvm.core.tree_ops import iter_tree_invariant_violations
+from lawvm.substrate.canonical_json import JsonValue
 
 CORE_STRUCTURAL_PRODUCT_STRICT_FAMILIES: tuple[TreeInvariantKind, ...] = (
     "duplicate_label",
@@ -118,7 +120,7 @@ class ReplayInvariantProfile:
         if not self.safe_default:
             raise ValueError("ReplayInvariantProfile.safe_default must be non-empty")
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         """Project the profile to a stable report/config row."""
         return {
             "profile_id": self.profile_id,
@@ -255,9 +257,9 @@ def collect_tree_invariant_messages(
 def project_tree_invariant_dicts(
     violations: Sequence[TreeInvariantViolation],
     profile: TreeInvariantProfile,
-) -> tuple[dict[str, object], ...]:
+) -> tuple[dict[str, WireValue], ...]:
     """Project typed invariant violations with profile/surface metadata."""
-    rows: list[dict[str, object]] = []
+    rows: list[dict[str, WireValue]] = []
     for violation in violations:
         row = violation.to_dict()
         row["surface"] = profile.surface
@@ -269,7 +271,7 @@ def project_tree_invariant_dicts(
 def collect_tree_invariant_dicts(
     tree: TreeInvariantNode,
     profile: TreeInvariantProfile,
-) -> tuple[dict[str, object], ...]:
+) -> tuple[dict[str, WireValue], ...]:
     """Collect typed invariant dictionaries for JSON/report surfaces."""
     return project_tree_invariant_dicts(
         collect_tree_invariant_violations(tree, profile),

@@ -21,9 +21,14 @@ runs only via the unit/helper lane. Hole closes when the wire lands.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
+import pytest
+
 from lawvm.core.execution_authorization import (
     EVID_AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS_RULE_ID,
     EVID_OBSERVATION_PROMOTED_TO_AUTHORITY_FINDING_CODE,
+    ObservationPromotedFindingDetail,
     ObservationPromotedToAuthority,
     authority_source_set_observation_audit,
     observation_promoted_findings,
@@ -88,6 +93,37 @@ def test_observation_role_kind_projects_to_violation_finding() -> None:
     assert detail["rule_id"] == EVID_AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS_RULE_ID
     assert detail["roles_excluded"] == ("observation",)
     assert "§2.10" in detail["reason"]
+
+
+def test_observation_promoted_detail_is_typed_before_projection() -> None:
+    detail = ObservationPromotedFindingDetail(
+        promoted_kind="ELAB.SOURCE_PATHOLOGY",
+        op_id="op-fire",
+        owner_phase="apply",
+        rule_id=EVID_AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS_RULE_ID,
+        roles_excluded=("observation",),
+        reason="evidence-to-authority firewall",
+    )
+    assert not hasattr(detail, "__dict__")
+    assert detail.to_jsonable()["roles_excluded"] == ("observation",)
+    with pytest.raises(ValueError, match="promoted_kind must be non-empty"):
+        ObservationPromotedFindingDetail(
+            promoted_kind="",
+            op_id="op-fire",
+            owner_phase="apply",
+            rule_id=EVID_AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS_RULE_ID,
+            roles_excluded=("observation",),
+            reason="evidence-to-authority firewall",
+        )
+    with pytest.raises(TypeError, match="roles_excluded"):
+        ObservationPromotedFindingDetail(
+            promoted_kind="ELAB.SOURCE_PATHOLOGY",
+            op_id="op-fire",
+            owner_phase="apply",
+            rule_id=EVID_AUTHORITY_SOURCE_EXCLUDES_OBSERVATION_KINDS_RULE_ID,
+            roles_excluded=cast(Any, ["observation"]),
+            reason="evidence-to-authority firewall",
+        )
 
 
 def test_registry_row_registered_for_violation_finding() -> None:

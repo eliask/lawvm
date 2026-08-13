@@ -1508,7 +1508,7 @@ def _effect_report_row_jsonable(
     source_acquisition_rejections = _blocking_rows(source_acquisition_observations)
     lowering_observations = tuple(summary.lowering_rejections)
     lowering_rejections = _blocking_rows(lowering_observations)
-    execution_authorization: dict[str, Any] = {}
+    execution_authorization: Mapping[str, Any] = {}
     owner_phase = (
         summary.manual_compile_owner_phase
         or uk_phase_owner_for_manual_frontier(

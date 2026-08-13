@@ -244,6 +244,44 @@ def test_c_no_source_payload_keeps_chapter_level_op_without_section() -> None:
     assert keep is True
 
 
+def test_c_no_source_payload_keeps_only_proved_preceding_cross_heading_op() -> None:
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    operation_tree = etree.fromstring(
+        """
+        <act><body><chapter><num>5 luku</num>
+          <crossHeading>FI heading</crossHeading>
+          <section><num>72 §</num><subsection><content>FI payload.</content></subsection></section>
+        </chapter></body></act>
+        """
+    )
+    payload_tree = etree.fromstring(
+        """
+        <act><body><chapter><num>5 kap.</num>
+          <crossHeading>SV heading</crossHeading>
+          <section><num>72 §</num><subsection><content>SV payload.</content></subsection></section>
+        </chapter></body></act>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(
+        operation_tree,
+        source_ref="2013/1218",
+        payload_tree=payload_tree,
+        payload_language=LanguageTag(value="sv"),
+    )
+    op = _op(
+        op_type=OpType.INSERT,
+        target_section="70",
+        target_special="otsikko",
+    )
+    ctx = _ctx(muutos_ir=None, source_model=model)
+
+    keep, reason = _c_no_source_payload(op, [op], ctx)
+
+    assert keep is True
+    assert reason == ""
+
+
 # ---------------------------------------------------------------------------
 # _c_no_heading_payload
 # ---------------------------------------------------------------------------

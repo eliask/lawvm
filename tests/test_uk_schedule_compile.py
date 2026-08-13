@@ -222,6 +222,8 @@ def test_instruction_text_before_amendment_container_is_cached_by_source_element
 
 
 def test_get_id_sequence_preserves_hyphen_underscore_boundaries() -> None:
+    assert _get_id_sequence("section") == ("section",)
+    assert _get_id_sequence("") == ()
     assert _get_id_sequence("ukpga-1988_1-section_12A") == (
         "ukpga",
         "1988",
@@ -44462,7 +44464,7 @@ def test_commencement_eid_set_does_not_self_commence_when_only_undated_rows_exis
             "family": "temporal_recovery",
             "phase": "commencement_filter",
             "effect_count": 1,
-            "effect_types": ["Appointed Day(s)"],
+            "effect_types": ("Appointed Day(s)",),
             "reason": (
                 "UK source has commencement-style effect rows, but none "
                 "has a replay-applicable effective date; LawVM will not "

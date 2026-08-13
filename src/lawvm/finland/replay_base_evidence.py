@@ -1,12 +1,36 @@
 """Seed replay-run evidence streams from base-statute witnesses."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, cast
+from dataclasses import dataclass, field
+from typing import Iterable, Mapping, Protocol, cast
 
 from lawvm.finland.replay_findings import xml_ingest_observation_finding
 from lawvm.finland.replay_pipeline import ReplaySignalBuffers
 from lawvm.finland.source_normalize import source_normalization_fact_finding_kind
+from lawvm.core.semantic_types import SourceNormalizationFact
+
+
+class _ReplayBaseObservation(Protocol):
+    """Typed shape for an elaboration observation carried by a base context."""
+
+    kind: str
+    stage: str
+    detail: Mapping[str, object] | None
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayBaseEvidenceContext:
+    """Typed snapshot consumed by the replay base-evidence seeder.
+
+    ``StatuteContext`` is the production owner, while a few historical callers
+    still provide a small object-shaped context.  The compatibility conversion
+    below is the only place that admits that legacy shape; the seeder itself
+    consumes this named carrier and never performs dynamic attribute lookup.
+    """
+
+    ingest_metadata: Mapping[str, object] = field(default_factory=dict)
+    base_observations: tuple[_ReplayBaseObservation, ...] = ()
+    source_normalization_facts: tuple[SourceNormalizationFact, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +41,41 @@ class ReplayBaseEvidenceSeedRequest:
     ctx: object
 
 
+def _coerce_replay_base_evidence_context(ctx: object) -> ReplayBaseEvidenceContext:
+    """Convert the legacy context boundary into the named evidence carrier."""
+
+    raw_ingest_metadata = getattr(ctx, "ingest_metadata", None)
+    ingest_metadata: Mapping[str, object]
+    if isinstance(raw_ingest_metadata, Mapping):
+        ingest_metadata = cast(Mapping[str, object], raw_ingest_metadata)
+    else:
+        ingest_metadata = {}
+
+    raw_base_observations = getattr(ctx, "base_observations", ()) or ()
+    base_observations = tuple(
+        cast(Iterable[_ReplayBaseObservation], raw_base_observations)
+    )
+    raw_source_normalization_facts = (
+        getattr(ctx, "source_normalization_facts", ()) or ()
+    )
+    source_normalization_facts = tuple(
+        cast(Iterable[SourceNormalizationFact], raw_source_normalization_facts)
+    )
+    return ReplayBaseEvidenceContext(
+        ingest_metadata=ingest_metadata,
+        base_observations=base_observations,
+        source_normalization_facts=source_normalization_facts,
+    )
+
+
+def _iterable_or_empty(value: object) -> Iterable[object]:
+    """Preserve the legacy falsey-as-empty convention at this adapter only."""
+
+    if not value:
+        return ()
+    return cast(Iterable[object], value)
+
+
 def seed_replay_base_evidence_signals(
     request: ReplayBaseEvidenceSeedRequest,
     *,
@@ -24,7 +83,7 @@ def seed_replay_base_evidence_signals(
 ) -> None:
     """Append base-statute observations to replay evidence buffers."""
     parent_id = request.parent_id
-    ctx = request.ctx
+    ctx = _coerce_replay_base_evidence_context(request.ctx)
 
     # Project the base statute's witnessed XML->IR ingest observations into the
     # production findings ledger. StatuteContext.from_xml threads an _IngestSink
@@ -35,19 +94,20 @@ def seed_replay_base_evidence_signals(
     # SCAN.XML_INGEST_* observation finding so the ingest-boundary event reaches
     # the same ledger (signals.findings -> ReplayResult.findings -> certificate /
     # oracle_check consumers) every other base-statute witness flows through.
-    ingest_metadata = getattr(ctx, "ingest_metadata", None) or {}
-    raw_ingest_observations = ingest_metadata.get("xml_ingest_observations", ()) or ()
+    raw_ingest_observations = _iterable_or_empty(
+        ctx.ingest_metadata.get("xml_ingest_observations")
+    )
     for obs in raw_ingest_observations:
-        if not isinstance(obs, dict):
+        if not isinstance(obs, Mapping):
             continue
         finding = xml_ingest_observation_finding(
             source_statute=parent_id,
-            obs_dict=obs,
+            obs_dict=cast(Mapping[str, object], obs),
         )
         if finding is not None:
             signals.findings.append(finding)
 
-    for base_obs in (getattr(ctx, "base_observations", ()) or ()):
+    for base_obs in ctx.base_observations:
         signals.elaboration_observations.append({
             "kind": str(base_obs.kind or ""),
             "stage": str(base_obs.stage or ""),
@@ -58,11 +118,7 @@ def seed_replay_base_evidence_signals(
             "detail": dict(base_obs.detail or {}),
         })
 
-    source_normalization_facts = cast(
-        tuple[Any, ...],
-        getattr(ctx, "source_normalization_facts", ()) or (),
-    )
-    for norm_fact in source_normalization_facts:
+    for norm_fact in ctx.source_normalization_facts:
         finding_kind = source_normalization_fact_finding_kind(str(norm_fact.kind_value or ""))
         if finding_kind is None:
             continue
@@ -77,7 +133,9 @@ def seed_replay_base_evidence_signals(
         })
 
 
-def _source_normalization_fact_detail(norm_fact: Any) -> dict[str, object]:
+def _source_normalization_fact_detail(
+    norm_fact: SourceNormalizationFact,
+) -> dict[str, object]:
     return {
         "path": list(norm_fact.path),
         "before": norm_fact.before,

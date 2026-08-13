@@ -86,11 +86,12 @@ def _binding_detail(value: object) -> Mapping[str, str]:
 class ResolverBinding:
     """Provenance record for one apply-time target resolution.
 
-    Passive in the current rollout step: bindings are produced alongside
-    the legacy resolution helpers and compared against their outputs; they
-    do not yet drive the write. ``candidate_count`` is the number of
-    same-kind/label candidates visible to the widest index consulted
-    (None when no index was consulted on the taken branch).
+    Bindings are produced alongside jurisdiction-local resolution helpers and
+    are consumed by the action-family apply lane only after an exact envelope
+    check against the retained resolver evidence. They never authorize replay
+    by themselves. ``candidate_count`` is the number of same-kind/label
+    candidates visible to the widest index consulted (None when no index was
+    consulted on the taken branch).
     """
 
     binding_id: str

@@ -9,6 +9,7 @@ Covers:
 from __future__ import annotations
 
 import hashlib
+from typing import Any, cast
 from lawvm.core.manual_claims.proposal_backend import (
     ClaimSchema,
     MockProposalBackend,
@@ -119,3 +120,15 @@ class TestMockProposalBackend:
 
         result = backend.propose(fr, schema, source)
         assert result is canned
+
+    def test_propose_rejects_unowned_frontier_shape(self):
+        backend = MockProposalBackend()
+        schema = _make_schema()
+        source = _make_quoted_source()
+
+        try:
+            backend.propose(cast(Any, object()), schema, source)
+        except TypeError as exc:
+            assert "manual_claims.proposal_frontier_row_shape" in str(exc)
+        else:
+            raise AssertionError("unowned frontier shape must fail at the typed seam")
