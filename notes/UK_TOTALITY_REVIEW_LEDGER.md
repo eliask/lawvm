@@ -4429,3 +4429,26 @@ Evidence and gates:
 This closes an ordering-authority gap only.  It does not infer a winner for a
 branching chain; those source programs remain explicitly blocked until a
 typed source ordering or claim exists.
+
+### v437 UK sparse extraction-index traversal (2026-08-13)
+
+The cached UK provision-extraction context now keeps its parent-map traversal
+unchanged (including comments and processing instructions) while using a
+libxml2 XPath selector for the sparse ``id``/``Id`` population that can enter
+the exact and sequence indexes. This is a bounded traversal optimization,
+not a new address or identity rule: document order, first-wins duplicate
+ownership, and the historical exclusion of ``eId`` from these maps remain
+explicitly tested.
+
+Evidence and gates:
+
+- extraction-context cache and selector contract: 8 passed;
+- targeted Ruff and Ty: green;
+- duplicate, uppercase, ``eId``-only, nested-ID, and metadata-node witnesses
+  preserve the prior map/parent contracts;
+- no source/action/target semantics or replay authority changed.
+
+The appropriate-place table-entry witness in ``ukpga/2020/17`` remains a
+typed manual-compilation frontier: source text supplies rows but no ordering
+anchor or authored claim, so replay correctly remains blocked rather than
+inferring a live table position.

@@ -232,6 +232,30 @@ def test_extraction_context_preserves_direct_parent_and_first_wins_indexes() -> 
     )
 
 
+def test_extraction_context_id_selector_preserves_index_contract() -> None:
+    """Sparse XPath selection must not change ID-map ownership or spelling."""
+    root = ET.fromstring(
+        """
+        <Body>
+          <P1 id="ukpga-2001-1-section-1" />
+          <P1 id="ukpga-2001-1-section-1" />
+          <P1 Id="ukpga-2001-1-section-2" />
+          <P1 eId="ukpga-2001-1-section-3" />
+          <P1><P2 id="ukpga-2001-1-section-4" /></P1>
+        </Body>
+        """
+    )
+
+    ctx = _build_extraction_context(root)
+    first, duplicate, uppercase, eid_only, nested = list(root)
+    assert ctx.exact_id_map["ukpga20011section1"] is first
+    assert ctx.exact_id_map["ukpga20011section2"] is uppercase
+    assert "ukpga20011section3" not in ctx.exact_id_map
+    assert ctx.exact_id_map["ukpga20011section4"] is nested[0]
+    assert duplicate is not first
+    assert eid_only.get("eId") == "ukpga-2001-1-section-3"
+
+
 def test_rule_reference_resolves_article_eid_fixture() -> None:
     """UK ``rule 2(2)`` references resolve the XML ``article-2-2`` eId."""
     xml = b"""

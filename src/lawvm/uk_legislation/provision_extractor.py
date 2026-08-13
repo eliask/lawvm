@@ -5,7 +5,7 @@ import re
 from lxml import etree as ET
 from functools import lru_cache
 from pathlib import Path
-from typing import NamedTuple, Optional
+from typing import NamedTuple, Optional, cast
 
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.uk_legislation.xml_helpers import _RootScopedCache, _tag, _text_content
@@ -249,13 +249,24 @@ def _build_extraction_context(
     # yielded node for its direct parent avoids the Python event/stack loop
     # that previously dominated large affecting-act roots.  It also includes
     # comments and processing instructions, matching the old iterwalk event
-    # set; only ordinary elements participate in the ID indexes.
+    # set; only ordinary elements participate in the parent map.
     for el in root.iter():
         parent = el.getparent()
         if parent is not None:
             parent_map[el] = parent
-        if not isinstance(el.tag, str):
-            continue
+
+    # ID-bearing elements are a sparse subset of a source tree.  Keep the
+    # parent-map traversal above intact (comments/PIs are part of its contract)
+    # but let libxml2's XPath engine select only elements that can populate the
+    # two semantic indexes.  This is a traversal optimization only: document
+    # order and first-wins insertion semantics remain unchanged, and ``eId`` is
+    # deliberately excluded because the extraction maps historically accept
+    # only the ``id``/``Id`` spellings.
+    indexed_elements = cast(
+        list[ET._Element],
+        root.xpath("descendant-or-self::*[@id or @Id]"),
+    )
+    for el in indexed_elements:
         el_id = el.get("id") or el.get("Id")
         if el_id:
             norm_el_id = _norm_prov_ref(el_id)
