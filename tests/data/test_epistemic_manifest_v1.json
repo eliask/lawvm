@@ -2481,6 +2481,46 @@
       "proposition": "replaced-renumber-source recovery does not silently follow a same-wave migration outside its declared provenance",
       "independence": "the unchanged address and absence of migration-follow provenance follow the typed recovery rule without an oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionRepeal::test_repeal_synthesizes_placeholder",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic subsection REPEAL is applied under the Finlex-oracle profile to inspect placeholder materialization",
+      "source_or_reviewer": "E1 FI subsection-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "Finlex-oracle subsection repeal preserves a typed repeal placeholder at the addressed subsection slot",
+      "independence": "the placeholder expectation follows the typed oracle-profile contract and does not use rendered oracle text as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionRepeal::test_repeal_removes_without_placeholder",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic subsection REPEAL is applied under the legal-PIT profile to inspect destructive removal",
+      "source_or_reviewer": "E1 FI subsection-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "legal-PIT subsection repeal removes the addressed subsection without retaining an oracle placeholder",
+      "independence": "the remaining subsection count follows the typed legal-PIT contract and does not compare rendered text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionRepeal::test_repeal_out_of_range_returns_state",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an out-of-range subsection REPEAL exercises the helper's no-mutation boundary",
+      "source_or_reviewer": "E1 FI subsection-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unresolved subsection repeal returns unchanged state rather than deleting a neighboring legal unit",
+      "independence": "the unchanged-state expectation follows the typed target-resolution contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionRepeal::test_not_applicable_for_item_op",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item-granularity REPEAL is passed to the subsection helper as a negative dispatch witness",
+      "source_or_reviewer": "E1 FI subsection-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "the subsection repeal helper declines an item operation instead of escalating granularity",
+      "independence": "the no-result expectation follows the typed action/granularity dispatch contract and does not use an oracle",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
