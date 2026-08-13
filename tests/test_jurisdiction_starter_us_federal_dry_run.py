@@ -7082,6 +7082,39 @@ def test_real_title10_pl118_31_contextual_space_force_strikes_preserve_other_ser
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2023, 2024), 10),
+    reason="USC 2023/2024 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_pl118_159_contextual_before_strike_removes_only_named_word() -> None:
+    """PL 118-159 §1701(a)(5) scopes ``the`` to its named following phrase."""
+
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2023,
+            after_year=2024,
+            plaw_locators={"PL 118-159": plaw_locator(118, 159)},
+            enacted="2024-12-23",
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:222a"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text == row.oracle_text
+    assert "receipt of all of the reports" in row.materialized_text
+    assert "receipt of the all of the reports" not in row.materialized_text
+    assert "/us/pl/118/159/dA/tXVII/s1701/a/5" in row.op_id
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2018, 2020), 10),
     reason="USC 2018/2020 Title 10 editions not present in the canonical archive",
 )
