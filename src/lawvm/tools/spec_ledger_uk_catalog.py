@@ -69,6 +69,8 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "Semantically identical duplicate effect rows retain one deterministic source row and emit a nonblocking dedup receipt before lowering.",
     "uk_effect_feed_duplicate_effect_id_conflict_rejected":
         "Competing rows sharing one effect id are withheld with a blocking ambiguity receipt until an explicit source precedence rule exists.",
+    "uk_effect_feed_duplicate_effect_id_applied_refresh_recorded":
+        "A duplicate effect row with identical source/action/target identity and a proved false-to-true Applied refresh retains the later applied variant and records the superseded source row.",
     "uk_effect_crossheading_structural_insert_before_target":
         "An explicit 'immediately before section/article X insert — Y' instruction creates one typed cross-heading sibling immediately before the uniquely resolved named target; the target's identity and subtree remain unchanged, and the source anchor is retained as evidence.",
     "uk_replay_crossheading_structural_wrapper_parent_recovered":

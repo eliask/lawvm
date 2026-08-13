@@ -790,3 +790,25 @@ Evidence and gates:
 - targeted Ruff and Ty are clean; and
 - the source/effect account remains observation-only, with no currentness,
   oracle, or publication claim added.
+
+### v440 UK applied-status refreshes remain source-accounted (2026-08-13)
+
+Duplicate effect ids that retain identical source/action/target identity but
+move from an unapplied row to a later, non-regressing applied row are now
+admitted only through the typed
+``uk_effect_feed_duplicate_effect_id_applied_refresh_recorded`` normalization
+receipt.  Genuine semantic conflicts, status regressions, and ambiguous
+multi-variant groups remain withheld with the existing blocking conflict
+finding.  The surviving row and superseded row indexes are retained in the
+source-pathology account; no feed order or timestamp alone selects legal
+state.
+
+Evidence and gates:
+
+- synthetic refresh, semantic-conflict, and in-force-regression witnesses;
+- archive-backed ``ukpga/2022/32`` refresh identities when the local archive is
+  available;
+- focused refresh/catalog packet: 7 passed, 1 skipped; Ruff and Ty clean.
+
+This is a source normalization/accounting closure only.  It does not qualify
+the UK crosswalk, currentness, oracle agreement, or replay authority.

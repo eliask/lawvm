@@ -80,6 +80,9 @@ UK_EFFECT_FEED_DUPLICATE_ID_DEDUP_RULE_ID = (
 UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID = (
     "uk_effect_feed_duplicate_effect_id_conflict_rejected"
 )
+UK_EFFECT_FEED_DUPLICATE_ID_APPLIED_REFRESH_RULE_ID = (
+    "uk_effect_feed_duplicate_effect_id_applied_refresh_recorded"
+)
 
 
 # Affecting-class slug derivation lives in ``lawvm.uk_legislation.affecting_class``
@@ -725,6 +728,24 @@ def _effect_record_semantic_fingerprint(effect: UKEffectRecord) -> str:
             for item in effect.in_force_dates
         )
     )
+    return "\x1f".join(
+        (
+            _effect_record_source_fingerprint(effect),
+            str(effect.applied),
+            in_force,
+        )
+    )
+
+
+def _effect_record_source_fingerprint(effect: UKEffectRecord) -> str:
+    """Fingerprint source/action identity while excluding feed lifecycle fields.
+
+    ``Applied``, ``Modified``, and ``InForce`` are feed lifecycle metadata.  A
+    later page may publish an applied status refresh for the same source effect;
+    every source/action/target field remains part of this key so that a real
+    semantic conflict cannot enter the refresh lane.
+    """
+
     savings = repr(
         tuple(
             tuple(sorted((str(key), str(value)) for key, value in item.items()))
@@ -739,7 +760,6 @@ def _effect_record_semantic_fingerprint(effect: UKEffectRecord) -> str:
     )
     fields = (
         effect.effect_type,
-        str(effect.applied),
         str(effect.requires_applied),
         effect.affected_uri,
         effect.affected_class,
@@ -752,7 +772,6 @@ def _effect_record_semantic_fingerprint(effect: UKEffectRecord) -> str:
         effect.affecting_number,
         effect.affecting_provisions,
         effect.affecting_title,
-        in_force,
         str(effect.metadata_only),
         effect.comments,
         effect.affected_title,
@@ -765,6 +784,51 @@ def _effect_record_semantic_fingerprint(effect: UKEffectRecord) -> str:
         table_recovery,
     )
     return "\x1f".join(fields)
+
+
+def _is_applied_status_refresh(
+    previous: UKEffectRecord,
+    candidate: UKEffectRecord,
+) -> bool:
+    """Return whether *candidate* is a proved monotonic applied-status refresh.
+
+    This is intentionally narrower than generic duplicate resolution.  The
+    source/action/target identity must be byte-for-byte equal; the candidate
+    must move ``Applied`` false→true, carry a non-regressing feed timestamp,
+    and preserve every prior in-force date/prospectivity row while only
+    advancing an ``applied`` marker or adding a concrete commencement date.
+    """
+
+    if previous.applied or not candidate.applied:
+        return False
+    if _effect_record_source_fingerprint(previous) != _effect_record_source_fingerprint(candidate):
+        return False
+    if not candidate.modified or (
+        previous.modified and candidate.modified < previous.modified
+    ):
+        return False
+    candidate_by_key: dict[tuple[str, str], list[bool]] = {}
+    for item in candidate.in_force_dates:
+        key = (str(item.get("date", "")), str(item.get("prospective", "")))
+        candidate_by_key.setdefault(key, []).append(
+            _effect_feed_bool(item.get("applied", False))
+        )
+    for item in previous.in_force_dates:
+        key = (str(item.get("date", "")), str(item.get("prospective", "")))
+        statuses = candidate_by_key.get(key)
+        if not statuses:
+            return False
+        if _effect_feed_bool(item.get("applied", False)) and not any(statuses):
+            return False
+    return True
+
+
+def _effect_feed_bool(value: object) -> bool:
+    """Interpret feed boolean attributes without Python truthiness accidents."""
+
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() == "true"
 
 
 def _deduplicate_effect_records(
@@ -820,6 +884,39 @@ def _deduplicate_effect_records(
                     )
                 )
             continue
+        if len(rows) == 2:
+            first_index, first_record = rows[0]
+            second_index, second_record = rows[1]
+            refresh_pair: tuple[int, UKEffectRecord, int, UKEffectRecord] | None = None
+            if _is_applied_status_refresh(first_record, second_record):
+                refresh_pair = (first_index, first_record, second_index, second_record)
+            elif _is_applied_status_refresh(second_record, first_record):
+                refresh_pair = (second_index, second_record, first_index, first_record)
+            if refresh_pair is not None:
+                superseded_index, _, surviving_index, surviving_record = refresh_pair
+                withheld_indexes.add(superseded_index)
+                if parse_rejections_out is not None:
+                    parse_rejections_out.append(
+                        _uk_effect_feed_diagnostic(
+                            rule_id=UK_EFFECT_FEED_DUPLICATE_ID_APPLIED_REFRESH_RULE_ID,
+                            phase="normalize",
+                            reason=(
+                                "Duplicate UK effect rows carried the same "
+                                "source/action/target identity; the later applied "
+                                "status refresh was retained and the prior "
+                                "unapplied row was withheld."
+                            ),
+                            blocking=False,
+                            statute_id=statute_id,
+                            effect_id=duplicate_group.effect_id,
+                            row_indexes=duplicate_group.row_indexes,
+                            variant_count=duplicate_group.variant_count,
+                            superseded_row_index=superseded_index,
+                            surviving_row_index=surviving_index,
+                            surviving_applied=surviving_record.applied,
+                        )
+                    )
+                continue
         withheld_indexes.update(row_index for row_index, _ in rows)
         if parse_rejections_out is not None:
             parse_rejections_out.append(
