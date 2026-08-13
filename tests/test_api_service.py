@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 import json
 from pathlib import Path
+import shutil
 from typing import Any, cast
 
 import pytest
@@ -33,7 +34,13 @@ from lawvm.api.domain import (
     to_jsonable,
 )
 
-from tests.api_support import FixtureCatalog, make_synthetic_transition_db, make_transition_dir
+from tests.api_support import (
+    FixtureCatalog,
+    FixtureResolutionStatus,
+    FixtureSpec,
+    make_synthetic_transition_db,
+    make_transition_dir,
+)
 
 
 def test_resolve_work_statute_id() -> None:
@@ -806,9 +813,31 @@ def test_provision_history_fi_leaf_and_sv_unavailable(tmp_path: Path) -> None:
 
 def test_provision_history_real_subtree_and_leaf(tmp_path: Path) -> None:
     real_dir = Path(__file__).resolve().parent.parent / "viewer" / "data"
-    if not (real_dir / "1087-2013.db").exists():
+    source = real_dir / "1087-2013.db"
+    if not source.exists():
         pytest.skip("real transition-graph exports for 1087/2013 are not available")
-    service = LocalService(LocalServiceConfig(transition_dir=real_dir))
+    catalog = FixtureCatalog.from_entries(
+        real_dir.resolve(),
+        catalog_id="lawvm.api.real_transition_graph_1087_2013.v1",
+        entries=(
+            FixtureSpec(
+                fixture_id="api.real_transition_graph_1087_2013",
+                purpose="api_transition_graph",
+                relative_path="1087-2013.db",
+                sha256="91d87d8e399238a93ab883a33474fedf54197948d958d6c3f356d4d9736be94b",
+                byte_length=2576384,
+            ),
+        ),
+    )
+    resolution = catalog.resolve("api.real_transition_graph_1087_2013")
+    if resolution.status is FixtureResolutionStatus.UNAVAILABLE:
+        pytest.skip(resolution.reason)
+    assert resolution.status is FixtureResolutionStatus.AVAILABLE, resolution.reason
+    assert resolution.path is not None
+    isolated_dir = tmp_path / "viewer-data"
+    isolated_dir.mkdir()
+    shutil.copyfile(resolution.path, isolated_dir / "1087-2013.db")
+    service = LocalService(LocalServiceConfig(transition_dir=isolated_dir))
     section = service.provision_history("1087/2013", jurisdiction="fi", language="fi", address="section:12")
     leaf = service.provision_history("1087/2013", jurisdiction="fi", language="fi", address="section:12/subsection:1")
     assert section.available is True
