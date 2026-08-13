@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Literal, Mapping, cast
+from typing import Any, Iterable, Literal, Mapping, TypedDict, cast
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import require_typed_rows
@@ -38,6 +39,32 @@ _REGEX_RECOGNITION_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
     "bounded_wildcard_as_semantic_proof",
     "regex_coverage_as_replay_authorization",
 )
+
+
+class RegexRecognitionCoverageWire(TypedDict):
+    """Stable wire shape for one coverage row.
+
+    ``semantic_slots`` and ``detail`` are intentionally open *wire mappings*:
+    their keys vary by recognizer family, while ``to_dict`` still validates
+    every nested value through :func:`to_wire_jsonable` before it crosses this
+    boundary.  The explicit row carrier keeps that runtime-closed metadata
+    distinct from an untyped public ``dict[str, Any]`` return.
+    """
+
+    coverage_id: str
+    jurisdiction: str
+    recognizer_id: str
+    owner_phase: str
+    source_artifact_id: str
+    source_text_hash: str
+    matched_span: list[int]
+    coverage_status: RegexRecognitionCoverageStatus
+    semantic_slots: dict[str, Any]
+    ignored_spans: list[dict[str, Any]]
+    required_proofs: list[str]
+    safe_default: str
+    forbidden_shortcuts: list[str]
+    detail: dict[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +144,7 @@ class RegexRecognitionCoverage:
             raise ValueError("RegexRecognitionCoverage.forbidden_shortcuts is required")
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> RegexRecognitionCoverageWire:
         return {
             "coverage_id": self.coverage_id,
             "jurisdiction": self.jurisdiction,
@@ -127,12 +154,21 @@ class RegexRecognitionCoverage:
             "source_text_hash": self.source_text_hash,
             "matched_span": list(self.matched_span),
             "coverage_status": self.coverage_status,
-            "semantic_slots": _plain_jsonable(self.semantic_slots),
-            "ignored_spans": [_plain_jsonable(row) for row in self.ignored_spans],
+            "semantic_slots": _wire_mapping(
+                self.semantic_slots,
+                path="RegexRecognitionCoverage.semantic_slots",
+            ),
+            "ignored_spans": [
+                _wire_mapping(row, path=f"RegexRecognitionCoverage.ignored_spans[{index}]")
+                for index, row in enumerate(self.ignored_spans)
+            ],
             "required_proofs": list(self.required_proofs),
             "safe_default": self.safe_default,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(
+                self.detail,
+                path="RegexRecognitionCoverage.detail",
+            ),
         }
 
 
@@ -474,11 +510,10 @@ def _counts(values: Iterable[str]) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project coverage metadata through the exact public/storage wire waist."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
