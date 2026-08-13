@@ -1781,11 +1781,10 @@ def _identity_from_closure(
 ) -> OperationIdentityProjection:
     """Return the closure-owned identity for one exact apply attempt.
 
-    ``close_operation`` is the first typed owner of this immutable projection
-    for the apply attempt.  Reusing it avoids a second projection while still
-    leaving account/checker seams free to validate their supplied carrier
-    independently.  A missing branch identity is an impossible typed result
-    and therefore fails loudly rather than falling back.
+    ``close_operation`` always constructs one of these typed branches with an
+    identity projection.  Keeping the extraction in one small helper makes the
+    reuse explicit and preserves a fail-loud diagnostic if a hostile caller
+    ever manufactures an invalid closure carrier.
     """
 
     if closure.closed is not None:
@@ -1794,25 +1793,6 @@ def _identity_from_closure(
     if blocked is not None and blocked.identity is not None:
         return blocked.identity
     raise ValueError("operation closure has no typed identity projection")
-
-
-def _footprint_operation_for_state_metric(
-    operation: LegalOperation,
-    *,
-    profile: ApplyProfile[State],
-) -> LegalOperation:
-    """Project a statute operation into the metric's collision-free frame.
-
-    ``IR_STATUTE_PATH_METRIC`` observes paths rooted at ``lawvm_root/body`` or
-    ``lawvm_root/supplements``.  The legal operation itself must retain its
-    native address, but the neutral declared-vs-observed footprint account
-    compares coordinates in one frame.  Keep this projection local to the
-    evidence account; it never changes the operation sent to the materializer.
-    """
-
-    if isinstance(profile.region_metric, _IRStatutePathMetric):
-        return rooted_operation_for_statute_audit(operation)
-    return operation
 
 
 def _blocked_before_replay(
@@ -1829,8 +1809,16 @@ def _blocked_before_replay(
     """Return a complete typed rejection without invoking the materializer."""
 
     del provenance  # closure blocking is source-bound to ``typed_op`` already
+    # ``close_operation`` already projected this exact typed operation and
+    # retained the non-authorizing identity carrier on its closed/blocked
+    # branch. Reuse that carrier inside this apply attempt; the independent
+    # account/checker seams still re-project the operation when they validate
+    # their supplied identity. A missing closure identity is an impossible
+    # result of the typed constructor and fails loud rather than falling back.
     identity = _identity_from_closure(closure)
-    state_head_memo = StateHeadMemo()
+    effective_state_head_memo = (
+        state_head_memo if state_head_memo is not None else StateHeadMemo()
+    )
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=identity,
@@ -2669,16 +2657,11 @@ def apply_op(
     # Wave-1 calculus projection.  This is deliberately built from the seam's
     # already-computed metric/account facts: it never resolves a target, reads
     # raw prose, or turns an assessment into mutation authority.
+    # The closure seam is the first typed owner of the operation identity in
+    # this apply attempt. Reuse its exact carrier instead of projecting the
+    # same immutable operation a second time; account/checker validation below
+    # remains independent and continues to recompute its expected identity.
     operation_identity = _identity_from_closure(operation_closure)
-    # Reuse the same call-local provider for the outcome and independent
-    # observation lanes.  The legacy ``StateHeadMemo`` remains the default so
-    # its identity-checked lookup is observable in the production seam; callers
-    # that supply the bounded two-entry ``StateHeadCache`` retain that explicit
-    # cache contract.
-    transition_state_head_cache = state_head_cache
-    transition_state_head_memo = (
-        state_head_memo if transition_state_head_cache is None else None
-    )
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=operation_identity,
