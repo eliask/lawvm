@@ -99,6 +99,21 @@ class MaterializationSelectionState:
             )
 
 
+@dataclass(frozen=True, slots=True)
+class MaterializationSelectionProjection:
+    """Named result of projecting selected versions onto visible addresses.
+
+    The three values travel together across the materialization seam.  Keeping
+    them in a named carrier prevents callers from accidentally swapping the
+    active-version map and the ambiguity ledger while preserving the mutable
+    maps that the subsequent materialization pass intentionally enriches.
+    """
+
+    active: dict[LegalAddress, Optional[IRNode]]
+    active_versions: dict[LegalAddress, ProvisionVersion]
+    ambiguous_addresses: tuple[LegalAddress, ...]
+
+
 def is_strip_node(node: IRNode) -> bool:
     """Nodes that the replay strips during post-processing."""
     if node.kind == IRNodeKind.OMISSION:
@@ -1693,11 +1708,7 @@ def project_materialization_selection_states(
     as_of: str,
     source_suppression_events: tuple[MigrationEvent, ...] = (),
     timeline_issue_sink: list[TimelineIssue] | None = None,
-) -> tuple[
-    dict[LegalAddress, Optional[IRNode]],
-    dict[LegalAddress, ProvisionVersion],
-    tuple[LegalAddress, ...],
-]:
+) -> MaterializationSelectionProjection:
     """Project materialization selections onto the address visible at ``as_of``."""
     if not migration_events:
         active: dict[LegalAddress, Optional[IRNode]] = {}
@@ -1725,10 +1736,12 @@ def project_materialization_selection_states(
                 and event.from_address not in active_versions
             ):
                 active[event.from_address] = None
-        return (
-            active,
-            active_versions,
-            tuple(sorted(ambiguous_addresses, key=legal_address_sort_key)),
+        return MaterializationSelectionProjection(
+            active=active,
+            active_versions=active_versions,
+            ambiguous_addresses=tuple(
+                sorted(ambiguous_addresses, key=legal_address_sort_key)
+            ),
         )
 
     @dataclass
@@ -1886,7 +1899,11 @@ def project_materialization_selection_states(
     for address in sorted(suppressed_source_addresses, key=legal_address_sort_key):
         if address not in active_versions:
             active[address] = None
-    return active, active_versions, tuple(ambiguous_addresses)
+    return MaterializationSelectionProjection(
+        active=active,
+        active_versions=active_versions,
+        ambiguous_addresses=tuple(ambiguous_addresses),
+    )
 
 
 def collect_tombstones(
