@@ -16,6 +16,7 @@ from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 from lawvm.uk_legislation.uk_operation_account import (
     UKApplyTerminalStatus,
     UKEffectBindingStatus,
+    UKE1WitnessQualification,
     UKOperationAccountRowStatus,
     build_uk_apply_terminal_account,
     build_uk_effect_operation_bindings,
@@ -322,6 +323,28 @@ def test_uk_e1_profile_rejects_selected_target_tamper() -> None:
     qualification = qualify_uk_e1_two_witnesses(tampered)
     assert not qualification.qualified
     assert "uk_e1_witness_target_mismatch:key-61b275bd46eec7b3bcca117ab365a3fc" in qualification.residuals
+
+
+def test_uk_e1_qualification_rechecks_fixed_recipe_on_caller_carrier() -> None:
+    account = _synthetic_e1_account()
+    first, second = account.rows
+    forged_first = replace(
+        first,
+        operation_identity=replace(
+            first.operation_identity,
+            effect_body=replace(
+                first.operation_identity.effect_body,
+                action="replace",
+            ),
+        ),
+    )
+    forged = UKE1WitnessQualification(
+        account_digest=account.evidence_digest,
+        input_count=account.input_count,
+        witness_rows=(forged_first, second),
+        unselected_account_residual_count=0,
+    )
+    assert forged.qualified is False
 
 
 def _uk_archive_path() -> Path | None:
