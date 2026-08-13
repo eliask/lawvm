@@ -7495,6 +7495,26 @@ def test_lo_with_path_update_repairs_stale_typed_noop_scope() -> None:
     assert got.scope_confidence.resolved_chapter == "3"
 
 
+def test_lo_with_path_update_does_not_skip_duplicate_path_canonicalization() -> None:
+    lo = LegalOperation(
+        op_id="op_duplicate_path",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("chapter", "3"),
+                ("section", "23"),
+                ("chapter", "3"),
+            )
+        ),
+    )
+
+    got = _lo_with_path_update(lo, chapter="3")
+
+    assert got is not lo
+    assert got.target.path == (("chapter", "3"), ("section", "23"))
+
+
 def test_dedupe_fallback_ops_considers_exact_duplicate_targets() -> None:
     ops = [
         AmendmentOp(op_id="", op_type=OpType.REPEAL, target_kind=TargetKind.CHAPTER, target_section="3"),

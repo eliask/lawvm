@@ -989,6 +989,50 @@ def _last_path_label(
     return found
 
 
+def _canonical_path_depth(path: tuple[tuple[str, str], ...]) -> int | None:
+    """Return the deepest canonical path kind, or ``None`` for malformed paths."""
+
+    seen_mask = 0
+    depth = -1
+    for kind, _label in path:
+        try:
+            index = _PATH_KINDS.index(kind)
+        except ValueError:
+            return None
+        bit = 1 << index
+        if seen_mask & bit:
+            return None
+        seen_mask |= bit
+        depth = max(depth, index)
+    return depth
+
+
+def _path_updates_leave_path_unchanged(
+    path: tuple[tuple[str, str], ...],
+    updates: dict[str, object],
+    *,
+    max_depth: int | None = None,
+) -> bool:
+    """Check update identity using the incumbent last-value path semantics."""
+
+    for kind, raw_value in updates.items():
+        try:
+            index = _PATH_KINDS.index(kind)
+        except ValueError:
+            # Unknown update keys are already ignored by the canonical path
+            # projection below; preserve that behavior.
+            continue
+        if max_depth is not None and index > max_depth:
+            continue
+        current = _last_path_label(path, kind)
+        if raw_value is None:
+            if current is not None:
+                return False
+        elif str(raw_value) != current:
+            return False
+    return True
+
+
 def _lo_with_path_update(lo: _LegalOperation, target: Optional[LegalAddress] = None, **updates) -> _LegalOperation:
     """Return new LO with target path fields updated.
 
