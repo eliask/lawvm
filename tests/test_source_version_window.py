@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any, cast
 
 import pytest
 
@@ -82,8 +83,10 @@ def test_date_window_brackets_between_versions_without_effectivity_claim() -> No
     assert detail["family"] == "source_version_window"
     assert detail["truth_claim"] == SOURCE_VERSION_DATE_WINDOW_TRUTH_CLAIM
     assert detail["replay_claims"] is False
-    assert detail["on_or_before"]["version_id"] == "v1"
-    assert detail["on_or_after"]["version_id"] == "v2"
+    before_detail = cast(dict[str, Any], detail["on_or_before"])
+    after_detail = cast(dict[str, Any], detail["on_or_after"])
+    assert before_detail["version_id"] == "v1"
+    assert after_detail["version_id"] == "v2"
 
 
 def test_change_window_uses_strict_before_and_on_or_after() -> None:
@@ -106,8 +109,10 @@ def test_change_window_uses_strict_before_and_on_or_after() -> None:
         witness_detail=_detail,
         phase="test_source_window",
     )
-    assert detail["before"]["version_id"] == "before"
-    assert detail["on_or_after"]["version_id"] == "exact"
+    before_detail = cast(dict[str, Any], detail["before"])
+    after_detail = cast(dict[str, Any], detail["on_or_after"])
+    assert before_detail["version_id"] == "before"
+    assert after_detail["version_id"] == "exact"
 
 
 def test_source_version_window_ignores_undated_candidates_and_preserves_duplicate_tie_order() -> None:
