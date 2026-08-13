@@ -9117,6 +9117,396 @@
       "proposition": "the canonical ClauseAST parser preserves parse clause comma flanked citation span keeps following section and keeps typed parse evidence visible",
       "independence": "expected parser structure follows the typed contract and is not taken from replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_laki_single_k_paradigm",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the laki head preserves its single-k zero realization and all expected singular cases",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_us_kse_deverbal",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "deverbal -us and -os statute heads select the -ukse- or -okse- oblique stem",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_oikeus_ude_trap",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the oikeus quality head selects -ude- and never the deverbal -ukse- trap",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_direktiivi_stable_loan",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the stable loanword direktiivi keeps its vowel-final stem and front harmony",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_ministerio_front_harmony",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "ministeriö selects the front-vowel locative suffixes consistently",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_virasto_no_gradation",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the virasto head retains its non-gradating stem in the genitive",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_luku_chapter_single_k_v",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the luku head realizes single-k as v in singular and plural forms",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_kaari_i_to_e_code",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the kaari code head uses the historical i-to-e oblique stem in singular and plural",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_jarjestys_muoto_name_heads",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "by-name järjestys and muoto heads retain their distinct gradation rules",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_nk_to_ng_rule",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the nk-to-ng assimilative gradation rule applies to Helsinki without a stored form",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_nt_to_nn_rule",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the nt-to-nn gradation rule applies to agency heads with gradation enabled",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_turku_single_k_flag",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the explicit Turku single-k flag produces zero realization and preserves the locative series",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_external_locative_place",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "an explicitly external-locative entry uses the external suffix series without changing the stem",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_vowel_harmony_back_vs_front",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "back-vowel and front-vowel stems select the corresponding locative harmony",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_partitive_quality_rule",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "quality-head partitive formation selects the expected consonant and vowel suffix variants",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_classify_ambiguous_bare_i",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "a bare-i lemma remains an explicit ambiguous classification with all candidate classes",
+      "independence": "expected residual status follows the typed classifier contract and does not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_classify_us_split_needs_flag",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the surface-only -us split emits needs_flag rather than guessing a paradigm",
+      "independence": "expected residual status follows the typed classifier contract and does not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_classify_categorical_resolves",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "categorically recognized endings resolve to one named morphology class",
+      "independence": "expected classifier result follows the typed contract and does not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_uus_illative_strong_grade_te",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the -uus quality paradigm retains the strong-grade t in the illative form",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_plural_laki_i_to_e_hybrid",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the laki plural hybrid combines the lexical stem rule with the reference plural suffixes",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_plural_momentti_gradation_split",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "momentti plural forms apply the tt-to-t gradation split in the proper cases",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_plural_pykala_a_drop",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "pykälä plural formation applies the declared a-drop rule and preserves the plural cases",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_plural_kohta_a_drop_with_gradation",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "kohta plural formation combines a-drop with the declared gradation rule",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_plural_us_kse_legal_ten_genitive",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "plural deverbal -us forms retain the legal -kse- genitive stem",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_plural_kept_vowel_j_marker",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the explicit j marker survives into the plural stem where the lexical flag requires it",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_plural_a_to_o_two_syllable",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the two-syllable plural a-to-o rule applies only to its supported stem shape",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_plural_io_final_ita_iden",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the io-final plural paradigm selects the ita and iden suffix family",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_plural_e_contract_ita_iden",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the e-contract plural paradigm selects the ita and iden suffix family",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_plural_direktiivi_loan",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the stable loanword plural keeps its stem and uses the declared plural suffixes",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_plural_every_form_has_rule_id",
+      "phase": "normalization",
+      "categories": ["public_contract"],
+      "basis": "the generated morphology surface is checked for a non-empty rule identity on every form",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "every reference_v1 plural output carries an explicit rule_id evidence field",
+      "independence": "this asserts the public form carrier contract and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_plural_oikeus_uus_stays_unsupported",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "unsupported oikeus plural cases remain typed unsupported rather than receiving a guessed form",
+      "independence": "expected residual status follows the typed morphology contract and does not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_plural_three_syllable_a_stays_unsupported",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unsupported three-syllable a-stem plural remains an explicit unsupported residual",
+      "independence": "expected residual status follows the typed morphology contract and does not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_compound_harmony_keys_off_final_constituent",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "compound harmony is determined by the final constituent rather than the modifier prefix",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_compound_harmony_all_back_unchanged",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "an all-back-vowel compound keeps the back-vowel harmony selection",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_harmony_all_neutral_stem_defaults_front",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "a stem with only neutral vowels defaults to front harmony",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_all_neutral_final_i_compound_is_a_classify_wall",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "an all-neutral final-i compound retains the classifier wall instead of silently resolving it",
+      "independence": "expected residual status follows the typed morphology contract and does not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_e_contract_gradation_geminates_not_weakens",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "e-contract paradigms strengthen the final quantitative stop where required rather than weakening it",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_e_contract_no_gradation_unchanged",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "non-gradating e-contract entries remain unchanged by the strengthening helper",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_morphology.py::test_generate_specific_cases",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic Finnish morphology fixture checks the reference_v1 rule output",
+      "source_or_reviewer": "E1 FI morphology-family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the reference_v1 generator preserves the explicitly enumerated supported morphology cases",
+      "independence": "expected forms follow the declared morphology contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
