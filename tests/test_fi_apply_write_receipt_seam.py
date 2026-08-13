@@ -1183,6 +1183,25 @@ def test_receipt_from_diff_records_landed_reality() -> None:
     assert audit.audit_status == "clean"
 
 
+def test_receipt_from_diff_can_defer_hashes_for_final_footprint_refinement() -> None:
+    """The internal refinement seam may skip hashes until its final footprint."""
+    before = _body(_sec("1", "one"))
+    after = _tops.replace_at(before, (("section", "1"),), _sec("1", "ONE"))
+    receipt = receipt_from_diff(
+        before,
+        after,
+        op_id="r",
+        helper="h",
+        action="replace",
+        bound_target_path=(("section", "1"),),
+        compute_hashes=False,
+    )
+    assert receipt.replaced_paths
+    assert receipt.replaced_paths[0][:1] == (("section", "1"),)
+    assert receipt.pre_hashes == {}
+    assert receipt.post_hashes == {}
+
+
 # ---------------------------------------------------------------------------
 # iter2 W5 M5 — Post-construction freeze of ``WriteReceipt.pre_hashes`` /
 # ``post_hashes``. ``pre_hashes`` / ``post_hashes`` are canonical structural

@@ -4915,6 +4915,12 @@ def _collect_op_write_receipt(
         landed_primary_path=normalized_landed_path,
         source_anchor=_rop_source.source_anchor if _rop_source is not None else None,
         observed_paths=observed_paths,
+        # The receipt is refined below when the typed exact-target proof has
+        # run, and its final hash maps are rebuilt from the final declared
+        # footprint immediately before the independent write audit. Avoid a
+        # throwaway hash pass over the pre-refinement footprint; the public
+        # receipt_from_diff default remains complete for standalone users.
+        compute_hashes=False,
         recovery_rule_ids=recovery_rule_ids,
     )
     raw_declared_paths = receipt.declared_footprint
