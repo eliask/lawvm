@@ -21,6 +21,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal, cast
 
+from lawvm.core.compiled_source_artifact import (
+    CompiledSourceArtifactV0,
+    CompiledSourceLayerRef,
+)
 from lawvm.core.ir import LegalOperation
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.finland.helpers import _expand_section_range, _norm_num_token
@@ -49,6 +53,7 @@ _SOURCE_EXPLICIT_RULE_ID = "fi_cited_scope_source_explicit"
 _LIVE_UNIQUE_RULE_ID = "fi_cited_scope_live_unique"
 _SOURCE_BODY_UNIQUE_RULE_ID = "fi_body_chapter_scope_from_source_body"
 CITED_SCOPE_ARTIFACT_SCHEMA = "lawvm.fi.cited_scope_artifact.v2"
+CITED_SCOPE_COMPILED_LAYER_ID = "fi.cited_scope.syntax"
 
 # These are the only source-stage declines that may retain a usable subset of
 # facts.  Every other decline is treated as opaque by the projection seam;
@@ -77,6 +82,18 @@ def _source_digest(source_bytes: bytes | None) -> str:
     if type(source_bytes) is not bytes:
         raise TypeError("cited scope source bytes must be bytes")
     return f"sha256:{hashlib.sha256(source_bytes).hexdigest()}"
+
+
+def _plane_root(value: object) -> str:
+    """Hash one detached plane projection for the generic layer manifest.
+
+    The generic composition waist stores roots but never interprets them.  Keep
+    the FI projections explicit here so a later loader can compare semantic,
+    evidence, residual, finding, and coverage accounts without decoding a
+    neighbouring plane or retaining the source XML root.
+    """
+
+    return f"sha256:{hashlib.sha256(_canonical_json(value)).hexdigest()}"
 
 
 def _canonical_json(value: object) -> bytes:
@@ -352,6 +369,109 @@ class CitedVersionScopeArtifact:
         """Stable identity of the complete ordered source-stage artifact."""
 
         return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+    def compiled_source_layer_ref(self) -> CompiledSourceLayerRef:
+        """Adapt this complete FI syntax product to the shared layer waist.
+
+        The adapter is intentionally promotion-shaped but not authority-shaped:
+        partial/declined products remain on the incumbent path and cannot be
+        represented as a complete required layer.  Plane roots are hashes of
+        explicit FI-owned projections; the generic manifest stores those roots
+        without interpreting their jurisdiction-local fields.
+        """
+
+        if not self.complete:
+            raise ValueError(
+                "only a complete FI cited-scope artifact may become a required source layer"
+            )
+        facts = tuple(fact.to_wire() for fact in self.facts)
+        semantic_projection = {
+            "schema": "lawvm.fi.cited_scope.semantic_plane.v1",
+            "cited_id": self.cited_id,
+            "facts": facts,
+        }
+        evidence_projection = {
+            "schema": "lawvm.fi.cited_scope.evidence_plane.v1",
+            "source_sha256": self.source_sha256,
+            "source_spans": [
+                list(fact.source_span)
+                for fact in self.facts
+                if fact.source_span is not None
+            ],
+            "rule_ids": sorted({fact.rule_id for fact in self.facts}),
+        }
+        residual_projection = {
+            "schema": "lawvm.fi.cited_scope.residual_plane.v1",
+            "declined_reason": self.declined_reason,
+            "blocked_sections": list(self.blocked_sections),
+        }
+        finding_projection = {
+            "schema": "lawvm.fi.cited_scope.finding_plane.v1",
+            "rows": [],
+        }
+        coverage_projection = {
+            "schema": "lawvm.fi.cited_scope.coverage_plane.v1",
+            "fact_sections": [fact.section for fact in self.facts],
+            "blocked_sections": list(self.blocked_sections),
+            "complete": self.complete,
+        }
+        return CompiledSourceLayerRef(
+            layer_id=CITED_SCOPE_COMPILED_LAYER_ID,
+            layer_schema=CITED_SCOPE_ARTIFACT_SCHEMA,
+            source_sha256=self.source_sha256,
+            semantic_root=_plane_root(semantic_projection),
+            evidence_root=_plane_root(evidence_projection),
+            residual_root=_plane_root(residual_projection),
+            finding_root=_plane_root(finding_projection),
+            coverage_root=_plane_root(coverage_projection),
+            payload_digest=f"sha256:{hashlib.sha256(self.canonical_bytes()).hexdigest()}",
+            payload_length=len(self.canonical_bytes()),
+            complete=True,
+        )
+
+    def compiled_source_manifest(
+        self,
+        *,
+        source_ref: str,
+        source_byte_length: int,
+    ) -> CompiledSourceArtifactV0:
+        """Compose one complete FI syntax layer into the shared V0 manifest.
+
+        ``source_byte_length`` is supplied by the acquisition owner rather than
+        inferred from a digest.  This keeps the detached artifact root-free and
+        makes the exact source manifestation part of the manifest contract.
+        """
+
+        if type(source_ref) is not str or not source_ref.strip():
+            raise ValueError("FI compiled source manifest requires source_ref")
+        if type(source_byte_length) is not int or source_byte_length < 0:
+            raise ValueError("FI compiled source manifest source_byte_length must be non-negative")
+        if not self.source_sha256:
+            raise ValueError(
+                "FI compiled source manifest requires an exact source digest"
+            )
+        layer = self.compiled_source_layer_ref()
+        return CompiledSourceArtifactV0(
+            source_ref=source_ref,
+            source_sha256=self.source_sha256,
+            source_byte_length=source_byte_length,
+            semantic_input_root=_plane_root(
+                {
+                    "schema": "lawvm.fi.cited_scope.source_input.v1",
+                    "cited_id": self.cited_id,
+                    "source_sha256": self.source_sha256,
+                }
+            ),
+            evidence_binding_root=_plane_root(
+                {
+                    "schema": "lawvm.fi.cited_scope.source_binding.v1",
+                    "source_ref": source_ref,
+                    "source_sha256": self.source_sha256,
+                }
+            ),
+            layers=(layer,),
+            required_layer_ids=(CITED_SCOPE_COMPILED_LAYER_ID,),
+        )
 
     @classmethod
     def from_bytes(cls, raw: bytes) -> "CitedVersionScopeArtifact":
@@ -1286,6 +1406,7 @@ def project_cited_scope_artifact(
 
 __all__ = [
     "CITED_SCOPE_ARTIFACT_SCHEMA",
+    "CITED_SCOPE_COMPILED_LAYER_ID",
     "CITED_SCOPE_DEPENDENCY_CERTIFICATE_SCHEMA",
     "CitedScopeArtifactCodec",
     "CitedScopeDependencyCertificate",
