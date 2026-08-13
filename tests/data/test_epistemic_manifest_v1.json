@@ -1481,6 +1481,96 @@
       "proposition": "the subsection replacement helper declines an item operation instead of escalating its granularity",
       "independence": "the expected no-op follows the typed dispatch contract and does not use replay or a second implementation",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestLowering::test_replace_lowers_one_op_per_wrapper_section",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic modern AKN wrapper body is lowered through the proof-qualified independent reference path",
+      "source_or_reviewer": "E1 FI independent-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a governing REPLACE clause lowers exactly one typed operation at the wrapper section address with its payload preserved",
+      "independence": "the expected action, target, and payload follow the typed lowering contract and do not use replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestLowering::test_insert_lowers_from_wrapper",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic modern AKN wrapper body exercises INSERT lowering from the declared new-section target",
+      "source_or_reviewer": "E1 FI independent-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a governing INSERT clause lowers to one typed insert operation at the named legal address",
+      "independence": "the expected action and address are stated from the operation-family contract, not a rendered oracle or rival parser",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestLowering::test_repeal_lowers_from_clause_provision_list",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic repeal clause with a typed provision list is lowered without a wrapper payload",
+      "source_or_reviewer": "E1 FI independent-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "each named section lowers to a REPEAL operation with no smuggled payload",
+      "independence": "the expected action, target set, and payload absence follow the typed action-family contract without replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestLowering::test_chapter_scoped_repeal_refuses_bare_section_address",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter-scoped repeal whose target cannot be represented by a bare section address emits the named scope residual",
+      "source_or_reviewer": "E1 FI independent-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter scope is not discarded and the lowering path emits chapter_scope_required instead of minting a bare fallback target",
+      "independence": "the residual and absent operation follow the explicit-scope contract and do not derive from an oracle or live-unique lookup",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestLowering::test_verbless_clause_is_a_typed_residual_not_a_fallback",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic modern clause with no governing legislative verb exercises the no-operation residual boundary",
+      "source_or_reviewer": "E1 FI independent-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a verbless operative surface remains a no_governing_verb residual and cannot authorize a guessed operation",
+      "independence": "the fail-closed result follows the typed parser/lowering contract and does not use replay text or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestLowering::test_legacy_structure_is_a_typed_residual",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic legacy AKN shape is supplied to the modern independent lowering entrypoint",
+      "source_or_reviewer": "E1 FI independent-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a legacy source shape emits no_modern_enacting_clause and no guessed operation rather than silently adapting structure",
+      "independence": "the residual contract is asserted directly and does not rely on a second parser, replay, or oracle output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestLowering::test_duplicate_target_drops_both",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "two distinct synthetic wrapper sections deliberately resolve to one target and exercise duplicate-target conservation",
+      "source_or_reviewer": "E1 FI independent-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a duplicate target yields a typed duplicate_target residual and no arbitrarily selected operation",
+      "independence": "the expected rejection follows the no-conflicting-target contract and does not use oracle agreement or collection order",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestLowering::test_xml_parse_error_is_typed",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "malformed XML is sent through the independent lowering boundary to check typed parse failure",
+      "source_or_reviewer": "E1 FI independent-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "XML parse failure remains an xml_parse_error residual with no operation fabricated from malformed input",
+      "independence": "the fail-closed diagnostic follows the source-boundary contract and is not inferred from replay or a rival implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestLowering::test_he_101_2023_preserves_real_chapter_scope",
+      "phase": "target_resolution",
+      "categories": ["historical_corpus_witness"],
+      "basis": "the pinned HE 101/2023 archive witness contains nested AKN chapters whose section address must retain chapter identity",
+      "source_or_reviewer": "HE 101/2023 Finlex archive witness inspected by complexity-reduction/test-evidence",
+      "proposition": "real nested chapter structure lowers to the chapter-qualified target and does not collapse to a bare section address",
+      "independence": "this is a reviewed corpus witness through the direct independent-lowering helper, not an independently reconstructed consolidation or production replay liveness claim",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
