@@ -3938,3 +3938,22 @@ Evidence and gates:
   witnesses;
 - focused divergence-account suite: 25 passed;
 - targeted Ruff and Ty checks: green.
+
+### v410 UK comparison-surface carrier validation (2026-08-13)
+
+The rooted comparison had collision-total keys/rows/snapshots, but direct
+projection construction could still admit untyped table-cell coordinates,
+surface text fields, collision witnesses, snapshot lists, or coordinate-row
+lanes.  ``UKTableCellSurface``, ``UKNodeSurface``,
+``UKComparisonCollision``, and ``UKCoordinateComparison`` now validate their
+typed projection members and non-negative coordinates; row/snapshot checks no
+longer silently coerce lists into semantic tuples.  Comparison remains a
+projection-only, non-authorizing surface and exact/canonical/presentation
+profiles are unchanged.
+
+Evidence and gates:
+
+- negative surface-cell, snapshot-lane, and coordinate-row constructor
+  witnesses;
+- focused rooted comparison-v2 suite: 22 passed;
+- targeted Ruff and Ty checks: green.

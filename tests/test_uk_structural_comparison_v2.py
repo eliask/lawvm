@@ -14,6 +14,7 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonProfile,
     UKComparisonRow,
     UKComparisonSnapshot,
+    UKCoordinateComparison,
     compare_snapshots,
     compare_snapshots_at_coordinate,
     comparison_address_text,
@@ -21,6 +22,7 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     snapshot_from_ir,
 )
 from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurability,
     UKCheckpointCommensurabilityStatus,
     UKCoordinateDimension,
     UKCoordinateDimensionName,
@@ -117,6 +119,36 @@ def test_snapshot_rejects_cross_statute_and_duplicate_collision_members() -> Non
             statute_id=statute.statute_id,
             nodes=(),
             collisions=(collision, collision),
+        )
+
+
+def test_comparison_surface_and_snapshot_reject_untyped_projection_lanes() -> None:
+    statute = _statute(body_children=(_section("1", "text"),))
+    surface = next(
+        node
+        for node in snapshot_from_ir(statute).nodes
+        if node.key.address.path == (("section", "1"),)
+    )
+    with pytest.raises(TypeError, match="table_cells must be typed tuple"):
+        replace(surface, table_cells=cast(Any, []))
+    with pytest.raises(TypeError, match="snapshot nodes must be a tuple"):
+        UKComparisonSnapshot(
+            statute_id=statute.statute_id,
+            nodes=cast(Any, list(snapshot_from_ir(statute).nodes)),
+            collisions=(),
+        )
+
+
+def test_coordinate_comparison_rejects_untyped_rows() -> None:
+    with pytest.raises(TypeError, match="rows must be typed tuple"):
+        UKCoordinateComparison(
+            commensurability=UKCheckpointCommensurability(
+                left_digest="a" * 64,
+                right_digest="a" * 64,
+                status=UKCheckpointCommensurabilityStatus.EXACT,
+                reason="exact",
+            ),
+            rows=cast(Any, []),
         )
 
 

@@ -118,6 +118,29 @@ class UKNodeSurface:
     # never serialized as a LegalAddress and never authorizes replay.
     identity_token: str = ""
 
+    def __post_init__(self) -> None:
+        if type(self.key) is not UKComparisonNodeKey:
+            raise TypeError(f"{UK_COMPARISON_RULE_ID}: surface key must be UKComparisonNodeKey")
+        for field_name, value in (
+            ("kind", self.kind),
+            ("label", self.label),
+            ("raw_eid", self.raw_eid),
+            ("heading_text", self.heading_text),
+            ("own_text", self.own_text),
+            ("table_text", self.table_text),
+            ("topology_digest", self.topology_digest),
+            ("structural_digest", self.structural_digest),
+            ("identity_token", self.identity_token),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"{UK_COMPARISON_RULE_ID}: surface {field_name} must be text")
+        if type(self.table_cells) is not tuple or any(
+            type(cell) is not UKTableCellSurface for cell in self.table_cells
+        ):
+            raise TypeError(
+                f"{UK_COMPARISON_RULE_ID}: surface table_cells must be typed tuple"
+            )
+
     def exact_components(self) -> tuple[str, str, str, str, str]:
         """Return the legally significant exact comparison components."""
 
@@ -149,6 +172,29 @@ class UKTableCellSurface:
     rowspan: str = ""
     colspan: str = ""
 
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("table_index", self.table_index),
+            ("row_index", self.row_index),
+            ("column_index", self.column_index),
+        ):
+            if type(value) is not int or value < 0:
+                raise ValueError(
+                    f"{UK_COMPARISON_RULE_ID}: table cell {field_name} must be non-negative integer"
+                )
+        for field_name, value in (
+            ("kind", self.kind),
+            ("text", self.text),
+            ("row_key", self.row_key),
+            ("column_id", self.column_id),
+            ("rowspan", self.rowspan),
+            ("colspan", self.colspan),
+        ):
+            if type(value) is not str:
+                raise TypeError(
+                    f"{UK_COMPARISON_RULE_ID}: table cell {field_name} must be text"
+                )
+
 
 @dataclass(frozen=True, slots=True)
 class UKComparisonCollision:
@@ -157,7 +203,13 @@ class UKComparisonCollision:
     node_count: int
 
     def __post_init__(self) -> None:
-        if self.node_count < 2:
+        if type(self.key) is not UKComparisonNodeKey:
+            raise TypeError(f"{UK_COMPARISON_RULE_ID}: collision key must be UKComparisonNodeKey")
+        if type(self.raw_eids) is not tuple or any(
+            type(raw_eid) is not str for raw_eid in self.raw_eids
+        ):
+            raise TypeError(f"{UK_COMPARISON_RULE_ID}: collision raw_eids must be text tuple")
+        if type(self.node_count) is not int or self.node_count < 2:
             raise ValueError(
                 f"{UK_COMPARISON_RULE_ID}: a collision needs at least two nodes"
             )
@@ -178,8 +230,12 @@ class UKComparisonSnapshot:
             raise TypeError(f"{UK_COMPARISON_RULE_ID}: snapshot statute_id must be text")
         if not self.statute_id.strip():
             raise ValueError(f"{UK_COMPARISON_RULE_ID}: snapshot statute_id is required")
-        nodes = tuple(self.nodes)
-        collisions = tuple(self.collisions)
+        if type(self.nodes) is not tuple:
+            raise TypeError(f"{UK_COMPARISON_RULE_ID}: snapshot nodes must be a tuple")
+        if type(self.collisions) is not tuple:
+            raise TypeError(f"{UK_COMPARISON_RULE_ID}: snapshot collisions must be a tuple")
+        nodes = self.nodes
+        collisions = self.collisions
         if any(type(node) is not UKNodeSurface for node in nodes):
             raise TypeError(
                 f"{UK_COMPARISON_RULE_ID}: snapshot nodes must be UKNodeSurface values"
@@ -256,8 +312,7 @@ class UKComparisonRow:
             raise TypeError(
                 f"{UK_COMPARISON_RULE_ID}: row profile must be UKComparisonProfile"
             )
-        for field_name in ("replay", "oracle"):
-            surface = getattr(self, field_name)
+        for field_name, surface in (("replay", self.replay), ("oracle", self.oracle)):
             if surface is not None and type(surface) is not UKNodeSurface:
                 raise TypeError(
                     f"{UK_COMPARISON_RULE_ID}: row {field_name} must be UKNodeSurface"
@@ -318,6 +373,22 @@ class UKCoordinateComparison:
     commensurability: UKCheckpointCommensurability
     rows: tuple[UKComparisonRow, ...]
     profile: UKComparisonProfile = UKComparisonProfile.EXACT
+
+    def __post_init__(self) -> None:
+        if type(self.commensurability) is not UKCheckpointCommensurability:
+            raise TypeError(
+                f"{UK_COMPARISON_RULE_ID}: coordinate comparison requires commensurability"
+            )
+        if type(self.rows) is not tuple or any(
+            type(row) is not UKComparisonRow for row in self.rows
+        ):
+            raise TypeError(
+                f"{UK_COMPARISON_RULE_ID}: coordinate comparison rows must be typed tuple"
+            )
+        if type(self.profile) is not UKComparisonProfile:
+            raise TypeError(
+                f"{UK_COMPARISON_RULE_ID}: coordinate comparison profile must be UKComparisonProfile"
+            )
 
     @property
     def comparable(self) -> bool:
