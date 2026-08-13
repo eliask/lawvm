@@ -425,16 +425,35 @@ def _validate_entailment(
 
 
 # ---------------------------------------------------------------------------
-# Public validator API (matching ClaimKindSpec protocol)
+# Public validator API and registry adapter
 # ---------------------------------------------------------------------------
 
 
-def validate_span(claim: object, source_bytes: object) -> ValidationResult:
-    """Span validator compatible with ClaimKindSpec.span_validator signature.
+def validate_span(
+    claim: _InlineStatuteResolutionClaim,
+    source_bytes: bytes,
+) -> ValidationResult:
+    """Validate a typed inline-statute claim against source bytes.
 
-    claim: ManualCompilationClaim (typed as object to avoid circular import).
-    source_bytes: bytes of the cited source artifact.
+    The public owner is typed at the semantic boundary.  The registry still
+    exposes the historical ``Callable[[object, object], ValidationResult]``
+    shape through :func:`_validate_span_adapter`, which performs the explicit
+    fail-loud admission before calling this function.
     """
+    cited_span = claim.cited_source_span
+    cited_hash = claim.cited_source_hash
+    return _validate_span(
+        claim_target=None,
+        claim_value=None,
+        source_bytes=source_bytes,
+        cited_span=cited_span,
+        cited_hash=cited_hash,
+    )
+
+
+def _validate_span_adapter(claim: object, source_bytes: object) -> ValidationResult:
+    """Adapt the legacy registry callback shape to the typed span validator."""
+
     typed_claim = _as_inline_statute_resolution_claim(claim)
     if not isinstance(source_bytes, bytes):
         return ValidationResult(
@@ -443,15 +462,7 @@ def validate_span(claim: object, source_bytes: object) -> ValidationResult:
             reason="source_bytes must be bytes",
             details=None,
         )
-    cited_span = typed_claim.cited_source_span
-    cited_hash = typed_claim.cited_source_hash
-    return _validate_span(
-        claim_target=None,
-        claim_value=None,
-        source_bytes=source_bytes,
-        cited_span=cited_span,
-        cited_hash=cited_hash,
-    )
+    return validate_span(typed_claim, source_bytes)
 
 
 def _make_entailment_validator(*, check_corpus_existence: bool = True):
@@ -543,7 +554,7 @@ _SPEC = ClaimKindSpec(
     ),
     target_fields=("statute_id", "section_locator", "mention_span"),
     value_fields=("resolved_statute_id", "citation_form"),
-    span_validator=validate_span,
+    span_validator=_validate_span_adapter,
     entailment_validator=validate_entailment,
 )
 
