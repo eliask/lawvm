@@ -757,6 +757,7 @@ def test_fi_sv_effect_terminal_account_joins_heading_to_its_container_binding() 
                     "action_type": "replace",
                     "target_unit_kind": "chapter",
                     "target_norm": "5",
+                    "target_special": "otsikko",
                     "disposition": "APPLIED",
                 },
             },
@@ -780,6 +781,131 @@ def test_fi_sv_effect_terminal_account_joins_heading_to_its_container_binding() 
     assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD
     assert rows[0].payload_binding_ref == "chapter-5"
     assert rows[0].payload_binding_join_mode is PayloadBindingJoinMode.EXACT_TARGET
+
+
+def test_fi_sv_effect_terminal_account_joins_intro_facet_to_its_host() -> None:
+    """The legacy FI ``johd`` audit token maps to the core intro facet."""
+
+    source_statute = "2022/121"
+    operation = LegalOperation(
+        op_id="repeal-section-17-intro",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(("chapter", "3"), ("section", "17")),
+            special=FacetKind.INTRO,
+        ),
+        payload=None,
+        source=OperationSource(statute_id=source_statute),
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": source_statute,
+                "detail": {
+                    "op_id": "repeal-section-17-intro",
+                    "action_type": "repeal",
+                    "target_unit_kind": "section",
+                    "target_norm": "17",
+                    "target_chapter": "3",
+                    "target_special": "johd",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE
+    assert rows[0].target_address == operation.target
+
+
+def test_fi_sv_effect_terminal_account_enriches_late_waist_facet_identity() -> None:
+    """A resolved host plus ``johd`` retains the facet in the join key."""
+
+    source_statute = "2022/121"
+    host = LegalAddress(path=(("chapter", "3"), ("section", "17")))
+    resolved = ResolvedOp(
+        op=AmendmentOp(
+            op_id="repeal-section-17-intro-late",
+            op_type=OpType.REPEAL,
+            target_section="17",
+            target_unit_kind="section",
+            target_chapter="3",
+            source_statute=source_statute,
+        ),
+        muutos_ir=None,
+        cross_ir=None,
+        amend_sub_ir=None,
+        target_norm="17",
+        target_unit_kind="section",
+        op_id="repeal-section-17-intro-late",
+        _op_type_seed=OpType.REPEAL,
+        _target_address_override=host,
+        _target_special_override="johd",
+        _source_statute_override=source_statute,
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(),
+        resolved_operations=(resolved,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": source_statute,
+                "detail": {
+                    "op_id": "repeal-section-17-intro-late",
+                    "action_type": "repeal",
+                    "target_unit_kind": "section",
+                    "target_norm": "17",
+                    "target_chapter": "3",
+                    "target_special": "johd",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE
+    assert rows[0].target_address == LegalAddress(
+        path=host.path,
+        special=FacetKind.INTRO,
+    )
+
+
+def test_fi_sv_effect_terminal_account_keeps_unknown_audit_facet_unmatched() -> None:
+    """An unknown legacy facet cannot silently collapse onto its host node."""
+
+    operation = _operation(
+        "replace-1-heading",
+        StructuralAction.REPLACE,
+        payload=False,
+        source_statute="2020/9",
+        target_label="1",
+    )
+    rows = build_fi_sv_effect_terminal_account(
+        legal_operations=(operation,),
+        observations=(
+            {
+                "kind": "APPLY.RESOLVED_OP_AUDIT",
+                "source_statute": "2020/9",
+                "detail": {
+                    "op_id": "replace-1-heading",
+                    "action_type": "replace",
+                    "target_unit_kind": "section",
+                    "target_norm": "1",
+                    "target_special": "unknown-facet",
+                    "disposition": "APPLIED",
+                },
+            },
+        ),
+        findings=(),
+    )
+
+    assert rows[0].status is FiSvEffectTerminalStatus.BLOCKED_TARGET_BINDING_MISSING
+    assert rows[0].disposition == "MISSING_AUDIT"
 
 
 def test_fi_sv_effect_terminal_account_reconciles_unique_unscoped_source_container() -> None:

@@ -2786,6 +2786,7 @@ def test_real_301_2004_sv_replay_keeps_2011_item_four_under_fi_item_three() -> N
         terminal_coverage = result.products.fi_sv_effect_terminal_coverage
         assert terminal_coverage is not None
         assert terminal_coverage.complete
+        assert terminal_coverage.orphan_audit_count == 0
         p3_address = LegalAddress(
             path=(
                 ("chapter", "3"),

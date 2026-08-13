@@ -24,6 +24,7 @@ from lawvm.finland.ops import ResolvedOp, ScopeResolutionSource
 from lawvm.finland.helpers import (
     canonical_structural_address,
 )
+from lawvm.finland.target_selector_codec import facet_for_legacy_target_special
 from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
     PayloadRealizationRelation,
@@ -297,6 +298,36 @@ def _canonical_target_address(address: LegalAddress | None) -> LegalAddress | No
         return None
     canonical = canonical_structural_address(address)
     return address if canonical == address else None
+
+
+def _resolved_operation_target_address(
+    operation: ResolvedOp,
+) -> LegalAddress | None:
+    """Return the resolved target with its typed late-waist facet attached.
+
+    Some FI apply paths retain the structural host in
+    ``resolved_target_address`` while carrying ``otsikko``/``johd`` in the
+    late-waist ``effective_target_special`` field.  The two fields are one
+    typed target identity, not competing targets.  Enrich the already
+    resolved host here so evidence joins use the same ``LegalAddress`` shape
+    as apply audits; never infer a facet from prose or a rendered path.
+    """
+
+    address = _canonical_target_address(operation.resolved_target_address)
+    if address is None or address.special is not None:
+        return address
+    token = str(operation.effective_target_special or "").strip()
+    if not token:
+        return address
+    facet = facet_for_legacy_target_special(token)
+    if facet is None:
+        return None
+    return LegalAddress(
+        path=address.path,
+        special=facet,
+        ordinals=address.ordinals,
+        root=address.root,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -808,6 +839,14 @@ def _canonical_target_address_from_detail(
     A missing section/part/chapter is deliberately left unresolved.
     """
 
+    raw_special = str(detail.get("target_special") or "").strip()
+    special = _audit_target_facet(detail)
+    # A non-empty legacy facet is load-bearing identity.  Do not silently
+    # project an unknown token as an ordinary structural target; that would
+    # make a facet audit join a host operation and hide a source/schema drift.
+    if raw_special and special is None:
+        return None
+
     # An occupied-slot finding can carry the exact live path selected by the
     # apply executor.  Prefer that typed witness over source scope columns:
     # the latter intentionally omit a chapter for an unscoped FI reference,
@@ -817,7 +856,14 @@ def _canonical_target_address_from_detail(
         kind in {"chapter", "section", "subsection", "item", "subitem"}
         for kind, _label in occupied_path.path
     ):
-        return occupied_path
+        if special is None:
+            return occupied_path
+        return LegalAddress(
+            path=occupied_path.path,
+            special=special,
+            ordinals=occupied_path.ordinals,
+            root=occupied_path.root,
+        )
 
     unit_kind = str(detail.get("target_unit_kind") or "section").strip().lower()
     if unit_kind not in {"section", "chapter", "part"}:
@@ -859,9 +905,25 @@ def _canonical_target_address_from_detail(
         if not any(kind == "subsection" for kind, _ in path):
             append("subsection", "target_paragraph")
         append("item", "target_item")
-    address = LegalAddress(path=tuple(path)) if path else None
+    address = LegalAddress(path=tuple(path), special=special) if path else None
     canonical = canonical_structural_address(address)
     return address if canonical == address else None
+
+
+def _audit_target_facet(detail: Mapping[str, object]) -> FacetKind | None:
+    """Project the FI apply audit's legacy facet token into core identity.
+
+    ``ResolvedOp.resolved_target_address`` already carries ``FacetKind``.  The
+    apply audit predates that typed address and stores the FI lowering token;
+    this is the one evidence-plane adapter between the two representations.
+    Unknown non-empty tokens deliberately return ``None`` so the caller can
+    keep the audit unresolved rather than joining it to the host address.
+    """
+
+    token = str(detail.get("target_special") or "").strip()
+    if not token:
+        return None
+    return facet_for_legacy_target_special(token)
 
 
 def _audit_target_identity(detail: Mapping[str, object]) -> str:
@@ -874,6 +936,9 @@ def _audit_target_identity(detail: Mapping[str, object]) -> str:
     ``(source_statute, op_id)`` as a duplicate would turn valid multi-target
     effects into Swedish target-binding failures.
     """
+    raw_special = str(detail.get("target_special") or "").strip()
+    if raw_special and _audit_target_facet(detail) is None:
+        return "<unbound-target>"
     address = _canonical_target_address_from_detail(detail)
     if address is not None:
         return str(address)
@@ -910,7 +975,7 @@ def _source_occurrence_keys(
                 or "<unbound-source>"
             )
             op_id = str(operation.op_id or "").strip() or "<unbound-op>"
-            target = _canonical_target_address(operation.resolved_target_address)
+            target = _resolved_operation_target_address(operation)
             operation_target = (
                 str(target)
                 if target is not None
@@ -1434,7 +1499,7 @@ def build_fi_sv_effect_terminal_account(
                 or "<unbound-source>"
             )
             op_id = str(operation.op_id or "").strip() or "<unbound-op>"
-            target = _canonical_target_address(operation.resolved_target_address)
+            target = _resolved_operation_target_address(operation)
             occurrence_rows.append(
                 (
                     source_statute,
