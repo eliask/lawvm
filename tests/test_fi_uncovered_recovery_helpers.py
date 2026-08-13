@@ -34,7 +34,10 @@ from lawvm.finland.uncovered_recovery_support import (
 )
 from lawvm.finland.future_repeal import RepealTargetRef
 from lawvm.finland.source_model import AmendmentSourceModel
-from lawvm.finland.johto_scope_mentions import collect_johto_insert_section_targets
+from lawvm.finland.johto_scope_mentions import (
+    collect_johto_insert_section_targets,
+    collect_johto_named_subprovision_section_targets,
+)
 from lawvm.finland.uncovered_chapter_scaffold import (
     FI_RECOVERY_UNCOVERED_CHAPTER_MIGRATED_SECTION_SNAPSHOT_RULE_ID,
     FI_RECOVERY_UNCOVERED_CHAPTER_SCAFFOLD_RULE_ID,
@@ -247,6 +250,21 @@ def test_uncovered_context_treats_named_subprovision_as_non_whole_section_scope(
     assert "16" in ctx.johto_mentioned_labels
     assert "16" in ctx.johto_named_subprovision_section_targets
     assert "16" not in ctx.johto_whole_section_targets
+
+
+def test_named_subprovision_prefilter_keeps_descriptor_and_skips_numeric_kohta() -> None:
+    for text, section in (
+        ("muutetaan 16 §:n merkkiä 317 koskeva kohta", "16"),
+        ("muutetaan 8 §:n 1 ryhmän f kohta", "8"),
+        ("muutetaan 1 §:n Hämeen lääniä koskeva kohta", "1"),
+        ("muutetaan 14 §:n vekseliä koskeva kohta", "14"),
+    ):
+        assert collect_johto_named_subprovision_section_targets(text) == frozenset(
+            {section}
+        )
+    assert collect_johto_named_subprovision_section_targets(
+        "muutetaan 16 §:n 1 momentin 8 kohta"
+    ) == frozenset()
 
 
 def test_collect_johto_insert_section_targets_reads_uusi_section_not_moment() -> None:
