@@ -3,7 +3,7 @@
 WHAT THIS MODULE IS
 ===================
 The load-bearing GLUE of the StageResult endgame's certificate-dossier waist
-(WAIST #9, ``notes_internal/WAVE2_DESIGN.md``). It defines the ONE canonical,
+(WAIST #9, ). It defines the ONE canonical,
 field-for-field projection of the core stage accounts ::
 
     core.stage_result.Residual            -> a residual-ledger row dict
@@ -44,8 +44,9 @@ stage account (no two identical residual records).
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.phase_result import Finding
 from lawvm.core.stage_result import CoverageCertificate, Residual, StageResult
 
@@ -59,7 +60,14 @@ __all__ = [
 ]
 
 
-def residual_row(residual: Residual) -> Dict[str, Any]:
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if type(encoded) is not dict:
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
+
+
+def residual_row(residual: Residual) -> dict[str, WireValue]:
     """Map a core :class:`Residual` to its canonical ledger-row dict.
 
     Field-for-field per WAIST #9: ``{kind, diagnostic_code(=kind), role,
@@ -72,24 +80,27 @@ def residual_row(residual: Residual) -> Dict[str, Any]:
     empty (the core account does not name a producing rule — that lives in the
     FI per-family residual records that FEED the core one).
     """
-    return {
-        "kind": residual.kind,
-        "diagnostic_code": residual.kind,
-        "role": "residual",
-        "blocking": residual.blocking,
-        "scope": {
-            "scope": residual.scope,
-            "source_unit_id": residual.source_unit_id,
-            "char_start": residual.char_start,
-            "char_end": residual.char_end,
+    return _wire_mapping(
+        {
+            "kind": residual.kind,
+            "diagnostic_code": residual.kind,
+            "role": "residual",
+            "blocking": residual.blocking,
+            "scope": {
+                "scope": residual.scope,
+                "source_unit_id": residual.source_unit_id,
+                "char_start": residual.char_start,
+                "char_end": residual.char_end,
+            },
+            "reason": residual.reason,
+            "source_text": residual.text,
+            "rule_id": "",
         },
-        "reason": residual.reason,
-        "source_text": residual.text,
-        "rule_id": "",
-    }
+        path="stage_result_ledger.residual_row",
+    )
 
 
-def finding_row(finding: Finding) -> Dict[str, Any]:
+def finding_row(finding: Finding) -> dict[str, WireValue]:
     """Map a core :class:`Finding` to its canonical ledger-row dict.
 
     Per WAIST #9: ``{diagnostic_code(=kind), role, blocking, scope, source_refs,
@@ -98,18 +109,21 @@ def finding_row(finding: Finding) -> Dict[str, Any]:
     writer's §5.x finding rows). ``source_refs`` is empty (the core finding does
     not enumerate source refs — those are on the writer's verdict rail).
     """
-    return {
-        "diagnostic_code": finding.kind,
-        "role": str(finding.role),
-        "blocking": finding.blocking,
-        "scope": {"source_statute": finding.source_statute},
-        "source_refs": [],
-        "phase": finding.stage,
-        "detail": dict(finding.detail),
-    }
+    return _wire_mapping(
+        {
+            "diagnostic_code": finding.kind,
+            "role": str(finding.role),
+            "blocking": finding.blocking,
+            "scope": {"source_statute": finding.source_statute},
+            "source_refs": [],
+            "phase": finding.stage,
+            "detail": dict(finding.detail),
+        },
+        path="stage_result_ledger.finding_row",
+    )
 
 
-def coverage_row(coverage: CoverageCertificate) -> Dict[str, Any]:
+def coverage_row(coverage: CoverageCertificate) -> dict[str, WireValue]:
     """Map a core :class:`CoverageCertificate` to its canonical coverage row.
 
     Per WAIST #9: ``{unit, total, owned, benign, residual, violation,
@@ -118,28 +132,31 @@ def coverage_row(coverage: CoverageCertificate) -> Dict[str, Any]:
     committed so a checker reads the producer's totality claim AND its
     arithmetic outcome without recomputing the partition.
     """
-    return {
-        "unit": coverage.unit,
-        "total": coverage.total,
-        "owned": coverage.owned,
-        "benign": coverage.benign,
-        "residual": coverage.residual,
-        "violation": coverage.violation,
-        "totality_claimed": coverage.totality_claimed,
-        "is_partition": coverage.is_partition(),
-    }
+    return _wire_mapping(
+        {
+            "unit": coverage.unit,
+            "total": coverage.total,
+            "owned": coverage.owned,
+            "benign": coverage.benign,
+            "residual": coverage.residual,
+            "violation": coverage.violation,
+            "totality_claimed": coverage.totality_claimed,
+            "is_partition": coverage.is_partition(),
+        },
+        path="stage_result_ledger.coverage_row",
+    )
 
 
-def stage_residual_rows(stage: StageResult[Any]) -> List[Dict[str, Any]]:
+def stage_residual_rows(stage: StageResult[Any]) -> list[dict[str, WireValue]]:
     """The canonical residual rows for one stage account (producer order)."""
     return [residual_row(residual) for residual in stage.residuals]
 
 
-def stage_finding_rows(stage: StageResult[Any]) -> List[Dict[str, Any]]:
+def stage_finding_rows(stage: StageResult[Any]) -> list[dict[str, WireValue]]:
     """The canonical finding rows for one stage account (producer order)."""
     return [finding_row(finding) for finding in stage.findings]
 
 
-def stage_coverage_row(stage: StageResult[Any]) -> Dict[str, Any]:
+def stage_coverage_row(stage: StageResult[Any]) -> dict[str, WireValue]:
     """The canonical coverage row for one stage account."""
     return coverage_row(stage.coverage)

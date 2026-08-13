@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from lawvm.contracts import WireEncodingError
 from lawvm.core.phase_result import Finding
 from lawvm.core.stage_result import (
     CoverageCertificate,
@@ -131,6 +132,31 @@ def test_rows_are_json_safe() -> None:
     # canonical_json_bytes must accept the mapped rows verbatim (no custom types).
     for row in (residual_row(_residual()), finding_row(_finding()), coverage_row(_coverage())):
         json.loads(canonical_json_bytes(row).decode("ascii"))
+
+
+def test_finding_row_encodes_nested_phase_carriers_at_wire_boundary() -> None:
+    finding = Finding(
+        kind="PARSE.DUPLICATE_TARGET_OP",
+        role="observation",
+        stage="parse",
+        detail={"spans": (1, 2), "nested": {"labels": ("a", "b")}},
+    )
+
+    row = finding_row(finding)
+
+    assert row["detail"] == {"spans": [1, 2], "nested": {"labels": ["a", "b"]}}
+
+
+def test_stage_row_projection_rejects_unsupported_detail_values() -> None:
+    finding = Finding(
+        kind="PARSE.DUPLICATE_TARGET_OP",
+        role="observation",
+        stage="parse",
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(WireEncodingError, match="stage_result_ledger.finding_row.detail.unsupported"):
+        finding_row(finding)
 
 
 # ---------------------------------------------------------------------------
