@@ -4305,3 +4305,23 @@ Evidence and gates:
 
 The source/effect/account frontiers remain explicit; no oracle alignment or
 replay authority was widened.
+
+### v431 UK source-root table lookup cache (2026-08-13)
+
+The table-selector source recovery helper previously walked the complete
+affecting-act XML root for every exact ``id`` lookup.  It now reuses the
+existing root-scoped duplicate-preserving ``id``/``eId`` index owned by
+``table_sources`` while retaining the old exact-``id`` match rule and
+document-order behavior.  Duplicate buckets remain evidence requiring the
+caller’s existing uniqueness proof; this is acquisition/source lookup only and
+cannot authorize a replay target.
+
+Evidence and gates:
+
+- exact-id versus eId-only and duplicate-order regressions;
+- table-selector performance/behavior set: 25 passed;
+- targeted Ruff and Ty: green;
+- adapted sibling commit: ``cfe32b9fc``.
+
+The source-root cache remains covered by explicit lifecycle eviction; no
+additional source-root retention or replay fallback was introduced.
