@@ -190,8 +190,16 @@ def source_local_instruction_is_table_context(
         normalized = f"{normalized} {carried}"
     if not normalized:
         return False
-    if "table" in normalized.casefold():
+    lowered = normalized.casefold()
+    if "table" in lowered:
         return True
+    # Every alternative in the structured entry/column/quoted-words grammar
+    # contains these literals.  This necessary-condition route is only a
+    # prefilter; the compiled recognizer below remains the typed decision.
+    if "insert" not in lowered or not any(
+        marker in lowered for marker in ("entry", "column", "words")
+    ):
+        return False
     return SOURCE_PARENT_TABLE_ENTRY_INSERT_RE.search(normalized) is not None
 SOURCE_PARENT_TABLE_FIRST_SECOND_COLUMNS_INSERT_RE = re.compile(
     r"(?:"
