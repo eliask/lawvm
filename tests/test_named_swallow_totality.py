@@ -902,6 +902,7 @@ def test_transition_graph_extract_source_reference_finding_fires_on_swallow(
     ``fi_transition_graph_extract_source_reference_read_amendment``.
     """
     import lawvm.core.named_swallow as ns
+    from lawvm.corpus_store import CorpusStore
     from lawvm.finland.transition_graph_profile import extract_fi_source_reference
 
     captured: list[Finding] = []
@@ -917,7 +918,13 @@ def test_transition_graph_extract_source_reference_finding_fires_on_swallow(
         def read_amendment(self, _sid: str) -> bytes:
             raise RuntimeError("simulated corpus.read_amendment boom")
 
-    result = extract_fi_source_reference(BoomCorpus(), engine_source_id="2023/100")
+    # The fixture deliberately implements only the read axis needed to drive
+    # the production swallow.  Keep that malformed test boundary explicit
+    # rather than widening the jurisdiction function back to ``object``.
+    result = extract_fi_source_reference(
+        cast(CorpusStore, BoomCorpus()),
+        engine_source_id="2023/100",
+    )
     # Empty default preserved.
     assert result == ""
     # Typed Finding emitted.
