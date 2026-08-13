@@ -4285,3 +4285,23 @@ fixture (162 setup errors), outside this tranche.
 No UK failure or cache semantic regression was observed.  The source-first
 canary remains intentionally non-assurance-eligible until its typed legal-state
 coordinate and effect-dimension source frontiers close.
+
+### v430 UK operation-account qualification recheck (2026-08-13)
+
+Two isolated UK commits from the sibling integration checkout were imported
+after review; the dirty divergent Finland branch was not merged.  The fixed E1
+witness qualification now rechecks its source effect identity, action, target,
+terminal status, and unique input positions on the caller-provided carrier.
+The general operation account also rechecks terminal population/ownership and
+requires an effect binding's identity and digest to agree with its retained
+source occurrence.  These are evidence-account validations only: they cannot
+create replay operations or promote a candidate.
+
+Evidence and gates:
+
+- ``tests/test_uk_operation_account.py``: 24 passed;
+- targeted Ruff and Ty: green;
+- imported commits: ``49e632dc7`` and ``7940df4ef``.
+
+The source/effect/account frontiers remain explicit; no oracle alignment or
+replay authority was widened.
