@@ -695,25 +695,13 @@ def _master_has_section_in_chapter(
     part_label: str | None = None,
     chapter_section_index: _ChapterSectionIndex | None = None,
 ) -> bool:
-    if chapter_section_index is not None:
-        return chapter_section_index.has_section_in_chapter(
-            section_label,
-            chapter_label,
-            part_label=part_label,
-        )
-    section_norm = _norm_num_token(section_label)
-    chapter_norm = _norm_num_token(chapter_label)
-    for node in _iter_part_scoped_chapters(master, part_label=part_label):
-        if _norm_num_token(node.label or "") != chapter_norm:
-            continue
-        if any(
-            child.kind is IRNodeKind.SECTION
-            and child.label
-            and _norm_num_token(child.label) == section_norm
-            for child in node.children
-        ):
-            return True
-    return False
+    if chapter_section_index is None:
+        chapter_section_index = _chapter_section_index(master)
+    return chapter_section_index.has_section_in_chapter(
+        section_label,
+        chapter_label,
+        part_label=part_label,
+    )
 
 
 def _master_has_section_in_stated_part_different_chapter(
@@ -738,25 +726,13 @@ def _master_has_section_in_stated_part_different_chapter(
     which is the signal that the explicit_chunk scope might be a legitimate
     stale-but-needed scope for the retarget mechanism.
     """
-    if chapter_section_index is not None:
-        return chapter_section_index.has_section_in_different_chapter(
-            section_label,
-            chapter_label,
-            part_label=part_label,
-        )
-    section_norm = _norm_num_token(section_label)
-    chapter_norm = _norm_num_token(chapter_label)
-    for node in _iter_part_scoped_chapters(master, part_label=part_label):
-        if _norm_num_token(node.label or "") == chapter_norm:
-            continue  # Skip the stated chapter itself
-        if any(
-            child.kind is IRNodeKind.SECTION
-            and child.label
-            and _norm_num_token(child.label) == section_norm
-            for child in node.children
-        ):
-            return True
-    return False
+    if chapter_section_index is None:
+        chapter_section_index = _chapter_section_index(master)
+    return chapter_section_index.has_section_in_different_chapter(
+        section_label,
+        chapter_label,
+        part_label=part_label,
+    )
 
 
 def _unique_section_chapter(
@@ -766,18 +742,12 @@ def _unique_section_chapter(
     part_label: str | None = None,
     chapter_section_index: _ChapterSectionIndex | None = None,
 ) -> str | None:
-    if chapter_section_index is not None:
-        chapters = chapter_section_index.section_chapters(section_label, part_label=part_label)
-        if len(chapters) != 1:
-            return None
-        return next(iter(chapters))
-    section_norm = _norm_num_token(section_label)
-    chapters: set[str] = set()
-    for node in _iter_part_scoped_chapters(master, part_label=part_label):
-        for child in node.children:
-            if child.kind is IRNodeKind.SECTION and child.label and _norm_num_token(child.label) == section_norm:
-                chapters.add(_norm_num_token(node.label))
-                break
+    if chapter_section_index is None:
+        chapter_section_index = _chapter_section_index(master)
+    chapters = chapter_section_index.section_chapters(
+        section_label,
+        part_label=part_label,
+    )
     if len(chapters) != 1:
         return None
     return next(iter(chapters))
@@ -898,17 +868,12 @@ def _unique_base_section_chapter(
     if match is None:
         return None
     base_norm = match.group(1)
-    if chapter_section_index is not None:
-        chapters = chapter_section_index.section_chapters(base_norm, part_label=part_label)
-        if len(chapters) != 1:
-            return None
-        return next(iter(chapters))
-    chapters: set[str] = set()
-    for node in _iter_part_scoped_chapters(master, part_label=part_label):
-        for child in node.children:
-            if child.kind is IRNodeKind.SECTION and child.label and _norm_num_token(child.label) == base_norm:
-                chapters.add(_norm_num_token(node.label))
-                break
+    if chapter_section_index is None:
+        chapter_section_index = _chapter_section_index(master)
+    chapters = chapter_section_index.section_chapters(
+        base_norm,
+        part_label=part_label,
+    )
     if len(chapters) != 1:
         return None
     return next(iter(chapters))
