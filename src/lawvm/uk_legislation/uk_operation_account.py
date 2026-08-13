@@ -426,7 +426,11 @@ class UKE1WitnessQualification:
         if len(self.witness_rows) != len(_UK_E1_WITNESS_SPECS) or self.residuals:
             return False
         input_indices = tuple(row.input_index for row in self.witness_rows)
-        if len(set(input_indices)) != len(input_indices):
+        if (
+            len(set(input_indices)) != len(input_indices)
+            or self.input_count < len(_UK_E1_WITNESS_SPECS)
+            or any(index >= self.input_count for index in input_indices)
+        ):
             return False
         for row, spec in zip(self.witness_rows, _UK_E1_WITNESS_SPECS, strict=True):
             if row.row_status is not UKOperationAccountRowStatus.QUALIFIED:

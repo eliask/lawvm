@@ -346,6 +346,9 @@ def test_uk_e1_qualification_rechecks_fixed_recipe_on_caller_carrier() -> None:
     )
     assert forged.qualified is False
 
+    population_forged = replace(forged, input_count=0)
+    assert population_forged.qualified is False
+
 
 def test_operation_account_qualified_rechecks_terminal_owner_and_population() -> None:
     account = _synthetic_e1_account()
