@@ -46,6 +46,7 @@ from lawvm.finland.replay_history_emission import (
 )
 from lawvm.finland.source_model import (
     AmendmentSourceModel,
+    EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_SUBSECTION_BOUNDARY_PROJECTION_RULE_ID,
     EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID,
@@ -221,19 +222,19 @@ def test_operation_structure_projection_preserves_existing_payload_part_wrapper(
 def test_paired_base_context_keeps_metadata_and_body_sources_separate() -> None:
     """The SV body owns base IR without manufacturing a hybrid source XML."""
 
-    fi = b"""
+    fi = """
     <akomaNtoso><act><meta>
       <identification><FRBRname value="FI metadata"/>
         <FRBRdate name="dateIssued" date="2015-02-03"/>
       </identification>
       <docNumber>359/2015</docNumber><docTitle>FI title</docTitle>
     </meta><body><section><num>1</num><content><p>finsk text</p></content></section></body></act></akomaNtoso>
-    """
-    sv = b"""
+    """.encode("utf-8")
+    sv = """
     <akomaNtoso><act><body>
       <section><num>1</num><content><p>svensk text</p></content></section>
     </body></act></akomaNtoso>
-    """
+    """.encode("utf-8")
 
     ctx = StatuteContext.from_xml_with_body_source(
         metadata_xml_bytes=fi,
@@ -260,20 +261,20 @@ def test_expression_payload_profile_preserves_unowned_paragraph_peers() -> None:
     explicit item coordinate used by FI operations.
     """
 
-    fi = b"""
+    fi = """
     <akomaNtoso><act><meta><docNumber>359/2015</docNumber>
       <docTitle>FI title</docTitle></meta><body>
       <section><num>1</num></section>
     </body></act></akomaNtoso>
-    """
-    sv = b"""
+    """.encode("utf-8")
+    sv = """
     <akomaNtoso><act><body><section><num>1</num><subsection><num>1</num>
       <paragraph><content><p>source peer one</p></content></paragraph>
       <paragraph><content><p>source peer two</p></content></paragraph>
       <paragraph><num>1.</num><content><p>explicit item.</p></content></paragraph>
       <paragraph><content><p>source tail peer</p></content></paragraph>
     </subsection></section></body></act></akomaNtoso>
-    """
+    """.encode("utf-8")
 
     ctx = StatuteContext.from_xml_with_body_source(
         metadata_xml_bytes=fi,
@@ -726,6 +727,122 @@ def test_expression_payload_numeric_item_split_requires_typed_fi_witness() -> No
     assert projection.status == "unresolved"
     assert projection.payload_ir is None
     assert "lacks a FI split witness" in projection.residual
+
+
+def test_expression_payload_projects_exact_fi_structure_with_nested_subparagraphs() -> None:
+    """Exact FI/SV hierarchy uses FI labels while taking Swedish leaf text."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    fi = """
+    <akomaNtoso><act>
+      <preamble><formula><p>Muutetaan 101 § seuraavasti:</p></formula></preamble>
+      <body><section><num>101 §</num><heading>FI heading</heading>
+        <subsection><num>1)</num><intro><p>FI intro</p></intro>
+          <paragraph><num>1)</num><content><p>FI one.</p></content></paragraph>
+          <paragraph><num>2)</num><intro><p>FI list:</p></intro>
+            <subparagraph><num>a)</num><content><p>FI a.</p></content></subparagraph>
+            <subparagraph><num>b)</num><content><p>FI b.</p></content></subparagraph>
+          </paragraph>
+        </subsection>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    sv = """
+    <akomaNtoso><act>
+      <preamble><formula name="enactingClause"><p>101 § ändras som följer:</p></formula></preamble>
+      <body><section><num>101 §</num><heading>SV heading</heading>
+        <subsection><num>1)</num><intro><p>SV intro</p></intro>
+          <paragraph><num>1)</num><content><p>SV one.</p></content></paragraph>
+          <paragraph><num>2)</num><intro><p>SV list:</p></intro>
+            <subparagraph><num>a)</num><content><p>SV a.</p></content></subparagraph>
+            <subparagraph><num>b)</num><content><p>SV b.</p></content></subparagraph>
+          </paragraph>
+        </subsection>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2099/439",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    payload = model.lookup_payload_ir("section", "101").payload_ir
+    assert payload is not None
+    projection = model.project_expression_payload_operation_structure(
+        "section", "101", None, None, "", payload
+    )
+
+    assert projection.status == "proved"
+    assert projection.projection_rule_id == EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID
+    assert projection.payload_ir is not None
+    assert "SV a." in irnode_to_text(projection.payload_ir)
+    assert "FI a." not in irnode_to_text(projection.payload_ir)
+    subsection = next(
+        child
+        for child in projection.payload_ir.children
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    paragraph_two = next(
+        child
+        for child in subsection.children
+        if child.kind is IRNodeKind.PARAGRAPH and child.label == "2"
+    )
+    assert paragraph_two.label == "2"
+    assert [child.label for child in paragraph_two.children if child.kind is IRNodeKind.SUBPARAGRAPH] == [
+        "a",
+        "b",
+    ]
+
+
+def test_real_2009_323_projects_exact_swedish_body_onto_fi_structure() -> None:
+    """A corpus pair with nested moments uses the exact-shape rule."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "2009/323")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2009/323 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="2009/323",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        payload = model.lookup_payload_ir(
+            "section", "185", target_chapter="12"
+        ).payload_ir
+        assert payload is not None
+        projection = model.project_expression_payload_operation_structure(
+            "section", "185", "12", None, "1", payload
+        )
+
+        assert projection.status == "proved"
+        assert projection.projection_rule_id == EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID
+        assert projection.payload_ir is not None
+        projected_text = irnode_to_text(projection.payload_ir)
+        assert "Utlänningsförseelse" in projected_text
+        assert "Ulkomaalaisrikkomus" not in projected_text
+        assert any(
+            node.kind is IRNodeKind.SUBPARAGRAPH
+            for node in _iter_ir_nodes(projection.payload_ir)
+        )
+    finally:
+        store.close()
 
 
 def test_expression_payload_projects_one_positional_subsection_onto_fi_target() -> None:

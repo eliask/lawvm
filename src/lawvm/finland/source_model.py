@@ -103,6 +103,9 @@ EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_PROJECTION_RULE_ID = (
 EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID = (
     "fi.expression_payload.unlabelled_subsection_target_projection.v1"
 )
+EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID = (
+    "fi.expression_payload.exact_structure_projection.v1"
+)
 EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR = (
     "lawvm_expression_payload_projection"
 )
@@ -4630,6 +4633,332 @@ class AmendmentSourceModel:
             ),
         )
 
+    def _project_expression_payload_exact_structure(
+        self,
+        *,
+        target_norm: str,
+        target_chapter: Optional[str],
+        target_part: Optional[str],
+        target_subsection: str,
+        operation_address: LegalAddress,
+        fi_target_proof: _FIEffectTargetProof,
+        operation_ir: IRNode,
+        operation_scope_reconciled: bool,
+        payload_ir: IRNode,
+    ) -> ExpressionPayloadStructureProjection:
+        """Project payload prose when both expressions have one exact shape.
+
+        FI owns every structural node and marker; the paired payload supplies
+        only facet/leaf prose.  Any kind, label, or child-count mismatch is
+        left to the narrower source-shape families below.
+        """
+
+        def result(
+            projection_status: Literal["not_applicable", "proved", "unresolved"],
+            *,
+            projected: IRNode | None = None,
+            payload_address: LegalAddress | None = None,
+            proof_refs: tuple[str, ...] = (),
+            before_shape: tuple[str, ...] = (),
+            after_shape: tuple[str, ...] = (),
+            residual: str = "",
+        ) -> ExpressionPayloadStructureProjection:
+            return ExpressionPayloadStructureProjection(
+                projection_status=projection_status,
+                projection_rule_id=EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID,
+                payload_ir=projected,
+                operation_source_address=operation_address,
+                payload_source_address=payload_address,
+                proof_refs=proof_refs,
+                before_shape=before_shape,
+                after_shape=after_shape,
+                residual=residual[:400],
+            )
+
+        if operation_ir.kind is not IRNodeKind.SECTION or payload_ir.kind is not IRNodeKind.SECTION:
+            return result("not_applicable")
+
+        structural_kinds = frozenset(
+            {
+                IRNodeKind.SECTION,
+                IRNodeKind.SUBSECTION,
+                IRNodeKind.PARAGRAPH,
+                IRNodeKind.SUBPARAGRAPH,
+                IRNodeKind.ITEM,
+            }
+        )
+        marker_kinds = frozenset({IRNodeKind.NUM, IRNodeKind.OMISSION})
+        supported_kinds = structural_kinds | marker_kinds | frozenset(
+            {
+                IRNodeKind.INTRO,
+                IRNodeKind.CONTENT,
+                IRNodeKind.HEADING,
+                IRNodeKind.WRAP_UP,
+                IRNodeKind.P,
+                IRNodeKind.I,
+                IRNodeKind.SENTENCE,
+            }
+        )
+        mismatch: list[str] = []
+
+        def positional_nodes(
+            root: IRNode,
+            marker: str,
+        ) -> tuple[IRNode, ...]:
+            found: list[IRNode] = []
+            pending = [root]
+            while pending:
+                node = pending.pop()
+                if marker in node.attrs:
+                    found.append(node)
+                pending.extend(reversed(node.children))
+            return tuple(found)
+
+        operation_positional_nodes = positional_nodes(
+            operation_ir,
+            "lawvm_source_positional_label",
+        )
+        payload_positional_nodes = positional_nodes(
+            payload_ir,
+            EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
+        )
+        positional_relabel_label: str | None = None
+        positional_relabel_from_explicit_target = False
+
+        def contains_nested_shape(root: IRNode) -> bool:
+            pending = [root]
+            while pending:
+                node = pending.pop()
+                if node.kind in {IRNodeKind.SUBPARAGRAPH, IRNodeKind.ITEM}:
+                    return True
+                pending.extend(reversed(node.children))
+            return False
+
+        if operation_positional_nodes or payload_positional_nodes:
+            if (
+                len(operation_positional_nodes) != 1
+                or len(payload_positional_nodes) != 1
+            ):
+                return result("not_applicable")
+            operation_positional_label = _norm_num_token(
+                str(operation_positional_nodes[0].label or "")
+            )
+            payload_positional_label = _norm_num_token(
+                str(payload_positional_nodes[0].label or "")
+            )
+            if operation_positional_label != payload_positional_label:
+                return result("not_applicable")
+            nested_shape = any(
+                contains_nested_shape(positional_root)
+                for positional_root in (
+                    *operation_positional_nodes,
+                    *payload_positional_nodes,
+                )
+            )
+            if not nested_shape:
+                return result("not_applicable")
+            scope_reconciled = (
+                operation_scope_reconciled
+                or fi_target_proof.target_proof_status == "scope_reconciled"
+            )
+
+            def target_matches_for_subsection(label: str) -> tuple[LegalAddress, ...]:
+                expected_target = LegalAddress(
+                    path=(*operation_address.path, ("subsection", label))
+                )
+                return tuple(
+                    target
+                    for target in self._fi_effect_targets()
+                    if target == expected_target
+                    or (
+                        scope_reconciled
+                        and target.path[-2:]
+                        == (
+                            ("section", _norm_num_token(target_norm)),
+                            ("subsection", label),
+                        )
+                    )
+                )
+
+            if target_subsection:
+                normalized_target_subsection = _norm_num_token(target_subsection)
+                if operation_positional_label != normalized_target_subsection:
+                    positional_relabel_from_explicit_target = True
+                target_matches = target_matches_for_subsection(
+                    normalized_target_subsection
+                )
+            else:
+                target_matches = tuple(
+                    target
+                    for target in self._fi_effect_targets()
+                    if len(target.path) > len(operation_address.path)
+                    and target.path[: len(operation_address.path)]
+                    == operation_address.path
+                )
+                if scope_reconciled:
+                    target_matches = tuple(
+                        target
+                        for target in self._fi_effect_targets()
+                        if len(target.path) >= 2
+                        and target.path[-2]
+                        == ("section", _norm_num_token(target_norm))
+                        and target.path[-1][0] == "subsection"
+                    )
+            if len(target_matches) != 1:
+                return result("not_applicable")
+            target_kind, target_label = target_matches[0].path[-1]
+            if target_kind != "subsection":
+                return result("not_applicable")
+            positional_relabel_label = _norm_num_token(target_label)
+
+        def carries_specialized_shape_witness(node: IRNode) -> bool:
+            """Leave source-normalized shapes to their named projection rule."""
+
+            if FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR in node.attrs:
+                return True
+            if (
+                "lawvm_source_positional_label" in node.attrs
+                or EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR in node.attrs
+            ):
+                return any(
+                    carries_specialized_shape_witness(child)
+                    for child in node.children
+                )
+            if (
+                node.attrs.get("lawvm_source_normalization_rule")
+                == EXPRESSION_PAYLOAD_NESTED_NUMERIC_SUBSECTION_SPLIT_RULE_ATTR
+            ):
+                return True
+            return any(carries_specialized_shape_witness(child) for child in node.children)
+
+        if carries_specialized_shape_witness(operation_ir) or carries_specialized_shape_witness(payload_ir):
+            return result("not_applicable")
+
+        def projected_node(operation_node: IRNode, payload_node: IRNode) -> IRNode | None:
+            if operation_node.kind is not payload_node.kind:
+                mismatch.append(
+                    f"kind mismatch {operation_node.kind.value!r} vs "
+                    f"{payload_node.kind.value!r}"
+                )
+                return None
+            if operation_node.kind not in supported_kinds:
+                mismatch.append(
+                    f"unsupported exact projection child {operation_node.kind.value!r}"
+                )
+                return None
+            if operation_node.kind in structural_kinds:
+                operation_label = _norm_num_token(str(operation_node.label or ""))
+                payload_label = _norm_num_token(str(payload_node.label or ""))
+                if operation_label != payload_label:
+                    mismatch.append(
+                        f"label mismatch {operation_label!r} vs {payload_label!r}"
+                    )
+                    return None
+            if operation_node.kind is IRNodeKind.NUM:
+                return operation_node
+            if operation_node.kind is IRNodeKind.OMISSION:
+                return operation_node
+            if len(operation_node.children) != len(payload_node.children):
+                mismatch.append(
+                    f"{operation_node.kind.value} child count differs "
+                    f"({len(operation_node.children)} vs {len(payload_node.children)})"
+                )
+                return None
+            projected_children: list[IRNode] = []
+            for operation_child, payload_child in zip(
+                operation_node.children,
+                payload_node.children,
+                strict=True,
+            ):
+                projected_child = projected_node(operation_child, payload_child)
+                if projected_child is None:
+                    return None
+                projected_children.append(projected_child)
+            payload_attrs = {
+                key: value
+                for key, value in payload_node.attrs.items()
+                if key != "lawvm_source_normalization_rule"
+            }
+            attrs = _expression_payload_projection_attrs(
+                operation_node.attrs
+                if operation_node.kind in structural_kinds
+                else payload_attrs
+            )
+            return IRNode(
+                kind=operation_node.kind,
+                label=(
+                    positional_relabel_label
+                    if (
+                        positional_relabel_label is not None
+                        and operation_node.kind is IRNodeKind.SUBSECTION
+                        and (
+                            "lawvm_source_positional_label" in operation_node.attrs
+                            or EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR
+                            in operation_node.attrs
+                        )
+                    )
+                    else operation_node.label
+                ),
+                text=payload_node.text,
+                attrs=attrs,
+                children=tuple(projected_children),
+            )
+
+        projected = projected_node(operation_ir, payload_ir)
+        if projected is None:
+            return result(
+                "not_applicable",
+                residual=(
+                    "exact FI/payload shape is not applicable: "
+                    + (mismatch[0] if mismatch else "shape mismatch")
+                ),
+            )
+        binding = self._proved_expression_payload_binding(
+            target_norm,
+            target_chapter=target_chapter,
+            target_part=target_part,
+        )
+        if binding is None:
+            return result(
+                "unresolved",
+                residual="paired payload source binding is not proved at projection seam",
+            )
+        proof_refs = tuple(
+            dict.fromkeys(
+                (
+                    *fi_target_proof.proof_refs,
+                    *binding.proof_refs,
+                    EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID,
+                    "fi_operation_exact_structure_unique",
+                    "payload_expression_exact_structure_unique",
+                    *(
+                        ("fi_operation_positional_nested_structure_target_unique",)
+                        if positional_relabel_from_explicit_target
+                        else ()
+                    ),
+                    *(
+                        ("fi_operation_source_scope_reconciled",)
+                        if operation_scope_reconciled
+                        else ()
+                    ),
+                )
+            )
+        )
+        return result(
+            "proved",
+            projected=projected,
+            payload_address=binding.payload_source_address,
+            proof_refs=proof_refs,
+            before_shape=tuple(
+                f"{child.kind.value}:{child.label or ''}"
+                for child in payload_ir.children
+            ),
+            after_shape=tuple(
+                f"{child.kind.value}:{child.label or ''}"
+                for child in projected.children
+            ),
+        )
+
     def project_expression_payload_operation_structure(
         self,
         target_unit_kind: TargetUnitKind | str,
@@ -4732,6 +5061,20 @@ class AmendmentSourceModel:
                 operation_address=operation_address,
                 residual="FI operation-language section structure is not unique",
             )
+
+        exact_projection = self._project_expression_payload_exact_structure(
+            target_norm=target_norm,
+            target_chapter=target_chapter,
+            target_part=target_part,
+            target_subsection=str(target_subsection or ""),
+            operation_address=operation_address,
+            fi_target_proof=fi_target_proof,
+            operation_ir=operation_ir,
+            operation_scope_reconciled=operation_scope_reconciled,
+            payload_ir=payload_ir,
+        )
+        if exact_projection.projection_status != "not_applicable":
+            return exact_projection
 
         unlabelled_subsection_projection = (
             self._project_expression_payload_unlabelled_subsection(
