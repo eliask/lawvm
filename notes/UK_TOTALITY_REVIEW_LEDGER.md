@@ -3682,3 +3682,24 @@ Evidence and gates:
 - dependent coordinate/temporal/divergence/structural-review suite: 84 passed,
   4 skipped;
 - targeted Ruff and Ty checks: green.
+
+### v396 UK checkpoint and coordinate identity carrier validation (2026-08-13)
+
+The legal-state coordinate waist previously accepted any non-empty checkpoint
+account-root text and relied on ``.strip()`` for the top-level statute and
+schema fields.  A malformed persisted carrier could therefore look like an
+immutable effect-account checkpoint, or raise an untyped attribute failure
+before reaching the named validation boundary.  ``UKEffectCheckpoint`` now
+requires a lowercase SHA-256 account root and exact text for its source cutoff;
+``UKLegalStateCoordinate`` rejects non-text statute IDs and coordinate schema
+values before deriving the digest.  The account root remains evidence, not
+replay authority, but its identity is now structurally checkable.
+
+Evidence and gates:
+
+- negative constructor witnesses for untyped checkpoint fields, malformed
+  account roots, and untyped coordinate identity/schema fields;
+- focused state-coordinate suite: 22 passed;
+- dependent coordinate/temporal/divergence/structural-review/manifest suite:
+  87 passed, 4 skipped;
+- targeted Ruff and Ty checks: green.

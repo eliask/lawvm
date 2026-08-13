@@ -98,6 +98,37 @@ def test_exact_coordinates_are_required_for_comparison() -> None:
     assert left.coordinate_digest == right.coordinate_digest
 
 
+def test_effect_checkpoint_rejects_untyped_text_fields() -> None:
+    with pytest.raises(TypeError, match="account_root/source_cutoff"):
+        UKEffectCheckpoint(
+            kind=UKEffectCheckpointKind.APPLIED_ONLY,
+            account_root=cast(Any, 42),
+            source_cutoff="2026-02-01",
+        )
+    with pytest.raises(TypeError, match="account_root/source_cutoff"):
+        UKEffectCheckpoint(
+            kind=UKEffectCheckpointKind.APPLIED_ONLY,
+            account_root="a" * 64,
+            source_cutoff=cast(Any, 20260201),
+        )
+
+
+def test_effect_checkpoint_requires_a_lowercase_account_root() -> None:
+    with pytest.raises(ValueError, match="account_root must be lowercase SHA-256"):
+        UKEffectCheckpoint(
+            kind=UKEffectCheckpointKind.APPLIED_ONLY,
+            account_root="not-a-root",
+            source_cutoff="2026-02-01",
+        )
+
+
+def test_legal_state_coordinate_rejects_untyped_identity_fields() -> None:
+    with pytest.raises(TypeError, match="statute_id must be text"):
+        replace(_coordinate(), statute_id=cast(Any, 17))
+    with pytest.raises(TypeError, match="coordinate_schema must be text"):
+        replace(_coordinate(), coordinate_schema=cast(Any, 17))
+
+
 def test_commensurability_rejects_untyped_status() -> None:
     with pytest.raises(TypeError, match="commensurability status"):
         # The runtime carrier must not accept a serialized status string at the

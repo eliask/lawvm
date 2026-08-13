@@ -186,8 +186,14 @@ class UKEffectCheckpoint:
     def __post_init__(self) -> None:
         if type(self.kind) is not UKEffectCheckpointKind:
             raise TypeError("checkpoint kind must be UKEffectCheckpointKind")
+        if type(self.account_root) is not str or type(self.source_cutoff) is not str:
+            raise TypeError("checkpoint account_root/source_cutoff must be text")
         if not self.account_root.strip() or not self.source_cutoff.strip():
             raise ValueError("effect checkpoint requires account_root and source_cutoff")
+        if len(self.account_root) != 64 or any(
+            char not in "0123456789abcdef" for char in self.account_root
+        ):
+            raise ValueError("checkpoint account_root must be lowercase SHA-256")
         ids = tuple(self.included_effect_ids)
         if any(type(effect_id) is not str or not effect_id.strip() for effect_id in ids):
             raise ValueError("included_effect_ids must contain non-empty text")
@@ -223,6 +229,10 @@ class UKLegalStateCoordinate:
     coordinate_digest: str = field(init=False)
 
     def __post_init__(self) -> None:
+        if type(self.statute_id) is not str:
+            raise TypeError("UK legal-state coordinate statute_id must be text")
+        if type(self.coordinate_schema) is not str:
+            raise TypeError("coordinate_schema must be text")
         if not self.statute_id.strip():
             raise ValueError("UK legal-state coordinate requires statute_id")
         dimensions = (
