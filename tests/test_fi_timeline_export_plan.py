@@ -1482,7 +1482,7 @@ def test_complete_chapter_carrier_rejects_foreign_only_sibling_inventory() -> No
     )
 
 
-def test_complete_chapter_carrier_rejects_empty_sibling_inventory() -> None:
+def test_complete_chapter_carrier_rejects_heading_only_sibling_inventory() -> None:
     """A supplied inventory containing only the heading is not a census."""
 
     rop, evidence, after_body = _source_complete_chapter_heading_fixture()
