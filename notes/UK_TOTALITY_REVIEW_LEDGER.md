@@ -3481,3 +3481,34 @@ Evidence and gates:
 This closes the typed source-chain ambiguity accounting seam.  It does not
 resolve the legal chronology of competing commencement dates or promote an
 observation into replay authority.
+
+### v388 UK apply-account E1 witness refresh and top-level schedule physical path (2026-08-13)
+
+The current replay head has since repaired the typed appropriate-place
+definition carrier, so the earlier R9a no-write candidate
+``key-a697998400fb48632eb65388d1fd899e`` now lands with an apply-owned receipt.
+The fixed E1 profile therefore retains the independently source-anchored
+omitted-child operation ``key-b7ea0bd65f52b7891ee6f381fb46be32`` as its
+negative terminal witness, alongside the landed ``key-61b275bd46eec7b3bcca117ab365a3fc``
+insert.  The profile remains a read-only qualification over the full current
+batch; it does not select away unrelated residual rows or authorize replay.
+
+The production account also exposed a physical-label seam: a whole top-level
+repeal targeting typed ``supplements/schedule:1`` removes an enacted node
+labelled ``SCHEDULE 1``.  The resolver already proves that unique node, so the
+apply seam now records ``uk_replay_target_physical_path_bound`` with the exact
+physical path.  This closes the terminal-account footprint residual without
+widening the target or suppressing the normalized label witness.
+
+Evidence and gates:
+
+- synthetic top-level schedule-label repeal guard-liveness witness;
+- synthetic E1 positive/target-tamper controls and archive-backed E1 production
+  qualification (current full batch: 122 operations, with unrelated residuals
+  retained outside the two fixed witnesses);
+- UK operation-account suite: 20 passed; focused real E1 witness: 1 passed;
+- no replay-authority or oracle-alignment changes.
+
+This refreshes the bounded R9b observation profile against the current replay
+head.  It does not claim a corpus-wide source/effect crosswalk, and the
+remaining independent binding residuals stay outside the fixed profile.

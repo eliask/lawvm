@@ -935,6 +935,17 @@ class UKReplayExecutor(
             return
         target_kind, target_label = op.target.path[-1]
         node_kind = node.kind.value
+        schedule_direct_label_target = (
+            op.action in {StructuralAction.RENUMBER, StructuralAction.REPEAL}
+            and op.target.root == UK_SUPPLEMENTS_ROOT
+            and op.source is not None
+            and len(op.target.path) == 1
+            and uk_schedule_direct_path_matches_target(
+                physical_path,
+                op.target,
+                parent=False,
+            )
+        )
         schedule_part_label_normalized_target = (
             op.action is StructuralAction.REPEAL
             and op.target.root in (None, UK_SUPPLEMENTS_ROOT)
@@ -952,8 +963,11 @@ class UKReplayExecutor(
             or (node.label or "").strip().casefold()
             != str(target_label).strip().casefold()
         ) and not (
-            schedule_part_label_normalized_target
-            and uk_match_kind_label(node, str(target_kind), str(target_label))
+            schedule_direct_label_target
+            or (
+                schedule_part_label_normalized_target
+                and uk_match_kind_label(node, str(target_kind), str(target_label))
+            )
         ):
             return
         # This lane owns transparent top-level Part wrappers in the body, the
@@ -987,13 +1001,8 @@ class UKReplayExecutor(
             )
         )
         schedule_direct_target = (
-            op.action is StructuralAction.RENUMBER
+            schedule_direct_label_target
             and physical_root_kind == "schedule"
-            and uk_schedule_direct_path_matches_target(
-                physical_path,
-                op.target,
-                parent=False,
-            )
         )
         schedule_partition_paragraph_target = (
             physical_root_kind == "schedule"
@@ -1047,11 +1056,25 @@ class UKReplayExecutor(
             StructuralAction.RENUMBER,
         }:
             if parent is None:
-                return
-            parent_path = self._tree_path_for_mutable_node(parent)
-            if parent_path is None:
-                return
-            boundary_path = parent_path
+                # A top-level schedule is stored directly in the supplements
+                # forest.  Its enacted label may carry the presentation
+                # prefix ``SCHEDULE`` while the typed source target carries
+                # only ``1``.  The resolver has already proved the unique
+                # physical node; retain that exact node path as the named
+                # target-resolution recovery witness instead of dropping the
+                # boundary declaration merely because the forest list has no
+                # IRNode parent.
+                if not (
+                    op.action is StructuralAction.REPEAL
+                    and schedule_direct_target
+                ):
+                    return
+                boundary_path = physical_path
+            else:
+                parent_path = self._tree_path_for_mutable_node(parent)
+                if parent_path is None:
+                    return
+                boundary_path = parent_path
         elif op.action is StructuralAction.REPLACE and op.payload is not None:
             target_kind, target_label = op.target.path[-1]
             payload_kind = op.payload.kind.value
@@ -1144,7 +1167,10 @@ class UKReplayExecutor(
         # allowance declared above for the seam's boundary proof.
         if (
             op.action is StructuralAction.REPEAL
-            and _schedule_list_entry_repeal_selector(op) is not None
+            and (
+                _schedule_list_entry_repeal_selector(op) is not None
+                or schedule_direct_target
+            )
         ):
             return
         _append_uk_replay_adjudication(

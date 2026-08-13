@@ -25,7 +25,7 @@ from dataclasses import asdict, dataclass
 from enum import Enum
 from typing import ClassVar, Mapping, Sequence, cast
 
-from lawvm.core.ir import IRStatute, LegalOperation
+from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary import TreePaths
 from lawvm.core.operation_calculus import (
     OperationIdentityProjection,
@@ -334,6 +334,113 @@ class UKOperationAccountEvidence:
         return semantic_hash(self.to_projection())
 
 
+@dataclass(frozen=True, slots=True)
+class _UKE1WitnessSpec:
+    """The fixed, non-caller-selectable first UK E1 witness profile."""
+
+    effect_id: str
+    action: str
+    target: LegalAddress
+    terminal_status: UKApplyTerminalStatus
+
+
+_UK_E1_WITNESS_SPECS: tuple[_UKE1WitnessSpec, ...] = (
+    _UKE1WitnessSpec(
+        effect_id="key-61b275bd46eec7b3bcca117ab365a3fc",
+        action="insert",
+        target=LegalAddress(path=(("section", "23a"),)),
+        terminal_status=UKApplyTerminalStatus.LANDED,
+    ),
+    _UKE1WitnessSpec(
+        # The original R9a no-write candidate (key-a697...) now lands after
+        # the typed appropriate-place definition carrier was repaired.  Keep
+        # this profile's negative witness on the current production account:
+        # the independently bound omitted-child operation below remains a
+        # source-anchored, terminal NO_WRITE and therefore exercises the
+        # conserved negative lane without freezing a superseded replay result.
+        effect_id="key-b7ea0bd65f52b7891ee6f381fb46be32",
+        action="text_patch",
+        target=LegalAddress(
+            path=(("schedule", "1"),),
+            root="supplements",
+        ),
+        terminal_status=UKApplyTerminalStatus.NO_WRITE,
+    ),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class UKE1WitnessQualification:
+    """Qualification of exactly the two named UK E1 production witnesses.
+
+    This is a read-only projection over one complete normal-batch account.  It
+    never reruns selected operations, treats the selected rows as the input
+    universe, or grants replay authority.  Residual rows outside the fixed
+    profile remain counted in ``unselected_account_residual_count`` and do not
+    become silently qualified by this narrow proposition.
+    """
+
+    account_digest: str
+    input_count: int
+    witness_rows: tuple[UKOperationAccountRow, ...]
+    unselected_account_residual_count: int
+    residuals: tuple[str, ...] = ()
+
+    schema: ClassVar[str] = "lawvm.uk.operation_account.e1.two_witness.v1"
+    replay_authorized: ClassVar[bool] = False
+    authorizes_mutation: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.account_digest) is not str or not self.account_digest.startswith("sha256:"):
+            raise ValueError("account_digest must be a sha256-prefixed digest")
+        if type(self.input_count) is not int or self.input_count < 0:
+            raise ValueError("input_count must be a non-negative int")
+        if type(self.witness_rows) is not tuple or any(
+            type(row) is not UKOperationAccountRow for row in self.witness_rows
+        ):
+            raise TypeError("witness_rows must contain exact UKOperationAccountRow values")
+        if type(self.unselected_account_residual_count) is not int or self.unselected_account_residual_count < 0:
+            raise ValueError("unselected_account_residual_count must be a non-negative int")
+        if type(self.residuals) is not tuple or any(
+            type(code) is not str or not code.strip() for code in self.residuals
+        ):
+            raise TypeError("residuals must be a tuple of non-empty strings")
+
+    @property
+    def qualified(self) -> bool:
+        """Whether both fixed witnesses close without a profile residual."""
+
+        return (
+            len(self.witness_rows) == len(_UK_E1_WITNESS_SPECS)
+            and not self.residuals
+            and all(
+                row.row_status is UKOperationAccountRowStatus.QUALIFIED
+                for row in self.witness_rows
+            )
+        )
+
+    def to_projection(self) -> dict[str, JsonValue]:
+        return {
+            "schema": self.schema,
+            "profile": "uk_r9b_two_named_witnesses_e1",
+            "account_digest": self.account_digest,
+            "input_count": self.input_count,
+            "witness_effect_ids": [spec.effect_id for spec in _UK_E1_WITNESS_SPECS],
+            "witness_rows": [
+                _operation_account_row_projection(row) for row in self.witness_rows
+            ],
+            "unselected_account_residual_count": self.unselected_account_residual_count,
+            "residuals": list(self.residuals),
+            "qualified": self.qualified,
+            "replay_authorized": False,
+            "authorizes_mutation": False,
+        }
+
+    @property
+    def evidence_digest(self) -> str:
+        return semantic_hash(self.to_projection())
+
+
 def _path_projection(path: tuple[tuple[str, str], ...]) -> JsonValue:
     return cast(JsonValue, [[kind, label] for kind, label in path])
 
@@ -568,6 +675,70 @@ def build_uk_operation_account_evidence(
     )
 
 
+def qualify_uk_e1_two_witnesses(
+    account: UKOperationAccountEvidence,
+) -> UKE1WitnessQualification:
+    """Check the fixed two-witness UK E1 profile over a full batch account.
+
+    The profile is intentionally not caller-configurable.  A caller supplies
+    the already-composed full account; this function only rechecks the fixed
+    effect ids, intrinsic action/target projection and apply-owned terminal
+    status.  Any missing, duplicate, mismatched or non-qualified row remains a
+    typed residual.  Rows outside the profile are counted, not selected away.
+    """
+
+    if type(account) is not UKOperationAccountEvidence:
+        raise TypeError("account must be exactly UKOperationAccountEvidence")
+
+    residuals: list[str] = []
+    if not account.complete:
+        residuals.append("uk_e1_witness_account_incomplete")
+    if not account.terminal_account.complete:
+        residuals.append("uk_e1_witness_terminal_account_incomplete")
+
+    selected: list[UKOperationAccountRow] = []
+    selected_indices: set[int] = set()
+    for spec in _UK_E1_WITNESS_SPECS:
+        matches = tuple(
+            row for row in account.rows if row.binding.effect_id == spec.effect_id
+        )
+        if not matches:
+            residuals.append(f"uk_e1_witness_missing:{spec.effect_id}")
+            continue
+        if len(matches) != 1:
+            residuals.append(
+                f"uk_e1_witness_duplicate:{spec.effect_id}:{len(matches)}"
+            )
+            continue
+        row = matches[0]
+        selected.append(row)
+        selected_indices.add(row.input_index)
+        if row.row_status is not UKOperationAccountRowStatus.QUALIFIED:
+            residuals.append(f"uk_e1_witness_row_residual:{spec.effect_id}")
+        if row.operation_identity.effect_body.action != spec.action:
+            residuals.append(f"uk_e1_witness_action_mismatch:{spec.effect_id}")
+        if row.operation_identity.effect_body.target != spec.target:
+            residuals.append(f"uk_e1_witness_target_mismatch:{spec.effect_id}")
+        terminal = row.terminal
+        if terminal is None:
+            residuals.append(f"uk_e1_witness_terminal_missing:{spec.effect_id}")
+        elif terminal.terminal_status is not spec.terminal_status:
+            residuals.append(f"uk_e1_witness_terminal_status_mismatch:{spec.effect_id}")
+
+    unselected_account_residual_count = sum(
+        row.row_status is UKOperationAccountRowStatus.RESIDUAL
+        and row.input_index not in selected_indices
+        for row in account.rows
+    )
+    return UKE1WitnessQualification(
+        account_digest=account.evidence_digest,
+        input_count=account.input_count,
+        witness_rows=tuple(selected),
+        unselected_account_residual_count=unselected_account_residual_count,
+        residuals=tuple(dict.fromkeys(residuals)),
+    )
+
+
 def uk_statute_root_hash(statute: IRStatute) -> str:
     """Return a deterministic root over body and supplements, not a projection."""
 
@@ -613,6 +784,17 @@ def _target_reference_matches(effect: UKEffectRecord, op: LegalOperation) -> boo
 def _action_family_matches(effect: UKEffectRecord, op: LegalOperation) -> bool:
     effect_type = str(effect.effect_type or "").casefold()
     action = op.action.value.casefold()
+    # The UK feed uses ``word(s) inserted/added`` for two lowering families:
+    # a textual patch and, for some structured payloads, a real INSERT.  Keep
+    # that source-owned distinction explicit instead of treating the word
+    # ``inserted`` as proof of the structural action.  The operation account
+    # only checks the already-typed operation family; it never lowers or
+    # authorizes either action.
+    if any(
+        marker in effect_type
+        for marker in ("word inserted", "words inserted", "word added", "words added")
+    ):
+        return action in {"insert", "text_patch"}
     if any(word in effect_type for word in ("repeal", "repealed", "omitted", "omit")):
         return action == "repeal"
     if any(word in effect_type for word in ("substitut", "replac", "word changed")):
@@ -826,6 +1008,7 @@ __all__ = [
     "UKApplyTerminalStatus",
     "UKEffectBindingStatus",
     "UKEffectOperationBinding",
+    "UKE1WitnessQualification",
     "UKOperationAccountEvidence",
     "UKOperationAccountRow",
     "UKOperationAccountRowStatus",
@@ -834,5 +1017,6 @@ __all__ = [
     "build_uk_effect_operation_bindings",
     "build_uk_operation_account_evidence",
     "changed_paths_for_transition",
+    "qualify_uk_e1_two_witnesses",
     "uk_statute_root_hash",
 ]
