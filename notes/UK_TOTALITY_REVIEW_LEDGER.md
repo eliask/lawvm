@@ -3364,3 +3364,26 @@ Evidence and gates:
 This closes the deterministic compound-fragment overlap; it does not broaden
 quoted text patches or infer a target when the source's lettered scope is not
 proved.
+
+### v384 UK definition-entry occurrence qualifier preservation (2026-08-13)
+
+An explicit source clause such as ``in the definition of “body of persons” for
+“or”, in the second place it appears (before “society”), substitute “and”`` was
+being claimed by the broad named-definition carrier before the canonical quoted
+fragment parser could bind its occurrence.  The resulting definition sentinel
+would replace every matching ``or`` in the entry, silently dropping the
+second-place/before qualifier.  The definition-entry parser now defers only
+these occurrence-qualified substitutions (including the bounded parenthetical
+before-anchor spelling) to the canonical fragment parser, which preserves
+`occurrence=2`; unqualified named-definition substitutions retain their typed
+definition ownership and target refinement.
+
+Evidence and gates:
+
+- ordinal occurrence, named-definition block insertion, and definition anchor
+  comma/substitution regressions: 3 passed;
+- targeted parser/lowering ownership gates: pending final tranche run.
+
+This closes the deterministic occurrence-scope ownership gap; it does not
+broaden definition targets or infer an occurrence where the source does not
+state one.

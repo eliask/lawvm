@@ -10714,7 +10714,7 @@ def test_compile_words_inserted_after_definition_with_block_payload() -> None:
         """
     )
     effect = UKEffectRecord(
-        effect_id="uk_test_after_definition_block_insertion",
+    effect_id="uk_test_after_definition_block_insertion",
         effect_type="words inserted",
         applied=True,
         requires_applied=True,
@@ -10741,7 +10741,11 @@ def test_compile_words_inserted_after_definition_with_block_payload() -> None:
         lowering_rejections_out=lowering_rejections,
     )
 
-    assert lowering_rejections == []
+    assert len(lowering_rejections) == 1
+    assert lowering_rejections[0]["rule_id"] == (
+        "uk_effect_source_definition_entry_after_insert"
+    )
+    assert lowering_rejections[0]["blocking"] is False
     assert len(ops) == 1
     assert ops[0].action is StructuralAction.TEXT_PATCH
     assert ops[0].target.path == (("section", "171"), ("subsection", "1"))
@@ -10751,7 +10755,7 @@ def test_compile_words_inserted_after_definition_with_block_payload() -> None:
         "“corporate joint committee” has the same meaning as in section 68 of this Act;"
     )
     assert (
-        f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_after_definition_text_insertion_patch"
+        f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_source_definition_entry_after_insert"
         in ops[0].provenance_tags
     )
 
@@ -16045,7 +16049,7 @@ def test_compile_definition_anchor_comma_entry_insert_and_substitution() -> None
     assert insert_ops[0].text_patch is not None
     assert insert_ops[0].text_patch.selector.match_text == "TEXT_AFTER_DEFINITION_the 1988 Act"
     assert (
-        f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_after_definition_text_insertion_patch"
+        f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_source_definition_entry_after_insert"
         in insert_ops[0].provenance_tags
     )
     assert len(substitute_ops) == 1
@@ -16055,7 +16059,7 @@ def test_compile_definition_anchor_comma_entry_insert_and_substitution() -> None
         == "TEXT_DEFINITION_ENTRY_registered social landlord"
     )
     assert (
-        f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_definition_entry_substitution_text_patch"
+        f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_source_definition_entry_internal_text_substitution"
         in substitute_ops[0].provenance_tags
     )
 

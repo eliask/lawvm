@@ -242,6 +242,18 @@ def source_definition_entry_text_fragments(
             extracted_el=extracted_el,
         ):
             substitution_match = entry_substitution_match
+    if substitution_match is not None and re.search(
+        r"\b(?:first|second|third|fourth|fifth)\s+place\b"
+        r"|\(\s*before\s+[\u201c\"'\u2018]",
+        text[substitution_match.start() : substitution_match.end()],
+        flags=re.I,
+    ):
+        # An occurrence/parenthetical qualifier is semantic selector scope,
+        # not incidental definition context.  The canonical fragment parser
+        # owns that qualifier and carries its occurrence into replay; letting
+        # the broader definition-entry carrier win here would erase it while
+        # retaining the same quoted preimage.
+        substitution_match = None
     if substitution_match is not None:
         trailing_source = text[substitution_match.end() :].strip().strip(".;").strip()
         if not trailing_source or _SOURCE_DEFINITION_ENTRY_TRAILING_CONJUNCTION_RE.fullmatch(
