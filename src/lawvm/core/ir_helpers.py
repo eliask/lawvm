@@ -377,9 +377,10 @@ def materialize_ir_statute_as_of(statute: "IRStatute", as_of: str) -> "IRStatute
 
 def irnode_to_text(node: "IRNode") -> str:
     """Recursively collect all text content from an IRNode tree."""
-    # Replay commonly asks for isolated content/heading leaves. Their text is
-    # already the complete result, so avoid allocating the iterative walker
-    # stack/list for that shape; descendants still use the canonical traversal.
+    # Most calls in replay are on already-isolated content/heading leaves.  The
+    # iterative walker below is still the canonical path for descendants, but
+    # a leaf's result is exactly its own text (or the empty string), so avoid
+    # allocating a one-element stack/list for that shape.
     if not node.children:
         return node.text or ""
     parts: list[str] = []
