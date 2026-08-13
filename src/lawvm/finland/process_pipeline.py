@@ -117,9 +117,8 @@ from lawvm.finland.replay_history_emission import (
 )
 from lawvm.finland.source_model import (
     AmendmentSourceModel,
-    strip_expression_payload_projection_markers,
 )
-from lawvm.finland.source_normalize import strip_native_source_positional_witnesses
+from lawvm.finland.source_normalize import strip_fi_projection_markers
 from lawvm.finland.statute_id import engine_statute_id
 from lawvm.finland.source_group_binding import (
     FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID,
@@ -2690,9 +2689,7 @@ def process_muutoslaki_resolved(
                     "FI_PILOT_PUBLICATION_RESULT_UNKNOWN: production "
                     "publication returned an unregistered terminal type"
                 )
-        projected_ir = strip_expression_payload_projection_markers(
-            strip_native_source_positional_witnesses(final_state.ir)
-        )
+        projected_ir = strip_fi_projection_markers(final_state.ir).node
         if projected_ir is not final_state.ir:
             # Source-order labels are source evidence, not legal-state
             # identity.  Publish the pilot fold first, then clear the native

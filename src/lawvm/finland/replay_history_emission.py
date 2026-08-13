@@ -92,6 +92,7 @@ from lawvm.finland.payload_realization_binding import (
     PayloadRealizationBindingStatus,
 )
 from lawvm.finland.source_normalize import (
+    strip_fi_projection_markers,
     strip_native_source_positional_witnesses,
 )
 from lawvm.finland.source_normalization_kinds import (
@@ -102,7 +103,6 @@ from lawvm.finland.source_normalization_kinds import (
 from lawvm.finland.source_model import (
     EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR,
     EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_RULE_ID,
-    strip_expression_payload_projection_markers,
 )
 from lawvm.finland.sparse_omission_recovery_projection import (
     sparse_omission_item_merge_projection_failure_reason,
@@ -226,18 +226,16 @@ def sanitize_timeline_projection_operation(
     payload = operation.payload
     if payload is None:
         return operation
-    native_sanitized_payload = strip_native_source_positional_witnesses(payload)
-    sanitized_payload = strip_expression_payload_projection_markers(
-        native_sanitized_payload
-    )
+    projection = strip_fi_projection_markers(payload)
+    sanitized_payload = projection.node
     if sanitized_payload is payload:
         return operation
     provenance_tags = list(operation.provenance_tags)
-    if native_sanitized_payload is not payload:
+    if projection.native_changed:
         provenance_tags.append(
             FI_TIMELINE_SOURCE_POSITIONAL_WITNESS_PROJECTION_RULE_ID
         )
-    if sanitized_payload is not native_sanitized_payload:
+    if projection.expression_changed:
         provenance_tags.append(
             FI_TIMELINE_EXPRESSION_PAYLOAD_PROJECTION_MARKER_STRIP_RULE_ID
         )
