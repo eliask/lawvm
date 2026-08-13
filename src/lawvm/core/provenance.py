@@ -393,17 +393,6 @@ class MigrationEventSortKey:
     source_statute: str
     event_id: str
 
-    def as_tuple(self) -> tuple[str, int, "TreePath", "TreePath", str, str]:
-        return (
-            self.effective,
-            self.from_depth,
-            self.from_path,
-            self.to_path,
-            self.source_statute,
-            self.event_id,
-        )
-
-
 def migration_event_sort_key(
     event: MigrationEvent,
 ) -> MigrationEventSortKey:
