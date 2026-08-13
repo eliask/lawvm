@@ -6246,6 +6246,441 @@
       "proposition": "the typed ClauseAST boundary preserves the declared extract legal ops from parse result ops identical to silent behavior",
       "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_commencement_explicit_date",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower commencement explicit date",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower commencement explicit date behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_commencement_mid_year",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower commencement mid year",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower commencement mid year behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_commencement_contingent",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower commencement contingent",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower commencement contingent behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_expiry_clause",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower expiry clause",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower expiry clause behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_siirtyma_to_applicability",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower siirtyma to applicability",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower siirtyma to applicability behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_valtuutus_returns_none",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower valtuutus returns none",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower valtuutus returns none behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_other_returns_none",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower other returns none",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower other returns none behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_commencement_unrecognised_month",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower commencement unrecognised month",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower commencement unrecognised month behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_extract_meta_clauses_commencement",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises extract meta clauses commencement",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared extract meta clauses commencement behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_extract_meta_clauses_siirtyma",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises extract meta clauses siirtyma",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared extract meta clauses siirtyma behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_extract_meta_clauses_empty",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises extract meta clauses empty",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared extract meta clauses empty behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_extract_meta_clauses_empty_string",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises extract meta clauses empty string",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared extract meta clauses empty string behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_extract_meta_clauses_valtuutus",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises extract meta clauses valtuutus",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared extract meta clauses valtuutus behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_commencement",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects commencement",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects commencement behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_excludes_cited_target_instrument",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects excludes cited target instrument",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects excludes cited target instrument behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_does_not_reparse_typed_phased_dates",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects does not reparse typed phased dates",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects does not reparse typed phased dates behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_does_not_reparse_typed_conditional_date",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects does not reparse typed conditional date",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects does not reparse typed conditional date behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_commencement",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent commencement",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent commencement behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_immediate_keeps_provenance_separate",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent immediate keeps provenance separate",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent immediate keeps provenance separate behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_immediate_no_explicit_effective_keeps_empty",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent immediate no explicit effective keeps empty",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent immediate no explicit effective keeps empty behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_immediate_no_source_date_keeps_empty",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent immediate no source date keeps empty",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent immediate no source date keeps empty behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_applicability_preserves_predicate",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent applicability preserves predicate",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent applicability preserves predicate behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_applicability_derives_effective_from_source",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent applicability derives effective from source",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent applicability derives effective from source behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_contingent_commencement",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent contingent commencement",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent contingent commencement behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_temporal_event_from_effect_intent_expiry_uses_explicit_end_payload",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises temporal event from effect intent expiry uses explicit end payload",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared temporal event from effect intent expiry uses explicit end payload behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_effect_intents_to_temporal_events_projects_multiple_variants",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower effect intents to temporal events projects multiple variants",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower effect intents to temporal events projects multiple variants behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_effect_intent_carriers_reject_wrong_discriminants",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises effect intent carriers reject wrong discriminants",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared effect intent carriers reject wrong discriminants behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_effect_intent_carriers_reject_malformed_dates_and_raw_text",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises effect intent carriers reject malformed dates and raw text",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared effect intent carriers reject malformed dates and raw text behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_records_unsupported_valtuutus",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects records unsupported valtuutus",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects records unsupported valtuutus behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_multiple",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects multiple",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects multiple behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_johto_effects_empty",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower johto effects empty",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower johto effects empty behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_compile_amendment_ops_emits_temporal_events_without_retaining_effect_intents",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises compile amendment ops emits temporal events without retaining effect intents",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared compile amendment ops emits temporal events without retaining effect intents behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_compile_amendment_ops_surfaces_unsupported_meta_clause",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises compile amendment ops surfaces unsupported meta clause",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared compile amendment ops surfaces unsupported meta clause behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_compile_amendment_ops_no_effect_intents_without_johto",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises compile amendment ops no effect intents without johto",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared compile amendment ops no effect intents without johto behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_lower_effect_intents_to_temporal_events_is_the_explicit_boundary",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises lower effect intents to temporal events is the explicit boundary",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared lower effect intents to temporal events is the explicit boundary behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_effect_lowering.py::test_phase_result_merge_accumulates_temporal_events",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed FI effect-lowering fixture exercises phase result merge accumulates temporal events",
+      "source_or_reviewer": "E1 FI effect-lowering and Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed effect lowering preserves the declared phase result merge accumulates temporal events behavior without raw-text semantic reach-back",
+      "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
