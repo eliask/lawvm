@@ -2123,6 +2123,16 @@ def test_payload_elaboration_carriers_reject_untyped_direct_metadata() -> None:
     with pytest.raises(ValueError, match="elaborated_op_count.*non-negative"):
         replace(result, elaborated_op_count=cast(Any, True))
 
+    cases = (
+        (completeness, r"PayloadCompletenessWitness\.detail\.unsupported"),
+        (binding, r"SlotBinding\.detail\.unsupported"),
+        (report, r"SlotBindingReport\.detail\.unsupported"),
+        (result, r"PayloadElaborationResult\.detail\.unsupported"),
+    )
+    for carrier, pattern in cases:
+        with pytest.raises(TypeError, match=pattern):
+            replace(carrier, detail=cast(Any, {"unsupported": object()})).to_dict()
+
 
 def test_execution_authorization_rejects_hidden_promotion() -> None:
     issues = validate_execution_authorization(
