@@ -2083,6 +2083,27 @@ def test_parse_fragment_substitution_splits_compound_lettered_text_patches() -> 
     ]
 
 
+def test_parse_fragment_substitution_drops_nested_payload_overlap_in_compound_insert() -> None:
+    subs = parse_fragment_substitution(
+        "In section 86(4)– a after “to the Minister” there is inserted "
+        "“or, in Scotland, the Scottish Ministers”; and b after “by the Minister” "
+        "there is inserted “or by the Scottish Ministers”."
+    )
+
+    assert subs == [
+        {
+            "original": "to the Minister",
+            "replacement": "to the Minister or, in Scotland, the Scottish Ministers",
+            "rule_id": "uk_effect_compound_lettered_text_patch_instruction",
+        },
+        {
+            "original": "by the Minister",
+            "replacement": "by the Minister or by the Scottish Ministers",
+            "rule_id": "uk_effect_compound_lettered_text_patch_instruction",
+        },
+    ]
+
+
 def test_parse_fragment_substitution_handles_before_anchor_ordinal_insert() -> None:
     subs = parse_fragment_substitution(
         "ii before \u201cperiod\u201d, in the first place it occurs, insert \u201ccurrent\u201d , and"

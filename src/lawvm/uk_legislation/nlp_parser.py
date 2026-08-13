@@ -3395,6 +3395,17 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
     for m in _AFTER_QUOTED_ANCHOR_NESTED_PAYLOAD_INSERT_RE.finditer(text):
         original = m.group("original").strip()
         inserted = m.group("inserted").strip()
+        if _compound_lettered_text_patch_source(text) and re.search(
+            r"[;,]\s*(?:and\s+)?[a-z]\s+after\b",
+            inserted,
+            flags=re.I,
+        ):
+            # The nested-payload recognizer is intentionally broad so it can
+            # retain quoted expressions inside one payload.  In a compound
+            # lettered instruction it can also consume the next sibling's
+            # ``and b after ...`` clause; that overlap is not a payload and
+            # must remain owned by the two lettered fragment matches above.
+            continue
         nested_quote_pair = (
             ("“" in inserted and "”" in inserted)
             or ("‘" in inserted and "’" in inserted)

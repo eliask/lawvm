@@ -3339,3 +3339,27 @@ Evidence and gates:
 This closes the deterministic case-only carrier spelling family; it does not
 authorize a different target, root, or structural scope and does not claim the
 remaining source-missing/action residuals are compiler bugs.
+
+### v383 UK compound lettered quoted-anchor overlap ownership (2026-08-13)
+
+The empty-effect-type compound quoted-anchor family exposed a canonical parser
+overlap: the broad nested-payload recognizer consumed the following sibling's
+``and b after ...`` instruction inside the first replacement, producing a third
+text patch for a source paragraph that proves exactly two lettered patches.  The
+recognizer now rejects that bounded continuation only when the source itself is
+the typed compound-lettered production; the two independent quoted fragments
+remain owned by `uk_effect_compound_lettered_text_patch_instruction`.  This is a
+parser-level overlap correction, not a replay deduplication or a count-based
+drop, and nested quotes in a non-compound payload remain supported.
+
+Evidence and gates:
+
+- canonical parser positive overlap witness and production empty-type compile
+  regression: 2 passed;
+- compound parser/schedule shard, including negative target and nested-payload
+  variants: 4 passed;
+- targeted Ruff/Ty/byte-compile gate: pending final tranche run.
+
+This closes the deterministic compound-fragment overlap; it does not broaden
+quoted text patches or infer a target when the source's lettered scope is not
+proved.
