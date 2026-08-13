@@ -618,15 +618,21 @@ def test_similarity_point_reuses_oracle_path_index(
     oracle = _doc(nodes, version_id="o")
     version = NZArchivedVersion(version_id="o", xml_locator="o", version_date="2010-01-01")
     calls = 0
-    original = chain_replay_module._node_text_index
+    original = chain_replay_module._node_and_stable_text_indexes
 
-    def count_indexes(document: NZSourceDocument) -> dict[tuple[str, ...], NZSourceNode]:
+    def count_indexes(
+        document: NZSourceDocument,
+    ) -> tuple[
+        dict[tuple[str, ...], NZSourceNode],
+        dict[tuple[str, ...], list[NZSourceNode]],
+    ]:
         nonlocal calls
         calls += 1
         return original(document)
 
-    monkeypatch.setattr(chain_replay_module, "_node_text_index", count_indexes)
+    monkeypatch.setattr(chain_replay_module, "_node_and_stable_text_indexes", count_indexes)
     oracle_cache: dict[str, dict[tuple[str, ...], NZSourceNode]] = {}
+    oracle_stable_cache: dict[str, dict[tuple[str, ...], list[NZSourceNode]]] = {}
 
     _similarity_point(
         replayed,
@@ -636,6 +642,7 @@ def test_similarity_point_reuses_oracle_path_index(
         repeals_applied=0,
         repeals_skipped=0,
         oracle_index_cache=oracle_cache,
+        oracle_stable_index_cache=oracle_stable_cache,
     )
     _similarity_point(
         replayed,
@@ -645,11 +652,27 @@ def test_similarity_point_reuses_oracle_path_index(
         repeals_applied=0,
         repeals_skipped=0,
         oracle_index_cache=oracle_cache,
+        oracle_stable_index_cache=oracle_stable_cache,
     )
 
     # Each call still indexes the evolving/replayed document; the immutable
-    # oracle index is built only once for its version id.
+    # exact + stable oracle indexes are built only once for its version id.
     assert calls == 3
+
+
+def test_combined_text_indexes_preserve_exact_and_stable_views() -> None:
+    nodes = (
+        _node(("prov:1", "item#1"), text="first"),
+        _node(("prov:1", "item#2"), text="second"),
+        _node(("prov:1", "item@xml-3"), text="third"),
+        _node(("prov:1", "item:4"), text="fourth"),
+    )
+    document = _doc(nodes, version_id="combined-index")
+
+    exact, stable = chain_replay_module._node_and_stable_text_indexes(document)
+
+    assert exact == chain_replay_module._node_text_index(document)
+    assert stable == chain_replay_module._stable_text_index(document)
 
 
 def test_op_local_divergence_reuses_materialized_path_index(
