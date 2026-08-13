@@ -24,6 +24,7 @@ from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 from lawvm.uk_legislation.source_adjudication import classify_uk_manual_compile_frontier
 from lawvm.uk_legislation.source_context import evict_source_root_caches
+from lawvm.tools.uk_effect import uk_effect_report_jsonable
 
 
 _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
@@ -286,6 +287,20 @@ def test_archive_savings_note_table_row_stays_conserved_manual_frontier() -> Non
                 frontier["rule_id"]
                 == "uk_manual_frontier_savings_references_qualified_repeal_candidate"
             )
+            report = uk_effect_report_jsonable(
+                statute_id="ukpga/1970/9",
+                effect=effect,
+                source_pathology="unhandled_instruction_text",
+                extracted=selection.extracted_el,
+                lowering_rejections=[dict(unresolved)],
+                compare_shape="",
+                candidate=False,
+                op_rows=[],
+            )
+            assert report["summary"]["manual_compile_rule_id"] == (
+                "uk_manual_frontier_savings_references_qualified_repeal_candidate"
+            )
+            assert report["summary"]["executable"] is False
         finally:
             if root is not None:
                 evict_source_root_caches(root)

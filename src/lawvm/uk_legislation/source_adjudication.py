@@ -2075,7 +2075,11 @@ def _looks_like_savings_note_repeal_table_frontier(
     if not any(term in effect_type_norm for term in ("repeal", "omit")):
         return False
     source_norm = _normalize_effect_text(extracted_text)
-    return "table" in source_norm and "repeal" in source_norm
+    # The report surface intentionally carries only a bounded source preview;
+    # the blocking lowering rule already proves that the full source was in a
+    # repeal-table lane, so do not require the literal ``table`` header to fit
+    # inside that preview.
+    return "repeal" in source_norm
 
 
 def _looks_like_structural_sibling_insert_instruction(text: str) -> bool:
