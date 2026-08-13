@@ -7080,6 +7080,83 @@ def test_executor_classifies_synthetic_text_selector_gap() -> None:
     assert executor.statute.body.children[0].text == "Section one."
 
 
+def test_executor_classifies_absent_definition_preimage_without_replay_fallback() -> None:
+    """A source-named definition term absent from the live subtree stays blocked."""
+
+    adjudications: list[CompileAdjudication] = []
+    executor = UKReplayExecutor(_base_statute(), adjudications_out=adjudications)
+    selector = (
+        "TEXT_IN_DEFINITION_The standard scale\x1fREPLACE\x1f"
+        "section 289G of the Criminal Procedure (Scotland) Act 1975"
+    )
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_absent_definition_preimage",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "1"),)),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(match_text=selector),
+                replacement="section 225(1) of the Criminal Procedure (Scotland) Act 1995",
+            ),
+            source=_source(),
+        )
+    )
+
+    assert executor.statute is not None
+    assert executor.statute.body.children[0].text == "Section one."
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_text_match_synthetic_selector_gap"
+    assert adjudications[0].detail["source_shape"] == "definition_entry_preimage_absent"
+
+
+def test_executor_keeps_live_definition_term_as_unresolved_selector_shape() -> None:
+    """A live term with an unsupported definition prose shape is not widened."""
+
+    adjudications: list[CompileAdjudication] = []
+    statute = IRStatute(
+        statute_id="ukpga/2026/definition-shape",
+        title="Test Act",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    text="The standard scale is a live term without a definition predicate.",
+                ),
+            ),
+        ),
+    )
+    executor = UKReplayExecutor(statute, adjudications_out=adjudications)
+
+    executor.apply_op(
+        LegalOperation(
+            op_id="uk_test_live_definition_selector_shape",
+            sequence=1,
+            action=StructuralAction.TEXT_PATCH,
+            target=LegalAddress(path=(("section", "1"),)),
+            text_patch=TextPatchSpec(
+                kind=TextPatchKindEnum.REPLACE,
+                selector=TextSelector(
+                    match_text="TEXT_IN_DEFINITION_The standard scale\x1fREPLACE\x1fold"
+                ),
+                replacement="new",
+            ),
+            source=_source(),
+        )
+    )
+
+    assert executor.statute.body.children[0].text == (
+        "The standard scale is a live term without a definition predicate."
+    )
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "uk_replay_text_match_synthetic_selector_gap"
+    assert adjudications[0].detail["source_shape"] == "definition_entry_selector_unresolved"
+
+
 def test_executor_classifies_range_synthetic_text_selector_gap() -> None:
     adjudications: list[CompileAdjudication] = []
     executor = UKReplayExecutor(_base_statute(), adjudications_out=adjudications)
