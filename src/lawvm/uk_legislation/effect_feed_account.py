@@ -74,6 +74,10 @@ class UKEffectPageResponse:
     last_modified: str = ""
 
     def __post_init__(self) -> None:
+        if type(self.locator) is not str:
+            raise TypeError("effect page response locator must be text")
+        if self.body is not None and type(self.body) is not bytes:
+            raise TypeError("effect page response body must be bytes or None")
         if not self.locator.strip():
             raise ValueError("effect page response requires locator")
         for field_name in ("retrieved_at", "etag", "last_modified"):
@@ -99,12 +103,23 @@ class UKEffectPageWitness:
     last_modified: str = ""
 
     def __post_init__(self) -> None:
-        if not self.locator:
+        if type(self.locator) is not str or not self.locator.strip():
             raise ValueError(f"{UK_EFFECT_ACCOUNT_RULE_ID}: page locator is required")
-        if self.page < 1:
+        if type(self.page) is not int or self.page < 1:
             raise ValueError(f"{UK_EFFECT_ACCOUNT_RULE_ID}: page must be positive")
-        if self.body_length < 0:
+        if type(self.body_sha256) is not str or len(self.body_sha256) != 64 or any(
+            char not in "0123456789abcdef" for char in self.body_sha256
+        ):
+            raise ValueError(
+                f"{UK_EFFECT_ACCOUNT_RULE_ID}: body_sha256 must be lowercase SHA-256"
+            )
+        if type(self.body_length) is not int or self.body_length < 0:
             raise ValueError(f"{UK_EFFECT_ACCOUNT_RULE_ID}: body length cannot be negative")
+        if type(self.payload_valid) is not bool:
+            raise TypeError(f"{UK_EFFECT_ACCOUNT_RULE_ID}: payload_valid must be bool")
+        for field_name in ("retrieved_at", "etag", "last_modified"):
+            if type(getattr(self, field_name)) is not str:
+                raise TypeError(f"{UK_EFFECT_ACCOUNT_RULE_ID}: {field_name} must be text")
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,9 +132,25 @@ class UKEffectOccurrence:
     body_sha256: str
 
     def __post_init__(self) -> None:
-        if not self.occurrence_id or not self.locator:
+        for field_name in ("occurrence_id", "effect_id", "locator", "body_sha256"):
+            if type(getattr(self, field_name)) is not str:
+                raise TypeError(
+                    f"{UK_EFFECT_ACCOUNT_RULE_ID}: {field_name} must be text"
+                )
+        if not self.occurrence_id.strip() or not self.locator.strip():
             raise ValueError(f"{UK_EFFECT_ACCOUNT_RULE_ID}: occurrence locator is required")
-        if self.page < 1 or self.row_index < 0:
+        if len(self.body_sha256) != 64 or any(
+            char not in "0123456789abcdef" for char in self.body_sha256
+        ):
+            raise ValueError(
+                f"{UK_EFFECT_ACCOUNT_RULE_ID}: occurrence body_sha256 must be lowercase SHA-256"
+            )
+        if (
+            type(self.page) is not int
+            or type(self.row_index) is not int
+            or self.page < 1
+            or self.row_index < 0
+        ):
             raise ValueError(f"{UK_EFFECT_ACCOUNT_RULE_ID}: invalid occurrence position")
 
 
@@ -238,10 +269,15 @@ class UKEffectOccurrenceVersion:
     status: UKEffectOccurrenceVersionStatus
 
     def __post_init__(self) -> None:
-        if not self.occurrence_id:
+        if type(self.occurrence_id) is not str or not self.occurrence_id.strip():
             raise ValueError(
                 f"{UK_EFFECT_ACCOUNT_OCCURRENCE_VERSION_RULE_ID}: occurrence_id is required"
             )
+        for field_name in ("effect_id", "body_sha256", "record_digest", "modified"):
+            if type(getattr(self, field_name)) is not str:
+                raise TypeError(
+                    f"{UK_EFFECT_ACCOUNT_OCCURRENCE_VERSION_RULE_ID}: {field_name} must be text"
+                )
         if type(self.status) is not UKEffectOccurrenceVersionStatus:
             raise TypeError(
                 f"{UK_EFFECT_ACCOUNT_OCCURRENCE_VERSION_RULE_ID}: invalid status"
@@ -274,6 +310,78 @@ class UKEffectFeedAccountHead:
     convergence_witnesses: tuple[str, ...] = ()
     occurrence_versions: tuple[UKEffectOccurrenceVersion, ...] = ()
     supersession_witnesses: tuple[UKEffectSupersessionWitness, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.statute_id) is not str or not self.statute_id.strip():
+            raise ValueError(f"{UK_EFFECT_ACCOUNT_RULE_ID}: statute_id is required")
+        if type(self.generation) is not UKEffectFeedGenerationCertificate:
+            raise TypeError(
+                f"{UK_EFFECT_ACCOUNT_RULE_ID}: generation must be UKEffectFeedGenerationCertificate"
+            )
+        if type(self.convergence_status) is not UKEffectFeedConvergenceStatus:
+            raise TypeError(
+                f"{UK_EFFECT_ACCOUNT_RULE_ID}: convergence_status must be UKEffectFeedConvergenceStatus"
+            )
+        if type(self.account_root) is not str or len(self.account_root) != 64 or any(
+            char not in "0123456789abcdef" for char in self.account_root
+        ):
+            raise ValueError(
+                f"{UK_EFFECT_ACCOUNT_RULE_ID}: account_root must be lowercase SHA-256"
+            )
+        for field_name in (
+            "page_witnesses",
+            "occurrences",
+            "records",
+            "record_digests",
+            "parse_rejection_rules",
+            "convergence_witnesses",
+            "occurrence_versions",
+            "supersession_witnesses",
+        ):
+            if type(getattr(self, field_name)) is not tuple:
+                raise TypeError(
+                    f"{UK_EFFECT_ACCOUNT_RULE_ID}: {field_name} must be a tuple"
+                )
+        if any(type(item) is not UKEffectPageWitness for item in self.page_witnesses):
+            raise TypeError(f"{UK_EFFECT_ACCOUNT_RULE_ID}: invalid page witness carrier")
+        if any(type(item) is not UKEffectOccurrence for item in self.occurrences):
+            raise TypeError(f"{UK_EFFECT_ACCOUNT_RULE_ID}: invalid occurrence carrier")
+        if any(type(item) is not UKEffectRecord for item in self.records):
+            raise TypeError(f"{UK_EFFECT_ACCOUNT_RULE_ID}: invalid effect record carrier")
+        if any(
+            type(value) is not str or len(value) != 64 or any(
+                char not in "0123456789abcdef" for char in value
+            )
+            for value in self.record_digests
+        ):
+            raise ValueError(
+                f"{UK_EFFECT_ACCOUNT_RULE_ID}: record_digests must be lowercase SHA-256"
+            )
+        for field_name in (
+            "parse_rejection_rules",
+            "convergence_witnesses",
+        ):
+            if any(
+                type(value) is not str or not value.strip()
+                for value in getattr(self, field_name)
+            ):
+                raise ValueError(
+                    f"{UK_EFFECT_ACCOUNT_RULE_ID}: {field_name} must contain text"
+                )
+        if any(
+            type(item) is not UKEffectOccurrenceVersion
+            for item in self.occurrence_versions
+        ):
+            raise TypeError(
+                f"{UK_EFFECT_ACCOUNT_RULE_ID}: invalid occurrence version carrier"
+            )
+        if any(
+            type(item) is not UKEffectSupersessionWitness
+            for item in self.supersession_witnesses
+        ):
+            raise TypeError(
+                f"{UK_EFFECT_ACCOUNT_RULE_ID}: invalid supersession witness carrier"
+            )
 
     @property
     def integrity_valid(self) -> bool:

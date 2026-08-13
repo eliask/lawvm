@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
-from typing import cast
+from typing import Any, cast
+
+import pytest
 
 from lawvm.uk_legislation.effect_feed_account import (
     UK_EFFECT_ACCOUNT_OCCURRENCE_ID_MISSING_RULE_ID,
@@ -10,6 +13,7 @@ from lawvm.uk_legislation.effect_feed_account import (
     UKEffectFeedConvergenceStatus,
     UKEffectOccurrenceVersionStatus,
     UKEffectPageResponse,
+    UKEffectPageWitness,
     UKEffectSupersessionWitness,
     acquire_convergent_effect_feed,
     build_effect_feed_account,
@@ -39,6 +43,31 @@ def _feed(
         + extra
         + "</feed>"
     ).encode()
+
+
+def test_effect_page_response_rejects_untyped_body() -> None:
+    with pytest.raises(TypeError, match="body must be bytes"):
+        UKEffectPageResponse(locator="https://example.test/data.feed", body=cast(Any, "xml"))
+
+
+def test_effect_page_witness_requires_a_body_digest() -> None:
+    with pytest.raises(ValueError, match="body_sha256 must be lowercase SHA-256"):
+        UKEffectPageWitness(
+            locator="https://example.test/data.feed",
+            page=1,
+            body_sha256="not-a-digest",
+            body_length=0,
+            payload_valid=False,
+        )
+
+
+def test_effect_account_head_rejects_a_malformed_account_root() -> None:
+    account = build_effect_feed_account(
+        "ukpga/2020/17",
+        (("https://example.test/data.feed", _feed(total_pages="1", effect_id="one")),),
+    )
+    with pytest.raises(ValueError, match="account_root must be lowercase SHA-256"):
+        replace(account, account_root="not-a-root")
 
 
 class _ArchiveRows:

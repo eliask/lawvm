@@ -3756,3 +3756,22 @@ Evidence and gates:
 - focused rooted comparison/divergence/structural-review suite: 63 passed,
   4 skipped;
 - targeted Ruff and Ty checks: green.
+
+### v400 UK effect-feed account carrier validation (2026-08-13)
+
+The effect-feed account's source witnesses and account head were evidence
+objects, but direct construction still admitted a non-bytes page body,
+malformed page/occurrence digests, untyped positions, or a non-hash account
+root.  Those defects could survive until a later integrity check and obscure
+the source-account boundary.  Page responses, page witnesses, occurrences,
+occurrence versions, and ``UKEffectFeedAccountHead`` now validate their exact
+typed fields, SHA-256 identities, enum carriers, and tuple member classes at
+construction.  This remains evidence-only; ``complete`` and integrity checks
+still decide whether a source account is usable.
+
+Evidence and gates:
+
+- negative page-body, page-digest, and account-root production-carrier
+  witnesses;
+- focused effect-account/state/divergence suite: 60 passed;
+- targeted Ruff and Ty checks: green.
