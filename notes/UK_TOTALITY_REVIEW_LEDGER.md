@@ -3865,3 +3865,22 @@ Evidence and gates:
   XML-acquisition status/parse-error production-constructor witnesses;
 - focused source-state suite: 39 passed;
 - targeted Ruff and Ty checks: green.
+
+### v406 UK effect-feed duplicate/convergence carrier validation (2026-08-13)
+
+The immutable effect account retained typed page and occurrence rows, but its
+convergent acquisition result and duplicate-group evidence could still be
+constructed with serialized attempts, list-shaped finding IDs, or malformed
+row-index/variant partitions.  ``UKConvergentEffectFeedResult`` and
+``UKEffectDuplicateIdGroup`` now validate their account, positive attempt,
+finding tuple, duplicate identity, sorted row-index, and positive variant
+carriers before convergence or deduplication decisions are consumed.  The
+checks remain source/evidence-only and do not promote a partial account to
+replay authority.
+
+Evidence and gates:
+
+- negative convergence-result and duplicate-group production-constructor
+  witnesses;
+- focused effect-feed-account suite: 22 passed;
+- targeted Ruff and Ty checks: green.

@@ -328,6 +328,18 @@ class UKEffectDuplicateIdGroup:
     row_indexes: tuple[int, ...]
     variant_count: int
 
+    def __post_init__(self) -> None:
+        if type(self.effect_id) is not str or not self.effect_id.strip():
+            raise ValueError("duplicate effect group requires effect_id")
+        if type(self.row_indexes) is not tuple or len(self.row_indexes) < 2:
+            raise ValueError("duplicate effect group requires at least two row indexes")
+        if any(type(index) is not int or index < 0 for index in self.row_indexes):
+            raise ValueError("duplicate effect group row indexes must be non-negative integers")
+        if self.row_indexes != tuple(sorted(set(self.row_indexes))):
+            raise ValueError("duplicate effect group row indexes must be sorted and unique")
+        if type(self.variant_count) is not int or self.variant_count < 1:
+            raise ValueError("duplicate effect group variant_count must be positive")
+
     @property
     def semantically_identical(self) -> bool:
         return self.variant_count == 1

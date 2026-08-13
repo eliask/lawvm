@@ -11,6 +11,7 @@ from lawvm.uk_legislation.effect_feed_account import (
     UK_EFFECT_ACCOUNT_SUPERSESSION_INVALID_RULE_ID,
     UK_EFFECT_FEED_DUPLICATE_ID_CONFLICT_RULE_ID,
     UKEffectFeedConvergenceStatus,
+    UKConvergentEffectFeedResult,
     UKEffectOccurrenceVersionStatus,
     UKEffectPageResponse,
     UKEffectPageWitness,
@@ -19,6 +20,7 @@ from lawvm.uk_legislation.effect_feed_account import (
     build_effect_feed_account,
 )
 from lawvm.uk_legislation.effects import load_effects_for_statute_from_archive
+from lawvm.uk_legislation.effects import UKEffectDuplicateIdGroup
 
 
 def _feed(
@@ -86,6 +88,32 @@ def test_effect_generation_certificate_rejects_invalid_page_witness() -> None:
     )
     with pytest.raises(ValueError, match="must contain positive pages"):
         replace(account.generation, observed_pages=(0,))
+
+
+def test_convergent_result_rejects_untyped_attempts_and_findings() -> None:
+    account = build_effect_feed_account(
+        "ukpga/2020/17",
+        (("https://example.test/data.feed", _feed(total_pages="1", effect_id="one")),),
+    )
+    with pytest.raises(TypeError, match="attempts must be an integer"):
+        UKConvergentEffectFeedResult(account=account, attempts=cast(Any, "1"))
+    with pytest.raises(TypeError, match="finding_rule_ids must be a tuple"):
+        UKConvergentEffectFeedResult(
+            account=account,
+            attempts=1,
+            finding_rule_ids=cast(Any, ["finding"]),
+        )
+
+
+def test_duplicate_effect_group_rejects_unowned_row_shape() -> None:
+    with pytest.raises(ValueError, match="at least two row indexes"):
+        UKEffectDuplicateIdGroup(effect_id="same", row_indexes=(1,), variant_count=1)
+    with pytest.raises(ValueError, match="sorted and unique"):
+        UKEffectDuplicateIdGroup(
+            effect_id="same",
+            row_indexes=(1, 0),
+            variant_count=1,
+        )
 
 
 class _ArchiveRows:

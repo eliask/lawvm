@@ -1098,6 +1098,21 @@ class UKConvergentEffectFeedResult:
     attempts: int
     finding_rule_ids: tuple[str, ...] = ()
 
+    def __post_init__(self) -> None:
+        if type(self.account) is not UKEffectFeedAccountHead:
+            raise TypeError("convergent effect-feed account must be typed account head")
+        if type(self.attempts) is not int:
+            raise TypeError("convergent effect-feed attempts must be an integer")
+        if self.attempts < 1:
+            raise ValueError("convergent effect-feed attempts must be positive")
+        if type(self.finding_rule_ids) is not tuple or any(
+            type(rule_id) is not str or not rule_id.strip()
+            for rule_id in self.finding_rule_ids
+        ):
+            raise TypeError(
+                "convergent effect-feed finding_rule_ids must be a tuple of text"
+            )
+
 
 def acquire_convergent_effect_feed(
     statute_id: str,
