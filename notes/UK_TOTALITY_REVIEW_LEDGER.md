@@ -3640,3 +3640,26 @@ Evidence and gates:
   ``SOURCE_MISSING`` carriers;
 - focused state-coordinate and dependent temporal/divergence tests;
 - no replay-authority or comparison behavior change.
+
+### v394 UK optional-coordinate owner reason conservation (2026-08-13)
+
+The coordinate join accepted typed application/purpose/expiry owner evidence,
+but did not project a supplied blocked owner’s terminal or reason into the
+effect disposition.  A caller-supplied ``UNKNOWN``/``CONFLICT``/``SOURCE_MISSING``/
+``MANUAL_FRONTIER`` owner could therefore fail the disposition constructor when
+it was the only blocked dimension, or leave the residual explained only by an
+unrelated missing axis.  The join now emits a stable dimension/status reason,
+retains the owner’s source reason, and names the explicit application conflict
+when a feed territorial-application value meets a non-resolved application
+owner.  No blocked owner is promoted to ``RESOLVED`` and no replay authority is
+created.
+
+Evidence and gates:
+
+- synthetic purpose-unknown owner witness retains both canonical and source
+  reasons;
+- feed territorial-application versus blocked owner witness is typed as an
+  application conflict with an explicit reason;
+- focused state-coordinate, temporal/extent, divergence, rooted replay, and
+  apply-seam suites: 66 passed;
+- targeted Ruff and Ty checks: green.

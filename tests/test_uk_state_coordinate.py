@@ -425,6 +425,118 @@ def test_effect_coordinate_not_applicable_requires_typed_dimension_owner() -> No
     assert joined[0].finding_rule_ids == ()
 
 
+def test_effect_coordinate_preserves_blocked_optional_dimension_owner_reason() -> None:
+    effect = UKEffectRecord(
+        effect_id="effect-purpose-blocked",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=False,
+        modified="2020-01-01",
+        affected_uri="",
+        affected_class="",
+        affected_year="",
+        affected_number="",
+        affected_provisions="section 1",
+        affecting_uri="",
+        affecting_class="",
+        affecting_year="",
+        affecting_number="",
+        affecting_provisions="",
+        affecting_title="",
+        affecting_effects_extent="E+W",
+        in_force_dates=[{"date": "2020-01-01", "prospective": "false"}],
+    )
+    source_disposition = derive_uk_temporal_extent_dispositions((effect,))[0]
+    dimensions = (
+        UKEffectDimensionEvidence(
+            effect_id=effect.effect_id,
+            dimension=UKCoordinateDimensionName.APPLICATION,
+            status=UKEffectTerminal.NOT_APPLICABLE,
+            source_refs=("source:application",),
+        ),
+        UKEffectDimensionEvidence(
+            effect_id=effect.effect_id,
+            dimension=UKCoordinateDimensionName.PURPOSE,
+            status=UKEffectTerminal.UNKNOWN,
+            reason="purpose depends on an unprovided instrument",
+        ),
+        UKEffectDimensionEvidence(
+            effect_id=effect.effect_id,
+            dimension=UKCoordinateDimensionName.EXPIRY,
+            status=UKEffectTerminal.NOT_APPLICABLE,
+            source_refs=("source:expiry",),
+        ),
+    )
+
+    joined = derive_uk_effect_coordinate_dispositions(
+        (effect,),
+        (source_disposition,),
+        dimension_evidence=dimensions,
+    )
+
+    assert joined[0].purpose is UKEffectTerminal.UNKNOWN
+    assert "purpose_dimension_unknown" in joined[0].reasons
+    assert "purpose depends on an unprovided instrument" in joined[0].reasons
+    assert joined[0].finding_rule_ids == ()
+    assert joined[0].terminal is False
+
+
+def test_effect_coordinate_types_feed_application_conflict_with_reason() -> None:
+    effect = UKEffectRecord(
+        effect_id="effect-application-conflict",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=False,
+        modified="2020-01-01",
+        affected_uri="",
+        affected_class="",
+        affected_year="",
+        affected_number="",
+        affected_provisions="section 1",
+        affecting_uri="",
+        affecting_class="",
+        affecting_year="",
+        affecting_number="",
+        affecting_provisions="",
+        affecting_title="",
+        affecting_effects_extent="E+W",
+        affecting_territorial_application="E",
+        in_force_dates=[{"date": "2020-01-01", "prospective": "false"}],
+    )
+    source_disposition = derive_uk_temporal_extent_dispositions((effect,))[0]
+    dimensions = (
+        UKEffectDimensionEvidence(
+            effect_id=effect.effect_id,
+            dimension=UKCoordinateDimensionName.APPLICATION,
+            status=UKEffectTerminal.UNKNOWN,
+            reason="application owner conflicts with the feed carrier",
+        ),
+        UKEffectDimensionEvidence(
+            effect_id=effect.effect_id,
+            dimension=UKCoordinateDimensionName.PURPOSE,
+            status=UKEffectTerminal.NOT_APPLICABLE,
+            source_refs=("source:purpose",),
+        ),
+        UKEffectDimensionEvidence(
+            effect_id=effect.effect_id,
+            dimension=UKCoordinateDimensionName.EXPIRY,
+            status=UKEffectTerminal.NOT_APPLICABLE,
+            source_refs=("source:expiry",),
+        ),
+    )
+
+    joined = derive_uk_effect_coordinate_dispositions(
+        (effect,),
+        (source_disposition,),
+        dimension_evidence=dimensions,
+    )
+
+    assert joined[0].application is UKEffectTerminal.CONFLICT
+    assert "application_dimension_conflict" in joined[0].reasons
+    assert "application owner conflicts with the feed carrier" in joined[0].reasons
+    assert joined[0].terminal is False
+
+
 def test_effect_coordinate_rejects_duplicate_dimension_owner() -> None:
     effect = UKEffectRecord(
         effect_id="effect-1",

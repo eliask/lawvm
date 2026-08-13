@@ -746,6 +746,32 @@ def derive_uk_effect_coordinate_dispositions(
             purpose_evidence,
             expiry_evidence,
         )
+        # A supplied owner is authoritative evidence for its dimension, but a
+        # blocked owner still leaves the coordinate blocked.  Preserve that
+        # terminal (and the owner's own reason) in the join rather than
+        # returning a carrier whose only explanation is an unrelated missing
+        # dimension.  This is especially important when all three optional
+        # dimensions are supplied: without this projection an UNKNOWN or
+        # CONFLICT owner would fail the disposition constructor's blocked-
+        # reason invariant or become an opaque residual.
+        for evidence in dimension_rows:
+            if evidence.status in {
+                UKEffectTerminal.UNKNOWN,
+                UKEffectTerminal.CONFLICT,
+                UKEffectTerminal.SOURCE_MISSING,
+                UKEffectTerminal.MANUAL_FRONTIER,
+            }:
+                status_reason = (
+                    f"{evidence.dimension.value}_dimension_{evidence.status.value}"
+                )
+                if status_reason not in reasons:
+                    reasons.append(status_reason)
+                if evidence.reason and evidence.reason not in reasons:
+                    reasons.append(evidence.reason)
+        if raw_application and application is UKEffectTerminal.CONFLICT:
+            conflict_reason = "application_dimension_conflict"
+            if conflict_reason not in reasons:
+                reasons.append(conflict_reason)
         missing_dimensions = tuple(
             row.dimension.value
             for row, missing in zip(
