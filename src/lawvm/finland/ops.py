@@ -15,6 +15,7 @@ grafter.py re-exports every public symbol from here for backward compatibility.
 from __future__ import annotations
 from typing import override
 
+import copy
 import datetime as dt
 import logging
 import re
@@ -1325,6 +1326,45 @@ class AmendmentOp:
         marker-mutating replace — see ``__init__``).
         """
         self._provenance = self._derive_provenance_from_markers()
+
+    def with_source_metadata(
+        self,
+        *,
+        source_statute: str,
+        source_issue_date: Optional[dt.date],
+        source_title: str,
+        lo: Optional[_LegalOperation],
+    ) -> "AmendmentOp":
+        """Attach source metadata without re-projecting an unchanged target.
+
+        The enrichment pass has already resolved the typed target and scope.
+        When only the operation's source witness changes, avoid re-running the
+        compatibility constructor; if any non-source LegalOperation field
+        differs, fall back to the canonical ``dataclasses.replace`` path.
+        """
+
+        def _fallback() -> AmendmentOp:
+            return dc_replace(
+                self,
+                source_statute=source_statute,
+                source_issue_date=source_issue_date,
+                source_title=source_title,
+                lo=lo,
+            )
+
+        current_lo = self.lo
+        if current_lo is None or lo is None:
+            if current_lo is not lo:
+                return _fallback()
+        elif dc_replace(current_lo, source=None) != dc_replace(lo, source=None):
+            return _fallback()
+
+        cloned = copy.copy(self)
+        cloned.source_statute = source_statute
+        cloned.source_issue_date = source_issue_date
+        cloned.source_title = source_title
+        cloned.lo = lo
+        return cloned
 
     @property
     def resolved_scope_confidence(self) -> ScopeConfidence | None:

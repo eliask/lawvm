@@ -80,6 +80,73 @@ from tests.corpus_pin_helpers import pinned_replay, replay_xml_for_test
 from lawvm.tools.inspect_amendment import build_amendment_bundle
 
 
+def _source_metadata_test_op() -> tuple[AmendmentOp, LegalOperation]:
+    lo = LegalOperation(
+        op_id="lo-source-metadata",
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "1"), ("section", "2"))),
+        source=OperationSource(statute_id="old/1", raw_text="old"),
+    )
+    return AmendmentOp(op_id="source-metadata", op_type=OpType.REPLACE, lo=lo), lo
+
+
+def test_amendment_op_source_metadata_fast_path_matches_replace() -> None:
+    op, lo = _source_metadata_test_op()
+    new_lo = replace(
+        lo,
+        source=replace(lo.source, statute_id="new/2", raw_text="new")
+        if lo.source is not None
+        else None,
+    )
+
+    expected = replace(
+        op,
+        source_statute="new/2",
+        source_issue_date=None,
+        source_title="New title",
+        lo=new_lo,
+    )
+    actual = op.with_source_metadata(
+        source_statute="new/2",
+        source_issue_date=None,
+        source_title="New title",
+        lo=new_lo,
+    )
+
+    assert actual == expected
+    assert actual.target_cols == expected.target_cols
+    assert actual.scope_confidence == expected.scope_confidence
+    assert actual.provenance == expected.provenance
+    assert op.source_statute == ""
+    assert op.lo is lo
+
+
+def test_amendment_op_source_metadata_falls_back_when_lo_target_changes() -> None:
+    op, lo = _source_metadata_test_op()
+    retargeted_lo = replace(
+        lo,
+        target=LegalAddress(path=(("chapter", "1"), ("section", "3"))),
+    )
+
+    expected = replace(
+        op,
+        source_statute="new/3",
+        source_issue_date=None,
+        source_title="Retargeted",
+        lo=retargeted_lo,
+    )
+    actual = op.with_source_metadata(
+        source_statute="new/3",
+        source_issue_date=None,
+        source_title="Retargeted",
+        lo=retargeted_lo,
+    )
+
+    assert actual == expected
+    assert actual.target_cols.target_section == "3"
+
+
 @dataclass(frozen=True, slots=True)
 class _ReplayCompileInputs:
     parent_id: str

@@ -6972,8 +6972,7 @@ def _enrich_ops_from_amendment_tree(
             )
         operation_source = _source_for_scoped_op(scoped_op)
         enriched.append(
-            dc_replace(
-                scoped_op,
+            scoped_op.with_source_metadata(
                 source_statute=amendment_id,
                 source_issue_date=source_issue_date,
                 source_title=source_title,
