@@ -3601,3 +3601,25 @@ Evidence and gates:
 This closes a temporal terminal/accounting mismatch only.  It does not invent
 an effective date, promote source-missing evidence into replay, or resolve the
 remaining application, purpose, expiry, savings, and manual frontiers.
+
+### v392 UK unusable extent-witness terminal (2026-08-13)
+
+The coordinate join previously treated malformed effect extent values and
+extent values present only on the affected enactment as generic ``UNKNOWN``.
+The source probe already distinguishes both shapes from an absent witness;
+neither proves the extent on which the affecting instrument operates.  The
+join now maps ``extent_witness_unparsed`` and
+``extent_witness_only_on_affected_act`` (alongside a wholly missing witness)
+to ``SOURCE_MISSING`` and emits the existing coordinate source-missing
+finding.  It does not infer an all-territories or affected-act default.
+
+Evidence and gates:
+
+- parametrized production join witnesses for malformed and affected-only
+  extent carriers;
+- the focused state-coordinate suite and dependent temporal/divergence suite
+  remain green;
+- no replay or comparison authority changes.
+
+The extent/application/purpose/expiry/savings frontiers remain explicitly
+blocked where no typed owner exists.

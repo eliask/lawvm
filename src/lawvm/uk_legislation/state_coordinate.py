@@ -562,7 +562,11 @@ def _extent_terminal(status: ExtentStatus) -> UKEffectTerminal:
         return UKEffectTerminal.RESOLVED
     if status in {"extent_variant_manual_frontier", "devolved_whole_act_extent_limited"}:
         return UKEffectTerminal.MANUAL_FRONTIER
-    if status == "extent_witness_missing":
+    if status in {
+        "extent_witness_missing",
+        "extent_witness_unparsed",
+        "extent_witness_only_on_affected_act",
+    }:
         return UKEffectTerminal.SOURCE_MISSING
     return UKEffectTerminal.UNKNOWN
 
