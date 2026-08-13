@@ -28,7 +28,7 @@ def test_irnode_to_jsonable_dict_accepts_nested_jsonable_values() -> None:
         children=(IRNode(kind=IRNodeKind.CONTENT, text="hello"),),
     )
 
-    got = node.to_jsonable_dict()
+    got = cast(dict[str, Any], node.to_jsonable_dict())
 
     assert got["attrs"]["meta"]["count"] == 2
     assert got["children"][0]["text"] == "hello"
@@ -148,7 +148,7 @@ def test_ir_statute_supplements_are_authoritative_and_serialized() -> None:
 
     assert statute.supplements == (schedule,)
 
-    payload = statute.to_jsonable_dict()
+    payload = cast(dict[str, Any], statute.to_jsonable_dict())
     assert payload["supplements"][0]["label"] == "1"
 
 
