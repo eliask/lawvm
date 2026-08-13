@@ -55,6 +55,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any, cast
 
+from lawvm.contracts import WireValue
 if TYPE_CHECKING:
     from lawvm.core.compile_result import StrictProfile
 
@@ -692,7 +693,7 @@ def bag_tags(
 # field rather than stored data.
 
 
-def serialize_provenance(provenance: OpProvenance | None) -> dict[str, object] | None:
+def serialize_provenance(provenance: OpProvenance | None) -> dict[str, WireValue] | None:
     """Serialize a typed :class:`OpProvenance` into a JSON-safe transport dict.
 
     ``None`` (no recovery stamp) serializes to ``None`` so a canonical
@@ -704,31 +705,34 @@ def serialize_provenance(provenance: OpProvenance | None) -> dict[str, object] |
         return None
     if isinstance(provenance, Parsed):
         return {"kind": "parsed", "grammar_rule_id": provenance.grammar_rule_id}
-    return {
-        "kind": "recovered",
-        "surface": provenance.surface.value,
-        "tier": provenance.tier.value,
-        "recognizer_ids": sorted(member.value for member in provenance.recognizer_ids),
-        "from_fallback_provenance": provenance.from_fallback_provenance,
-        "recognized_spans": [list(span) for span in provenance.coverage.recognized_spans],
-        "skipped_spans": [list(span) for span in provenance.coverage.skipped_spans],
-        # Per-bag tag views, DERIVED from recognizer_ids by the codec at serialize
-        # time. A cross-jurisdiction (``core``) consumer that needs the
-        # extraction-vs-target-guessing-vs-scope split reads these without
-        # importing the FI codec; the typed ``recognizer_ids`` set above stays the
-        # single source of truth (these views are reconstructible from it).
-        "bags": {
-            ProvenanceBag.EXTRACTION.value: list(
-                bag_tags(provenance.recognizer_ids, ProvenanceBag.EXTRACTION)
-            ),
-            ProvenanceBag.TARGET_GUESSING.value: list(
-                bag_tags(provenance.recognizer_ids, ProvenanceBag.TARGET_GUESSING)
-            ),
-            ProvenanceBag.SCOPE.value: list(
-                bag_tags(provenance.recognizer_ids, ProvenanceBag.SCOPE)
-            ),
+    return cast(
+        dict[str, WireValue],
+        {
+            "kind": "recovered",
+            "surface": provenance.surface.value,
+            "tier": provenance.tier.value,
+            "recognizer_ids": sorted(member.value for member in provenance.recognizer_ids),
+            "from_fallback_provenance": provenance.from_fallback_provenance,
+            "recognized_spans": [list(span) for span in provenance.coverage.recognized_spans],
+            "skipped_spans": [list(span) for span in provenance.coverage.skipped_spans],
+            # Per-bag tag views, DERIVED from recognizer_ids by the codec at serialize
+            # time. A cross-jurisdiction (``core``) consumer that needs the
+            # extraction-vs-target-guessing-vs-scope split reads these without
+            # importing the FI codec; the typed ``recognizer_ids`` set above stays the
+            # single source of truth (these views are reconstructible from it).
+            "bags": {
+                ProvenanceBag.EXTRACTION.value: list(
+                    bag_tags(provenance.recognizer_ids, ProvenanceBag.EXTRACTION)
+                ),
+                ProvenanceBag.TARGET_GUESSING.value: list(
+                    bag_tags(provenance.recognizer_ids, ProvenanceBag.TARGET_GUESSING)
+                ),
+                ProvenanceBag.SCOPE.value: list(
+                    bag_tags(provenance.recognizer_ids, ProvenanceBag.SCOPE)
+                ),
+            },
         },
-    }
+    )
 
 
 def serialized_provenance_from_bags(
@@ -736,7 +740,7 @@ def serialized_provenance_from_bags(
     extraction_tags: tuple[str, ...] = (),
     target_guessing_tags: tuple[str, ...] = (),
     scope_tags: tuple[str, ...] = (),
-) -> dict[str, object] | None:
+) -> dict[str, WireValue] | None:
     """Build a serialized ``provenance`` row field from raw per-bag tag lists.
 
     The bag-thinking entry point: a producer (or test) that has the three raw

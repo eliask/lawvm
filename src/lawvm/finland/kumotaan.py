@@ -20,6 +20,7 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Set
 
+from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.finland.johtolause.grammar.sections import NumericSectionInterval
 from lawvm.finland.provenance_tail import strip_source_provenance_tail
@@ -158,7 +159,7 @@ class KumotaanRecycleGuardResult:
     def fired(self) -> bool:
         return bool(self.recycled_labels)
 
-    def finding_detail(self) -> dict[str, object]:
+    def finding_detail(self) -> dict[str, FrozenDiagnosticValue]:
         return {
             "rule_id": "fi_kumotaan_muutetaan_recycle_guard",
             "original_kumotaan_labels": self.original_labels,
