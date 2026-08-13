@@ -179,6 +179,7 @@ from lawvm.us_federal.amendatory import (
     STRIKE_INSERT_UNIT_LIST_PAYLOAD_FINDING_RULE_ID,
     RULE_STRIKE_COMPOUND_HELD_OUT,
     RULE_STRIKE_REDESIGNATE_COMPOUND,
+    RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND,
     SECTION_NUMBER_STRIKE_FINDING_RULE_ID,
     SENTENCE_STRIKE_FINDING_RULE_ID,
     STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
@@ -5560,6 +5561,70 @@ def test_compound_strike_and_redesignate_does_not_fire_on_list_strike():
     op = instr.operation
     if op is not None:
         assert RULE_STRIKE_COMPOUND_HELD_OUT not in op.provenance_tags
+
+
+def test_redesignate_then_destination_strike_insert_lowers_in_source_order():
+    # Reverse-order compound witness: the source relabels subsection (d) as
+    # (e), then patches text in ``that subsection``. The phrase patch must target
+    # the destination (e), never the still-live source (d), and both members are
+    # one atomic legal act.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s2377">Section 2377 of title 10, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsection (d) as subsection (e), and in that subsection by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>subsection (c)</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>subsections (c) and (d)</quotedText>”; and</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+    ops = report.operations()
+    assert instr.witness_rule_id == RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND
+    assert [op.action for op in ops] == [
+        StructuralAction.RENUMBER,
+        StructuralAction.TEXT_PATCH,
+    ]
+    assert ops[0].target == LegalAddress(
+        path=(("title", "10"), ("section", "2377"), ("subsection", "d"))
+    )
+    assert ops[0].destination == LegalAddress(
+        path=(("title", "10"), ("section", "2377"), ("subsection", "e"))
+    )
+    assert ops[1].target == ops[0].destination
+    assert ops[1].text_patch is not None
+    assert ops[1].text_patch.selector.match_text == "subsection (c)"
+    assert ops[1].text_patch.replacement == "subsections (c) and (d)"
+    assert all(RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND in op.provenance_tags for op in ops)
+    assert len({op.group_id for op in ops}) == 1
+
+
+def test_redesignate_destination_strike_insert_requires_that_subunit_witness():
+    # Nearby form without the destination pronoun is not this family. It may
+    # retain the ordinary quoted phrase patch, but it must not mint a RENUMBER
+    # from a surface redesignation mention.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s2377">Section 2377 of title 10, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subsection (d) as subsection (e), and by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>subsection (c)</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>subsections (c) and (d)</quotedText>”.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+    ops = report.operations()
+    assert RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND not in {
+        op.witness_rule_id for op in ops
+    }
+    assert all(op.action is StructuralAction.TEXT_PATCH for op in ops)
 
 
 def test_sentence_strike_range_recognized_as_typed_finding():

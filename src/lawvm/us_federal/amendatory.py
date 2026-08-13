@@ -336,6 +336,14 @@ RULE_STRIKE_COMPOUND_HELD_OUT = "us_amend_strike_compound_held_out"
 # canonical redesignation pairs, preserving the enacted action order instead
 # of silently dropping the secondary clause.
 RULE_STRIKE_REDESIGNATE_COMPOUND = "us_amend_strike_redesignate_compound"
+# A source-owned reverse compound: a subsection is redesignated first, then the
+# newly named destination is patched (``redesignating subsection (d) as
+# subsection (e), and in that subsection by striking ... and inserting ...``).
+# The typed pair and the typed quoted operands must agree before the RENUMBER and
+# destination TEXT_PATCH are admitted as one atomic group.
+RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND = (
+    "us_amend_redesignate_strike_insert_compound"
+)
 RULE_STRIKE_UNIT_MIXED_RANGE_LIST = "us_amend_strike_structural_unit_mixed_range_list"
 RULE_REDESIGNATE_RANGE = "us_amend_redesignate_range"
 # A source-published ``though`` typo in a contiguous redesignation range is
@@ -9155,6 +9163,22 @@ _STRIKE_REDESIGNATE_TAIL_RE = re.compile(
     r"\s+and\s+(?:by\s+)?redesignating\b",
     re.IGNORECASE,
 )
+# Reverse-order compound: the source first proves a typed redesignation and
+# then scopes a strike/insert phrase to the destination via ``in that
+# subsection`` (or the corresponding structural kind). This is only a routing
+# predicate; `_redesignate_strike_insert_compound` still requires the canonical
+# redesignation parser, the typed action sequence, and exactly two quoted
+# operands before emitting replay operations.
+_REDESIGNATE_STRIKE_INSERT_COMPOUND_RE = compile_classifier_regex(
+    rf"\bredesignating[ \t]{{1,20}}(?:{_KIND_WORDS})[ \t]{{1,20}}"
+    r"\([0-9A-Za-z]{1,20}\)[ \t]{1,20}as[ \t]{1,20}"
+    rf"(?:{_KIND_WORDS})[ \t]{{1,20}}\([0-9A-Za-z]{{1,20}}\)[ \t]{{0,20}},"
+    rf"[ \t]{{1,20}}and[ \t]{{1,20}}in[ \t]{{1,20}}that[ \t]{{1,20}}"
+    rf"(?P<context_kind>{_KIND_WORDS})[ \t]{{1,20}}by[ \t]{{1,20}}"
+    r"striking\b",
+    re.IGNORECASE | re.UNICODE,
+    classifier_id="us.amendatory.redesignate_strike_insert_compound",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -9163,6 +9187,71 @@ class _StrikeRedesignateTail:
 
     pairs: tuple[tuple[LegalAddress, LegalAddress], ...]
     witness_rule_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class _RedesignateStrikeInsertCompound:
+    """Typed proof for a redesignation followed by a destination text patch."""
+
+    source: LegalAddress
+    destination: LegalAddress
+    old: str
+    new: str
+
+
+def _redesignate_strike_insert_compound(
+    raw_text: str,
+    *,
+    actions: list[str],
+    quoted: list[str],
+    address: LegalAddress,
+) -> _RedesignateStrikeInsertCompound | None:
+    """Admit the narrow reverse compound only after all typed lanes agree.
+
+    The connector regex only routes the source shape. Replay authority comes
+    from the action carriers, the canonical single-pair redesignation parser,
+    and the two typed ``quotedText`` operands. The ``in that <kind>`` witness
+    must name the same structural level as the proven destination; otherwise a
+    generic strike/insert phrase patch remains on its ordinary target lane.
+    """
+
+    normalized_actions = tuple(action.casefold() for action in actions)
+    if normalized_actions and normalized_actions[0] == "amend":
+        # A flat USLM instruction may carry the enclosing ``is amended``
+        # chapeau on the same element; nested source units (including the real
+        # §871 witness) carry only the operative child actions. Treat that one
+        # leading transport marker as context, never as a redesignation proof.
+        normalized_actions = normalized_actions[1:]
+    if (
+        len(normalized_actions) != 3
+        or normalized_actions[0] != "redesignate"
+        or normalized_actions[1] not in {"delete", "strike"}
+        or normalized_actions[2] != "insert"
+    ):
+        return None
+    if len(quoted) != 2:
+        return None
+    match = _REDESIGNATE_STRIKE_INSERT_COMPOUND_RE.search(raw_text)
+    if match is None:
+        return None
+    pair = _redesignate_destination(raw_text, address)
+    if pair is None:
+        return None
+    source, destination = pair
+    if (
+        not source.path
+        or not destination.path
+        or source.parent() != destination.parent()
+        or source.leaf_kind() != destination.leaf_kind()
+        or match.group("context_kind").casefold() != destination.leaf_kind()
+    ):
+        return None
+    return _RedesignateStrikeInsertCompound(
+        source=source,
+        destination=destination,
+        old=quoted[0],
+        new=quoted[1],
+    )
 
 
 def _extract_strike_redesignate_tail(raw_text: str) -> str | None:
@@ -12375,6 +12464,12 @@ def _lower_instruction(
         unquoted_old_section_list_match = (
             _UNQUOTED_OLD_SECTION_LIST_STRIKE_INSERT_RE.search(raw_text)
         )
+        redesignate_strike_insert = _redesignate_strike_insert_compound(
+            raw_text,
+            actions=actions,
+            quoted=quoted,
+            address=address,
+        )
         heading_strike_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0]
         if (
             _IN_HEADING_STRIKE_RE.search(heading_strike_prefix) is not None
@@ -12389,6 +12484,41 @@ def _lower_instruction(
             finding = _finding(
                 HEADING_STRIKE_FINDING_RULE_ID,
                 "heading strike not section-representable",
+            )
+        elif redesignate_strike_insert is not None:
+            # ``redesignating subsection (d) as subsection (e), and in that
+            # subsection by striking OLD and inserting NEW`` is an enacted
+            # two-stage mutation. The phrase edit belongs to the destination
+            # created by the RENUMBER, not to the source label that is still
+            # present in the pre-amendment tree. Emit both members in source
+            # order and let the common compound seam stamp one atomic group.
+            op = _make_op(
+                StructuralAction.RENUMBER,
+                rule_id=RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND,
+                target=redesignate_strike_insert.source,
+                destination=redesignate_strike_insert.destination,
+                extra_provenance_tags=(RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND,),
+            )
+            extra_ops.append(
+                _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND,
+                    operation_id=f"{instruction_id}#patch",
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.REPLACE,
+                        selector=_text_selector(redesignate_strike_insert.old),
+                        replacement=redesignate_strike_insert.new,
+                    ),
+                    target=redesignate_strike_insert.destination,
+                    extra_provenance_tags=(RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND,),
+                )
+            )
+            witness_rule_id = RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND
+            finding = _finding(
+                RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND,
+                "redesignation and destination strike/insert were split into a "
+                "typed RENUMBER followed by a destination TEXT_PATCH and grouped "
+                "atomically",
             )
         elif unquoted_old_section_list_match is not None:
             unquoted_old_section_list = _parse_unquoted_old_section_list_strike_insert(

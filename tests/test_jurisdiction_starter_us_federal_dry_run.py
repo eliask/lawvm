@@ -59,6 +59,7 @@ from lawvm.us_federal.amendatory import (
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
     RULE_REPEAL_SECTION_NUMBER,
     RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
+    RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND,
     RULE_STRIKE_INSERT,
     RULE_STRIKE_INSERT_STRUCTURAL_COMPOUND,
     RULE_STRIKE_INSERT_TAIL,
@@ -6987,6 +6988,74 @@ def test_real_title10_2373_prior_sibling_scope_beats_chapter_heading_target() ->
     assert "/us/pl/114/92/dA/tVIII/stB/s814/b" in row.op_id
     assert not any(
         "/us/pl/114/92/dA/tVIII/stB/s814/b" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
+)
+def test_real_title10_2377_redesignate_then_destination_strike_insert_replays() -> None:
+    """PL 114-328 §871(1) patches subsection (e) after renumbering (d)→(e)."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={
+                "PL 114-92": plaw_locator(114, 92),
+                "PL 114-328": plaw_locator(114, 328),
+            },
+        )
+        plaw = read_plaw_locator(archive, plaw_locator(114, 328))
+    finally:
+        archive.close()
+
+    assert plaw is not None
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 114-328",
+        enacted="2016-12-23",
+        proof_title="10",
+    )
+    instruction = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s871/1")
+    )
+    ops = tuple(
+        operation
+        for operation in (instruction.operation, *instruction.extra_operations)
+        if operation is not None
+    )
+    assert instruction.witness_rule_id == RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND
+    assert instruction.finding is not None
+    assert instruction.finding.rule_id == RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND
+    assert [operation.action for operation in ops] == [
+        StructuralAction.RENUMBER,
+        StructuralAction.TEXT_PATCH,
+    ]
+    assert str(ops[0].target) == "title:10/section:2377/subsection:d"
+    assert str(ops[0].destination) == "title:10/section:2377/subsection:e"
+    assert str(ops[1].target) == "title:10/section:2377/subsection:e"
+    assert ops[1].text_patch is not None
+    assert ops[1].text_patch.replacement == "subsections (c) and (d)"
+    assert len({operation.group_id for operation in ops}) == 1
+
+    row = {item.section_key: item for item in report.rows}["10:2377"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+    assert "/us/pl/114/328/dA/tVIII/stF/s871/1#patch" in row.op_id
+    assert not any(
+        "/us/pl/114/328/dA/tVIII/stF/s871/1" in refusal.op_id
         for refusal in report.refusals
     )
 
