@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Literal, Mapping, Optional, cast
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDiagnosticValue, freeze_mapping
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
@@ -308,13 +308,16 @@ class SourcePathology:
             detail["target_label"] = self.target_label
         return detail
 
-    def as_detail(self) -> dict[str, Any]:
-        return {
-            "code": self.code,
-            "message": self.message,
-            **self.scope_detail(),
-            **dict(self.detail),
-        }
+    def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
+        return cast(
+            dict[str, FrozenDiagnosticValue],
+            {
+                "code": self.code,
+                "message": self.message,
+                **self.scope_detail(),
+                **dict(self.detail),
+            },
+        )
 
     @classmethod
     def from_internal_detail(
@@ -568,14 +571,17 @@ class CompileFailure:
             "target_chapter": self.target_chapter,
         }
 
-    def as_detail(self) -> dict[str, Any]:
-        return {
-            "source_statute": self.source_statute,
-            "description": self.description,
-            "reason": self.reason,
-            "reason_code": self.reason_code,
-            **self.scope_detail(),
-        }
+    def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
+        return cast(
+            dict[str, FrozenDiagnosticValue],
+            {
+                "source_statute": self.source_statute,
+                "description": self.description,
+                "reason": self.reason,
+                "reason_code": self.reason_code,
+                **self.scope_detail(),
+            },
+        )
 
     @classmethod
     def from_scope(
