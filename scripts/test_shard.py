@@ -1577,6 +1577,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_tokenize_char_offsets.py",
         "test_fi_tokentape.py",
         "test_interlinks.py",
+        "test_fi_projection_rows.py",
         "test_invariant_surface_matrix.py",
         "test_legal_surface_graph.py",
         "test_legal_surface_lints.py",
