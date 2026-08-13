@@ -3,8 +3,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import cast
 
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+    TextPatchSpec,
+    TextSelector,
+)
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.uk_legislation.amendment_program import (
     UKProgramConflictRule,
     UKProgramEdgeRule,
@@ -56,6 +64,120 @@ def test_program_names_insert_before_descendant_edit_and_is_permutation_stable()
     edit_key = next(item.operation_key for item in first.operations if item.op_id == edit.op_id)
     assert (insert_key, edit_key, UKProgramEdgeRule.INSERT_BEFORE_SUBEDIT) in edge_rules
     assert first.admission.conserved is True
+    assert first.admission.accepted_operation_keys == (insert_key, edit_key)
+    assert first.admission.coverage.conserved is True
+
+
+def test_program_does_not_cross_compartment_roots_for_dependency_edges() -> None:
+    body_section = LegalAddress(path=(("section", "1"),), root="body")
+    supplement_section = LegalAddress(path=(("section", "1"),), root="supplements")
+    insert = _op(
+        "insert-body",
+        StructuralAction.INSERT,
+        body_section,
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1"),
+    )
+    edit = _op("edit-supplement", StructuralAction.REPLACE, supplement_section)
+
+    program = build_uk_amendment_program("ukpga/test/roots", (insert, edit))
+
+    assert not any(
+        edge.rule is UKProgramEdgeRule.INSERT_BEFORE_SUBEDIT
+        for edge in program.edges
+    )
+
+
+def test_program_reports_move_before_destination_edit() -> None:
+    source = LegalAddress(path=(("section", "1"),), root="body")
+    destination = LegalAddress(path=(("chapter", "2"),), root="body")
+    moved_child = LegalAddress(
+        path=(("chapter", "2"), ("section", "1")), root="body"
+    )
+    move = LegalOperation(
+        op_id="move-section",
+        sequence=1,
+        action=StructuralAction.MOVE,
+        target=source,
+        destination=destination,
+        source=OperationSource(statute_id="ukpga/2020/1", effective="2020-01-01"),
+    )
+    edit = _op("edit-moved-section", StructuralAction.REPLACE, moved_child, sequence=2)
+
+    program = build_uk_amendment_program("ukpga/test/move", (edit, move))
+
+    move_key = next(item.operation_key for item in program.operations if item.op_id == move.op_id)
+    edit_key = next(item.operation_key for item in program.operations if item.op_id == edit.op_id)
+    assert (move_key, edit_key, UKProgramEdgeRule.MOVE_BEFORE_REFERENCE) in {
+        (edge.before_key, edge.after_key, edge.rule) for edge in program.edges
+    }
+    assert program.admission.accepted_operation_keys.index(move_key) < program.admission.accepted_operation_keys.index(edit_key)
+
+
+def test_program_identity_includes_anchor_and_text_patch_carriers() -> None:
+    target = LegalAddress(path=(("section", "1"),), root="body")
+    anchor_a = LegalAddress(path=(("section", "1"),), root="body")
+    anchor_b = LegalAddress(path=(("section", "2"),), root="body")
+    patch_a = TextPatchSpec(
+        kind=TextPatchKindEnum.REPLACE,
+        selector=TextSelector(match_text="old"),
+        replacement="new",
+    )
+    patch_b = TextPatchSpec(
+        kind=TextPatchKindEnum.REPLACE,
+        selector=TextSelector(match_text="other"),
+        replacement="new",
+    )
+    first = LegalOperation(
+        op_id="carrier",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        anchor=anchor_a,
+        source=OperationSource(statute_id="ukpga/2020/1", effective="2020-01-01"),
+    )
+    second = LegalOperation(
+        op_id="carrier",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=target,
+        anchor=anchor_b,
+        source=OperationSource(statute_id="ukpga/2020/1", effective="2020-01-01"),
+    )
+
+    program = build_uk_amendment_program("ukpga/test/carriers", (first, second))
+
+    assert len({operation.operation_key for operation in program.operations}) == 2
+    assert program.admission.duplicate_operation_keys == ()
+    first_projection = next(
+        operation for operation in program.operations if operation.op_id == first.op_id
+        and operation.anchor == anchor_a
+    )
+    assert first_projection.text_patch is None
+
+    patch_first = LegalOperation(
+        op_id="patch-carrier",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        text_patch=patch_a,
+        source=OperationSource(statute_id="ukpga/2020/1", effective="2020-01-01"),
+    )
+    patch_second = LegalOperation(
+        op_id="patch-carrier",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        text_patch=patch_b,
+        source=OperationSource(statute_id="ukpga/2020/1", effective="2020-01-01"),
+    )
+    first_patch_program = build_uk_amendment_program(
+        "ukpga/test/patch-carrier", (patch_first,)
+    )
+    second_patch_program = build_uk_amendment_program(
+        "ukpga/test/patch-carrier", (patch_second,)
+    )
+    assert first_patch_program.account_root != second_patch_program.account_root
+    assert first_patch_program.operations[0].text_patch == patch_a
 
 
 def test_program_identity_preserves_root_and_sparse_duplicate_label_ordinal() -> None:

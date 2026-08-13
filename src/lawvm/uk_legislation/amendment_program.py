@@ -20,7 +20,15 @@ from enum import StrEnum
 import hashlib
 import json
 
-from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.ir import (
+    LegalAddress,
+    LegalOperation,
+    ParameterUpdateSpec,
+    ScopePredicate,
+    TextPatchSpec,
+    TextSelector,
+    TextSplitSpec,
+)
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import legacy_text_action_value
 
@@ -54,10 +62,84 @@ def _address_payload(address: LegalAddress | None) -> dict[str, object] | None:
     }
 
 
+def _selector_payload(selector: TextSelector | None) -> dict[str, object] | None:
+    """Project a typed text selector without falling back to ``repr``."""
+
+    if selector is None:
+        return None
+    return {
+        "match_text": selector.match_text,
+        "occurrence": selector.occurrence,
+        "end_occurrence": selector.end_occurrence,
+        "end_match_text": selector.end_match_text,
+        "occurrence_mode": selector.occurrence_mode,
+    }
+
+
+def _text_patch_payload(patch: TextPatchSpec | None) -> dict[str, object] | None:
+    if patch is None:
+        return None
+    return {
+        "kind": patch.kind.value,
+        "selector": _selector_payload(patch.selector),
+        "replacement": patch.replacement,
+    }
+
+
+def _parameter_update_payload(
+    update: ParameterUpdateSpec | None,
+) -> dict[str, str] | None:
+    if update is None:
+        return None
+    return {
+        "rule_id": update.rule_id,
+        "kind": update.kind,
+        "before_value": update.before_value,
+        "after_value": update.after_value,
+        "source_clause_digest": update.source_clause_digest,
+    }
+
+
+def _text_split_payload(split: TextSplitSpec | None) -> dict[str, object] | None:
+    if split is None:
+        return None
+    return {
+        "prefix_selector": _selector_payload(split.prefix_selector),
+        "children": [
+            {
+                "kind": child.kind.value,
+                "label": child.label,
+                "end_selector": _selector_payload(child.end_selector),
+            }
+            for child in split.children
+        ],
+        "source_rule_id": split.source_rule_id,
+    }
+
+
+def _applicability_payload(
+    applicability: Sequence[ScopePredicate],
+) -> list[dict[str, object]]:
+    return [
+        {
+            "dimension": predicate.dimension,
+            "includes": sorted(predicate.includes),
+        }
+        for predicate in sorted(
+            applicability,
+            key=lambda predicate: (
+                predicate.dimension,
+                tuple(sorted(predicate.includes)),
+            ),
+        )
+    ]
+
+
 class UKProgramEdgeRule(StrEnum):
     EXPLICIT_SOURCE_ORDER = "explicit_source_order"
     INSERT_BEFORE_SUBEDIT = "insert_before_subedit"
     RENUMBER_BEFORE_REFERENCE = "renumber_before_reference"
+    MOVE_BEFORE_REFERENCE = "move_before_reference"
     TARGET_VERSION_DEPENDENCY = "target_version_dependency"
 
 
@@ -92,6 +174,14 @@ class UKProgramOperation:
     # commits this distinction, so dropping it here would make the account
     # non-replayable as evidence.
     move_destination: LegalAddress | None = None
+    # These typed riders are part of the source program's semantic identity.
+    # They are projection-only here; replay still consumes the original
+    # ``LegalOperation`` through its canonical preparation/apply seam.
+    anchor: LegalAddress | None = None
+    text_patch: TextPatchSpec | None = None
+    applicability: tuple[ScopePredicate, ...] = ()
+    parameter_update: ParameterUpdateSpec | None = None
+    text_split: TextSplitSpec | None = None
 
     def __post_init__(self) -> None:
         if len(self.operation_key) != 64 or any(
@@ -165,6 +255,19 @@ class UKOrderingAdmissionReport:
     missing_dependency_operation_keys: tuple[str, ...]
 
     @property
+    def coverage(self) -> "UKOrderingCoverage":
+        """Return the conserved accounting counts for this admission."""
+
+        return UKOrderingCoverage(
+            input_operation_count=self.input_operation_count,
+            accepted_operation_count=len(self.accepted_operation_keys),
+            rejected_operation_count=len(self.rejected_operation_keys),
+            edge_count=len(self.edges),
+            conflict_group_count=len(self.conflicts),
+            cycle_group_count=len(self.cycles),
+        )
+
+    @property
     def blocking(self) -> bool:
         return bool(
             self.rejected_operation_keys
@@ -186,6 +289,7 @@ class UKOrderingAdmissionReport:
             "rule_id": UK_AMENDMENT_PROGRAM_RULE_ID,
             "input_operation_count": self.input_operation_count,
             "accepted_operation_keys": list(self.accepted_operation_keys),
+            "accepted_order": list(self.accepted_operation_keys),
             "rejected_operation_keys": list(self.rejected_operation_keys),
             "edges": [
                 {
@@ -217,7 +321,52 @@ class UKOrderingAdmissionReport:
             "missing_dependency_operation_keys": list(
                 self.missing_dependency_operation_keys
             ),
+            "coverage": self.coverage.to_dict(),
             "blocking": self.blocking,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class UKOrderingCoverage:
+    """Typed coverage account for one amendment-program admission."""
+
+    input_operation_count: int
+    accepted_operation_count: int
+    rejected_operation_count: int
+    edge_count: int
+    conflict_group_count: int
+    cycle_group_count: int
+
+    def __post_init__(self) -> None:
+        if any(
+            count < 0
+            for count in (
+                self.input_operation_count,
+                self.accepted_operation_count,
+                self.rejected_operation_count,
+                self.edge_count,
+                self.conflict_group_count,
+                self.cycle_group_count,
+            )
+        ):
+            raise ValueError("ordering coverage counts must be non-negative")
+
+    @property
+    def conserved(self) -> bool:
+        return (
+            self.accepted_operation_count + self.rejected_operation_count
+            == self.input_operation_count
+        )
+
+    def to_dict(self) -> dict[str, int | bool]:
+        return {
+            "input_operation_count": self.input_operation_count,
+            "accepted_operation_count": self.accepted_operation_count,
+            "rejected_operation_count": self.rejected_operation_count,
+            "edge_count": self.edge_count,
+            "conflict_group_count": self.conflict_group_count,
+            "cycle_group_count": self.cycle_group_count,
+            "conserved": self.conserved,
         }
 
 
@@ -262,6 +411,10 @@ class UKAmendmentProgram:
                         if operation.destination is not None
                         else ""
                     ),
+                    "anchor": _address_payload(operation.anchor),
+                    "anchor_text": (
+                        str(operation.anchor) if operation.anchor is not None else ""
+                    ),
                     "move_destination": _address_payload(operation.move_destination),
                     "move_destination_text": (
                         str(operation.move_destination)
@@ -276,6 +429,12 @@ class UKAmendmentProgram:
                     )
                     if operation.target_version_source_span is not None
                     else None,
+                    "text_patch": _text_patch_payload(operation.text_patch),
+                    "applicability": _applicability_payload(operation.applicability),
+                    "parameter_update": _parameter_update_payload(
+                        operation.parameter_update
+                    ),
+                    "text_split": _text_split_payload(operation.text_split),
                     "source_statute_id": operation.source_statute_id,
                     "source_effective": operation.source_effective,
                     "group_id": operation.group_id,
@@ -297,6 +456,11 @@ def _operation_key(op: LegalOperation) -> str:
         "target": _address_payload(op.target),
         "destination": _address_payload(op.destination),
         "move_destination": _address_payload(op.move_destination),
+        "anchor": _address_payload(op.anchor),
+        "text_patch": _text_patch_payload(op.text_patch),
+        "applicability": _applicability_payload(op.applicability),
+        "parameter_update": _parameter_update_payload(op.parameter_update),
+        "text_split": _text_split_payload(op.text_split),
         "source_statute_id": source.statute_id if source is not None else "",
         "source_effective": source.effective if source is not None else "",
         "group_id": op.group_id or "",
@@ -348,6 +512,11 @@ def _as_program_operation(op: LegalOperation) -> UKProgramOperation:
         target_version_target=dependency.target if dependency is not None else None,
         target_version_source_span=(dependency.source_span if dependency is not None else None),
         move_destination=op.move_destination,
+        anchor=op.anchor,
+        text_patch=op.text_patch,
+        applicability=tuple(op.applicability),
+        parameter_update=op.parameter_update,
+        text_split=op.text_split,
     )
 
 
@@ -463,6 +632,49 @@ def _account_root(
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _accepted_program_order(
+    operation_keys: Sequence[str],
+    edges: Sequence[UKProgramEdge],
+    blocked_keys: set[str],
+) -> tuple[str, ...]:
+    """Return a canonical topological order for the non-blocked operations.
+
+    The operation projection is sorted by semantic key, but that sort is only
+    a tie-breaker.  Dependency edges always win; falling back to the input or
+    dictionary order would make the admission report claim an order replay
+    cannot justify.
+    """
+
+    active = tuple(sorted(set(operation_keys) - blocked_keys))
+    active_set = set(active)
+    successors: dict[str, set[str]] = {key: set() for key in active}
+    indegree: dict[str, int] = {key: 0 for key in active}
+    for edge in edges:
+        if edge.before_key not in active_set or edge.after_key not in active_set:
+            continue
+        if edge.after_key in successors[edge.before_key]:
+            continue
+        successors[edge.before_key].add(edge.after_key)
+        indegree[edge.after_key] += 1
+    ready = [key for key in active if indegree[key] == 0]
+    ordered: list[str] = []
+    while ready:
+        ready.sort()
+        key = ready.pop(0)
+        ordered.append(key)
+        for successor in sorted(successors[key]):
+            indegree[successor] -= 1
+            if indegree[successor] == 0:
+                ready.append(successor)
+    if len(ordered) != len(active):
+        remaining = tuple(sorted(set(active) - set(ordered)))
+        raise ValueError(
+            "UK amendment program admission retained an unresolved dependency "
+            f"cycle after blocking known cycles: {remaining!r}"
+        )
+    return tuple(ordered)
+
+
 def build_uk_amendment_program(
     unit_id: str,
     ops: Sequence[LegalOperation],
@@ -513,7 +725,7 @@ def build_uk_amendment_program(
             if (
                 left.action == "insert"
                 and right.target != left.target
-                and right.target.has_path_prefix(left.target)
+                and right.target.has_prefix(left.target)
             ):
                 edges.add(
                     _edge(
@@ -524,7 +736,7 @@ def build_uk_amendment_program(
                     )
                 )
             if left.action == "renumber":
-                if right.target != left.target and right.target.has_path_prefix(left.target):
+                if right.target != left.target and right.target.has_prefix(left.target):
                     edges.add(
                         _edge(
                             left,
@@ -542,6 +754,17 @@ def build_uk_amendment_program(
                             "a destination reference requires the renumber to land first",
                         )
                     )
+            if left.action == "move" and left.destination is not None:
+                if right.target.has_prefix(left.destination):
+                    edges.add(
+                        _edge(
+                            left,
+                            right,
+                            UKProgramEdgeRule.MOVE_BEFORE_REFERENCE,
+                            "a destination edit requires the moved subtree to land first",
+                            source_witness=left.source_statute_id,
+                        )
+                    )
         if left.target_version_source_statute_id:
             candidates = tuple(
                 candidate
@@ -551,6 +774,17 @@ def build_uk_amendment_program(
             )
             if not candidates:
                 missing_dependencies.add(left.operation_key)
+                conflicts.add(
+                    UKProgramConflict(
+                        rule=UKProgramConflictRule.MISSING_TARGET_VERSION,
+                        operation_keys=(left.operation_key,),
+                        reason=(
+                            "typed target-version dependency has no matching "
+                            "source operation in this program"
+                        ),
+                        source_witness=left.target_version_rule_id,
+                    )
+                )
             for candidate in candidates:
                 if candidate.operation_key != left.operation_key:
                     edges.add(
@@ -586,10 +820,10 @@ def build_uk_amendment_program(
     blocked_keys = set(duplicate_keys) | set(missing_dependencies)
     blocked_keys.update(key for cycle in cycles for key in cycle.operation_keys)
     blocked_keys.update(key for conflict in conflicts for key in conflict.operation_keys)
-    accepted = tuple(
-        operation.operation_key
-        for operation in operations
-        if operation.operation_key not in blocked_keys
+    accepted = _accepted_program_order(
+        tuple(operation.operation_key for operation in operations),
+        edge_tuple,
+        blocked_keys,
     )
     rejected = tuple(
         operation.operation_key
@@ -623,6 +857,7 @@ def build_uk_amendment_program(
 __all__ = [
     "UK_AMENDMENT_PROGRAM_RULE_ID",
     "UKAmendmentProgram",
+    "UKOrderingCoverage",
     "UKOrderingAdmissionReport",
     "UKProgramConflict",
     "UKProgramConflictRule",
