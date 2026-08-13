@@ -18,4 +18,58 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
+# The canonical gate is one aggregate workload: ruff, ty, ownership/boundary
+# checks, the selected xdist shard(s), and release hygiene.  Cap that workload
+# once at the process-group boundary.  A per-shard wrapper is not equivalent:
+# it permits the runner and adjacent shards/checks to exceed the intended
+# budget, and it makes an xdist worker's OOM look like an unexplained test
+# failure.
+#
+# A lower cap is allowed for local diagnosis; a value above 16 GiB is rejected
+# so this entrypoint can never silently become the 24/32 GiB uncapped lane that
+# previously caused machine-wide pressure.  Use the explicit marker only when
+# an outer systemd scope already owns this exact cap.
+CI_MEMCAP="${LAWVM_CI_AGGREGATE_MEMCAP:-${LAWVM_CI_MEMCAP:-16G}}"
+if [[ ! "$CI_MEMCAP" =~ ^([1-9]|1[0-6])G$ ]]; then
+    echo "LAWVM_CI_RESOURCE_CAP_INVALID: aggregate cap must be 1G..16G (got $CI_MEMCAP)" >&2
+    exit 2
+fi
+
+# Keep --help usable in minimal containers and test discovery environments;
+# it does not start a heavy command.  An actual gate always takes the scoped
+# path below.
+if [[ $# -eq 1 && ( "$1" == "--help" || "$1" == "-h" ) ]]; then
+    exec ./scripts/ci_sharded.sh "$@"
+fi
+
+if [[ "${LAWVM_CI_SYSTEMD_SCOPE:-}" != "$CI_MEMCAP" ]]; then
+    if ! command -v systemd-run >/dev/null 2>&1; then
+        echo "LAWVM_CI_RESOURCE_SCOPE_UNAVAILABLE: systemd-run is required for the aggregate ${CI_MEMCAP} CI cap; refusing uncapped execution" >&2
+        exit 78
+    fi
+    # Probe before the real run so a missing user bus/session cannot silently
+    # downgrade the gate to an uncapped process tree.
+    if ! systemd-run --user --scope -q -- true >/dev/null 2>&1; then
+        echo "LAWVM_CI_RESOURCE_SCOPE_UNAVAILABLE: no usable systemd user scope for aggregate ${CI_MEMCAP} CI cap; refusing uncapped execution" >&2
+        exit 78
+    fi
+    memory_high="14G"
+    if [[ "$CI_MEMCAP" != "16G" ]]; then
+        # systemd rejects MemoryHigh > MemoryMax.  A diagnostic lower-cap run
+        # therefore uses the same value for both properties.
+        memory_high="$CI_MEMCAP"
+    fi
+    ci_path="${PATH:-/usr/local/bin:/usr/bin:/bin}"
+    exec systemd-run --user --wait --collect --pipe \
+        --property="MemoryMax=${CI_MEMCAP}" \
+        --property="MemoryHigh=${memory_high}" \
+        --property="MemorySwapMax=2G" \
+        --property="TasksMax=1024" \
+        --working-directory="$(pwd)" \
+        env PATH="$ci_path" \
+            LAWVM_CI_SYSTEMD_SCOPE="$CI_MEMCAP" \
+            LAWVM_CI_MEMCAP="$CI_MEMCAP" \
+            /bin/bash "$(pwd)/scripts/ci.sh" "$@"
+fi
+
 exec ./scripts/ci_sharded.sh "$@"

@@ -3048,22 +3048,23 @@ def filter_filenames_by_pytest_selectors(filenames: list[str], pytest_args: list
 def _memcap_wrap_cmd(cmd: list[str]) -> list[str]:
     """Return cmd wrapped in a systemd memory-capped scope, or cmd unchanged.
 
-    Controlled by LAWVM_CI_MEMCAP (e.g. ``18G``).  When the variable is unset
-    the returned command is byte-identical to the input.  When set but
-    ``systemd-run`` is unavailable or the user scope is not usable, a one-line
-    warning is printed and the original command is returned so the shard still
-    runs uncapped.
+    Controlled by LAWVM_CI_MEMCAP (e.g. ``8G``).  When the variable is unset
+    the returned command is byte-identical to the input.  The canonical
+    ``scripts/ci.sh`` gate places all checks and shards in one aggregate scope;
+    its marker makes this per-shard helper a no-op so the aggregate cap remains
+    the authority.  For a direct capped shard run, failure to create a user
+    scope is a hard diagnostic rather than an uncapped fallback.
     """
     memcap = os.environ.get("LAWVM_CI_MEMCAP", "").strip()
     if not memcap:
         return cmd
-    if not shutil.which("systemd-run"):
-        print(
-            f"MEMCAP WARNING: systemd-run not found; running shard uncapped"
-            f" (LAWVM_CI_MEMCAP={memcap} ignored)",
-            flush=True,
-        )
+    if os.environ.get("LAWVM_CI_SYSTEMD_SCOPE") == memcap:
         return cmd
+    if not shutil.which("systemd-run"):
+        raise RuntimeError(
+            "LAWVM_CI_RESOURCE_SCOPE_UNAVAILABLE: systemd-run is required for "
+            f"LAWVM_CI_MEMCAP={memcap}; refusing uncapped shard execution"
+        )
     # Quick probe: verify a user scope can actually be created before committing
     # to the real run. This catches "no user session" (e.g. bare containers).
     probe = subprocess.run(
@@ -3072,13 +3073,11 @@ def _memcap_wrap_cmd(cmd: list[str]) -> list[str]:
     )
     if probe.returncode != 0:
         probe_err = probe.stderr.decode(errors="replace").strip()
-        print(
-            f"MEMCAP WARNING: systemd-run user scope probe failed"
-            f" (exit {probe.returncode}: {probe_err or '(no stderr)'})"
-            f"; running shard uncapped (LAWVM_CI_MEMCAP={memcap} ignored)",
-            flush=True,
+        raise RuntimeError(
+            "LAWVM_CI_RESOURCE_SCOPE_UNAVAILABLE: systemd user scope probe "
+            f"failed for LAWVM_CI_MEMCAP={memcap} (exit {probe.returncode}: "
+            f"{probe_err or '(no stderr)'}); refusing uncapped shard execution"
         )
-        return cmd
     return [
         "systemd-run",
         "--user",
@@ -3171,7 +3170,11 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         *pytest_args,
     ]
     memcap = os.environ.get("LAWVM_CI_MEMCAP", "").strip()
-    effective_cmd = _memcap_wrap_cmd(cmd)
+    try:
+        effective_cmd = _memcap_wrap_cmd(cmd)
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr, flush=True)
+        return 2
     print(
         f"=== shard {shard}: {len(filenames)} files; pytest workers={workers} ===",
         flush=True,
@@ -3183,7 +3186,7 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         env=_native_thread_env(),
     )
     elapsed = time.perf_counter() - started
-    if memcap and effective_cmd is not cmd and exit_code in (143, 137):
+    if memcap and exit_code in (143, 137):
         _report_memcap_oom(shard, exit_code)
     record = shard_timing_record(
         shard=shard,
