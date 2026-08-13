@@ -136,6 +136,9 @@ FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID = (
 FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON = (
     "source_complete_chapter_omission_child_account_duplicate_member"
 )
+FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON = (
+    "source_complete_chapter_omission_child_account_incomplete_member_inventory"
+)
 _FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_PROVED = "proved"
 FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID = (
     "fi.body.chapter_declared_move_replace.v1"
@@ -455,6 +458,16 @@ def _source_complete_chapter_member_inventory_result(
         sibling_counts.get(label, 0) > 1 for label in source_child_labels
     ):
         return FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON
+    matched_labels = source_child_labels.intersection(parents_by_label)
+    if matched_labels and (
+        matched_labels != source_child_labels
+        or any(
+            len(parents_by_label.get(label, set())) != 1
+            or sibling_counts.get(label) != 1
+            for label in source_child_labels
+        )
+    ):
+        return FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON
     if any(
         len(parents_by_label.get(label, set())) != 1
         or sibling_counts.get(label) != 1
@@ -466,9 +479,9 @@ def _source_complete_chapter_member_inventory_result(
     parents = {
         next(iter(parents_by_label[label])) for label in source_child_labels
     }
-    if container_path not in parents or not any(
-        parent != container_path for parent in parents
-    ):
+    if container_path not in parents:
+        return FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON
+    if not any(parent != container_path for parent in parents):
         return None
     return _FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_PROVED
 
@@ -7301,7 +7314,10 @@ def _source_complete_chapter_omission_proof(
         source_child_labels=source_child_labels,
         container_path=container_path,
     )
-    if member_inventory_result == FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON:
+    if member_inventory_result in {
+        FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON,
+        FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON,
+    }:
         return None, member_inventory_result
     if member_inventory_result == _FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_PROVED:
         return (
