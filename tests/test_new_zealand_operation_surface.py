@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any, cast
+
 from lawvm.core.evidence_contracts import (
     validate_corpus_finding_evidence_row,
     validate_corpus_operation_evidence_row,
@@ -152,9 +154,11 @@ def test_build_operation_surface_extracts_history_witness_rows() -> None:
     evidence_rows = report.operation_evidence_rows()
     assert len(evidence_rows) == 2
     assert all(validate_corpus_operation_evidence_row(row.to_dict()) == () for row in evidence_rows)
-    assert evidence_rows[1].to_dict()["evidence_status"] == "unsupported"
-    assert evidence_rows[1].to_dict()["finding_ids"] == []
-    assert evidence_rows[1].to_dict()["detail"]["lowering_readiness_status"] == (
+    evidence_row = cast(dict[str, Any], evidence_rows[1].to_dict())
+    assert evidence_row["evidence_status"] == "unsupported"
+    assert evidence_row["finding_ids"] == []
+    evidence_detail = cast(dict[str, Any], evidence_row["detail"])
+    assert evidence_detail["lowering_readiness_status"] == (
         "ready_for_amending_act_payload_extraction"
     )
     assert report.rows[0].source_path == ("document",)

@@ -8,7 +8,9 @@ reports field-path-qualified deltas so a divergence is never silent.
 
 from __future__ import annotations
 
-from lawvm.contracts import to_wire_jsonable
+from typing import cast
+
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.finland.johtolause.grammar.diff import (
     canonicalize_surface_model,
     compare_canonical,
@@ -83,7 +85,7 @@ def test_diff_detects_a_single_mutated_field() -> None:
 
 
 def test_diff_reports_list_length_mismatch() -> None:
-    a = {"xs": [1, 2, 3]}
-    b = {"xs": [1, 2]}
+    a = cast(dict[str, WireValue], {"xs": [1, 2, 3]})
+    b = cast(dict[str, WireValue], {"xs": [1, 2]})
     rep = compare_canonical(a, b)
     assert "model.xs: length 3 != 2" in rep.deltas
