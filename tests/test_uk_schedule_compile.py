@@ -217,6 +217,8 @@ def test_instruction_text_before_amendment_container_is_cached_by_source_element
 
 
 def test_get_id_sequence_preserves_hyphen_underscore_boundaries() -> None:
+    assert _get_id_sequence("section") == ("section",)
+    assert _get_id_sequence("") == ()
     assert _get_id_sequence("ukpga-1988_1-section_12A") == (
         "ukpga",
         "1988",
