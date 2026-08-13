@@ -6681,6 +6681,438 @@
       "proposition": "typed effect lowering preserves the declared phase result merge accumulates temporal events behavior without raw-text semantic reach-back",
       "independence": "the effect carrier, temporal event, or residual is checked directly without oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_collapses_multiline_johtolause_whitespace",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause collapses multiline johtolause whitespace",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause collapses multiline johtolause whitespace and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_carries_explicit_part_scope_within_same_verb_group",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause carries explicit part scope within same verb group",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause carries explicit part scope within same verb group and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_resolver_crash_tagged_as_internal_error",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises resolver crash tagged as internal error",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves resolver crash tagged as internal error and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_lowerer_crash_tagged_as_internal_error",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises lowerer crash tagged as internal error",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves lowerer crash tagged as internal error and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_failure_reason_is_internal_error_on_resolver_crash",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises failure reason is internal error on resolver crash",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves failure reason is internal error on resolver crash and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_failure_reason_is_internal_error_on_lowerer_crash",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises failure reason is internal error on lowerer crash",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves failure reason is internal error on lowerer crash and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_totality_predicate_runtime_error_surfaces_as_typed_residual",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises totality predicate runtime error surfaces as typed residual",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves totality predicate runtime error surfaces as typed residual and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_totality_predicate_programming_bug_propagates",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises totality predicate programming bug propagates",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves totality predicate programming bug propagates and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_to_ops_resolver_runtime_error_surfaces_not_empty",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse to ops resolver runtime error surfaces not empty",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse to ops resolver runtime error surfaces not empty and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_to_ops_lowerer_runtime_error_surfaces_not_empty",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse to ops lowerer runtime error surfaces not empty",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse to ops lowerer runtime error surfaces not empty and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_to_ops_programming_bug_propagates",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse to ops programming bug propagates",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse to ops programming bug propagates and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_failure_reason_grammar_mismatch_unchanged_for_real_grammar_failure",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises failure reason grammar mismatch unchanged for real grammar failure",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves failure reason grammar mismatch unchanged for real grammar failure and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_result_populated_in_extract_ops_diagnostic",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse result populated in extract ops diagnostic",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse result populated in extract ops diagnostic and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_exports_typed_phase_surface_authority_boundary",
+      "phase": "lowering",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause exports typed phase surface authority boundary",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause exports typed phase surface authority boundary and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_phase_surface_projects_to_shared_report_read_model",
+      "phase": "lowering",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause phase surface projects to shared report read model",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause phase surface projects to shared report read model and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_exports_surface_parse_result_for_clean_structural_clause",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause exports surface parse result for clean structural clause",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause exports surface parse result for clean structural clause and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_surface_parse_result_records_supplementary_enrichment",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause surface parse result records supplementary enrichment",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause surface parse result records supplementary enrichment and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_finland_johtolause_frontend_capability_is_clause_scoped",
+      "phase": "lowering",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises finland johtolause frontend capability is clause scoped",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves finland johtolause frontend capability is clause scoped and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_finland_johtolause_frontend_capability_projects_to_matrix",
+      "phase": "lowering",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises finland johtolause frontend capability projects to matrix",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves finland johtolause frontend capability projects to matrix and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_parse_clause_phase_surface_records_resolver_internal_error",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises parse clause phase surface records resolver internal error",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves parse clause phase surface records resolver internal error and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_residuals_empty_on_clean_parse",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises residuals empty on clean parse",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves residuals empty on clean parse and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_residuals_contains_unresolved_nodes_entry",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises residuals contains unresolved nodes entry",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves residuals contains unresolved nodes entry and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_residuals_contains_unconsumed_tokens_entry",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises residuals contains unconsumed tokens entry",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves residuals contains unconsumed tokens entry and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_residuals_both_kinds_can_coexist",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises residuals both kinds can coexist",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves residuals both kinds can coexist and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_resolver_crash_propagates",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises resolver crash propagates",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves resolver crash propagates and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_lowerer_crash_propagates",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises lowerer crash propagates",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves lowerer crash propagates and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_supplementary_clauses_empty_for_structural_only",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises supplementary clauses empty for structural only",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves supplementary clauses empty for structural only and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_supplementary_clauses_contains_meta_clause",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises supplementary clauses contains meta clause",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves supplementary clauses contains meta clause and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_supplementary_clauses_contains_text_amend",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises supplementary clauses contains text amend",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves supplementary clauses contains text amend and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_supplementary_clauses_pipeline_still_produces_ast_nodes",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises supplementary clauses pipeline still produces ast nodes",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves supplementary clauses pipeline still produces ast nodes and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_extract_legal_ops_carries_move_rider_kind_through_clause_ast",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises extract legal ops carries move rider kind through clause ast",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves extract legal ops carries move rider kind through clause ast and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_extract_legal_ops_distributes_trailing_otsikko_to_part_and_chapter",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises extract legal ops distributes trailing otsikko to part and chapter",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves extract legal ops distributes trailing otsikko to part and chapter and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_extract_legal_ops_context_prefix_part_scope_carries_to_sections",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises extract legal ops context prefix part scope carries to sections",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves extract legal ops context prefix part scope carries to sections and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_extract_legal_ops_move_rider_flows_into_amendment_op",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises extract legal ops move rider flows into amendment op",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves extract legal ops move rider flows into amendment op and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_legacy_reference_fallback_is_a_governed_finding",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises legacy reference fallback is a governed finding",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves legacy reference fallback is a governed finding and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_johtolause_api.py::test_grammar_owned_clause_has_no_legacy_fallback_finding",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed johtolause API fixture exercises grammar owned clause has no legacy fallback finding",
+      "source_or_reviewer": "E1 FI johtolause API and Python fail-loud review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed API boundary preserves grammar owned clause has no legacy fallback finding and keeps failures or residuals visible",
+      "independence": "the public parser, residual, or authority projection is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
