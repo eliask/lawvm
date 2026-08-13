@@ -158,6 +158,20 @@ class Lit:
     flags: int = 0  # only re.IGNORECASE is meaningful here
 
 
+@dataclass(frozen=True, slots=True)
+class _FlatLiteralCheck:
+    """Immutable hot-path form of a flat literal prefilter clause.
+
+    ``Lit`` remains the public/introspection representation of the derived
+    plan.  This private carrier moves the flag test out of every search while
+    retaining the original flags for the cached IGNORECASE regex lookup.
+    """
+
+    text: str
+    flags: int
+    ignore_case: bool
+
+
 @dataclass(frozen=True)
 class And:
     """Plan node: all children must pass."""
@@ -423,6 +437,34 @@ def _flat_literal_alternatives(plan: Any) -> tuple[Lit, ...] | None:
     return cast(tuple[Lit, ...], plan.parts)
 
 
+def _flat_literal_check(lit: Lit) -> _FlatLiteralCheck:
+    """Compile one ``Lit`` into the fields used by the flat evaluator."""
+    flags = int(lit.flags)
+    return _FlatLiteralCheck(
+        text=lit.text,
+        flags=flags,
+        ignore_case=bool(flags & int(re.IGNORECASE)),
+    )
+
+
+def _compile_flat_literal_checks(
+    clauses: tuple[tuple[Lit, ...], ...] | None,
+) -> tuple[tuple[_FlatLiteralCheck, ...], ...] | None:
+    """Compile flat conjunction clauses once at wrapper construction."""
+    if clauses is None:
+        return None
+    return tuple(tuple(_flat_literal_check(lit) for lit in clause) for clause in clauses)
+
+
+def _compile_flat_literal_alternative_checks(
+    literals: tuple[Lit, ...] | None,
+) -> tuple[_FlatLiteralCheck, ...] | None:
+    """Compile flat disjunction literals once at wrapper construction."""
+    if literals is None:
+        return None
+    return tuple(_flat_literal_check(lit) for lit in literals)
+
+
 class PrefilteredPattern:
     """Wraps a compiled ``re.Pattern`` with a sound prefilter plan.
 
@@ -461,6 +503,10 @@ class PrefilteredPattern:
         # fallback for every richer plan shape.
         self._flat_clauses: tuple[tuple[Lit, ...], ...] | None = _flat_literal_clauses(plan)
         self._flat_alternatives: tuple[Lit, ...] | None = _flat_literal_alternatives(plan)
+        self._flat_clause_checks = _compile_flat_literal_checks(self._flat_clauses)
+        self._flat_alternative_checks = _compile_flat_literal_alternative_checks(
+            self._flat_alternatives
+        )
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._rx, name)
@@ -518,32 +564,32 @@ class PrefilteredPattern:
     def _prefilter_ok(self, string: str, pos: int, endpos: int | None) -> tuple[bool, int, int]:
         """Normalize bounds, evaluate the plan once, and record telemetry."""
         npos, nep = self._bounds(string, pos, endpos)
-        if self._flat_clauses is not None:
+        if self._flat_clause_checks is not None:
             passed = True
-            for clause in self._flat_clauses:
+            for clause in self._flat_clause_checks:
                 clause_passed = False
-                for lit in clause:
-                    if lit.flags & re.IGNORECASE:
-                        present = _get_ic_pattern(lit.text, lit.flags).search(
+                for literal in clause:
+                    if literal.ignore_case:
+                        present = _get_ic_pattern(literal.text, literal.flags).search(
                             string, npos, nep
                         ) is not None
                     else:
-                        present = string.find(lit.text, npos, nep) != -1
+                        present = string.find(literal.text, npos, nep) != -1
                     if present:
                         clause_passed = True
                         break
                 if not clause_passed:
                     passed = False
                     break
-        elif self._flat_alternatives is not None:
+        elif self._flat_alternative_checks is not None:
             passed = False
-            for lit in self._flat_alternatives:
-                if lit.flags & re.IGNORECASE:
-                    present = _get_ic_pattern(lit.text, lit.flags).search(
+            for literal in self._flat_alternative_checks:
+                if literal.ignore_case:
+                    present = _get_ic_pattern(literal.text, literal.flags).search(
                         string, npos, nep
                     ) is not None
                 else:
-                    present = string.find(lit.text, npos, nep) != -1
+                    present = string.find(literal.text, npos, nep) != -1
                 if present:
                     passed = True
                     break
