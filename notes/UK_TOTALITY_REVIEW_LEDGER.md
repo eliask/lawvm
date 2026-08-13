@@ -3663,3 +3663,22 @@ Evidence and gates:
 - focused state-coordinate, temporal/extent, divergence, rooted replay, and
   apply-seam suites: 66 passed;
 - targeted Ruff and Ty checks: green.
+
+### v395 UK commensurability carrier validation (2026-08-13)
+
+``UKCheckpointCommensurability`` now rejects serialized status strings,
+malformed non-empty digests, exact results without both coordinate digests, and
+blocked results without a reason.  Empty digests remain valid only on the
+explicitly blocked/unknown source-missing lane, which is used when one side of
+the coordinate was never supplied.  This keeps the comparison gate typed and
+prevents a malformed evidence projection from looking comparable; it does not
+select a legal state or grant replay authority.
+
+Evidence and gates:
+
+- negative constructor witnesses for status, digest, exact-digest, and
+  blocked-reason violations;
+- focused state-coordinate suite: 19 passed;
+- dependent coordinate/temporal/divergence/structural-review suite: 84 passed,
+  4 skipped;
+- targeted Ruff and Ty checks: green.

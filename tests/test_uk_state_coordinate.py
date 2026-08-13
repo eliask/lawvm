@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any, cast
 
 import pytest
 
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.state_coordinate import (
+    UKCheckpointCommensurability,
     UKCheckpointCommensurabilityStatus,
     UKCoordinateDimension,
     UKCoordinateDimensionName,
@@ -94,6 +96,44 @@ def test_exact_coordinates_are_required_for_comparison() -> None:
     assert result.status is UKCheckpointCommensurabilityStatus.EXACT
     assert result.blocking is False
     assert left.coordinate_digest == right.coordinate_digest
+
+
+def test_commensurability_rejects_untyped_status() -> None:
+    with pytest.raises(TypeError, match="commensurability status"):
+        # The runtime carrier must not accept a serialized status string at the
+        # semantic waist; deserialization belongs to an explicit adapter.
+        UKCheckpointCommensurability(
+            left_digest="a" * 64,
+            right_digest="b" * 64,
+            status=cast(Any, "exact"),
+        )
+
+
+def test_commensurability_rejects_malformed_checkpoint_digest() -> None:
+    with pytest.raises(ValueError, match="lowercase SHA-256"):
+        UKCheckpointCommensurability(
+            left_digest="not-a-digest",
+            right_digest="b" * 64,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        )
+
+
+def test_exact_commensurability_requires_both_checkpoint_digests() -> None:
+    with pytest.raises(ValueError, match="both coordinate digests"):
+        UKCheckpointCommensurability(
+            left_digest="",
+            right_digest="b" * 64,
+            status=UKCheckpointCommensurabilityStatus.EXACT,
+        )
+
+
+def test_blocked_commensurability_requires_reason() -> None:
+    with pytest.raises(ValueError, match="blocked commensurability"):
+        UKCheckpointCommensurability(
+            left_digest="",
+            right_digest="",
+            status=UKCheckpointCommensurabilityStatus.UNKNOWN,
+        )
 
 
 def test_commensurability_ignores_evidence_and_keeper_manifestation_identity() -> None:

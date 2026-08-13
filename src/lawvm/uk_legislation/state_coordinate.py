@@ -307,6 +307,10 @@ class UKCheckpointCommensurability:
     blocking_findings: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        if type(self.status) is not UKCheckpointCommensurabilityStatus:
+            raise TypeError(
+                "commensurability status must be UKCheckpointCommensurabilityStatus"
+            )
         for field_name in (
             "left_digest",
             "right_digest",
@@ -314,6 +318,24 @@ class UKCheckpointCommensurability:
         ):
             if type(getattr(self, field_name)) is not str:
                 raise TypeError(f"{field_name} must be text")
+        for field_name in ("left_digest", "right_digest"):
+            digest = getattr(self, field_name)
+            if digest and (
+                len(digest) != 64
+                or any(char not in "0123456789abcdef" for char in digest)
+            ):
+                raise ValueError(
+                    f"{field_name} must be empty or a lowercase SHA-256 digest"
+                )
+        if self.status is UKCheckpointCommensurabilityStatus.EXACT and (
+            not self.left_digest or not self.right_digest
+        ):
+            raise ValueError("exact commensurability requires both coordinate digests")
+        if (
+            self.status is not UKCheckpointCommensurabilityStatus.EXACT
+            and not self.reason.strip()
+        ):
+            raise ValueError("blocked commensurability requires a reason")
         for field_name in (
             "mismatched_dimensions",
             "matched_dimensions",
