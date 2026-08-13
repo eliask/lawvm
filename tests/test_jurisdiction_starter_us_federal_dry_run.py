@@ -7509,6 +7509,35 @@ def test_real_title10_2377_redesignate_then_destination_strike_insert_replays() 
     not _usc_editions_present((2014, 2016), 10),
     reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
 )
+def test_real_title10_2688_redesignate_such_subparagraph_replays() -> None:
+    """PL 114-92 §2813 relabels B/D before patching their new A/B destinations."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={"PL 114-92": plaw_locator(114, 92)},
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2688"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert "/us/pl/114/92/dB/tXXVIII/stB/s2813/2/B#patch" in row.op_id
+    assert "/us/pl/114/92/dB/tXXVIII/stB/s2813/2/C#patch" in row.op_id
+    assert not any("/us/pl/114/92/dB/tXXVIII/stB/s2813" in refusal.op_id for refusal in report.refusals)
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
+)
 def test_real_title10_2313a_subsection_effective_date_defers_overlay() -> None:
     """PL 114-328 §824(d)(2) defers its subsection-local amendments to 2018."""
     from lawvm.us_federal.dry_run import build_us_dry_run_from_archive

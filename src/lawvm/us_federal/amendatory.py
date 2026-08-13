@@ -9805,9 +9805,10 @@ _STRIKE_REDESIGNATE_TAIL_RE = re.compile(
 _REDESIGNATE_STRIKE_INSERT_COMPOUND_RE = compile_classifier_regex(
     rf"\bredesignating[ \t]{{1,20}}(?:{_KIND_WORDS})[ \t]{{1,20}}"
     r"\([0-9A-Za-z]{1,20}\)[ \t]{1,20}as[ \t]{1,20}"
-    rf"(?:{_KIND_WORDS})[ \t]{{1,20}}\([0-9A-Za-z]{{1,20}}\)[ \t]{{0,20}},"
-    rf"[ \t]{{1,20}}and[ \t]{{1,20}}in[ \t]{{1,20}}that[ \t]{{1,20}}"
-    rf"(?P<context_kind>{_KIND_WORDS})[ \t]{{1,20}}by[ \t]{{1,20}}"
+    rf"(?:{_KIND_WORDS})[ \t]{{1,20}}\([0-9A-Za-z]{{1,20}}\)[ \t]{{0,20}},?"
+    rf"[ \t]{{1,20}}and[ \t]{{0,20}},?[ \t]{{1,20}}in[ \t]{{1,20}}"
+    rf"(?:that|such)[ \t]{{1,20}}(?P<context_kind>{_KIND_WORDS})"
+    r"[ \t]{0,20},?[ \t]{0,20}by[ \t]{1,20}"
     r"striking\b",
     re.IGNORECASE | re.UNICODE,
     classifier_id="us.amendatory.redesignate_strike_insert_compound",

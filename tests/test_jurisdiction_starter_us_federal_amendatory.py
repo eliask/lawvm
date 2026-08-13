@@ -5909,6 +5909,38 @@ def test_redesignate_then_destination_strike_insert_lowers_in_source_order():
     assert len({op.group_id for op in ops}) == 1
 
 
+def test_redesignate_then_such_subparagraph_strike_insert_lowers_in_source_order():
+    # Forward-order variant from PL 114-92 §2813: subparagraph (B) becomes
+    # (A), then ``in such subparagraph`` scopes the phrase patch to the new
+    # destination.  The comma-bearing ``and, in such`` transport spelling is
+    # source-owned grammar, not a generic text fallback.
+    body = (
+        '<section identifier="/us/pl/114/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s2688">Section 2688 of title 10, United '
+        'States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="redesignate">redesignating</amendingAction> '
+        'subparagraph (B) as subparagraph (A) and, in such subparagraph, by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>utility system;</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>utility system or operation</quotedText>”.</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+    ops = report.operations()
+    assert instr.witness_rule_id == RULE_REDESIGNATE_STRIKE_INSERT_COMPOUND
+    assert [op.action for op in ops] == [
+        StructuralAction.RENUMBER,
+        StructuralAction.TEXT_PATCH,
+    ]
+    assert str(ops[0].target) == "title:10/section:2688/subparagraph:B"
+    assert str(ops[0].destination) == "title:10/section:2688/subparagraph:A"
+    assert ops[1].target == ops[0].destination
+    assert ops[1].text_patch is not None
+    assert ops[1].text_patch.replacement == "utility system or operation"
+    assert len({op.group_id for op in ops}) == 1
+
+
 def test_redesignate_destination_strike_insert_requires_that_subunit_witness():
     # Nearby form without the destination pronoun is not this family. It may
     # retain the ordinary quoted phrase patch, but it must not mint a RENUMBER
