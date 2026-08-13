@@ -99,6 +99,40 @@ def test_fixture_catalog_rejects_duplicate_ids_and_accepts_entry_permutation(tmp
         )
 
 
+def test_fixture_catalog_rejects_symlink_escape_and_manifest_root_tamper(tmp_path: Path) -> None:
+    outside = tmp_path.parent / "fixture-catalog-outside.json"
+    outside.write_bytes(b"outside")
+    link = tmp_path / "declared.json"
+    link.symlink_to(outside)
+    catalog = FixtureCatalog.from_entries(
+        tmp_path,
+        catalog_id="test.escape",
+        entries=(
+            FixtureSpec(
+                fixture_id="escape",
+                purpose="negative",
+                relative_path="declared.json",
+                sha256=hashlib.sha256(b"outside").hexdigest(),
+                byte_length=7,
+            ),
+        ),
+    )
+    escaped = catalog.resolve("escape")
+    assert escaped.status is FixtureResolutionStatus.MISMATCH
+    assert escaped.reason == "FIXTURE_PATH_ESCAPES_ROOT"
+
+    manifest = json.loads(
+        (Path(__file__).resolve().parent / "data" / "api_viewer_fixture_catalog_v1.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    manifest["entry_manifest_root"] = "0" * 64
+    tampered = tmp_path / "tampered-catalog.json"
+    tampered.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(FixtureCatalogError, match="entry_manifest_root"):
+        FixtureCatalog.from_file(tampered, root=Path(__file__).resolve().parents[1])
+
+
 def _stats(path: Path, work_id: str) -> ExportStats:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(f"{work_id}\n".encode())
