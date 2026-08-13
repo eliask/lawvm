@@ -31,6 +31,7 @@ from lawvm.core.replay_lints import (
     build_label_sequence_gap_findings,
     build_text_duplication_findings,
 )
+from lawvm.substrate.canonical_json import JsonValue
 
 WarningBuilder = Callable[..., list[Finding]]
 
@@ -112,7 +113,7 @@ def record_replay_profile(
 ) -> None:
     """Record the declarative replay invariant profile for one surface."""
     profiles = replay_meta_out.setdefault("replay_invariant_profiles", [])
-    rows = cast(list[dict[str, object]], profiles)
+    rows = cast(list[dict[str, JsonValue]], profiles)
     profile_row = surface.replay_profile.to_dict()
     if profile_row not in rows:
         rows.append(profile_row)

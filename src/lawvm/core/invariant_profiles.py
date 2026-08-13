@@ -7,6 +7,7 @@ from typing import Literal, Sequence
 
 from lawvm.core.tree_ops import TreeInvariantKind, TreeInvariantNode, TreeInvariantViolation
 from lawvm.core.tree_ops import iter_tree_invariant_violations
+from lawvm.substrate.canonical_json import JsonValue
 
 CORE_STRUCTURAL_PRODUCT_STRICT_FAMILIES: tuple[TreeInvariantKind, ...] = (
     "duplicate_label",
@@ -118,7 +119,7 @@ class ReplayInvariantProfile:
         if not self.safe_default:
             raise ValueError("ReplayInvariantProfile.safe_default must be non-empty")
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, JsonValue]:
         """Project the profile to a stable report/config row."""
         return {
             "profile_id": self.profile_id,
