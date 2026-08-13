@@ -4177,3 +4177,20 @@ Evidence and gates:
 - negative counter, boolean-counter, list-lane, and foreign-event witnesses;
 - focused UK tooling defaults suite: 71 passed;
 - targeted Ruff and Ty checks: green.
+
+### v424 UK enacted-base source-lane validation (2026-08-13)
+
+The enacted-base chokepoint already attributed XML versus PDF fallback and
+PDF extraction failures, but direct construction could still carry an unknown
+source lane, an XML result with PDF status, or a PDF result with no status.
+``EnactedBaseResult`` now validates the exact IR carrier and source-lane/status
+relationship before replay drivers consume it.  This preserves the empty-base
+failure attribution and keeps the PDF lane a qualified source witness rather
+than an implicit replay grant.
+
+Evidence and gates:
+
+- negative unknown-lane, mismatched-status, missing-status, and foreign-base
+  witnesses;
+- focused enacted-base loader suite: 5 passed;
+- targeted Ruff and Ty checks: green.
