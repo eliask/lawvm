@@ -12,6 +12,7 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
 
 from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.johtolause.surface_model import SurfaceNode
 from lawvm.finland.references.freetext_addresses import scan_legal_addresses
 
 _DASH_CHARS = r"[-\u2013\u2014\u2015]"  # hyphen, en-dash, em-dash, horizontal bar
@@ -247,7 +248,7 @@ def collect_johto_named_subprovision_section_targets(johto_text: str) -> frozens
 
     labels: set[str] = set()
 
-    def visit_node(node: object) -> None:
+    def visit_node(node: SurfaceNode) -> None:
         if isinstance(node, SurfaceScopeBlock):
             for child in node.targets:
                 visit_node(child)
