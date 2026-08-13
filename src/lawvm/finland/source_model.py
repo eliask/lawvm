@@ -1001,14 +1001,23 @@ def _source_payload_ir_index(
     *,
     expression_payload: bool = False,
     detached_cache_prefix: tuple[str, bool] | None = None,
+    body_view: etree._Element | None = None,
 ) -> SourcePayloadIrIndex:
     """Return converted payload IR keyed by observed and coverage unit ids."""
-    body = muutos_tree if _xml_localname(muutos_tree) == "body" else muutos_tree.find(".//{*}body")
-    if body is None:
-        body = muutos_tree.find(".//body")
+    if body_view is not None:
+        body = body_view
+    else:
+        body = (
+            muutos_tree
+            if _xml_localname(muutos_tree) == "body"
+            else muutos_tree.find(".//{*}body")
+        )
+        if body is None:
+            body = muutos_tree.find(".//body")
     if body is None:
         return SourcePayloadIrIndex(observed_entries_by_unit_id={}, coverage_entries_by_unit_id={})
-    body = _body_with_orphan_subsections_attached(body)
+    if body_view is None:
+        body = _body_with_orphan_subsections_attached(body)
     observed_payloads: dict[str, _SourcePayloadIrEntry] = {}
     coverage_payloads: dict[str, _SourcePayloadIrEntry] = {}
     seen_observed_ids: set[str] = set()
@@ -1209,6 +1218,16 @@ class AmendmentSourceModel:
     )
     _fi_effect_target_evidence_cache: tuple[_FIEffectTargetEvidence, ...] | None = field(
         default=None,
+        init=False,
+        repr=False,
+    )
+    _payload_body_with_orphans_cache: etree._Element | None = field(
+        default=None,
+        init=False,
+        repr=False,
+    )
+    _payload_body_with_orphans_initialized: bool = field(
+        default=False,
         init=False,
         repr=False,
     )
@@ -1419,6 +1438,31 @@ class AmendmentSourceModel:
         """Return the body-bearing expression tree owned by this model."""
         return self.payload_tree if self.payload_tree is not None else self.muutos_tree
 
+    def _payload_body_with_orphans(self) -> etree._Element | None:
+        """Return the model-local read-only body view used by payload indexes.
+
+        Orphan-subsection attachment is a structural source projection, not a
+        legal-state mutation.  Keep its (possibly detached) result on this
+        source model so inventory, wrapper facts, and payload IR all consume
+        the same view.  The cache is deliberately model-local: it cannot keep
+        a source root alive after the model itself is released and it never
+        becomes a shared replay authority.
+        """
+        if not self._payload_body_with_orphans_initialized:
+            payload_tree = self._payload_muutos_tree
+            body = (
+                payload_tree
+                if _xml_localname(payload_tree) == "body"
+                else payload_tree.find(".//{*}body")
+            )
+            self._payload_body_with_orphans_cache = (
+                _body_with_orphan_subsections_attached(body)
+                if body is not None
+                else None
+            )
+            self._payload_body_with_orphans_initialized = True
+        return self._payload_body_with_orphans_cache
+
     def compiler_tree(self) -> etree._Element:
         """Return the read-only FI-johto/payload compatibility projection.
 
@@ -1484,6 +1528,7 @@ class AmendmentSourceModel:
             combined = build_observed_body_inventory_with_wrapper_facts(
                 self._payload_muutos_tree,
                 include_non_section_source_text=False,
+                _body_view=self._payload_body_with_orphans(),
             )
             self._observed_body_inventory = combined.inventory
             self._body_section_wrapper_index_cache = _wrapper_index_from_facts(
@@ -1521,6 +1566,7 @@ class AmendmentSourceModel:
             combined = build_observed_body_inventory_with_wrapper_facts(
                 self._payload_muutos_tree,
                 include_non_section_source_text=False,
+                _body_view=self._payload_body_with_orphans(),
             )
             self._observed_body_inventory = combined.inventory
             index = _wrapper_index_from_facts(
@@ -1876,6 +1922,7 @@ class AmendmentSourceModel:
                 self._payload_muutos_tree,
                 expression_payload=expression_payload,
                 detached_cache_prefix=detached_cache_prefix,
+                body_view=self._payload_body_with_orphans(),
             )
         return self._source_payload_ir_index_cache
 

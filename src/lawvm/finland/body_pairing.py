@@ -275,6 +275,7 @@ def build_observed_body_inventory_with_wrapper_facts(
     muutos_tree: etree._Element,
     *,
     include_non_section_source_text: bool = True,
+    _body_view: etree._Element | None = None,
 ) -> ObservedBodyInventoryWithWrapperFacts:
     """Extract all operative body units from amendment XML.
 
@@ -287,7 +288,13 @@ def build_observed_body_inventory_with_wrapper_facts(
     to avoid materializing the full descendant text of part/chapter units;
     the default keeps the public inventory payload unchanged.
     """
-    body = muutos_tree if _localname(muutos_tree) == "body" else muutos_tree.find(".//{*}body")
+    body = (
+        _body_view
+        if _body_view is not None
+        else muutos_tree
+        if _localname(muutos_tree) == "body"
+        else muutos_tree.find(".//{*}body")
+    )
     if body is None:
         return ObservedBodyInventoryWithWrapperFacts(
             inventory=(),
@@ -298,7 +305,8 @@ def build_observed_body_inventory_with_wrapper_facts(
                 section_chapters_by_label_part={},
             ),
         )
-    body = _body_with_orphan_subsections_attached(body)
+    if _body_view is None:
+        body = _body_with_orphan_subsections_attached(body)
 
     units: List[ObservedBodyUnit] = []
     seen_ids: set[str] = set()
