@@ -848,6 +848,14 @@ class SourceBodySectionWrapperIndex:
     section_chapters_by_label_part: dict[tuple[str, str | None], frozenset[str]]
 
 
+@dataclass(frozen=True, slots=True)
+class _SourceMetadataSurfaceCacheKey:
+    """Content/source identity for one unseeded metadata surface."""
+
+    source_ref: str
+    source_sha256: str
+
+
 # The wrapper index is a detached source-stage projection: its values contain
 # only normalized labels and immutable sets, never an XML element or parsed
 # root.  A replay can construct several source models for the same corrected
@@ -860,12 +868,18 @@ _source_body_wrapper_index_cache: OrderedDict[
     str,
     SourceBodySectionWrapperIndex,
 ] = OrderedDict()
+_SOURCE_METADATA_SURFACE_CACHE_MAX = 256
+_source_metadata_surface_cache: OrderedDict[
+    _SourceMetadataSurfaceCacheKey,
+    "SourceMetadataSurface",
+] = OrderedDict()
 
 
 def clear_source_model_caches() -> None:
     """Release detached source projections at the replay lifecycle boundary."""
 
     _source_body_wrapper_index_cache.clear()
+    _source_metadata_surface_cache.clear()
 
 
 def _wrapper_index_from_facts(
@@ -7157,8 +7171,8 @@ class AmendmentSourceModel:
         # Rule id: perf.fi.source_model.metadata_surface_digest_cache.v1.  A
         # seeded model must reverify its seed against its own XML and therefore
         # never consumes this detached cache.  Unseeded surfaces depend only on
-        # the exact source bytes and reference; the cached carrier is immutable
-        # and contains no XML root.
+        # the exact operation bytes and source reference; the cached carrier is
+        # immutable and contains no XML root.
         metadata_cache_key: _SourceMetadataSurfaceCacheKey | None = None
         if self.metadata_seed is None and self.source_digest is not None:
             metadata_cache_key = _SourceMetadataSurfaceCacheKey(
@@ -7301,7 +7315,10 @@ class AmendmentSourceModel:
                     self._metadata_surface_cache
                 )
                 _source_metadata_surface_cache.move_to_end(metadata_cache_key)
-                while len(_source_metadata_surface_cache) > _SOURCE_METADATA_SURFACE_CACHE_MAX:
+                while (
+                    len(_source_metadata_surface_cache)
+                    > _SOURCE_METADATA_SURFACE_CACHE_MAX
+                ):
                     _source_metadata_surface_cache.popitem(last=False)
         return self._metadata_surface_cache
 
