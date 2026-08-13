@@ -3864,6 +3864,18 @@ def test_parse_fragment_substitution_handles_definition_child_repeal_without_com
     ]
 
 
+def test_parse_fragment_substitution_handles_standalone_child_paragraph_omission() -> None:
+    """A CLML child row may carry only the omission verb and label."""
+    assert parse_fragment_substitution("b omit paragraph (ea);") == [
+        {
+            "original": "TEXT_OMIT_PARAGRAPH_ea",
+            "replacement": "",
+            "rule_id": "uk_effect_omit_paragraph_fragment_patch",
+        }
+    ]
+    assert parse_fragment_substitution("b paragraph (ea);") == []
+
+
 def test_parse_fragment_substitution_types_definition_child_repeal_preceding_connector() -> None:
     subs = parse_fragment_substitution(
         "b omit paragraph (c) (and the “or” before it)."

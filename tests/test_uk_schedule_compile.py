@@ -21584,6 +21584,59 @@ def test_real_2020_17_schedule_paragraph_following_tail_replays_items() -> None:
             evict_source_root_caches(selection.source_context.root)
 
 
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_2006_52_definition_child_omission_lowers_sentencing_act_row() -> None:
+    """Sentencing Act 2020 Sch. 25 para. 78(3)(b) owns one definition child."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    effect_id = "key-9b47675258355d79ad17aff1bfa5b30c"
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2006/52", archive)
+        }
+        effect = effects[effect_id]
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            lowering_records: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_records,
+                allow_payload_identity_synthesis=False,
+            )
+            assert len(ops) == 1
+            op = ops[0]
+            assert op.action is StructuralAction.TEXT_PATCH
+            assert op.target.path == (("section", "374"),)
+            assert op.text_patch is not None
+            assert op.text_patch.selector.match_text == (
+                "TEXT_DEFINITION_CHILD_PARAGRAPH_custodial sentence" f"{US}ea"
+            )
+            assert op.text_patch.replacement is None
+            assert (
+                f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_definition_child_repeal_text_patch"
+                in op.provenance_tags
+            )
+            assert not [row for row in lowering_records if row.get("blocking")]
+        finally:
+            evict_source_root_caches(selection.source_context.root)
+
+
 @pytest.mark.parametrize("payload_kind", [None, "mystery"])
 def test_compile_source_carried_structured_tail_rejects_unknown_payload_kind(
     monkeypatch: pytest.MonkeyPatch,

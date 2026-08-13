@@ -475,6 +475,17 @@ UK_ALL_OCCURRENCES_WORD_REPEAL_RULE_ID = (
 UK_ORDINAL_WORD_REPEAL_RULE_ID = "uk_effect_ordinal_word_repeal_text_patch"
 UK_UNQUOTED_TYPE_LABEL_REPEAL_RULE_ID = "uk_effect_unquoted_type_label_repeal_text_patch"
 UK_SECTION_REFERENCE_REPEAL_RULE_ID = "uk_effect_section_reference_repeal_text_patch"
+# One canonical structural-child omission production.  This is shared by
+# complete instructions and CLML child rows whose parent carries the broader
+# definition/list context; source-definition scoping later refines the target
+# when that typed parent witness is present.
+_OMIT_PARAGRAPH_FRAGMENT_RE = re.compile(
+    r"\bomit\s+paragraphs?\s+(?P<labels>"
+    r"\(?[0-9A-Za-z]+\)?"
+    r"(?:\s*(?:,|and|&)\s*\(?[0-9A-Za-z]+\)?)*"
+    r")(?=\s*(?:[.;]|$))",
+    re.I,
+)
 UK_RANGE_REPEAL_PRE_PREDICATE_COMMA_RULE_ID = (
     "uk_effect_range_repeal_pre_predicate_comma_text_patch"
 )
@@ -4020,11 +4031,7 @@ def _parse_trailing_inserts(text: str, subs: list[FragmentSubstitutionDict]) -> 
                 "rule_id": "uk_effect_definition_child_repeal_text_patch",
             }
         )
-    matches_omit_paragraphs = re.finditer(
-        r"\bomit\s+paragraphs?\s+(?P<labels>[0-9A-Za-z\s\(\),&and]+)\.?",
-        text,
-        re.I,
-    )
+    matches_omit_paragraphs = _OMIT_PARAGRAPH_FRAGMENT_RE.finditer(text)
     for m in matches_omit_paragraphs:
         # A generic ``omit paragraph`` recognizer overlaps a scoped
         # definition-child production for the same source clause.  Suppress
@@ -4709,6 +4716,30 @@ def _parse_trailing_repeals_and_omissions(text: str, subs: list[FragmentSubstitu
     verbatim from ``_parse_fragment_substitution_cached`` to make the recognizer
     group legible; ordering and behavior are unchanged.
     """
+    # Child-row extraction can expose only ``b omit paragraph (ea);`` while
+    # the parent owns the surrounding definition/list instruction.  Keep the
+    # canonical omission grammar available on that standalone row.  Complete
+    # definition instructions are parsed by ``_parse_leading_substitutions``;
+    # skipping them here preserves its overlap suppression and avoids a second
+    # competing definition recognizer.
+    lowered_text = text.lower()
+    if "definition of" not in lowered_text and "entry that begins" not in lowered_text:
+        for match in _OMIT_PARAGRAPH_FRAGMENT_RE.finditer(text):
+            labels = match.group("labels")
+            for label in (
+                item.strip("() ")
+                for item in re.split(r",|\band\b|&", labels)
+                if item.strip()
+            ):
+                if label:
+                    subs.append(
+                        {
+                            "original": f"TEXT_OMIT_PARAGRAPH_{label}",
+                            "replacement": "",
+                            "rule_id": "uk_effect_omit_paragraph_fragment_patch",
+                        }
+                    )
+
     matches_leave_out_and_insert = re.finditer(
         r"\bleave out\s+[“\"'‘](?P<original>.*?)[”\"'’]\s+"
         r"and insert\s+[“\"'‘](?P<replacement>.*?)[”\"'’]",

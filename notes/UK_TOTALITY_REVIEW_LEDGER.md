@@ -812,3 +812,45 @@ Evidence and gates:
 
 This is a source normalization/accounting closure only.  It does not qualify
 the UK crosswalk, currentness, oracle agreement, or replay authority.
+
+### v445 UK standalone definition-child omission production (2026-08-14)
+
+The source-first ``ukpga/2006/52`` account exposed a deterministic child
+omission in effect ``key-9b47675258355d79ad17aff1bfa5b30c`` (UKPGA/2020/17
+Sch. 25 para. 78(3)(b)).  The selected CLML child contains only ``b omit
+paragraph (ea);`` while its immediate definition parent supplies the typed
+lead-in ``In the definition of “custodial sentence”—``.  The canonical
+fragment parser handled this generic omission only inside a larger leading
+substitution parse, so the standalone child remained a blocking
+``overlap_substitution_parse_failed`` residual.
+
+The canonical omission recognizer now owns a bounded ``omit paragraph(s)``
+label-list production for standalone child fragments.  It accepts only
+alphanumeric labels in parentheses, comma/``and``/``&`` lists, and terminal
+punctuation; definition and schedule-entry contexts remain on their
+specialized typed lanes.  Definition-context normalization therefore lowers
+the child to the existing typed
+``TEXT_DEFINITION_CHILD_PARAGRAPH_custodial sentence<US>ea`` selector, with
+no parent/sibling payload widening and no raw-text replay fallback.
+
+Evidence and gates:
+
+- synthetic parser witnesses cover the standalone positive and nearby
+  non-omission negative shape; the existing definition-connector and
+  schedule-entry omission tests remain green;
+- archive-backed witness ``key-9b47675258355d79ad17aff1bfa5b30c`` now lowers
+  to one ``TEXT_PATCH`` deleting paragraph ``(ea)`` under section 374, with
+  the typed ``uk_effect_definition_child_repeal_text_patch`` provenance and
+  no blocking lowering record;
+- the bounded archive-backed witness is source-owned and does not widen the
+  target beyond section 374; the broader ``ukpga/2006/52`` source-first census
+  remains a separate account for the still-open table, instruction-payload,
+  appropriate-place, savings, schedule-note, and cross-heading frontiers;
+- focused parser and archive schedule tests are green; targeted Ruff/Ty and
+  the UK source-cache/lifecycle gates are the closure checks for this
+  checkpoint.
+
+This closes one source-complete definition-child omission family.  It does
+not authorize generic omission text to mutate an arbitrary section: the
+definition term and target binding must still be owned by the typed source
+context and normalizer.
