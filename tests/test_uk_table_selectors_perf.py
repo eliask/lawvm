@@ -366,9 +366,7 @@ def test_site2_negative_no_entries_relating_to() -> None:
     assert result is None
 
 
-def test_site2_negative_without_table_skips_source_context_scan(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_site2_negative_without_table_skips_source_context_scan(monkeypatch: pytest.MonkeyPatch) -> None:
     """A non-table target/text pair is rejected before ancestor resolution."""
     import lawvm.uk_legislation.table_selectors as selectors
 
@@ -383,12 +381,15 @@ def test_site2_negative_without_table_skips_source_context_scan(
     root, child = _build_source_root_with_parent_instruction(
         "in the first column of the table omit the entries relating to —"
     )
-    result = _uk_table_column_entry_omission_text_patch_claim(
+    result = _uk_source_parent_table_column_entry_omission_text_patch_claim(
         target_ref="ukpga/1970/9/section/5",
         target=_addr_section("5"),
         extracted_text="omit the entry relating to Taxes Management Act 1970",
         extracted_el=child,
         source_root=root,
+        target_names_table=False,
+        source_names_containing_target=False,
+        source_parent_id="",
     )
     assert result is None
 

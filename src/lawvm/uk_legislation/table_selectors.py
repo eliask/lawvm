@@ -1825,11 +1825,13 @@ def _uk_table_column_entry_omission_text_patch_claim(
         return None
     text_lower = text.casefold()
     target_names_table = "table" in " ".join((target_ref, str(target))).casefold()
-    # The ancestor/source resolver walks immutable source context and is
-    # expensive.  This selector's incumbent admission gate can only succeed
-    # for a non-table target when the extracted text itself names a table, so
-    # preserve the proven-negative result before touching that context.  This
-    # is routing evidence only; the typed selector below remains authoritative.
+    # The source/ancestor carrier resolver is expensive because it walks the
+    # immutable source parent chain and normalizes each candidate's text.  Its
+    # result can only authorize this family when the target itself names a
+    # table, or when the child/source text names one (the final admission gate
+    # below requires exactly that second condition).  Preserve the incumbent
+    # false result for the proven-negative shape before touching source state;
+    # this is a routing prefilter, not semantic authority (§1.11).
     if not target_names_table and "table" not in text_lower:
         return None
     source_target_context = _source_or_parent_names_containing_target_for_table_cell(
@@ -1840,9 +1842,7 @@ def _uk_table_column_entry_omission_text_patch_claim(
     )
     source_names_containing_target = source_target_context.source_names_containing_target
     source_parent_id = source_target_context.source_parent_id
-    if not target_names_table and not (
-        "table" in text_lower and source_names_containing_target
-    ):
+    if not target_names_table and not ("table" in text_lower and source_names_containing_target):
         return None
     column = (
         r"(?:(?P<column_ordinal>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)"
