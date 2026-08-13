@@ -1842,19 +1842,30 @@ class AmendmentOp:
         for s_idx, sec in enumerate(sections):
             op_suffix = f"_{s_idx}" if len(sections) > 1 else ""
             canonical_op_id = f"{base_id}{op_suffix}"
+            updated_lo = _lo_with_path_update(
+                lo,
+                target=target,
+                **{path_key: sec},
+            )
+            # ``_lo_with_path_update`` already returns the original typed
+            # carrier for the common single-section/no-op path.  Preserve it
+            # when its canonical id is already correct; re-entering
+            # ``dataclasses.replace`` here would rebuild the entire nested
+            # LegalOperation merely to write the same id.  Range expansion or
+            # an op whose source id is absent still takes the canonical
+            # replacement path below, so operation ids and target witnesses
+            # remain unchanged.
+            operation_lo = (
+                updated_lo
+                if updated_lo.op_id == canonical_op_id
+                else dc_replace(updated_lo, op_id=canonical_op_id)
+            )
             all_ops.append(
                 cls(
                     op_id=canonical_op_id,
                     op_type=op_type,
                     move_clause_target_unit_kind=move_clause_target_unit_kind,
-                    lo=dc_replace(
-                        _lo_with_path_update(
-                            lo,
-                            target=target,
-                            **{path_key: sec},
-                        ),
-                        op_id=canonical_op_id,
-                    ),
+                    lo=operation_lo,
                     witness_rule_id=lo.witness_rule_id,
                     # Preserve the typed scope witness across the neutral
                     # LegalOperation → Finland AmendmentOp waist.  Re-deriving
