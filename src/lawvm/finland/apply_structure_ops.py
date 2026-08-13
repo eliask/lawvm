@@ -2606,7 +2606,11 @@ def _apply_whole_section_op(
     _source_statute = view.source_statute
     _source_issue_date = view.source_issue_date
     _source_title = view.source_title
-    _scope_confidence = runtime_scope_confidence_for_op(op)
+    _scope_confidence = (
+        runtime_scope_confidence_for_op(op)
+        if isinstance(op, (AmendmentOp, ResolvedOp))
+        else None
+    )
 
     _op_lo = getattr(op, "lo", None)
     _op_source_effective = _op_lo.source.effective if _op_lo is not None and _op_lo.source is not None else ""
@@ -4094,7 +4098,11 @@ def _apply_materialization(
     _target_special = view.target_special
     _op_type = view.op_type
     _target_part = view.target_part
-    _scope_confidence = runtime_scope_confidence_for_op(op)
+    _scope_confidence = (
+        runtime_scope_confidence_for_op(op)
+        if isinstance(op, (AmendmentOp, ResolvedOp))
+        else None
+    )
     if _target_unit_kind != "section":
         return None
     # For subsection-level ops (target_paragraph / target_item set): if the
