@@ -1498,6 +1498,84 @@ def rekey_timelines_with_migration_events(
             event,
         )
     )
+    materialized_signatures_by_source_address: dict[
+        LegalAddress, frozenset[_PrefixMigrationEventSignature]
+    ] = {}
+    materialized_signatures_by_source_identity: dict[
+        tuple[TreePath, FacetKind | None], frozenset[_PrefixMigrationEventSignature]
+    ] = {}
+    if materialized_exact_transition_signatures:
+        by_address: dict[
+            LegalAddress, set[_PrefixMigrationEventSignature]
+        ] = {}
+        by_identity: dict[
+            tuple[TreePath, FacetKind | None],
+            set[_PrefixMigrationEventSignature],
+        ] = {}
+        for event in migration_events:
+            signature = _migration_event_signature(event)
+            if signature not in materialized_exact_transition_signatures:
+                continue
+            by_address.setdefault(event.from_address, set()).add(signature)
+            by_identity.setdefault(
+                (event.from_address.path, event.from_address.special),
+                set(),
+            ).add(signature)
+        materialized_signatures_by_source_address = {
+            address: frozenset(signatures)
+            for address, signatures in by_address.items()
+        }
+        materialized_signatures_by_source_identity = {
+            identity: frozenset(signatures)
+            for identity, signatures in by_identity.items()
+        }
+    projection_events_cache: dict[
+        LegalAddress, tuple[MigrationEvent, ...]
+    ] = {}
+    projection_event_signatures_cache: dict[
+        tuple[TreePath, FacetKind | None],
+        tuple[PrefixMigrationEventSignature, ...],
+    ] = {}
+
+    def _projection_events_for(
+        address: LegalAddress,
+    ) -> tuple[MigrationEvent, ...]:
+        cached = projection_events_cache.get(address)
+        if cached is not None:
+            return cached
+        excluded = materialized_signatures_by_source_address.get(address)
+        if not excluded:
+            projection_events_cache[address] = migration_events
+            return migration_events
+        projected = tuple(
+            event
+            for event in migration_events
+            if not (
+                event.from_address == address
+                and _migration_event_signature(event) in excluded
+            )
+        )
+        projection_events_cache[address] = projected
+        return projected
+
+    def _projection_event_signatures_for(
+        address: LegalAddress,
+    ) -> tuple[PrefixMigrationEventSignature, ...]:
+        identity = (address.path, address.special)
+        cached = projection_event_signatures_cache.get(identity)
+        if cached is not None:
+            return cached
+        excluded = materialized_signatures_by_source_identity.get(identity)
+        if not excluded:
+            projection_event_signatures_cache[identity] = migration_event_signatures
+            return migration_event_signatures
+        projected = tuple(
+            signature
+            for signature in migration_event_signatures
+            if signature not in excluded
+        )
+        projection_event_signatures_cache[identity] = projected
+        return projected
     expired_temporary_destination_handoffs = tuple(
         proof
         for event in migration_events
@@ -1794,25 +1872,8 @@ def rekey_timelines_with_migration_events(
     for address, timeline in timelines.items():
         split_buckets = _split_versions_at_native_renumber_boundary(address, list(timeline.versions))
         for bucket in split_buckets:
-            projection_events = tuple(
-                event
-                for event in migration_events
-                if not (
-                    bucket.address == event.from_address
-                    and _migration_event_signature(event)
-                    in materialized_exact_transition_signatures
-                )
-            )
-            projection_event_signatures = tuple(
-                event_signature
-                for event_signature in migration_event_signatures
-                if not (
-                    bucket.address.path == event_signature.from_path
-                    and bucket.address.special == event_signature.from_special
-                    and event_signature
-                    in materialized_exact_transition_signatures
-                )
-            )
+            projection_events = _projection_events_for(bucket.address)
+            projection_event_signatures = _projection_event_signatures_for(bucket.address)
             migrated_address = (
                 _current_address_after_prefix_migrations(
                     bucket.address,
