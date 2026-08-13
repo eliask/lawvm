@@ -73,6 +73,7 @@ from lawvm.core.tree_ops import normalized_label_key as _normalized_label_key
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.us_federal.amendatory import (
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
+    DEFINITION_BODY_ANCHOR_OCCURRENCE_PROVENANCE,
     EXPLICIT_TEXT_OCCURRENCE_PROVENANCE,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE,
@@ -9111,7 +9112,25 @@ def _materialize_one(
                 # rewrites the leftmost match here and records the result in
                 # node_overrides; patch 1 then sees the post-patch node and rewrites
                 # the NEXT match — each consumes its own occurrence in source order.
-                if (
+                if DEFINITION_BODY_ANCHOR_OCCURRENCE_PROVENANCE in operation.provenance_tags:
+                    # A typed Definitions source witness selects the repeated
+                    # phrase in the definition body rather than the same words
+                    # in the defined-term label.  Replay consumes this selector
+                    # carrier; it never re-scans amendment prose to infer the
+                    # distinction.
+                    new_node_text = _replace_nth_token_in_text(
+                        node_text,
+                        match_text=effective_match_text,
+                        replacement=replacement or "",
+                        occurrence=patch.selector.occurrence,
+                    )
+                    if new_node_text == node_text:
+                        return _refuse_absent_text_target(
+                            operation,
+                            absent_kind="definition body anchor occurrence",
+                            absent_text=match_text,
+                        )
+                elif (
                     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE
                     in operation.provenance_tags
                 ):

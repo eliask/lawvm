@@ -418,6 +418,20 @@ EXPLICIT_TEXT_OCCURRENCE_PROVENANCE = RULE_EXPLICIT_TEXT_OCCURRENCE
 HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE = (
     "heading_body_duplicate_anchor_occurrence"
 )
+# A definition amendment may quote a short phrase that occurs both in the
+# defined-term label and in the definition body.  When the typed source
+# chapeau names a ``Definitions.—Section N(P)`` target, the phrase edit owns the
+# body occurrence; keeping that choice on the selector prevents replay from
+# rediscovering the distinction from raw amendment prose.
+RULE_DEFINITION_BODY_ANCHOR_OCCURRENCE = (
+    "us_amend_definition_body_anchor_occurrence"
+)
+DEFINITION_BODY_ANCHOR_OCCURRENCE_PROVENANCE = RULE_DEFINITION_BODY_ANCHOR_OCCURRENCE
+_DEFINITION_HEADING_RE = compile_classifier_regex(
+    r"^definitions[ .\u2014\u2013-]{0,6}$",
+    re.IGNORECASE,
+    classifier_id="us_amendatory.definition_heading",
+)
 # A paragraph-level phrase insertion without a heading qualifier addresses the
 # paragraph body when the same anchor is also present in that paragraph's
 # heading.  The source grammar owns this distinction: an explicit ``in the
@@ -5264,6 +5278,52 @@ def _has_paragraph_heading_body_source_witness(
         ) is not None:
             heading_siblings += 1
     return heading_siblings == 1
+
+
+def _definition_body_anchor_source_target(
+    *,
+    source_unit: ET.Element | None,
+    xml_parent_of: Mapping[ET.Element, ET.Element | None] | None,
+) -> LegalAddress | None:
+    """Return the typed definition target for a body-anchor occurrence rule.
+
+    Source witness: a subparagraph child of a typed ``paragraph`` whose direct
+    heading is ``Definitions`` and whose direct chapeau names one exact USC
+    paragraph target.  The heading/chapeau pair is the source-language proof
+    that a short strike operand may occur once in the defined-term label and
+    again in the definition body; it is not a generic repeated-string search.
+    Returning the parsed target keeps the lowering seam explicit about which
+    address the witness owns.  A malformed or differently headed parent stays
+    on the ordinary first-occurrence path.
+    """
+    if source_unit is None or xml_parent_of is None:
+        return None
+    if _localname(source_unit.tag) != "subparagraph":
+        return None
+    parent = xml_parent_of.get(source_unit)
+    if parent is None or _localname(parent.tag) != "paragraph":
+        return None
+    if source_unit not in tuple(parent):
+        return None
+    heading = next(
+        (child for child in parent if _localname(child.tag) == "heading"),
+        None,
+    )
+    if heading is None:
+        return None
+    heading_text = _collapse_ws_strip(_itertext_excluding_sidenotes(heading))
+    if _DEFINITION_HEADING_RE.fullmatch(heading_text) is None:
+        return None
+    chapeau = next(
+        (child for child in parent if _localname(child.tag) == "chapeau"),
+        None,
+    )
+    if chapeau is None:
+        return None
+    target = parse_usc_target_phrase(_text_of(chapeau))
+    if target is None or target.leaf_kind() != "paragraph":
+        return None
+    return target
 
 
 def _direct_target_title(target_phrase: str, target_href: str) -> str:
@@ -12485,6 +12545,7 @@ def _lower_instruction(
     inherited_via_prior_sibling: bool = False,
     prior_sibling_target_ambiguous: bool = False,
     paragraph_heading_body_source_witness: bool = False,
+    definition_body_source_target: LegalAddress | None = None,
     scope_text: str = "",
     plaw_title_scope: str = "",
     proof_title: str = "11",
@@ -12742,6 +12803,27 @@ def _lower_instruction(
         has_undesignated_occurrence,
     ) = _undesignated_paragraph_occurrence(raw_text, scope_text)
     explicit_text_occurrence = _explicit_text_occurrence(raw_text, scope_text)
+    definition_body_anchor_source_witness = (
+        definition_body_source_target is not None
+        and address == definition_body_source_target
+        and family == "strike_insert"
+        and len(quoted) >= 2
+    )
+    definition_body_anchor_rule_active = (
+        definition_body_anchor_source_witness
+        and len(quoted[0].split()) >= 2
+    )
+
+    def _definition_body_anchor(match_text: str) -> bool:
+        # The definition witness owns only the first typed OLD operand of a
+        # strike/insert pair.  Other quoted operands in the same paragraph
+        # (including a later ``before`` anchor) retain ordinary occurrence
+        # semantics and cannot inherit this rule by proximity.
+        return (
+            definition_body_anchor_rule_active
+            and bool(quoted)
+            and match_text == quoted[0]
+        )
 
     def _text_selector(
         match_text: str,
@@ -12764,6 +12846,12 @@ def _lower_instruction(
                 end_match_text=end_match_text,
                 occurrence_mode=explicit_text_occurrence.occurrence_mode,
             )
+        if occurrence is None and _definition_body_anchor(match_text):
+            return TextSelector(
+                match_text=match_text,
+                occurrence=1,
+                end_match_text=end_match_text,
+            )
         return TextSelector(
             match_text=match_text,
             occurrence=undesignated_occurrence if occurrence is None else occurrence,
@@ -12777,6 +12865,8 @@ def _lower_instruction(
             provenance = (*provenance, UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE)
         if explicit_text_occurrence is not None:
             provenance = (*provenance, EXPLICIT_TEXT_OCCURRENCE_PROVENANCE)
+        if definition_body_anchor_rule_active:
+            provenance = (*provenance, DEFINITION_BODY_ANCHOR_OCCURRENCE_PROVENANCE)
         if _is_each_place_instruction(raw_text):
             provenance = (*provenance, EACH_PLACE_APPLIES_RULE_ID)
         return provenance
@@ -17673,6 +17763,13 @@ def _lower_instruction(
             f"verb sequence has no matching family classifier",
         )
 
+    if op is not None and definition_body_anchor_rule_active and finding is None:
+        finding = _finding(
+            RULE_DEFINITION_BODY_ANCHOR_OCCURRENCE,
+            "typed Definitions heading/chapeau scope selected the body occurrence "
+            "of the first strike operand; the defined-term label remains intact",
+        )
+
     if op is not None:
         if resolution_status in {"metadata_title", "metadata_bare_section_strike"}:
             finding = _finding(
@@ -20026,6 +20123,10 @@ def _lower_plaw_amendatory_body(
                 xml_parent_of=xml_parent_of,
             )
         )
+        definition_body_source_target = _definition_body_anchor_source_target(
+            source_unit=unit,
+            xml_parent_of=xml_parent_of,
+        )
         # Technical directory-language overrides are a distinct typed source
         # construction.  They replace an earlier Public Law's exact operation
         # pair "as if included"; treating the chapeau as an ordinary amendatory
@@ -20149,6 +20250,9 @@ def _lower_plaw_amendatory_body(
                     paragraph_heading_body_source_witness=(
                         paragraph_heading_body_source_witness
                     ),
+                    definition_body_source_target=(
+                        definition_body_source_target
+                    ),
                     scope_text=scope_text,
                     plaw_title_scope=plaw_title_scope,
                     proof_title=proof_title,
@@ -20220,6 +20324,7 @@ def _lower_plaw_amendatory_body(
             paragraph_heading_body_source_witness=(
                 paragraph_heading_body_source_witness
             ),
+            definition_body_source_target=definition_body_source_target,
             scope_text=scope_text,
             plaw_title_scope=plaw_title_scope,
             proof_title=proof_title,

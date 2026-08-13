@@ -36,6 +36,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKin
 from lawvm.us_federal.amendatory import (
     APPLICABILITY_AT_ENACTMENT_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    RULE_DEFINITION_BODY_ANCHOR_OCCURRENCE,
     RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE,
     HEADING_REPLACE_FINDING_RULE_ID,
     HEADING_INSERT_FINDING_RULE_ID,
@@ -6282,6 +6283,62 @@ def test_real_title10_1513_relative_such_title_head_replays() -> None:
     not _usc_editions_present((2014, 2016), 10),
     reason="USC 2014/2016 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_2199_definition_body_anchor_replays() -> None:
+    """PL 114-329 §501(e)(1)(A) edits §2199(3)'s definition body, not its label."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={"PL 114-329": plaw_locator(114, 329)},
+        )
+        plaw = read_plaw_locator(archive, plaw_locator(114, 329))
+    finally:
+        archive.close()
+
+    assert plaw is not None
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 114-329",
+        enacted="2016-12-13",
+        proof_title="10",
+    )
+    instruction = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s501/e/1/A")
+    )
+    assert instruction.operation is not None
+    patch = instruction.operation.text_patch
+    assert patch is not None
+    assert patch.selector.occurrence == 1
+    assert RULE_DEFINITION_BODY_ANCHOR_OCCURRENCE in instruction.operation.provenance_tags
+    assert instruction.finding is not None
+    assert instruction.finding.rule_id == RULE_DEFINITION_BODY_ANCHOR_OCCURRENCE
+
+    row = {item.section_key: item for item in report.rows}["10:2199"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert row.materialized_text == row.oracle_text
+    assert (
+        '"regional center for the transfer of manufacturing technology" means '
+        "a manufacturing extension center"
+    ) in row.materialized_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="USC 2014/2016 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_383_cross_act_renumber_moves_inserted_section_body() -> None:
     """PL 114-92 §1082(a)'s new §383 follows PL 114-328's §283 rekey."""
     from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
@@ -11565,6 +11622,98 @@ def test_heading_body_duplicate_anchor_patch_edits_body_occurrence_only() -> Non
     assert signal_rule_id == ""
     assert "Non-NHS Projects.—(A) In general.—Projects shall be designed" in materialized
     assert "Non-NHS (A) In general" not in materialized
+
+
+def test_definition_body_anchor_lowering_selects_body_occurrence_with_source_witness() -> None:
+    """A typed Definitions parent keeps a repeated short term's label intact."""
+    def _plaw(heading: str) -> bytes:
+        return (
+            '<lawDoc xmlns="http://schemas.gpo.gov/xml/uslm"><meta>'
+            '<congress>99</congress><docNumber>901</docNumber>'
+            '<approvedDate>2024-01-01</approvedDate></meta><main>'
+            '<section identifier="/us/pl/99/901/s1"><num>(1)</num>'
+            '<paragraph identifier="/us/pl/99/901/s1/1" role="instruction">'
+            '<num>(1)</num>'
+            f'<heading>{heading}</heading>'
+            '<chapeau><ref href="/us/usc/t99/s7/3">Section 7(3) of title 99, '
+            'United States Code</ref>, <amendingAction type="amend">is amended—'
+            '</amendingAction></chapeau>'
+            '<subparagraph identifier="/us/pl/99/901/s1/1/A">'
+            '<num>(A)</num><content>by '
+            '<amendingAction type="delete">striking</amendingAction> '
+            '“<quotedText>regional center</quotedText>” and '
+            '<amendingAction type="insert">inserting</amendingAction> '
+            '“<quotedText>manufacturing extension center</quotedText>”.'
+            '</content></subparagraph></paragraph></section></main></lawDoc>'
+        ).encode()
+
+    lowered = lower_plaw_amendatory(
+        _plaw("Definitions.—"),
+        statute_id="PL 99-901",
+        enacted="2024-01-01",
+        proof_title="99",
+    )
+    instruction = lowered.instructions[0]
+    assert instruction.operation is not None
+    patch = instruction.operation.text_patch
+    assert patch is not None
+    assert patch.selector.occurrence == 1
+    assert RULE_DEFINITION_BODY_ANCHOR_OCCURRENCE in instruction.operation.provenance_tags
+    assert instruction.finding is not None
+    assert instruction.finding.rule_id == RULE_DEFINITION_BODY_ANCHOR_OCCURRENCE
+
+    paragraph_texts = (
+        ("1", "(1) Introductory text."),
+        (
+            "3",
+            '(3) The term "regional center for transfer" means a regional center '
+            "for transfer technology.",
+        ),
+    )
+    paragraphs = tuple(
+        UscStatutoryParagraph(
+            indent_depth=0,
+            css_class="",
+            text=text,
+            source_parent_path=(("paragraph", label),),
+        )
+        for label, text in paragraph_texts
+    )
+    section = UscSection(
+        title=99,
+        section="7",
+        heading="",
+        address=LegalAddress(path=(("title", "99"), ("section", "7"))),
+        statutory_text=" ".join(text for _label, text in paragraph_texts),
+        source_credit_raw="",
+        repealed=False,
+        paragraphs=paragraphs,
+    )
+    outcome = _materialize_one(
+        instruction.operation,
+        section.statutory_text,
+        before_section=section,
+    )
+    assert not isinstance(outcome, USDryRunRefusal), outcome
+    materialized, signal_rule_id, disposition = outcome
+    assert signal_rule_id == ""
+    assert disposition == ""
+    assert '"regional center for transfer"' in materialized
+    assert "means a manufacturing extension center for transfer technology" in materialized
+
+    # Nearby non-definition heading: the same repeated anchor keeps the ordinary
+    # first-occurrence selector because the typed source witness is absent.
+    negative = lower_plaw_amendatory(
+        _plaw("Terms.—"),
+        statute_id="PL 99-901",
+        enacted="2024-01-01",
+        proof_title="99",
+    ).instructions[0]
+    assert negative.operation is not None
+    negative_patch = negative.operation.text_patch
+    assert negative_patch is not None
+    assert negative_patch.selector.occurrence == 0
+    assert RULE_DEFINITION_BODY_ANCHOR_OCCURRENCE not in negative.operation.provenance_tags
 
 
 def test_article_variant_text_anchor_recovery_edits_unique_located_node_anchor() -> None:
