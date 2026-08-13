@@ -98,7 +98,12 @@ def test_coverage_equals_l0_ruler_on_same_body() -> None:
         "Tässä laissa tarkoitetaan sivutuotteella eläinperäistä materiaalia.",
     ):
         forest = _assemble(body)
-        bc, fc, usc, _ex, _sc = classify_body("test/1", body)
+        analysis = classify_body("test/1", body)
+        bc, fc, usc = (
+            analysis.bucket_counts,
+            analysis.family_counts,
+            analysis.unowned_shape_counts,
+        )
         cov = forest.coverage
         assert cov.total_tokens == sum(bc.values()), body
         assert cov.owned_tokens == bc.get("owned", 0), body
@@ -236,7 +241,12 @@ def test_list_inheritance_preserves_coverage_consistency_vs_l0() -> None:
         "jätteellä hylättyä ainetta.\n",
     ):
         forest = _assemble(body)
-        bc, fc, usc, _ex, _sc = classify_body("test/1", body)
+        analysis = classify_body("test/1", body)
+        bc, fc, usc = (
+            analysis.bucket_counts,
+            analysis.family_counts,
+            analysis.unowned_shape_counts,
+        )
         cov = forest.coverage
         assert cov.total_tokens == sum(bc.values()), body
         assert cov.owned_tokens == bc.get("owned", 0), body
@@ -316,7 +326,12 @@ def test_reference_recognizers_preserve_coverage_consistency_vs_l0() -> None:
         "Asia mainittiin valmistelussa HE 5/2019 yhteydessä laajasti.",
     ):
         forest = _assemble(body)
-        bc, fc, usc, _ex, _sc = classify_body("test/1", body)
+        analysis = classify_body("test/1", body)
+        bc, fc, usc = (
+            analysis.bucket_counts,
+            analysis.family_counts,
+            analysis.unowned_shape_counts,
+        )
         cov = forest.coverage
         assert cov.total_tokens == sum(bc.values()), body
         assert cov.owned_tokens == bc.get("owned", 0), body
