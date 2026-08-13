@@ -830,6 +830,25 @@ def _uk_root_is_metadata_only(
     return number_of_provisions == "0" and not has_body and not has_schedules
 
 
+def _uk_xml_body_schedule_flags(root: ET._Element) -> tuple[bool, bool]:
+    """Return body/schedule presence with one document-order source scan."""
+
+    has_body = False
+    has_schedules = False
+    for element in root.iter():
+        tag = element.tag
+        if not isinstance(tag, str):
+            continue
+        local_name = tag.rsplit("}", 1)[-1]
+        if local_name == "Body":
+            has_body = True
+        elif local_name in {"Schedules", "Schedule"}:
+            has_schedules = True
+        if has_body and has_schedules:
+            break
+    return has_body, has_schedules
+
+
 _UK_LEGAL_TREE_TAGS = frozenset(
     {
         "Body",
