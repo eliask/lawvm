@@ -1787,6 +1787,18 @@ def test_token_tape_projects_source_preserving_lexemes_and_view() -> None:
     assert view_to_raw == ((0, 1), (1, 2))
 
 
+def test_token_tape_wire_projection_rejects_unsupported_detail_values() -> None:
+    lexeme = TokenLexeme(
+        "5",
+        "5",
+        "NUM",
+        detail=cast(Any, {"unsupported": object()}),
+    )
+
+    with pytest.raises(TypeError, match=r"TokenLexeme\.detail\.unsupported"):
+        lexeme.to_dict()
+
+
 def test_annotated_token_view_builds_structural_view_without_mutating_tape() -> None:
     tape = TokenTape(
         source_text="a b c d",
