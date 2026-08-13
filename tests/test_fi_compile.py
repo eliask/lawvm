@@ -4897,6 +4897,41 @@ def test_strip_impossible_chapter_scope_for_bare_body_section_op_keeps_real_chap
     assert patched is None
 
 
+def test_strip_impossible_chapter_scope_skips_body_lookup_when_live_chapter_exists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.finland.frontend_compile as frontend_compile
+    from lawvm.finland.ops import AmendmentOp
+
+    op = AmendmentOp(
+        op_id="replace-21",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="1",
+        target_chapter="1",
+    )
+    muutos_tree = etree.fromstring(
+        "<body><section><num>1 §</num><content>payload</content></section></body>"
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.CHAPTER, label="1", children=()),),
+        )
+    )
+
+    def _unexpected_body_lookup(**_kwargs: object) -> None:
+        raise AssertionError("chaptered live statute must not query body scope")
+
+    monkeypatch.setattr(frontend_compile, "_body_scope_for_section_label", _unexpected_body_lookup)
+
+    assert frontend_compile._strip_impossible_chapter_scope_for_bare_body_section_op(
+        op=op,
+        muutos_tree=muutos_tree,
+        master=master,
+    ) is None
+
+
 def test_body_scope_raw_tree_cache_is_call_local_and_root_sensitive() -> None:
     import lawvm.finland.frontend_compile as frontend_compile
 

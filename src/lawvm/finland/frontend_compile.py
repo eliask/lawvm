@@ -5675,6 +5675,7 @@ def _strip_impossible_chapter_scope_for_bare_body_section_op(
     master: "ReplayState",
     johto: str = "",
     source_model: "AmendmentSourceModel | None" = None,
+    live_master_has_any_chapter: bool | None = None,
 ) -> AmendmentOp | None:
     """Clear chapter scope when the live statute proves a bare section target.
 
@@ -5686,10 +5687,25 @@ def _strip_impossible_chapter_scope_for_bare_body_section_op(
     """
     if op.target_cols.target_unit_kind != "section" or not op.target_cols.target_section or not op.target_cols.target_chapter:
         return None
-    body_scope = _body_scope_for_section_label(
-        muutos_tree=muutos_tree,
-        section_label=op.target_cols.target_section,
-        source_model=source_model,
+    # The body witness can only prove an unchaptered target when the live
+    # statute has no chapters at all.  Once a chapter exists, the remaining
+    # admissible proof below is entirely live-path based; avoid rebuilding the
+    # source-model wrapper query for every op in that common case.  This is a
+    # performance guard only: it does not widen the live resolver or change
+    # the authority boundary.
+    master_has_any_chapter = (
+        _master_has_any_chapter(master)
+        if live_master_has_any_chapter is None
+        else live_master_has_any_chapter
+    )
+    body_scope = (
+        _body_scope_for_section_label(
+            muutos_tree=muutos_tree,
+            section_label=op.target_cols.target_section,
+            source_model=source_model,
+        )
+        if not master_has_any_chapter
+        else None
     )
     section_norm = _norm_num_token(op.target_cols.target_section)
     has_descendant_target = (
@@ -5719,7 +5735,7 @@ def _strip_impossible_chapter_scope_for_bare_body_section_op(
             for sibling in sibling_ops
         )
     )
-    body_proves_unchaptered = not _master_has_any_chapter(master) and body_scope == (None, None)
+    body_proves_unchaptered = not master_has_any_chapter and body_scope == (None, None)
     if not body_proves_unchaptered and not (
         live_path_proves_unchaptered
         and not _johtolause_explicitly_mentions_chaptered_section_target(
@@ -6144,6 +6160,9 @@ def _enrich_ops_from_amendment_tree(
     last_inferred_section_chapter: str | None = None
     last_inferred_section_part: str | None = None
     heading_scope_source_model = source_model
+    live_master_has_any_chapter = (
+        _master_has_any_chapter(master) if master is not None else None
+    )
     for op in ops:
         scoped_op = op
         body_scoped = False
@@ -6155,6 +6174,7 @@ def _enrich_ops_from_amendment_tree(
                 master=master,
                 johto=johto,
                 source_model=source_model,
+                live_master_has_any_chapter=live_master_has_any_chapter,
             )
             if stripped_op is not None:
                 scoped_op = stripped_op
