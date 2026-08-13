@@ -3901,3 +3901,21 @@ Evidence and gates:
 - negative source-column and acquisition-page production-constructor witnesses;
 - focused legacy effects-acquisition suite: 19 passed;
 - targeted Ruff and Ty checks: green.
+
+### v408 UK accepted-subset audit carrier validation (2026-08-13)
+
+The checker-derived accepted-subset report validated most inputs in its
+builder, but a direct projection caller could still construct an audit with
+list-shaped operation/evidence lanes, serialized status, duplicate or unsorted
+positional indices, or malformed certificate/account roots.  The finding,
+operation-evidence, and audit carriers now validate exact tuple/member/status
+types and hash identities at construction; address and receipt carriers remain
+independently typed.  This strengthens the publication/checker plane only and
+cannot grant replay authority or turn a projection status into an execution
+permit.
+
+Evidence and gates:
+
+- negative direct accepted-subset partition/status constructor witnesses;
+- focused accepted-subset audit suite: 15 passed;
+- targeted Ruff and Ty checks: green.

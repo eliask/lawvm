@@ -83,8 +83,11 @@ class UKAcceptedSubsetFinding:
     blocking: bool = True
 
     def __post_init__(self) -> None:
-        for field_name in ("operation_id", "rule_id", "reason"):
-            value = getattr(self, field_name)
+        for field_name, value in (
+            ("operation_id", self.operation_id),
+            ("rule_id", self.rule_id),
+            ("reason", self.reason),
+        ):
             if type(value) is not str or not value.strip():
                 raise ValueError(f"{field_name} must be non-empty text")
         if type(self.blocking) is not bool:
@@ -118,13 +121,12 @@ class UKAcceptedOperationEvidence:
     operation_index: int = -1
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "operation_id",
-            "source_effect_id",
-            "source_occurrence_id",
-            "source_account_root",
+        for field_name, value in (
+            ("operation_id", self.operation_id),
+            ("source_effect_id", self.source_effect_id),
+            ("source_occurrence_id", self.source_occurrence_id),
+            ("source_account_root", self.source_account_root),
         ):
-            value = getattr(self, field_name)
             if type(value) is not str or not value.strip():
                 raise ValueError(f"{field_name} must be non-empty text")
         if self.coordinate_digest and (
@@ -134,7 +136,7 @@ class UKAcceptedOperationEvidence:
             )
         ):
             raise ValueError("coordinate_digest must be lowercase SHA-256 when present")
-        if not isinstance(self.target, UKComparisonNodeKey):
+        if type(self.target) is not UKComparisonNodeKey:
             raise TypeError("target must be UKComparisonNodeKey")
         if type(self.receipt) is not WriteReceipt:
             raise TypeError("receipt must be WriteReceipt")
@@ -162,6 +164,61 @@ class UKAcceptedSubsetAudit:
     operation_sequence: tuple[str, ...] = ()
     source_account_root: str = ""
     commensurability: UKCheckpointCommensurability | None = None
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("operation_ids", self.operation_ids),
+            ("accepted_operation_ids", self.accepted_operation_ids),
+            ("rejected_operation_ids", self.rejected_operation_ids),
+            ("operation_sequence", self.operation_sequence),
+            ("accepted_operation_indices", self.accepted_operation_indices),
+            ("rejected_operation_indices", self.rejected_operation_indices),
+            ("evidence", self.evidence),
+            ("findings", self.findings),
+        ):
+            if type(value) is not tuple:
+                raise TypeError(f"accepted-subset {field_name} must be a tuple")
+        for field_name, values in (
+            ("operation_ids", self.operation_ids),
+            ("accepted_operation_ids", self.accepted_operation_ids),
+            ("rejected_operation_ids", self.rejected_operation_ids),
+            ("operation_sequence", self.operation_sequence),
+        ):
+            if any(type(value) is not str or not value.strip() for value in values):
+                raise TypeError(f"accepted-subset {field_name} must contain text")
+        for field_name, values in (
+            ("accepted_operation_indices", self.accepted_operation_indices),
+            ("rejected_operation_indices", self.rejected_operation_indices),
+        ):
+            if any(type(value) is not int or value < 0 for value in values):
+                raise TypeError(f"accepted-subset {field_name} must contain indices")
+            if values != tuple(sorted(set(values))):
+                raise ValueError(f"accepted-subset {field_name} must be sorted and unique")
+        if any(type(item) is not UKAcceptedOperationEvidence for item in self.evidence):
+            raise TypeError("accepted-subset evidence must contain typed rows")
+        if any(type(item) is not UKAcceptedSubsetFinding for item in self.findings):
+            raise TypeError("accepted-subset findings must contain typed rows")
+        if type(self.status) is not UKAcceptedSubsetStatus:
+            raise TypeError("accepted-subset status must be UKAcceptedSubsetStatus")
+        for field_name, value in (
+            ("certificate_root", self.certificate_root),
+            ("source_account_root", self.source_account_root),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"accepted-subset {field_name} must be text")
+            if value and (
+                len(value) != 64
+                or any(char not in "0123456789abcdef" for char in value)
+            ):
+                raise ValueError(
+                    f"accepted-subset {field_name} must be lowercase SHA-256 when present"
+                )
+        if self.commensurability is not None and type(
+            self.commensurability
+        ) is not UKCheckpointCommensurability:
+            raise TypeError(
+                "accepted-subset commensurability must be UKCheckpointCommensurability"
+            )
 
     @property
     def accounting_complete(self) -> bool:

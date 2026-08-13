@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Literal, cast
+from typing import Any, Literal, cast
+
+import pytest
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.mutation_events import MutationEvent
@@ -185,6 +187,21 @@ def test_empty_operation_universe_is_unsupported_not_proof_complete() -> None:
     assert audit.status is UKAcceptedSubsetStatus.UNSUPPORTED
     assert audit.accounting_complete is True
     assert audit.accepted_proof_complete is False
+
+
+def test_accepted_subset_carrier_rejects_untyped_partition_and_status() -> None:
+    audit = build_uk_accepted_subset_audit(
+        ("op-1",),
+        accepted_operation_ids=("op-1",),
+        rejected_operation_ids=(),
+        evidence=(_evidence(),),
+        source_account=_account(),
+        commensurability=_coordinate(),
+    )
+    with pytest.raises(TypeError, match="operation_ids must be a tuple"):
+        replace(audit, operation_ids=cast(Any, ["op-1"]))
+    with pytest.raises(TypeError, match="status must be UKAcceptedSubsetStatus"):
+        replace(audit, status=cast(Any, "exact"))
 
 
 def test_duplicate_operation_ids_are_conserved_by_explicit_positions() -> None:
