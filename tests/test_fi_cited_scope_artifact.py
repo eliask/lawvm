@@ -11,10 +11,13 @@ from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.cited_scope_artifact import (
     CITED_SCOPE_ARTIFACT_SCHEMA,
+    CITED_SCOPE_DEPENDENCY_CERTIFICATE_SCHEMA,
     CitedScopeArtifactCodec,
+    CitedScopeDependencyCertificate,
     CitedScopeFact,
     CitedScopeQueryBatch,
     CitedVersionScopeArtifact,
+    cited_scope_topology_digest,
     project_cited_scope_artifact,
 )
 from lawvm.finland.ops import AmendmentOp, OpType
@@ -67,6 +70,9 @@ def test_cited_scope_artifact_projects_one_unique_live_chapter() -> None:
     assert artifact.complete
     assert projection.status == "complete"
     assert projection.scope_map == {"9": (None, "2")}
+    assert projection.topology_digest == cited_scope_topology_digest(
+        _master().provision_index
+    )
 
 
 def test_cited_scope_query_batch_accounts_for_resolved_and_missing_subjects() -> None:
@@ -91,6 +97,21 @@ def test_cited_scope_query_batch_accounts_for_resolved_and_missing_subjects() ->
     assert batch.rows[0].dependence == "state_bound_live_unique"
     assert batch.scope_map == {"9": (None, "2")}
     assert batch.rows[1].reason
+    assert batch.dependency_certificate is not None
+    assert (
+        batch.dependency_certificate.schema
+        == CITED_SCOPE_DEPENDENCY_CERTIFICATE_SCHEMA
+    )
+    assert batch.dependency_certificate.requested_sections == ("9", "10")
+    assert batch.dependency_certificate.resolved_sections == ("9",)
+    assert batch.dependency_certificate.unresolved_sections == ("10",)
+    assert CitedScopeDependencyCertificate.from_bytes(
+        batch.dependency_certificate.canonical_bytes()
+    ) == batch.dependency_certificate
+    with pytest.raises(ValueError, match="duplicate JSON key"):
+        CitedScopeDependencyCertificate.from_bytes(
+            b'{"schema":"x","schema":"y"}'
+        )
 
     duplicate_batch = CitedScopeQueryBatch.from_projection(
         artifact,
@@ -99,6 +120,23 @@ def test_cited_scope_query_batch_accounts_for_resolved_and_missing_subjects() ->
     )
     assert [row.section for row in duplicate_batch.rows] == ["9", "9"]
     assert duplicate_batch.all_resolved
+
+
+def test_cited_scope_dependency_digest_changes_with_exact_topology() -> None:
+    first = cited_scope_topology_digest(_master(chapter="2").provision_index)
+    second = cited_scope_topology_digest(_master(chapter="3").provision_index)
+    assert first != second
+
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(),),
+    )
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master().provision_index,
+    )
+    assert projection.topology_digest == first
 
 
 def test_cited_scope_query_batch_preserves_partial_residual_ownership() -> None:

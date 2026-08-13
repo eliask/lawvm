@@ -42,6 +42,9 @@ ScopeQueryStatus = Literal[
     "blocked",
 ]
 
+CITED_SCOPE_DEPENDENCY_CERTIFICATE_SCHEMA = "lawvm.fi.cited_scope_dependency.v1"
+_CITED_SCOPE_DEPENDENCY_LANE = "detached_scope_artifact"
+
 _SOURCE_EXPLICIT_RULE_ID = "fi_cited_scope_source_explicit"
 _LIVE_UNIQUE_RULE_ID = "fi_cited_scope_live_unique"
 _SOURCE_BODY_UNIQUE_RULE_ID = "fi_body_chapter_scope_from_source_body"
@@ -97,6 +100,71 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
 
 def _reject_nonfinite_constant(value: str) -> None:
     raise ValueError(f"non-finite JSON constant is not allowed: {value!r}")
+
+
+def _require_sha256_hex(name: str, value: str) -> str:
+    """Validate a detached SHA-256 identity without accepting a guess."""
+
+    if type(value) is not str or len(value) != 64:
+        raise ValueError(f"{name} must be a 64-character SHA-256 hex digest")
+    try:
+        int(value, 16)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a SHA-256 hex digest") from exc
+    return value
+
+
+def cited_scope_topology_digest(provision_index: ProvisionIndex) -> str:
+    """Return the exact structural dependency root used by scope projection.
+
+    The digest commits to every indexed label and every ordered candidate path,
+    including duplicate paths.  It is a state-bound evidence root only: it
+    does not select a path, grant replay authority, or replace the live
+    ``section_paths_for_label`` validator.
+    """
+
+    if not isinstance(provision_index, Mapping):
+        raise TypeError("cited scope topology requires a mapping index")
+    entries: list[tuple[tuple[str, str], tuple[tuple[tuple[str, str], ...], ...]]] = []
+    for raw_key, raw_paths in provision_index.items():
+        if (
+            type(raw_key) is not tuple
+            or len(raw_key) != 2
+            or any(type(value) is not str for value in raw_key)
+        ):
+            raise TypeError("cited scope topology index keys must be kind/label pairs")
+        paths: list[tuple[tuple[str, str], ...]] = []
+        for raw_path in raw_paths:
+            if type(raw_path) is not tuple:
+                raise TypeError("cited scope topology paths must be tuples")
+            path: list[tuple[str, str]] = []
+            for segment in raw_path:
+                if (
+                    type(segment) is not tuple
+                    or len(segment) != 2
+                    or any(type(value) is not str for value in segment)
+                ):
+                    raise TypeError(
+                        "cited scope topology path segments must be kind/label pairs"
+                    )
+                path.append((segment[0], segment[1]))
+            paths.append(tuple(path))
+        entries.append((raw_key, tuple(sorted(paths))))
+    entries.sort()
+    return hashlib.sha256(
+        _canonical_json(
+            {
+                "schema": "lawvm.fi.cited_scope_topology.v1",
+                "entries": [
+                    {
+                        "key": list(key),
+                        "paths": [[list(segment) for segment in path] for path in paths],
+                    }
+                    for key, paths in entries
+                ],
+            }
+        )
+    ).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -622,6 +690,162 @@ class CitedVersionScopeArtifact:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class CitedScopeDependencyCertificate:
+    """Exact state/query dependency account for one scope projection.
+
+    This carrier is deliberately non-authorizing.  It records the detached
+    source artifact, the complete live topology root, and every query subject
+    accounted for by a receipt.  A future incremental cache may use it to
+    decide whether to *attempt* reuse, but the phase-local projection validator
+    remains the owner that admits a scope map.
+    """
+
+    artifact_digest: str
+    topology_digest: str
+    requested_sections: tuple[str, ...]
+    resolved_sections: tuple[str, ...]
+    unresolved_sections: tuple[str, ...]
+    dependence_classes: tuple[ScopeFactDependence, ...]
+    projection_status: ScopeProjectionStatus
+    lane: str = _CITED_SCOPE_DEPENDENCY_LANE
+    schema: str = CITED_SCOPE_DEPENDENCY_CERTIFICATE_SCHEMA
+
+    def __post_init__(self) -> None:
+        if self.schema != CITED_SCOPE_DEPENDENCY_CERTIFICATE_SCHEMA:
+            raise ValueError(
+                f"unsupported cited scope dependency schema: {self.schema!r}"
+            )
+        _require_sha256_hex("cited scope dependency artifact_digest", self.artifact_digest)
+        _require_sha256_hex("cited scope dependency topology_digest", self.topology_digest)
+        if self.lane != _CITED_SCOPE_DEPENDENCY_LANE:
+            raise ValueError(f"unsupported cited scope dependency lane: {self.lane!r}")
+        if self.projection_status not in {"complete", "partial", "declined"}:
+            raise ValueError(
+                f"unknown cited scope dependency projection status: {self.projection_status!r}"
+            )
+
+        def _sections(name: str, values: tuple[str, ...]) -> tuple[str, ...]:
+            if type(values) is not tuple or not values:
+                raise ValueError(f"{name} must be a non-empty tuple of sections")
+            normalized = tuple(_norm_num_token(value) for value in values)
+            if any(not value for value in normalized):
+                raise ValueError(f"{name} contains an empty section")
+            return normalized
+
+        requested = _sections("requested_sections", self.requested_sections)
+        resolved = _sections("resolved_sections", self.resolved_sections) if self.resolved_sections else ()
+        unresolved = (
+            _sections("unresolved_sections", self.unresolved_sections)
+            if self.unresolved_sections
+            else ()
+        )
+        if any(section not in requested for section in (*resolved, *unresolved)):
+            raise ValueError("cited scope dependency sections exceed requested subjects")
+        if set(resolved).intersection(unresolved):
+            raise ValueError("cited scope dependency sections are both resolved and unresolved")
+        # ``projection_status`` describes the artifact/topology projection,
+        # while the resolved/unresolved sequences describe this exact query
+        # batch.  They intentionally do not imply one another: a complete
+        # artifact can be queried for a missing subject, and a partial
+        # artifact can completely answer a smaller requested subset.
+        if type(self.dependence_classes) is not tuple:
+            raise TypeError("cited scope dependency classes must be a tuple")
+        valid_dependences = {
+            "source_explicit",
+            "state_bound_live_unique",
+            "source_body_unique",
+        }
+        if any(value not in valid_dependences for value in self.dependence_classes):
+            raise ValueError("unknown cited scope dependency class")
+        if tuple(sorted(set(self.dependence_classes))) != self.dependence_classes:
+            raise ValueError("cited scope dependency classes must be sorted and unique")
+        object.__setattr__(self, "requested_sections", requested)
+        object.__setattr__(self, "resolved_sections", resolved)
+        object.__setattr__(self, "unresolved_sections", unresolved)
+
+    def to_wire(self) -> Mapping[str, object]:
+        return {
+            "schema": self.schema,
+            "lane": self.lane,
+            "artifact_digest": self.artifact_digest,
+            "topology_digest": self.topology_digest,
+            "requested_sections": list(self.requested_sections),
+            "resolved_sections": list(self.resolved_sections),
+            "unresolved_sections": list(self.unresolved_sections),
+            "dependence_classes": list(self.dependence_classes),
+            "projection_status": self.projection_status,
+        }
+
+    def canonical_bytes(self) -> bytes:
+        return _canonical_json(self.to_wire())
+
+    @property
+    def digest(self) -> str:
+        return hashlib.sha256(self.canonical_bytes()).hexdigest()
+
+    @classmethod
+    def from_bytes(cls, raw: bytes) -> "CitedScopeDependencyCertificate":
+        if type(raw) is not bytes:
+            raise TypeError("CitedScopeDependencyCertificate.from_bytes expects bytes")
+        try:
+            decoded = json.loads(
+                raw.decode("utf-8"),
+                object_pairs_hook=_reject_duplicate_keys,
+                parse_constant=_reject_nonfinite_constant,
+            )
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("cited scope dependency is not valid UTF-8 JSON") from exc
+        if not isinstance(decoded, dict) or set(decoded) != {
+            "schema",
+            "lane",
+            "artifact_digest",
+            "topology_digest",
+            "requested_sections",
+            "resolved_sections",
+            "unresolved_sections",
+            "dependence_classes",
+            "projection_status",
+        }:
+            raise ValueError("cited scope dependency fields do not match schema")
+        rows = {
+            "requested_sections": decoded["requested_sections"],
+            "resolved_sections": decoded["resolved_sections"],
+            "unresolved_sections": decoded["unresolved_sections"],
+            "dependence_classes": decoded["dependence_classes"],
+        }
+        if any(
+            not isinstance(value, list) or not all(type(item) is str for item in value)
+            for value in rows.values()
+        ):
+            raise ValueError("cited scope dependency sequence field is malformed")
+        if not isinstance(decoded["schema"], str) or not isinstance(decoded["lane"], str):
+            raise ValueError("cited scope dependency schema/lane is malformed")
+        if not isinstance(decoded["artifact_digest"], str) or not isinstance(
+            decoded["topology_digest"], str
+        ):
+            raise ValueError("cited scope dependency digests are malformed")
+        if not isinstance(decoded["projection_status"], str):
+            raise ValueError("cited scope dependency status is malformed")
+        try:
+            certificate = cls(
+                schema=decoded["schema"],
+                lane=decoded["lane"],
+                artifact_digest=decoded["artifact_digest"],
+                topology_digest=decoded["topology_digest"],
+                requested_sections=tuple(rows["requested_sections"]),
+                resolved_sections=tuple(rows["resolved_sections"]),
+                unresolved_sections=tuple(rows["unresolved_sections"]),
+                dependence_classes=tuple(rows["dependence_classes"]),
+                projection_status=decoded["projection_status"],
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("cited scope dependency contains invalid fields") from exc
+        if certificate.canonical_bytes() != raw:
+            raise ValueError("cited scope dependency is not canonically encoded")
+        return certificate
+
+
 class CitedScopeArtifactCodec:
     """Typed payload codec for the bounded FI cited-scope source waist.
 
@@ -658,6 +882,7 @@ class CitedScopeProjection:
     scopes: tuple[tuple[str, tuple[str | None, str | None]], ...] = ()
     reason: str | None = None
     unresolved_sections: tuple[str, ...] = ()
+    topology_digest: str | None = None
 
     def __post_init__(self) -> None:
         if self.status not in {"complete", "partial", "declined"}:
@@ -674,6 +899,10 @@ class CitedScopeProjection:
         if any(not section for section in unresolved_sections):
             raise ValueError("cited scope projection unresolved sections must be non-empty labels")
         object.__setattr__(self, "unresolved_sections", unresolved_sections)
+        if self.topology_digest is not None:
+            _require_sha256_hex(
+                "cited scope projection topology_digest", self.topology_digest
+            )
         if self.status == "complete":
             if not self.scopes or self.reason is not None or unresolved_sections:
                 raise ValueError("complete cited scope projection must carry scopes only")
@@ -751,6 +980,7 @@ class CitedScopeQueryBatch:
     cited_id: str
     artifact_digest: str
     rows: tuple[CitedScopeQueryRow, ...]
+    dependency_certificate: CitedScopeDependencyCertificate | None = None
 
     def __post_init__(self) -> None:
         if type(self.cited_id) is not str or not self.cited_id:
@@ -761,6 +991,20 @@ class CitedScopeQueryBatch:
             raise ValueError("cited scope query batch requires at least one row")
         if not all(isinstance(row, CitedScopeQueryRow) for row in self.rows):
             raise TypeError("cited scope query batch rows must be typed query rows")
+        if self.dependency_certificate is not None:
+            if not isinstance(self.dependency_certificate, CitedScopeDependencyCertificate):
+                raise TypeError("cited scope dependency certificate has the wrong type")
+            if self.dependency_certificate.artifact_digest != self.artifact_digest:
+                raise ValueError("cited scope query certificate artifact digest disagrees")
+            requested = tuple(row.section for row in self.rows)
+            if self.dependency_certificate.requested_sections != requested:
+                raise ValueError("cited scope query certificate subjects disagree")
+            resolved = tuple(row.section for row in self.rows if row.status == "resolved")
+            unresolved = tuple(row.section for row in self.rows if row.status != "resolved")
+            if self.dependency_certificate.resolved_sections != resolved:
+                raise ValueError("cited scope query certificate resolved subjects disagree")
+            if self.dependency_certificate.unresolved_sections != unresolved:
+                raise ValueError("cited scope query certificate residual subjects disagree")
 
     @property
     def all_resolved(self) -> bool:
@@ -883,6 +1127,31 @@ class CitedScopeQueryBatch:
             cited_id=artifact.cited_id,
             artifact_digest=artifact.digest,
             rows=tuple(rows),
+            dependency_certificate=(
+                CitedScopeDependencyCertificate(
+                    artifact_digest=artifact.digest,
+                    topology_digest=projection.topology_digest,
+                    requested_sections=tuple(row.section for row in rows),
+                    resolved_sections=tuple(
+                        row.section for row in rows if row.status == "resolved"
+                    ),
+                    unresolved_sections=tuple(
+                        row.section for row in rows if row.status != "resolved"
+                    ),
+                    dependence_classes=tuple(
+                        sorted(
+                            {
+                                row.dependence
+                                for row in rows
+                                if row.dependence is not None
+                            }
+                        )
+                    ),
+                    projection_status=projection.status,
+                )
+                if projection.topology_digest is not None
+                else None
+            ),
         )
 
 
@@ -901,11 +1170,13 @@ def project_cited_scope_artifact(
 
     if not isinstance(artifact, CitedVersionScopeArtifact):
         raise TypeError("project_cited_scope_artifact expects CitedVersionScopeArtifact")
+    topology_digest = cited_scope_topology_digest(provision_index)
     if not artifact.complete and not artifact.partial:
         return CitedScopeProjection(
             "declined",
             reason=artifact.declined_reason or "incomplete artifact",
             unresolved_sections=artifact.blocked_sections,
+            topology_digest=topology_digest,
         )
 
     scopes: dict[str, tuple[str | None, str]] = {}
@@ -992,6 +1263,7 @@ def project_cited_scope_artifact(
                 or "cited scope artifact has no resolved scopes"
             ),
             unresolved_sections=tuple(sorted(unresolved_sections)),
+            topology_digest=topology_digest,
         )
     if unresolved_sections:
         return CitedScopeProjection(
@@ -1003,20 +1275,25 @@ def project_cited_scope_artifact(
                 or "cited scope projection has unresolved sections"
             ),
             unresolved_sections=tuple(sorted(unresolved_sections)),
+            topology_digest=topology_digest,
         )
     return CitedScopeProjection(
         "complete",
         scopes=tuple(sorted(scopes.items())),
+        topology_digest=topology_digest,
     )
 
 
 __all__ = [
     "CITED_SCOPE_ARTIFACT_SCHEMA",
+    "CITED_SCOPE_DEPENDENCY_CERTIFICATE_SCHEMA",
     "CitedScopeArtifactCodec",
+    "CitedScopeDependencyCertificate",
     "CitedScopeFact",
     "CitedScopeProjection",
     "CitedScopeQueryBatch",
     "CitedScopeQueryRow",
     "CitedVersionScopeArtifact",
+    "cited_scope_topology_digest",
     "project_cited_scope_artifact",
 ]
