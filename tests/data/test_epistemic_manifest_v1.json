@@ -3601,6 +3601,156 @@
       "proposition": "the item replacement helper declines a repeal operation instead of converting its action family",
       "independence": "the no-result expectation follows typed action dispatch without oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_strips_compound_label_subparagraph",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item REPLACE payload contains a compound-label subparagraph that belongs to a sibling insertion family",
+      "source_or_reviewer": "E1 FI item-replace shape review inspected by complexity-reduction/test-evidence",
+      "proposition": "compound-label subparagraph stripping keeps the replacement item intro, removes only the unowned nested child, and emits its named pathology",
+      "independence": "the boundary follows typed payload ownership without deleting a sibling legal item by text coincidence",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_strict_blocks_compound_label_subparagraph_strip",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "compound-label subparagraph stripping is repeated under the strict Finland profile",
+      "source_or_reviewer": "E1 FI item-replace shape review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode rejects compound-label stripping while preserving its typed destructive-shape-loss pathology",
+      "independence": "the fail-closed result follows the named strict recovery gate without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_preserves_pure_letter_subparagraphs",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item REPLACE payload contains pure letter subparagraphs a and b",
+      "source_or_reviewer": "E1 FI item-replace shape review inspected by complexity-reduction/test-evidence",
+      "proposition": "pure letter subparagraphs remain owned children of the replaced item and are not stripped by the compound-label guard",
+      "independence": "the preserved nested labels follow typed construction-family discrimination without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_full_item_payload_retires_stale_nested_subparagraph_tail",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a full item REPLACE payload enumerates nested subparagraphs a through c while live state also has stale d",
+      "source_or_reviewer": "E1 FI item-replace shape review inspected by complexity-reduction/test-evidence",
+      "proposition": "a complete nested payload retires the stale unenumerated subparagraph tail while preserving a distinct sibling item",
+      "independence": "the replacement boundary follows typed full-payload ownership without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_omission_marked_item_payload_preserves_unstated_subparagraphs",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item REPLACE payload explicitly marks omitted nested slots between enumerated subparagraphs",
+      "source_or_reviewer": "E1 FI item-replace shape review inspected by complexity-reduction/test-evidence",
+      "proposition": "omission-marked nested replacement updates enumerated children while preserving source-owned omitted children and emits sparse-merge evidence",
+      "independence": "the preserved tail follows typed omission semantics without deriving authority from rendered text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_sparse_nested_non_prefix_subparagraph_payload_preserves_unstated_tail",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a sparse nested replacement enumerates only a non-prefix subparagraph while live state has a through d",
+      "source_or_reviewer": "E1 FI item-replace shape review inspected by complexity-reduction/test-evidence",
+      "proposition": "sparse non-prefix nested replacement updates the named child and preserves unstated source-owned siblings",
+      "independence": "the sparse merge follows typed omission/ownership semantics without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_compound_item_target_updates_only_named_subparagraph",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a compound item target names subparagraph h while the live item also owns subparagraph a",
+      "source_or_reviewer": "E1 FI item-replace shape review inspected by complexity-reduction/test-evidence",
+      "proposition": "compound replacement updates only named subparagraph h and preserves the item's intro and sibling subparagraph a",
+      "independence": "the lower-granularity target follows typed compound-item addressing without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_intro_preserves_existing_subparagraphs",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item intro REPLACE payload omits nested subparagraphs that remain live under the addressed item",
+      "source_or_reviewer": "E1 FI item-replace shape review inspected by complexity-reduction/test-evidence",
+      "proposition": "intro-only item replacement updates the intro while preserving existing nested subparagraphs",
+      "independence": "the facet-level mutation follows typed payload ownership without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_intro_uses_plain_body_fallback_when_amend_intro_missing",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item REPLACE payload carries plain CONTENT body without an INTRO child",
+      "source_or_reviewer": "E1 FI item-replace shape review inspected by complexity-reduction/test-evidence",
+      "proposition": "plain-body item replacement uses the declared body fallback and does not synthesize an unowned intro node",
+      "independence": "the child-kind result follows typed payload normalization without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_johd_plain_body_fallback_surfaces_structure_absent_pathology",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a johd item REPLACE carries plain CONTENT body while the addressed item intro is structurally absent",
+      "source_or_reviewer": "E1 FI item-replace shape review inspected by complexity-reduction/test-evidence",
+      "proposition": "plain-body johd fallback updates the item and emits ITEM_TARGET_STRUCTURE_ABSENT rather than hiding the missing intro",
+      "independence": "the residual witness follows typed structure accounting without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_reports_missing_exact_subsection_label_rebound",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item REPLACE wrapper labels subsection 1 while live state begins at subsection 2",
+      "source_or_reviewer": "E1 FI item-replace scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "missing exact subsection label recovery is named as SUBSECTION_TARGET_REBOUND and lands in the declared recovered subsection",
+      "independence": "the rebound and updated item follow typed target recovery without global-label guessing",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_replace_item_strict_blocks_missing_exact_subsection_label_rebound",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "missing exact subsection label recovery is repeated under the strict Finland profile",
+      "source_or_reviewer": "E1 FI item-replace scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode rejects missing-exact-subsection rebound while preserving its typed pathology",
+      "independence": "the fail-closed result follows scope-confidence policy without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_insert_item_reports_missing_exact_subsection_label_rebound",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item INSERT wrapper labels subsection 1 while live state begins at subsection 2",
+      "source_or_reviewer": "E1 FI item-replace scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "item insertion records missing-exact-subsection rebound and applies within the named recovered scope",
+      "independence": "the recovery and pathology follow typed target resolution without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_insert_item_strict_blocks_missing_exact_subsection_label_rebound",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "missing exact subsection label insertion recovery is repeated under the strict Finland profile",
+      "source_or_reviewer": "E1 FI item-replace scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode rejects item-insert subsection rebound and retains its typed diagnostic",
+      "independence": "the result follows strict scope recovery without an unowned insertion fallback",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemReplace::test_repeal_item_strict_blocks_missing_exact_subsection_label_rebound",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "missing exact subsection label repeal recovery is exercised under the strict Finland profile",
+      "source_or_reviewer": "E1 FI item-replace scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode rejects repeal rebound instead of deleting from a guessed subsection",
+      "independence": "the fail-closed result follows typed target scope and action-family preservation without oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
