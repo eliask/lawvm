@@ -11,7 +11,7 @@ from lxml import etree
 import pytest
 
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
-from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.observation_registry import get_finding_spec
@@ -3101,6 +3101,99 @@ def test_real_2011_266_projects_swedish_item_four_onto_fi_item_three() -> None:
             next(paragraph for paragraph in paragraphs if paragraph.label == "3")
         )
         assert all(paragraph.label != "4" for paragraph in paragraphs)
+    finally:
+        store.close()
+
+
+def test_real_1988_460_keeps_missing_swedish_amendment_body_blocked() -> None:
+    """A FI-only amendment body never becomes Swedish text by fallback.
+
+    ``1992/172`` carries the Finnish leading clause and structured FI body,
+    while its Swedish expression contains only the entry-into-force wrapper.
+    The paired lane must preserve that source contradiction and leave every
+    affected FI-derived effect accounted for as a typed payload-missing
+    residual; copying the FI body would silently fabricate an SV expression.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "1992/172")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1992/172 expression pair")
+
+        assert pair.operation_section_labels == ("3", "4", "6", "7", "8", "11")
+        assert pair.payload_section_labels == ()
+        assert pair.missing_payload_section_labels == (
+            "3",
+            "4",
+            "6",
+            "7",
+            "8",
+            "11",
+        )
+        assert pair.as_detail()["pair_status"] == "SOURCE_EXPRESSION_CONTRADICTION"
+
+        compiled: list[dict[str, object]] = []
+        legal_operations: list[LegalOperation] = []
+        result = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1988/460",
+                mode="legal_pit",
+                as_of="2026-02-01",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(
+                compiled_ops_out=compiled,
+                lo_ops_out=legal_operations,
+            ),
+        )
+
+        assert not any(
+            str(row.get("source_statute") or row.get("amendment_id") or "")
+            == "1992/172"
+            for row in compiled
+        )
+        assert not any(
+            getattr(getattr(operation, "source", None), "statute_id", "")
+            == "1992/172"
+            for operation in legal_operations
+        )
+
+        terminal_rows = tuple(result.products.fi_sv_effect_terminal_account or ())
+        affected_rows = tuple(
+            row for row in terminal_rows if row.source_statute == "1992/172"
+        )
+        assert affected_rows
+        assert {row.target_norm for row in affected_rows} == {
+            "3",
+            "4",
+            "6",
+            "7",
+            "8",
+            "11",
+        }
+        assert all(
+            row.status is FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING
+            for row in affected_rows
+        )
+        assert any(
+            finding.kind == "SOURCE.EXPRESSION_PAIR_CONTRADICTION"
+            and finding.source_statute == "1992/172"
+            and finding.detail.get("missing_payload_section_labels")
+            == ("3", "4", "6", "7", "8", "11")
+            for finding in result.findings
+        )
     finally:
         store.close()
 
