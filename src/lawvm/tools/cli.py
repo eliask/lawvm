@@ -242,7 +242,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "-j",
         "--jurisdiction",
         default=jurisdiction_default,
-        choices=["fi", "ee", "uk", "no", "nz", "us"],
+        choices=["fi", "ee", "uk", "no", "nz", "us", "ch"],
         help="jurisdiction (default: fi, or LAWVM_JURISDICTION env var)",
     )
     _j_subcommand_parent = argparse.ArgumentParser(add_help=False)
@@ -250,12 +250,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "-j",
         "--jurisdiction",
         default=argparse.SUPPRESS,
-        choices=["fi", "ee", "uk", "no", "nz", "us"],
+        choices=["fi", "ee", "uk", "no", "nz", "us", "ch"],
         help="jurisdiction (default: fi, or LAWVM_JURISDICTION env var)",
     )
 
     _CAPABILITY_MAP = """\
-lawvm — point-in-time legal state + citation graph + amendment history across jurisdictions (fi/ee/uk/no/nz). Select with -j.
+lawvm — point-in-time legal state + citation graph + amendment history across jurisdictions (fi/ee/uk/no/nz/us/ch). Select with -j.
 
   FIND   topic (FTS text) · sgrep (structural) · refs / cite (citation graph, fwd+reverse) · fi-proposals (FI HE corpus)
   READ   oracle-text (section @version) · provision-state · pit-timeline · pit-diff
@@ -8437,6 +8437,316 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--raw-text",
         action="store_true",
         help="with --show-text, print raw pdftotext output instead of cleaned text",
+    )
+
+    # --- switzerland ---
+    # Acquisition-only status is intentionally registered before any live
+    # Fedlex command exists.  The handler imports the Swiss package lazily so
+    # ``lawvm --help`` remains light and the status surface cannot imply replay.
+    ch_corpus_p = sub.add_parser(
+        "ch-corpus",
+        help="Switzerland native multilingual federal-law frontend",
+        description=(
+            "Inspect the Switzerland DE/FR/IT source, alignment, dry-run, and "
+            "evidence surfaces.  Strict replay remains claim-scoped and "
+            "profile-gated."
+        ),
+    )
+    ch_corpus_sub = ch_corpus_p.add_subparsers(
+        dest="ch_corpus_command", metavar="<subcommand>"
+    )
+    ch_status_p = ch_corpus_sub.add_parser(
+        "status",
+        help="show Swiss scope, source boundary, and current non-claim status",
+    )
+    ch_status_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_status_p.add_argument(
+        "--manifest-dir",
+        dest="ch_status_manifest_dir",
+        metavar="DIR",
+        help="acquisition checkpoint directory (default: data/switzerland/manifests)",
+    )
+    ch_status_p.add_argument(
+        "--db",
+        dest="ch_status_db",
+        metavar="PATH",
+        help="farchive path reported by the status projection (default: data/switzerland.farchive)",
+    )
+    ch_census_p = ch_corpus_sub.add_parser(
+        "census",
+        help="summarize the rebuildable Swiss acquisition/evidence manifests",
+    )
+    ch_census_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_census_p.add_argument(
+        "--manifest-dir",
+        dest="ch_census_manifest_dir",
+        metavar="DIR",
+        help="manifest directory (default: data/switzerland/manifests)",
+    )
+    ch_census_p.add_argument(
+        "--db",
+        dest="ch_census_db",
+        metavar="PATH",
+        help="farchive path (default: data/switzerland.farchive)",
+    )
+    ch_census_p.add_argument(
+        "--limit",
+        dest="ch_census_limit",
+        type=int,
+        default=60,
+        metavar="N",
+        help="maximum XML artifacts to parse (default: 60)",
+    )
+    ch_replay_audit_p = ch_corpus_sub.add_parser(
+        "replay-audit",
+        help="audit target-local replay agreement for a verified Swiss fixture",
+        description=(
+            "Walk every graph target in a source-complete fixture, retain "
+            "blocked rows, and measure replay errors only after source-bound "
+            "three-language admission.  This command never authorizes replay."
+        ),
+    )
+    ch_replay_audit_p.add_argument(
+        "--fixture",
+        dest="ch_replay_audit_fixture",
+        metavar="PATH",
+        help=(
+            "verified source-complete fixture (default: "
+            "switzerland/fixtures/ch_oc_2025_178_cc_1984_1122_art61_20250401.json)"
+        ),
+    )
+    ch_replay_audit_p.add_argument(
+        "--db",
+        dest="ch_replay_audit_db",
+        metavar="PATH",
+        help="farchive path (default: data/switzerland.farchive)",
+    )
+    ch_replay_audit_p.add_argument(
+        "--out",
+        dest="ch_replay_audit_output",
+        metavar="PATH",
+        help="optional path for the JSON evidence projection",
+    )
+    ch_replay_audit_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_acquire_p = ch_corpus_sub.add_parser(
+        "acquire",
+        help="acquire Fedlex source/evidence lanes into data/switzerland.farchive",
+        description=(
+            "Run the resumable, acquisition-only Swiss source lanes.  Raw "
+            "SPARQL responses and exact file bytes are archived; this command "
+            "does not parse XML or emit replay operations."
+        ),
+    )
+    ch_acquire_p.add_argument(
+        "--lane",
+        dest="ch_acquisition_lane",
+        choices=["all", "ontology", "vocabularies", "impacts", "versions", "manifestations"],
+        default="all",
+        help="lane set/order (default: all; ontology → vocabularies → impacts → versions → manifestations)",
+    )
+    ch_acquire_p.add_argument(
+        "--limit",
+        dest="ch_acquisition_limit",
+        type=int,
+        default=None,
+        metavar="N",
+        help="bounded probe cap per lane; omitted means resume until the frontier is exhausted",
+    )
+    ch_acquire_p.add_argument(
+        "--batch-size",
+        dest="ch_acquisition_batch_size",
+        type=int,
+        default=2000,
+        metavar="N",
+        help="SPARQL page size (default: 2000)",
+    )
+    ch_acquire_p.add_argument(
+        "--db",
+        dest="ch_acquisition_db",
+        metavar="PATH",
+        help="farchive path (default: data/switzerland.farchive)",
+    )
+    ch_acquire_p.add_argument(
+        "--manifest-dir",
+        dest="ch_acquisition_manifest_dir",
+        metavar="DIR",
+        help="checkpoint/JSONL directory (default: data/switzerland/manifests)",
+    )
+    ch_acquire_p.add_argument(
+        "--delay",
+        dest="ch_acquisition_delay",
+        type=float,
+        default=1.0,
+        metavar="SECONDS",
+        help="minimum delay between upstream requests (default: 1.0; no public Fedlex quota is documented)",
+    )
+    ch_acquire_p.add_argument(
+        "--workers",
+        dest="ch_acquisition_workers",
+        type=int,
+        default=1,
+        metavar="N",
+        help="request workers (currently only 1 is admitted while Fedlex limits are undocumented)",
+    )
+    ch_acquire_p.add_argument(
+        "--request-budget",
+        dest="ch_acquisition_request_budget",
+        type=int,
+        default=1_000_000,
+        metavar="N",
+        help="maximum upstream requests for this invocation before a resumable stop (default: 1000000)",
+    )
+    ch_acquire_p.add_argument(
+        "--max-retries",
+        dest="ch_acquisition_max_retries",
+        type=int,
+        default=2,
+        metavar="N",
+        help="bounded retries for 403/429/5xx/transport failures (default: 2)",
+    )
+    ch_acquire_p.add_argument(
+        "--timeout",
+        dest="ch_acquisition_timeout",
+        type=float,
+        default=60.0,
+        metavar="SECONDS",
+        help="per-request timeout (default: 60)",
+    )
+    ch_acquire_p.add_argument(
+        "--rendered-format",
+        dest="ch_acquisition_rendered_format",
+        choices=["html", "pdf-a", "pdf"],
+        default=None,
+        help=(
+            "explicit rendered co-witness format for official compilations; "
+            "without this option multiple Fedlex formats remain unresolved; "
+            "revisits completed OC work when supplied"
+        ),
+    )
+    ch_acquire_p.add_argument(
+        "--work",
+        dest="ch_acquisition_work",
+        metavar="FEDLEX_URI",
+        default=None,
+        help=(
+            "restrict the manifestation lane to one explicit OC/CC work URI; "
+            "useful for a bounded source-completeness cohort"
+        ),
+    )
+    ch_acquire_p.add_argument(
+        "--source-work",
+        dest="ch_acquisition_source_work",
+        metavar="FEDLEX_OC_URI",
+        default=None,
+        help=(
+            "restrict the impacts lane to one explicit Official Compilation "
+            "source work; use with --lane impacts for a deterministic "
+            "source-completeness cohort"
+        ),
+    )
+    ch_acquire_p.add_argument(
+        "--relation",
+        dest="ch_acquisition_relation",
+        choices=["current", "previous"],
+        default=None,
+        help=(
+            "explicit manifestation revision relation; required to select one "
+            "revision when Fedlex exposes several current/previous exemplars; "
+            "revisits completed work when supplied"
+        ),
+    )
+
+    # Read-only Swiss evidence projections.  These are separate top-level
+    # commands so their names cannot be mistaken for acquisition or replay
+    # subcommands.  Every handler emits an explicit non-claim marker.
+    ch_transition_p = sub.add_parser(
+        "ch-transition",
+        help="inspect a Swiss transition dossier projection",
+    )
+    ch_transition_sub = ch_transition_p.add_subparsers(
+        dest="ch_transition_command", metavar="<subcommand>"
+    )
+    ch_transition_show_p = ch_transition_sub.add_parser(
+        "show", help="show one rebuildable transition row"
+    )
+    ch_transition_show_p.add_argument("ch_transition_id")
+    ch_transition_show_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_transition_show_p.add_argument(
+        "--manifest-dir",
+        dest="ch_transition_manifest_dir",
+        metavar="DIR",
+        help="manifest directory (default: data/switzerland/manifests)",
+    )
+
+    ch_source_tree_p = sub.add_parser(
+        "ch-source-tree",
+        help="inspect one archived Swiss source tree",
+    )
+    ch_source_tree_p.add_argument("ch_source_artifact_id")
+    ch_source_tree_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_source_tree_p.add_argument(
+        "--manifest-dir",
+        dest="ch_source_manifest_dir",
+        metavar="DIR",
+        help="manifest directory (default: data/switzerland/manifests)",
+    )
+    ch_source_tree_p.add_argument(
+        "--db",
+        dest="ch_source_db",
+        metavar="PATH",
+        help="farchive path (default: data/switzerland.farchive)",
+    )
+
+    ch_diagnose_p = sub.add_parser(
+        "ch-diagnose-phase",
+        help="show Swiss phase evidence and residuals for one transition",
+    )
+    ch_diagnose_p.add_argument("ch_diagnose_transition_id")
+    ch_diagnose_p.add_argument(
+        "--language",
+        dest="ch_diagnose_language",
+        choices=["de", "fr", "it"],
+        default=None,
+    )
+    ch_diagnose_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_diagnose_p.add_argument(
+        "--manifest-dir",
+        dest="ch_diagnose_manifest_dir",
+        metavar="DIR",
+        help="manifest directory (default: data/switzerland/manifests)",
+    )
+
+    ch_dry_run_p = sub.add_parser(
+        "ch-dry-run",
+        help="report the Swiss dry-run gate for an operation family",
+    )
+    ch_dry_run_p.add_argument("--family", dest="ch_dry_run_family", required=True)
+    ch_dry_run_p.add_argument("--corpus", dest="ch_dry_run_corpus", required=True)
+    ch_dry_run_p.add_argument("--json", action="store_true", help="emit JSON")
+
+    ch_evidence_p = sub.add_parser(
+        "ch-evidence",
+        help="export a rebuildable Swiss evidence projection",
+    )
+    ch_evidence_sub = ch_evidence_p.add_subparsers(
+        dest="ch_evidence_command", metavar="<subcommand>"
+    )
+    ch_evidence_export_p = ch_evidence_sub.add_parser(
+        "export", help="export one transition projection"
+    )
+    ch_evidence_export_p.add_argument("ch_evidence_transition_id")
+    ch_evidence_export_p.add_argument("--json", action="store_true", help="emit JSON")
+    ch_evidence_export_p.add_argument(
+        "--manifest-dir",
+        dest="ch_evidence_manifest_dir",
+        metavar="DIR",
+        help="manifest directory (default: data/switzerland/manifests)",
+    )
+    ch_evidence_export_p.add_argument(
+        "--out",
+        dest="ch_evidence_output",
+        metavar="PATH",
+        help="optional output path for the JSON projection",
     )
 
     # --- finland rulebook ---
@@ -16849,6 +17159,18 @@ def _main_impl() -> None:
         from lawvm.tools.sweden import main as sweden_main
 
         sweden_main(args)
+
+    elif args.command in {
+        "ch-corpus",
+        "ch-transition",
+        "ch-source-tree",
+        "ch-diagnose-phase",
+        "ch-dry-run",
+        "ch-evidence",
+    }:
+        from lawvm.tools.switzerland import main as switzerland_main
+
+        switzerland_main(args)
 
     elif args.command == "finland-rulebook":
         from lawvm.tools.finland_rulebook import main as finland_rulebook_main

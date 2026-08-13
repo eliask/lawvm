@@ -315,6 +315,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_open_law_frontend.py",
         "test_open_law_belief_revision.py",
         "test_scaffold_tool.py",
+        "test_switzerland_*.py",
     ),
     "us_federal": (
         "test_jurisdiction_starter_us_federal_*.py",
@@ -2068,6 +2069,8 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("src/lawvm/korea/", ("korea_sources",)),
     ("src/lawvm/norway/", ("norway",)),
     ("src/lawvm/open_law/", ("starter",)),
+    ("src/lawvm/switzerland/", ("starter",)),
+    ("switzerland/fixtures/", ("starter",)),
     ("src/lawvm/sweden/", ("sweden",)),
     ("src/lawvm/uk_legislation/", ("uk",)),
     ("src/lawvm/us_federal/", ("us_federal",)),
@@ -2193,6 +2196,10 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "viewer/test/viewer_smoke.py": ("api",),
 }
 TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
+    ("starter",): (
+        "src/lawvm/tools/switzerland.py",
+        "src/lawvm/tools/switzerland_census.py",
+    ),
     # Finnish source-document invariant audit owns the projection test seam;
     # keep the tool on the same bounded compile/projection shard.
     ("core_compile_projection",): (
@@ -2726,7 +2733,7 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "src/lawvm/core/cross_jurisdiction_parity.py": ("core_tree_apply",),
 }
 GLOBAL_CHANGE_PATHS = frozenset({"pyproject.toml", "uv.lock"})
-DOCUMENTATION_PREFIXES = ("docs/", "notes/", "us/spec/")
+DOCUMENTATION_PREFIXES = ("docs/", "notes/", "us/spec/", "switzerland/spec/")
 # Process-isolated subprojects (own pyproject + heavy deps main CI never
 # installs; e.g. subprojects/nemotron_parse). Their tests run in their own
 # env (`uv run --project subprojects/<name> pytest`), so a change there has

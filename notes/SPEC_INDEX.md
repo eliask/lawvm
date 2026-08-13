@@ -83,6 +83,10 @@ the architecture, keep it explanatory.
 - [FRONTEND_MATURITY_BY_WAIST.md](FRONTEND_MATURITY_BY_WAIST.md) — conservative
   cross-jurisdiction implementation account by typed waist, with explicit controlling limitations
   and the hardest next boundary for every frontend/domain
+- [SWITZERLAND_NATIVE_MULTILINGUAL_FRONTEND_PLAN.md](SWITZERLAND_NATIVE_MULTILINGUAL_FRONTEND_PLAN.md) —
+  non-normative implementation handoff for three independent DE/FR/IT
+  expression lanes, n-ary alignment/admission, source-corpus repair, staged dry-run
+  promotion, and agent ownership boundaries; it makes no replay or corpus-coverage claim
 - [UK_FRONTEND_ELABORATION_ARCHITECTURE.md](UK_FRONTEND_ELABORATION_ARCHITECTURE.md)
 - [UK_REPLAY_REGIME_CONTRACT.md](UK_REPLAY_REGIME_CONTRACT.md)
 - [UK_TOTALITY_REVIEW_LEDGER.md](UK_TOTALITY_REVIEW_LEDGER.md) — descriptive,
