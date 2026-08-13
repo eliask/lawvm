@@ -16,6 +16,7 @@ from enum import StrEnum
 import hashlib
 from typing import cast
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import FacetKind
@@ -58,6 +59,13 @@ FI_SV_PAYLOAD_SCOPED_PROOF_PRECEDENCE_RULE_ID = (
 FI_PAYLOAD_RECOVERY_PROOF_PRECEDENCE_RULE_ID = (
     "fi.payload_binding.recovery_proof_precedence.v1"
 )
+
+
+def _wire_mapping(values: Mapping[str, object], *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(values, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 class FiSvEffectTerminalStatus(StrEnum):
@@ -119,28 +127,31 @@ class FiSvEffectTerminalCoverage:
         if type(self.rule_id) is not str or not self.rule_id.strip():
             raise ValueError("rule_id must be non-empty text")
 
-    def to_observation(self, *, source_statute: str) -> dict[str, object]:
+    def to_observation(self, *, source_statute: str) -> dict[str, WireValue]:
         """Project the proof into the evidence observation plane."""
 
-        return {
-            "kind": FI_SV_EFFECT_TERMINAL_COVERAGE_KIND,
-            "source_statute": source_statute,
-            "detail": {
-                "rule_id": self.rule_id,
-                "expected_occurrence_count": self.expected_occurrence_count,
-                "terminal_row_count": self.terminal_row_count,
-                "source_occurrence_count": self.source_occurrence_count,
-                "rejected_occurrence_count": self.rejected_occurrence_count,
-                "orphan_audit_count": self.orphan_audit_count,
-                "rejected_terminal_count": self.rejected_terminal_count,
-                "orphan_terminal_count": self.orphan_terminal_count,
-                "closed_status_count": self.closed_status_count,
-                "duplicate_source_keys": self.duplicate_source_keys,
-                "duplicate_terminal_keys": self.duplicate_terminal_keys,
-                "missing_source_keys": self.missing_source_keys,
-                "complete": self.complete,
+        return _wire_mapping(
+            {
+                "kind": FI_SV_EFFECT_TERMINAL_COVERAGE_KIND,
+                "source_statute": source_statute,
+                "detail": {
+                    "rule_id": self.rule_id,
+                    "expected_occurrence_count": self.expected_occurrence_count,
+                    "terminal_row_count": self.terminal_row_count,
+                    "source_occurrence_count": self.source_occurrence_count,
+                    "rejected_occurrence_count": self.rejected_occurrence_count,
+                    "orphan_audit_count": self.orphan_audit_count,
+                    "rejected_terminal_count": self.rejected_terminal_count,
+                    "orphan_terminal_count": self.orphan_terminal_count,
+                    "closed_status_count": self.closed_status_count,
+                    "duplicate_source_keys": self.duplicate_source_keys,
+                    "duplicate_terminal_keys": self.duplicate_terminal_keys,
+                    "missing_source_keys": self.missing_source_keys,
+                    "complete": self.complete,
+                },
             },
-        }
+            path="FiSvEffectTerminalCoverage.to_observation",
+        )
 
 
 class PayloadBindingJoinMode(StrEnum):
@@ -232,48 +243,51 @@ class FiSvEffectTerminal:
         if len(self.reason) > 400:
             raise ValueError("reason must be at most 400 characters")
 
-    def to_observation(self) -> dict[str, object]:
+    def to_observation(self) -> dict[str, WireValue]:
         """Project the typed row into the replay evidence observation plane."""
 
-        return {
-            "kind": FI_SV_EFFECT_TERMINAL_KIND,
-            "source_statute": self.source_statute,
-            "detail": {
-                "rule_id": self.witness_rule_id,
-                "op_id": self.op_id,
-                "action_type": self.action_type,
-                "target_norm": self.target_norm,
-                "disposition": self.disposition,
-                "status": self.status.value,
-                "payload_mode": self.payload_mode,
-                "reason": self.reason,
-                "target_address": (
-                    str(self.target_address) if self.target_address is not None else ""
-                ),
-                "payload_binding_status": (
-                    self.payload_binding_status.value
-                    if self.payload_binding_status is not None
-                    else ""
-                ),
-                "payload_binding_relation": (
-                    self.payload_binding_relation.value
-                    if self.payload_binding_relation is not None
-                    else ""
-                ),
-                "payload_source_address": (
-                    str(self.payload_source_address)
-                    if self.payload_source_address is not None
-                    else ""
-                ),
-                "payload_binding_ref": self.payload_binding_ref,
-                "payload_binding_join_mode": (
-                    self.payload_binding_join_mode.value
-                    if self.payload_binding_join_mode is not None
-                    else ""
-                ),
-                "payload_binding_join_rule_id": self.payload_binding_join_rule_id,
+        return _wire_mapping(
+            {
+                "kind": FI_SV_EFFECT_TERMINAL_KIND,
+                "source_statute": self.source_statute,
+                "detail": {
+                    "rule_id": self.witness_rule_id,
+                    "op_id": self.op_id,
+                    "action_type": self.action_type,
+                    "target_norm": self.target_norm,
+                    "disposition": self.disposition,
+                    "status": self.status.value,
+                    "payload_mode": self.payload_mode,
+                    "reason": self.reason,
+                    "target_address": (
+                        str(self.target_address) if self.target_address is not None else ""
+                    ),
+                    "payload_binding_status": (
+                        self.payload_binding_status.value
+                        if self.payload_binding_status is not None
+                        else ""
+                    ),
+                    "payload_binding_relation": (
+                        self.payload_binding_relation.value
+                        if self.payload_binding_relation is not None
+                        else ""
+                    ),
+                    "payload_source_address": (
+                        str(self.payload_source_address)
+                        if self.payload_source_address is not None
+                        else ""
+                    ),
+                    "payload_binding_ref": self.payload_binding_ref,
+                    "payload_binding_join_mode": (
+                        self.payload_binding_join_mode.value
+                        if self.payload_binding_join_mode is not None
+                        else ""
+                    ),
+                    "payload_binding_join_rule_id": self.payload_binding_join_rule_id,
+                },
             },
-        }
+            path="FiSvEffectTerminal.to_observation",
+        )
 
 
 def _action_name(operation: LegalOperation) -> str:
