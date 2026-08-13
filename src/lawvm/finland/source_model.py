@@ -35,6 +35,7 @@ from lawvm.contracts import WireValue
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef, extract_body_coverage
 from lawvm.finland.body_pairing import (
     ObservedBodyUnit,
+    ObservedBodyInventoryWithWrapperFacts,
     ObservedBodyWrapperFacts,
     _body_with_orphan_subsections_attached,
     build_observed_body_inventory,
@@ -884,6 +885,21 @@ _source_body_wrapper_index_cache: OrderedDict[
     str,
     SourceBodySectionWrapperIndex,
 ] = OrderedDict()
+# The inventory and its normalized lookup index are root-free typed facts.  A
+# replay can construct several source models for the same corrected artifact
+# while lifting cited-version scopes; retain these facts by the exact payload
+# content digest so the XML walk and index construction happen once.  The
+# cache is bounded and belongs to the detached replay lifetime; it is never a
+# process-lifetime source-root cache.
+_SOURCE_BODY_INVENTORY_CACHE_MAX = 256
+_source_body_inventory_cache: OrderedDict[
+    str,
+    ObservedBodyInventoryWithWrapperFacts,
+] = OrderedDict()
+_source_body_inventory_index_cache: OrderedDict[
+    str,
+    SourceBodyInventoryIndex,
+] = OrderedDict()
 _SOURCE_METADATA_SURFACE_CACHE_MAX = 256
 # Metadata surfaces are immutable, root-free carriers.  Their cache therefore
 # follows the detached projection lifetime rather than the per-amendment XML
@@ -924,6 +940,8 @@ def clear_source_model_detached_caches() -> None:
     _source_metadata_surface_cache.clear()
     _source_payload_ir_entry_cache.clear()
     _source_payload_ir_digest_seen.clear()
+    _source_body_inventory_cache.clear()
+    _source_body_inventory_index_cache.clear()
 
 
 def _wrapper_index_from_facts(
@@ -1705,6 +1723,51 @@ class AmendmentSourceModel:
             self._payload_body_with_orphans_initialized = True
         return self._payload_body_with_orphans_cache
 
+    def _body_inventory_content_digest(self) -> str | None:
+        """Return the exact digest for the tree owned by body indexes."""
+
+        if self.payload_tree is not None:
+            return (
+                self.payload_source_digest.digest
+                if self.payload_source_digest is not None
+                else None
+            )
+        return self.source_digest.digest if self.source_digest is not None else None
+
+    def _cached_body_inventory(
+        self,
+    ) -> ObservedBodyInventoryWithWrapperFacts:
+        """Return the model's root-free body inventory and wrapper facts.
+
+        The detached cache is keyed by the payload tree's content digest, not
+        by an XML object or source reference.  ``ObservedBodyUnit`` and the
+        wrapper facts contain only normalized strings, tuples, and frozensets;
+        they therefore remain valid when a later source model owns a distinct
+        parsed root for the same bytes.  Models without bytes retain the
+        incumbent root-local path and cannot enter this cache.
+        """
+
+        digest = self._body_inventory_content_digest()
+        if digest is not None:
+            cached = _source_body_inventory_cache.get(digest)
+            if cached is not None:
+                _source_body_inventory_cache.move_to_end(digest)
+                self._observed_body_inventory = cached.inventory
+                return cached
+
+        combined = build_observed_body_inventory_with_wrapper_facts(
+            self._payload_muutos_tree,
+            include_non_section_source_text=False,
+            _body_view=self._payload_body_with_orphans(),
+        )
+        self._observed_body_inventory = combined.inventory
+        if digest is not None:
+            _source_body_inventory_cache[digest] = combined
+            _source_body_inventory_cache.move_to_end(digest)
+            while len(_source_body_inventory_cache) > _SOURCE_BODY_INVENTORY_CACHE_MAX:
+                _source_body_inventory_cache.popitem(last=False)
+        return combined
+
     def compiler_tree(self) -> etree._Element:
         """Return the read-only FI-johto/payload compatibility projection.
 
@@ -1767,15 +1830,7 @@ class AmendmentSourceModel:
     def observed_body_inventory(self) -> tuple[ObservedBodyUnit, ...]:
         """Return cached body-pairing inventory units."""
         if self._observed_body_inventory is None:
-            combined = build_observed_body_inventory_with_wrapper_facts(
-                self._payload_muutos_tree,
-                include_non_section_source_text=False,
-                _body_view=self._payload_body_with_orphans(),
-            )
-            self._observed_body_inventory = combined.inventory
-            self._body_section_wrapper_index_cache = _wrapper_index_from_facts(
-                combined.wrapper_facts
-            )
+            return self._cached_body_inventory().inventory
         return self._observed_body_inventory
 
     def _body_inventory_index(self) -> SourceBodyInventoryIndex:
@@ -1804,24 +1859,30 @@ class AmendmentSourceModel:
 
     def _body_section_wrapper_index(self) -> SourceBodySectionWrapperIndex:
         if self._body_section_wrapper_index_cache is None:
+            digest = self._body_inventory_content_digest()
             # Only source bytes whose expression owns the payload tree may
             # enter the detached cache.  When a paired payload tree has no
             # carried bytes, the operation bytes describe a different
             # expression and therefore cannot key this projection.
-            if self.payload_tree is None:
-                digest = self.source_digest.digest if self.source_digest is not None else None
-            else:
-                digest = (
-                    self.payload_source_digest.digest
-                    if self.payload_source_digest is not None
-                    else None
-                )
             if digest is not None:
                 cached = _source_body_wrapper_index_cache.get(digest)
                 if cached is not None:
                     _source_body_wrapper_index_cache.move_to_end(digest)
                     self._body_section_wrapper_index_cache = cached
+                    cached_inventory = _source_body_inventory_cache.get(digest)
+                    if cached_inventory is not None:
+                        _source_body_inventory_cache.move_to_end(digest)
+                        self._observed_body_inventory = cached_inventory.inventory
                     return cached
+            if digest is not None:
+                cached_inventory = _source_body_inventory_cache.get(digest)
+                if cached_inventory is not None:
+                    _source_body_inventory_cache.move_to_end(digest)
+                    self._observed_body_inventory = cached_inventory.inventory
+                    self._body_section_wrapper_index_cache = _wrapper_index_from_facts(
+                        cached_inventory.wrapper_facts
+                    )
+                    return self._body_section_wrapper_index_cache
             combined = build_observed_body_inventory_with_wrapper_facts(
                 self._payload_muutos_tree,
                 include_non_section_source_text=False,
@@ -1837,6 +1898,23 @@ class AmendmentSourceModel:
                 _source_body_wrapper_index_cache.move_to_end(digest)
                 while len(_source_body_wrapper_index_cache) > _SOURCE_BODY_WRAPPER_INDEX_CACHE_MAX:
                     _source_body_wrapper_index_cache.popitem(last=False)
+                # The body walk already produced the complete root-free
+                # inventory.  Keep it beside the wrapper projection so later
+                # cited-scope models can reuse both facts without re-walking
+                # an identical XML artifact.
+                combined = ObservedBodyInventoryWithWrapperFacts(
+                    inventory=self._observed_body_inventory or (),
+                    wrapper_facts=ObservedBodyWrapperFacts(
+                        section_scopes_by_label=index.section_scopes_by_label,
+                        section_parts_by_label=index.section_parts_by_label,
+                        section_chapters_by_label=index.section_chapters_by_label,
+                        section_chapters_by_label_part=index.section_chapters_by_label_part,
+                    ),
+                )
+                _source_body_inventory_cache[digest] = combined
+                _source_body_inventory_cache.move_to_end(digest)
+                while len(_source_body_inventory_cache) > _SOURCE_BODY_INVENTORY_CACHE_MAX:
+                    _source_body_inventory_cache.popitem(last=False)
         return self._body_section_wrapper_index_cache
 
     def _operation_body_section_wrapper_index(self) -> SourceBodySectionWrapperIndex:

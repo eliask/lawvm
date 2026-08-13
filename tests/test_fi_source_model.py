@@ -296,6 +296,64 @@ def test_source_model_wrapper_projection_cache_is_content_addressed() -> None:
     source_model_module.clear_source_model_caches()
 
 
+def test_source_model_body_inventory_cache_is_detached_from_root_lifetime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Identical source bytes share root-free body facts until detached teardown."""
+    source_model_module.clear_source_model_caches()
+    raw = etree.tostring(_tree())
+    original_builder = source_model_module.build_observed_body_inventory_with_wrapper_facts
+    build_calls = 0
+
+    def counted_builder(
+        tree: etree._Element,
+        *,
+        include_non_section_source_text: bool = True,
+        _body_view: etree._Element | None = None,
+    ) -> source_model_module.ObservedBodyInventoryWithWrapperFacts:
+        nonlocal build_calls
+        build_calls += 1
+        return original_builder(
+            tree,
+            include_non_section_source_text=include_non_section_source_text,
+            _body_view=_body_view,
+        )
+
+    monkeypatch.setattr(
+        source_model_module,
+        "build_observed_body_inventory_with_wrapper_facts",
+        counted_builder,
+    )
+    first = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="detached/inventory",
+        source_bytes=raw,
+    )
+    first_inventory = first.observed_body_inventory()
+    first_index = first._body_inventory_index()
+
+    source_model_module.clear_source_model_root_caches()
+    second = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="detached/inventory",
+        source_bytes=raw,
+    )
+    assert second.observed_body_inventory() is first_inventory
+    assert second._body_inventory_index() is first_index
+    assert build_calls == 1
+
+    source_model_module.clear_source_model_detached_caches()
+    third = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="detached/inventory",
+        source_bytes=raw,
+    )
+    assert third.observed_body_inventory() is not first_inventory
+    assert third._body_inventory_index() is not first_index
+    assert build_calls == 2
+    source_model_module.clear_source_model_caches()
+
+
 def test_source_model_payload_ir_cache_reuses_only_detached_content_projection() -> None:
     source_model_module.clear_source_model_caches()
     raw = etree.tostring(_tree())
