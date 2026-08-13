@@ -891,6 +891,56 @@
       "proposition": "a declared sub-chapter of the family chapter remains in its declared sub-chapter rather than being collapsed to the base chapter",
       "independence": "the expected placement follows the named sub-chapter rule and does not use replay, an oracle, or a rival resolver",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_normalize.py::test_extract_grouped_container_targets_chapter_list",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic Finnish chapter list exercises grouped-container target expansion",
+      "source_or_reviewer": "E1 FI normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "a grouped chapter list expands to exactly the explicitly named chapter labels",
+      "independence": "the expected set is stated directly from the normalization helper contract and does not use replay, an oracle, or a rival parser",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_normalize.py::test_extract_grouped_container_targets_empty_when_no_match",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic non-container amendment clause exercises the grouped-target no-match guard",
+      "source_or_reviewer": "E1 FI normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "a clause without the requested container noun yields an explicit empty target set",
+      "independence": "the expected empty result follows the helper contract and does not derive from replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_normalize.py::test_extract_grouped_container_targets_part_noun",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic Finnish part list exercises the same grouped-container expansion under a different noun",
+      "source_or_reviewer": "E1 FI normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "the grouped target helper recognizes the requested part noun and retains each explicitly named part",
+      "independence": "the expected labels are taken from the direct helper contract without replay, an oracle, or a second implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_normalize.py::test_expand_numeric_section_list_simple_list",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic comma-separated numeric section list exercises ordered singleton expansion",
+      "source_or_reviewer": "E1 FI normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "a simple numeric section list expands to its explicit labels in source order",
+      "independence": "the expected list is stated from the pure expansion contract and does not use replay, an oracle, or a rival recognizer",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_normalize.py::test_expand_numeric_section_list_ja_separator",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic ja-separated numeric section list exercises Finnish coordination splitting",
+      "source_or_reviewer": "E1 FI normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "the ja separator expands exactly the two explicitly named section labels without inventing a range",
+      "independence": "the expected labels follow the direct normalization contract and do not come from replay, an oracle, or another parser",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
