@@ -35,6 +35,7 @@ from lawvm.finland.source_pathology import build_recodification_source_chain_gap
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.totalization import FailureClass, NoopIdempotent, Reject
 from lawvm.core import tree_ops as _tops
+from lawvm.contracts import WireValue
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.relabel_identity import RelabelParentKey
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
@@ -187,7 +188,7 @@ class StructuralTransformOp:
     op_id: str = ""
     sequence: int = 0
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "kind": self.kind.value,
             "target": self.target,
@@ -238,7 +239,7 @@ class StructuralTransformPlan:
         """Ops sorted by execution order (stable sort, preserves tie order)."""
         return tuple(sorted(self.ops, key=lambda op: op.kind.execution_order()))
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "statute_id": self.statute_id,
             "amendment_id": self.amendment_id,
