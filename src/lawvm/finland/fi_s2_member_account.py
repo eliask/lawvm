@@ -1601,7 +1601,7 @@ def _canonical_member(resolved: ResolvedOp, *, amendment_id: str) -> FiS2Canonic
     scope_hash = canonical_json_hash(
         {
             "target": _address_projection(target),
-            "confidence": confidence_text,
+            "scope_resolution_confidence": confidence_text,
             "source_scope": _detail_json(resolved._source_descendant_scope_result),
         }
     )
