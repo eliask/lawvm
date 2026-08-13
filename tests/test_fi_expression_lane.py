@@ -1439,6 +1439,54 @@ def test_real_1996_752_sv_replay_uses_projected_fi_boundary() -> None:
         store.close()
 
 
+def test_real_1994_674_sv_expression_lane_has_no_fi_timeline_authority_gaps() -> None:
+    """The paired FI-structure/SV-body lane owns its proved timeline seams."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "1994/674")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 1994/674 expression pair")
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1994/674",
+                mode="legal_pit",
+                as_of="2026-02-01",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
+        )
+        authority_gaps = [
+            row
+            for row in replay.source_pathology_rows()
+            if row.get("code") == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+            and row.get("source_statute")
+            in {"2009/1688", "2013/264", "2015/872"}
+        ]
+        assert authority_gaps == []
+        assert any(
+            finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
+            and finding.source_statute == "2009/1688"
+            and finding.detail.get("projection_status") == "proved"
+            for finding in replay.findings
+        )
+    finally:
+        store.close()
+
+
 def test_real_2003_1200_projects_sv_content_onto_fi_section_34() -> None:
     """The 2003/1200 §34 positional body has a typed intro/content seam."""
 
