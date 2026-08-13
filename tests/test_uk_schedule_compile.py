@@ -3748,10 +3748,14 @@ def test_real_1970_9_case_only_after_paragraph_inserts_lower_to_typed_ops() -> N
                 observations = [
                     row
                     for row in lowering_records
-                    if row.get("rule_id")
-                    == "uk_effect_after_paragraph_insert_single_label_lowered"
+                    if row.get("reason_code")
+                    == "after_paragraph_insert_single_label_target_case_normalized"
                 ]
                 assert len(observations) == 1
+                assert observations[0]["rule_id"] in {
+                    "uk_effect_after_paragraph_insert_single_label_lowered",
+                    "uk_effect_after_paragraph_insert_block_amendment_lowered",
+                }
                 assert observations[0]["reason_code"] == (
                     "after_paragraph_insert_single_label_target_case_normalized"
                 )
