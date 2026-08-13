@@ -119,3 +119,15 @@ class TestMockProposalBackend:
 
         result = backend.propose(fr, schema, source)
         assert result is canned
+
+    def test_propose_rejects_unowned_frontier_shape(self):
+        backend = MockProposalBackend()
+        schema = _make_schema()
+        source = _make_quoted_source()
+
+        try:
+            backend.propose(object(), schema, source)  # type: ignore[arg-type]
+        except TypeError as exc:
+            assert "manual_claims.proposal_frontier_row_shape" in str(exc)
+        else:
+            raise AssertionError("unowned frontier shape must fail at the typed seam")
