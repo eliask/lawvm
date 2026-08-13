@@ -4346,3 +4346,23 @@ typed ``coordinate_noncommensurate`` terminal because no exact coordinate
 manifest was supplied, and the effect account/optional coordinate dimensions
 remain source-frontier blockers.  This confirms the cache removed the former
 observation-hashing stall without changing the account or blocker semantics.
+
+### v433 UK imported account/population and source-local cache closure (2026-08-13)
+
+The fixed E1 witness qualification now rejects forged carriers
+whose selected rows are outside the input population, while the source-local
+instruction-text helper is memoized on the existing root-scoped cache and is
+explicitly evicted with its XML root. The first change hardens evidence
+qualification; the second removes repeated source-tree walks without changing
+source interpretation or replay authority.
+
+Evidence and gates:
+
+- operation-account plus source-root lifecycle set: 53 passed;
+- targeted Ruff and Ty: green;
+- full UK shard after both changes: 6,109 passed, 3 skipped;
+- imported commits: ``8061d1a88`` and ``765dd2212``.
+
+No source/action/target semantics were widened.  Coordinate, effect-account,
+and manual-compilation frontiers remain typed and blocking where their owners
+are absent.
