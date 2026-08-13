@@ -435,10 +435,106 @@ def _direct_subsection_num_label(el: "etree._Element") -> str | None:
     return label or None
 
 
+@dataclass(frozen=True, slots=True)
+class _SourceBodyLabelIndex:
+    """Call-local structural facts for repeated source-body label queries.
+
+    The index contains only the typed label facts the incumbent predicates
+    derive.  It stores no XML element or source root and has no replay
+    authority; the enclosing normalization call owns its lifetime.
+    """
+
+    parenthesized_payload_labels_by_section: dict[str, frozenset[str]]
+    direct_subsection_labels_by_section: dict[
+        str,
+        tuple[tuple[str | None, ...], ...],
+    ]
+    flat_whole_section_keys: frozenset[tuple[str, str | None]]
+
+
+def _build_source_body_label_index(
+    muutos_tree: "etree._Element",
+) -> _SourceBodyLabelIndex:
+    parenthesized_payload_labels: dict[str, set[str]] = {}
+    direct_subsection_labels: dict[str, list[tuple[str | None, ...]]] = {}
+    flat_whole_section_keys: set[tuple[str, str | None]] = set()
+
+    for section in muutos_tree.findall(".//{*}section"):
+        section_label = _section_num_label(section)
+        parenthesized = parenthesized_payload_labels.setdefault(section_label, set())
+        for paragraph in section.findall(".//{*}p"):
+            text = etree.tostring(paragraph, method="text", encoding="unicode").strip()
+            # lawvm-regex: prefilter leading (N) label lexer over the amendment's own body <p> text payload; pure label-token shape, mints no legal state
+            match = _PARENTHESIZED_LEADING_LABEL_RE.match(text)
+            if match is not None:
+                parenthesized.add(_norm_num_token(match.group(1)))
+        direct_subsection_labels.setdefault(section_label, []).append(
+            tuple(
+                _direct_subsection_num_label(child)
+                for child in section
+                if _direct_child_localname(child) == "subsection"
+            )
+        )
+
+    body = (
+        muutos_tree
+        if etree.QName(muutos_tree.tag).localname == "body"
+        else muutos_tree.find(".//{*}body")
+    )
+    if body is not None:
+        for section in body.findall(".//{*}section"):
+            num_el = section.find("{*}num")
+            if num_el is None or not num_el.text:
+                continue
+            parent = section.getparent()
+            if parent is None or etree.QName(parent.tag).localname not in {"body", "hcontainer"}:
+                continue
+            flat_whole_section_keys.add(
+                (
+                    _normalize_source_section_num(num_el.text),
+                    _part_label_for_source_element(section),
+                )
+            )
+
+    return _SourceBodyLabelIndex(
+        parenthesized_payload_labels_by_section={
+            label: frozenset(values)
+            for label, values in parenthesized_payload_labels.items()
+        },
+        direct_subsection_labels_by_section={
+            label: tuple(values)
+            for label, values in direct_subsection_labels.items()
+        },
+        flat_whole_section_keys=frozenset(flat_whole_section_keys),
+    )
+
+
+def _source_body_label_index_for_tree(
+    muutos_tree: "etree._Element",
+) -> _SourceBodyLabelIndex | None:
+    cache = _FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+    if cache is None:
+        return None
+    tree_identity = id(muutos_tree)
+    index = cache.source_body_label_indexes.get(tree_identity)
+    if index is None:
+        index = _build_source_body_label_index(muutos_tree)
+        cache.source_body_label_indexes[tree_identity] = index
+    return index
+
+
 def _single_body_section_subsection_labels(
     muutos_tree: "etree._Element",
     section_label: str,
 ) -> tuple[str | None, ...] | None:
+    index = _source_body_label_index_for_tree(muutos_tree)
+    if index is not None:
+        matches = index.direct_subsection_labels_by_section.get(
+            _norm_num_token(section_label),
+            (),
+        )
+        return matches[0] if len(matches) == 1 else None
+
     sections = [
         sec
         for sec in muutos_tree.findall(".//{*}section")
@@ -907,6 +1003,15 @@ def _parenthesized_payload_labels_for_section(
     *,
     section_label: str,
 ) -> set[str]:
+    index = _source_body_label_index_for_tree(muutos_tree)
+    if index is not None:
+        return set(
+            index.parenthesized_payload_labels_by_section.get(
+                _norm_num_token(section_label),
+                (),
+            )
+        )
+
     labels: set[str] = set()
     target = _norm_num_token(section_label)
     for section in muutos_tree.findall(".//{*}section"):
@@ -2461,6 +2566,12 @@ class _FlatBodyScopeInferenceCache:
         tuple[int, str, str | None],
         tuple[str | None, str | None] | None,
     ] = field(default_factory=OrderedDict)
+    # Compact, call-local source-body label facts used by the historical
+    # subsection/parenthesized/flat-section predicates.  The index stores no
+    # XML root; its integer key is valid only for this normalization call.
+    source_body_label_indexes: dict[int, _SourceBodyLabelIndex] = field(
+        default_factory=dict
+    )
     # Root-free typed results for repeated source-body part/chapter completion
     # queries. The enclosing normalization call owns the cache lifetime; no
     # lxml root, source model, or replay state is retained in the value.
@@ -4067,6 +4178,13 @@ def _source_body_has_flat_whole_section(
     section_norm: str,
     target_part: str | None,
 ) -> bool:
+    index = _source_body_label_index_for_tree(muutos_tree)
+    if index is not None:
+        return (
+            _norm_num_token(section_norm),
+            target_part,
+        ) in index.flat_whole_section_keys
+
     body = (
         muutos_tree
         if etree.QName(muutos_tree.tag).localname == "body"

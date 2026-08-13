@@ -4880,6 +4880,86 @@ def test_body_scope_raw_tree_cache_is_call_local_and_root_sensitive() -> None:
     assert frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get() is None
 
 
+def test_source_body_label_index_is_call_local_and_duplicate_safe() -> None:
+    import lawvm.finland.frontend_compile as frontend_compile
+
+    source_tree = etree.fromstring(
+        """
+        <body>
+          <section>
+            <num>2 §</num>
+            <subsection><num>1 mom.</num><content><p>(1) First.</p></content></subsection>
+            <subsection><num>2 mom.</num><content><p>(2) Second.</p></content></subsection>
+          </section>
+          <section>
+            <num>2 §</num>
+            <subsection><num>3 mom.</num><content><p>(3) Third.</p></content></subsection>
+          </section>
+          <section>
+            <num>3 §</num>
+            <subsection><num>4 mom.</num><content><p>Payload.</p></content></subsection>
+          </section>
+          <chapter>
+            <num>1 luku</num>
+            <section><num>4 §</num><subsection><num>1 mom.</num></subsection></section>
+          </chapter>
+        </body>
+        """
+    )
+
+    @frontend_compile.with_flat_body_scope_inference_cache
+    def resolve() -> tuple[
+        set[str],
+        tuple[str | None, ...] | None,
+        tuple[str | None, ...] | None,
+        bool,
+        bool,
+        int,
+    ]:
+        labels = frontend_compile._parenthesized_payload_labels_for_section(
+            source_tree,
+            section_label="2",
+        )
+        repeated_labels = frontend_compile._parenthesized_payload_labels_for_section(
+            source_tree,
+            section_label="2",
+        )
+        duplicate = frontend_compile._single_body_section_subsection_labels(
+            source_tree,
+            "2",
+        )
+        unique = frontend_compile._single_body_section_subsection_labels(
+            source_tree,
+            "3",
+        )
+        flat_root = frontend_compile._source_body_has_flat_whole_section(
+            muutos_tree=source_tree,
+            section_norm="2",
+            target_part=None,
+        )
+        flat_nested = frontend_compile._source_body_has_flat_whole_section(
+            muutos_tree=source_tree,
+            section_norm="4",
+            target_part=None,
+        )
+        cache = frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+        assert cache is not None
+        assert len(cache.source_body_label_indexes) == 1
+        return labels, repeated_labels, duplicate, unique, flat_root, flat_nested, len(
+            cache.source_body_label_indexes
+        )
+
+    labels, repeated_labels, duplicate, unique, flat_root, flat_nested, count = resolve()
+    assert labels == {"1", "2", "3"}
+    assert repeated_labels == labels
+    assert duplicate is None
+    assert unique == ("4",)
+    assert flat_root is True
+    assert flat_nested is False
+    assert count == 1
+    assert frontend_compile._FLAT_BODY_SCOPE_INFERENCE_SCOPE.get() is None
+
+
 def test_flat_body_bracketing_index_is_call_local_and_lazy() -> None:
     """Large normalization calls share one compact live-neighbor index."""
     import lawvm.finland.frontend_compile as frontend_compile
