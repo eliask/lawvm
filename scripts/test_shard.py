@@ -2126,6 +2126,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/data/typed_carrier_boundary_ratchet_baseline.json": (
         "core_discipline_gates",
     ),
+    "tests/data/vocab02_bare_confidence_baseline.json": (
+        "core_discipline_gates",
+    ),
     "tests/data/fi_semantic_mutation_run_v1.json": ("core_surface_semantic",),
     "tests/data/fi_apply_sibling_mutation_run_v1.json": ("core_tree_apply",),
     "tests/data/fi_receipt_coverage_mutation_run_v1.json": ("core_tree_apply",),
