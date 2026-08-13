@@ -2547,11 +2547,6 @@ class ResolvedOp:
         return resolved_special or target_special
 
     @property
-    def resolved_section_lookup_scope(self) -> tuple[str, str | None, str | None]:
-        scope = self.resolved_section_lookup_scope_view
-        return (scope.target_norm, scope.target_chapter, scope.target_part)
-
-    @property
     def resolved_section_lookup_scope_view(self) -> "ResolvedSectionLookupScopeView":
         """Return the neutral section lookup scope for state/path resolution."""
         return ResolvedSectionLookupScopeView(
@@ -2649,11 +2644,6 @@ class ResolvedOp:
         self,
     ) -> PostRepealItemShiftEffect | None:
         return self.post_repeal_item_shift_effect
-
-    @property
-    def resolved_group_key(self) -> tuple[TargetUnitKind, str, Optional[str], Optional[str]]:
-        group = self.resolved_group_key_view
-        return (group.unit_kind, group.target_norm, group.target_chapter, group.target_part)
 
     @property
     def resolved_group_key_view(self) -> "ResolvedGroupKeyView":

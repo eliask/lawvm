@@ -2263,7 +2263,10 @@ class TestCompileAmendmentOps:
             target_chapter=None,
         )
 
-        assert rop.resolved_group_key == ("part", "IV", None, "4")
+        assert rop.resolved_group_key_view.unit_kind == "part"
+        assert rop.resolved_group_key_view.target_norm == "IV"
+        assert rop.resolved_group_key_view.target_chapter is None
+        assert rop.resolved_group_key_view.target_part == "4"
 
     def test_resolved_target_scope_drives_lookup_scope_while_group_key_stays_neutral(self) -> None:
         op = AmendmentOp(
@@ -2285,8 +2288,13 @@ class TestCompileAmendmentOps:
             target_address=LegalAddress(path=(("part", "I"), ("chapter", "4"), ("section", "9"))),
         )
 
-        assert rop.resolved_section_lookup_scope == ("9", "4", "1")
-        assert rop.resolved_group_key == ("section", "3", "4", "1")
+        assert rop.resolved_section_lookup_scope_view.target_norm == "9"
+        assert rop.resolved_section_lookup_scope_view.target_chapter == "4"
+        assert rop.resolved_section_lookup_scope_view.target_part == "1"
+        assert rop.resolved_group_key_view.unit_kind == "section"
+        assert rop.resolved_group_key_view.target_norm == "3"
+        assert rop.resolved_group_key_view.target_chapter == "4"
+        assert rop.resolved_group_key_view.target_part == "1"
 
     def test_repeal_op_has_none_muutos_ir_allowed(self) -> None:
         """REPEAL ops targeting a non-existent section get muutos_ir=None (no body)."""

@@ -18002,7 +18002,10 @@ def test_valid_target_path_hint_prefers_rop_scope_over_legacy_op_scope() -> None
         target_chapter="7",
     )
 
-    _target_norm, _target_chapter, _target_part = rop.resolved_section_lookup_scope
+    lookup_scope = rop.resolved_section_lookup_scope_view
+    _target_norm = lookup_scope.target_norm
+    _target_chapter = lookup_scope.target_chapter
+    _target_part = lookup_scope.target_part
     assert (
         _valid_target_path_hint(
             state,
