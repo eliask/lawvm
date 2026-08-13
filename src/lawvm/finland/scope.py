@@ -2132,20 +2132,41 @@ def strip_unjustified_chapter_scope_from_unique_sections(
             stack.extend(reversed(node.children))
         return False
 
-    chapter_heading_anchors = {
-        _norm_num_token(str(pd["chapter"]))
-        for lo in los
-        if (pd := _lo_path_dict(lo)).get("chapter") and "section" not in pd
-    }
+    chapter_heading_anchors: set[str] = set()
+    for lo in los:
+        section_seen = False
+        chapter_label: str | None = None
+        for kind, label in lo.target.path:
+            if kind == "section":
+                section_seen = True
+            elif kind == "chapter":
+                chapter_label = label
+        if chapter_label and not section_seen:
+            chapter_heading_anchors.add(_norm_num_token(str(chapter_label)))
 
     master_has_any_chapters = _master_has_any_chapters()
     duplicate_labels = _duplicate_section_labels(master)
     result = []
     for lo in los:
-        pd = _lo_path_dict(lo)
-        section = pd.get("section")
-        chapter = pd.get("chapter")
-        part = pd.get("part")
+        section: str | None = None
+        chapter: str | None = None
+        part: str | None = None
+        subsection: str | None = None
+        item: str | None = None
+        paragraph: str | None = None
+        for kind, label in lo.target.path:
+            if kind == "section":
+                section = label
+            elif kind == "chapter":
+                chapter = label
+            elif kind == "part":
+                part = label
+            elif kind == "subsection":
+                subsection = label
+            elif kind == "item":
+                item = label
+            elif kind == "paragraph":
+                paragraph = label
         scope_tags = lo.provenance_tags
         scope_confidence = lo.scope_confidence
         special = lo.target.special
@@ -2155,9 +2176,9 @@ def strip_unjustified_chapter_scope_from_unique_sections(
                 result.append(lo)
                 continue
             has_descendant_target = bool(
-                pd.get("subsection")
-                or pd.get("item")
-                or pd.get("paragraph")
+                subsection
+                or item
+                or paragraph
                 or facet in {"intro", "heading"}
             )
             if (
@@ -2194,9 +2215,9 @@ def strip_unjustified_chapter_scope_from_unique_sections(
                 )
             )
             and lo.action is not StructuralAction.INSERT
-            and not pd.get("subsection")
-            and not pd.get("item")
-            and not pd.get("paragraph")
+            and not subsection
+            and not item
+            and not paragraph
             and facet not in {"intro", "heading"}
             # Preserve explicit_chunk scope UNLESS the section exists in master
             # within the same part scope but in a DIFFERENT chapter — which is the
@@ -2211,7 +2232,7 @@ def strip_unjustified_chapter_scope_from_unique_sections(
                 master,
                 str(section),
                 str(chapter),
-                part_label=str(pd["part"]) if pd.get("part") else None,
+                part_label=str(part) if part else None,
             )
         ):
             result.append(lo)
@@ -2236,9 +2257,9 @@ def strip_unjustified_chapter_scope_from_unique_sections(
         # lists (it matches "1 lukuun...§N" even when §N is a subsection target in a
         # different chapter).
         if lo.action is StructuralAction.INSERT and (
-            pd.get("subsection")
-            or pd.get("item")
-            or pd.get("paragraph")
+            subsection
+            or item
+            or paragraph
             or facet in {"intro", "heading"}
         ):
             if _johtolause_explicitly_mentions_chaptered_section_target(
@@ -2273,9 +2294,9 @@ def strip_unjustified_chapter_scope_from_unique_sections(
             )
             if (
                 not (
-                    pd.get("subsection")
-                    or pd.get("item")
-                    or pd.get("paragraph")
+                    subsection
+                    or item
+                    or paragraph
                     or facet in {"intro", "heading"}
                 )
                 and live_stem_wrapper is not None
