@@ -32,6 +32,7 @@ from lawvm.us_federal.amendatory import (
     CROSS_ACT_EFFECTIVE_DATE_RESOLUTION_FINDING_RULE_ID,
     APPLICABILITY_AT_ENACTMENT_RULE_ID,
     CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID,
+    RULE_SIBLING_SUBSECTION_EFFECTIVE_SCOPE,
     LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
     CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
@@ -12087,6 +12088,59 @@ def test_section_level_effective_date_scope_handles_date_of_the_enactment():
     assert op.source.effective == "2021-01-01"
     assert op.source.legal_status is not PENDING_CONDITION_STATUS
     assert LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID not in op.provenance_tags
+
+
+def test_subsection_local_effective_date_scope_covers_only_amendatory_descendants():
+    """A ``this subsection`` date must defer its own subsection's amendments."""
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/d">'
+        '<num value="d">(d)</num><heading>Defense Contract Audit Agency.</heading>'
+        '<paragraph identifier="/us/pl/116/900/s1/d/1" role="instruction">'
+        '<num value="1">(1)</num><content><ref href="/us/usc/t10/s2313a">'
+        'Section 2313a of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old text</quotedText>”.</content></paragraph>'
+        '<paragraph identifier="/us/pl/116/900/s1/d/2">'
+        '<num value="2">(2)</num><heading>Effective date.</heading>'
+        '<content>The amendments made by this subsection shall take effect on '
+        'October 1, 2018.</content></paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    ops = report.operations()
+    assert len(ops) == 1
+    op = ops[0]
+    assert op.source is not None
+    assert op.source.effective == "2018-10-01"
+    assert op.source.legal_status is not PENDING_CONDITION_STATUS
+    assert RULE_SIBLING_SUBSECTION_EFFECTIVE_SCOPE in op.provenance_tags
+
+
+def test_subsection_local_effective_date_scope_does_not_cross_subsections():
+    """A subsection-local date cannot defer a neighboring subsection's amendment."""
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a">'
+        '<num value="a">(a)</num><content><ref href="/us/usc/t10/s2300">'
+        'Section 2300 of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old a</quotedText>”.</content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/d">'
+        '<num value="d">(d)</num><heading>Effective date.</heading>'
+        '<paragraph identifier="/us/pl/116/900/s1/d/1">'
+        '<num value="1">(1)</num><content>The amendments made by this subsection '
+        'shall take effect on October 1, 2018.</content></paragraph>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    op = report.operations()[0]
+    assert op.target.path == (("title", "10"), ("section", "2300"))
+    assert op.source is not None
+    assert op.source.effective == ""
+    assert RULE_SIBLING_SUBSECTION_EFFECTIVE_SCOPE not in op.provenance_tags
 
 
 def test_section_level_effective_date_scope_does_not_cross_sections():

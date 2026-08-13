@@ -924,6 +924,14 @@ APPLICABILITY_AT_ENACTMENT_RULE_ID = (
 CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID = (
     "us_amendatory_conditional_no_force_or_effect_scope"
 )
+# A non-amendatory sibling may state that the amendments made by its enclosing
+# subsection take effect on a concrete date (for example, ``The amendments made
+# by this subsection shall take effect on October 1, 2018``).  The scope is
+# resolved structurally to amendatory descendants of that subsection; it never
+# broadens to the whole PLAW section.
+RULE_SIBLING_SUBSECTION_EFFECTIVE_SCOPE = (
+    "us_amendatory_sibling_subsection_effective_scope"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2184,6 +2192,14 @@ _SECTION_EFFECTIVE_SCOPE_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.section_effective_scope_re",
 )
+# Route the narrow ``this subsection`` temporal-scope production through the
+# classifier safety gate.  The enclosing-subsection walk below is the typed
+# structural proof; this regex is only a bounded prefilter (§1.11/§2.4).
+_SUBSECTION_EFFECTIVE_SCOPE_RE = compile_classifier_regex(
+    r"\bamendments?\s+made\s+by\s+this\s+subsection\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.subsection_effective_scope_re",
+)
 # A paragraph-level conditional note can defer otherwise ordinary amendatory
 # leaves without using the ``Effective Date`` heading vocabulary.  The phrase
 # is admitted only as a structural scope witness; the operation remains pending
@@ -2313,6 +2329,22 @@ def _collect_sibling_effective_scopes(
                     continue
                 key = _label_key(clean)
                 if start_key <= key <= end_key:
+                    scopes[leaf] = shallow
+            continue
+
+        # A subsection-local effective-date paragraph may use the singular
+        # ``this subsection`` form instead of naming a range.  Resolve it to
+        # amendatory units whose nearest subsection ancestor is the paragraph's
+        # own enclosing subsection.  This preserves the source's structural
+        # boundary and avoids treating the phrase as a section-wide scope.
+        if _SUBSECTION_EFFECTIVE_SCOPE_RE.search(shallow) is not None:
+            scope_ancestor = _ancestor_of_kind(sibling, "subsection", xml_parent_of)
+            if scope_ancestor is None:
+                continue
+            for leaf, _ in list(parent_of.items()):
+                if leaf in scopes:
+                    continue
+                if _ancestor_of_kind(leaf, "subsection", xml_parent_of) is scope_ancestor:
                     scopes[leaf] = shallow
             continue
 
@@ -12229,6 +12261,8 @@ def _lower_instruction(
             provenance.append(APPLICABILITY_AT_ENACTMENT_RULE_ID)
         if has_conditional_no_force_scope:
             provenance.append(CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID)
+        if _SUBSECTION_EFFECTIVE_SCOPE_RE.search(effective_scope_text) is not None:
+            provenance.append(RULE_SIBLING_SUBSECTION_EFFECTIVE_SCOPE)
         if relative_plural_target:
             provenance.append(RULE_RELATIVE_PLURAL_SECTION_TARGET)
         if roman_subunit_explicit_scope:
@@ -17090,6 +17124,25 @@ def _lower_instruction(
                 provenance_tags=(
                     *op_obj.provenance_tags,
                     LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
+                ),
+            )
+            for op_obj in (op, *extra_ops)
+        )
+        op = stamped[0]
+        extra_ops = list(stamped[1:])
+
+    # Fan out the subsection-local effective-date witness to every member of a
+    # compound instruction.  Some redesignation branches construct their
+    # RENUMBER members directly rather than through ``_make_op``; stamping at
+    # this seam keeps the temporal scope evidence monotone across the whole
+    # source instruction (§1.8/§2.10).
+    if _SUBSECTION_EFFECTIVE_SCOPE_RE.search(effective_scope_text) is not None and op is not None:
+        stamped = tuple(
+            _dc_replace(
+                op_obj,
+                provenance_tags=(
+                    *op_obj.provenance_tags,
+                    RULE_SIBLING_SUBSECTION_EFFECTIVE_SCOPE,
                 ),
             )
             for op_obj in (op, *extra_ops)
