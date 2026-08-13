@@ -5189,14 +5189,13 @@ def _is_heading_body_duplicate_anchor_payload(
 def _is_unqualified_paragraph_body_anchor_insert(
     *, target: LegalAddress, raw_text: str
 ) -> bool:
-    """Recognize the typed body side of a paragraph heading/body pair.
+    """Recognize the unqualified syntax of a paragraph-body insert.
 
-    USLM emits the heading edit as a separate child (``in the paragraph
-    heading, by inserting ...``) and the body edit as an unqualified sibling
-    (``by inserting ...``).  Once the target is a typed paragraph, that source
-    grammar is enough to carry the body occurrence without asking replay to
-    infer intent from the rendered text.  The predicate is only a router; the
-    caller remains in the typed two-operand insert family.
+    This is only the surface half of the recognizer.  The caller must also carry
+    the source-tree sibling witness proving that a preceding typed child edits the
+    same paragraph's heading; syntax alone is deliberately insufficient because
+    ordinary paragraph inserts are common and must retain first-occurrence
+    semantics.
     """
     if target.leaf_kind() != "paragraph":
         return False
@@ -5212,6 +5211,53 @@ def _is_unqualified_paragraph_body_anchor_insert(
         re.search(r"\bby\s+inserting\b", prefix, re.IGNORECASE) is not None
         and re.search(r"\bafter\b", raw_text, re.IGNORECASE) is not None
     )
+
+
+def _has_paragraph_heading_body_source_witness(
+    *,
+    source_unit: ET.Element | None,
+    xml_parent_of: Mapping[ET.Element, ET.Element | None] | None,
+) -> bool:
+    """Prove a paragraph-body insert from typed source siblings.
+
+    The source witness is the USLM construction used by PL 114-328 §643(c)(1):
+    one typed subparagraph says ``in the paragraph heading, by inserting ...``
+    and a later sibling says ``by inserting ...``.  Both are children of the
+    same typed ``paragraph`` whose chapeau carries the amend action.  Keeping
+    this proof at extraction/lowering prevents the generic paragraph target from
+    widening every unqualified insert to occurrence 1.
+    """
+    if source_unit is None or xml_parent_of is None:
+        return False
+    if "insert" not in _amending_actions(source_unit):
+        return False
+    parent = xml_parent_of.get(source_unit)
+    if parent is None or _localname(parent.tag) != "paragraph":
+        return False
+    if "amend" not in _amending_actions(parent):
+        return False
+    siblings = tuple(
+        child
+        for child in parent
+        if _localname(child.tag) in {"subparagraph", "clause", "subclause"}
+    )
+    try:
+        source_index = siblings.index(source_unit)
+    except ValueError:
+        return False
+    heading_siblings = 0
+    for sibling in siblings[:source_index]:
+        if "insert" not in _amending_actions(sibling):
+            continue
+        sibling_text = _shallow_text(sibling)
+        prefix = re.split(r'["“‘]', sibling_text, maxsplit=1)[0]
+        if re.search(
+            r"\bin\s+the\s+paragraph\s+heading\b",
+            prefix,
+            re.IGNORECASE,
+        ) is not None:
+            heading_siblings += 1
+    return heading_siblings == 1
 
 
 def _direct_target_title(target_phrase: str, target_href: str) -> str:
@@ -12349,6 +12395,7 @@ def _lower_instruction(
     inherited_via_sibling_title: bool = False,
     inherited_via_prior_sibling: bool = False,
     prior_sibling_target_ambiguous: bool = False,
+    paragraph_heading_body_source_witness: bool = False,
     scope_text: str = "",
     plaw_title_scope: str = "",
     proof_title: str = "11",
@@ -15924,6 +15971,7 @@ def _lower_instruction(
                         rule_id = RULE_INSERT_AFTER
                     body_anchor_occurrence = (
                         where == "after"
+                        and paragraph_heading_body_source_witness
                         and _is_unqualified_paragraph_body_anchor_insert(
                             target=address,
                             raw_text=raw_text,
@@ -15957,6 +16005,7 @@ def _lower_instruction(
                     rule_id = RULE_INSERT_AFTER
                 body_anchor_occurrence = (
                     _insert_word_anchor_direction(raw_text) != "before"
+                    and paragraph_heading_body_source_witness
                     and _is_unqualified_paragraph_body_anchor_insert(
                         target=address,
                         raw_text=raw_text,
@@ -19880,6 +19929,12 @@ def _lower_plaw_amendatory_body(
         raw_text = _text_of(unit)
         quoted = _quoted_texts(unit)
         payload_node = _quoted_content_node(unit)
+        paragraph_heading_body_source_witness = (
+            _has_paragraph_heading_body_source_witness(
+                source_unit=unit,
+                xml_parent_of=xml_parent_of,
+            )
+        )
         # Technical directory-language overrides are a distinct typed source
         # construction.  They replace an earlier Public Law's exact operation
         # pair "as if included"; treating the chapeau as an ordinary amendatory
@@ -20000,6 +20055,9 @@ def _lower_plaw_amendatory_body(
                     inherited_address=None,
                     sibling_title_scope=None,
                     inherited_via_classification=False,
+                    paragraph_heading_body_source_witness=(
+                        paragraph_heading_body_source_witness
+                    ),
                     scope_text=scope_text,
                     plaw_title_scope=plaw_title_scope,
                     proof_title=proof_title,
@@ -20068,6 +20126,9 @@ def _lower_plaw_amendatory_body(
             inherited_via_sibling_title=inherited_via_sibling_title,
             inherited_via_prior_sibling=inherited_via_prior_sibling,
             prior_sibling_target_ambiguous=prior_sibling_target_ambiguous,
+            paragraph_heading_body_source_witness=(
+                paragraph_heading_body_source_witness
+            ),
             scope_text=scope_text,
             plaw_title_scope=plaw_title_scope,
             proof_title=proof_title,
