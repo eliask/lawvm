@@ -23,6 +23,7 @@ from lawvm.finland.expression_lane import (
     ExpressionLaneSourceMalformed,
     ExpressionLaneSourceMissing,
     FinlandExpressionLane,
+    FinlandExpressionSourceReader,
     require_expression_source_reader,
 )
 from lawvm.finland.johtolause.api import parse_clause
@@ -2702,7 +2703,7 @@ def test_expression_lane_never_falls_back_to_finnish_payload() -> None:
 
 def test_expression_lane_rejects_non_expression_store_at_typed_seam() -> None:
     with pytest.raises(TypeError, match="read_source_expression"):
-        require_expression_source_reader(object())
+        require_expression_source_reader(cast(FinlandExpressionSourceReader, object()))
 
 
 def test_expression_lane_malformed_source_is_typed_with_source_witness() -> None:

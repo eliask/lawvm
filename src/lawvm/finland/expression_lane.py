@@ -24,6 +24,7 @@ from typing import Protocol, runtime_checkable
 
 import lxml.etree as etree
 
+from lawvm.corpus_store import CorpusStore
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.source_witness import DigestWitness
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -357,8 +358,17 @@ class FinlandExpressionSourceReader(Protocol):
     def read_source_expression(self, ref: LegalExpressionRef) -> bytes | None: ...
 
 
-def require_expression_source_reader(store: object) -> FinlandExpressionSourceReader:
-    """Admit a store to the expression-source seam or fail with its concrete type."""
+def require_expression_source_reader(
+    store: FinlandExpressionSourceReader | CorpusStore,
+) -> FinlandExpressionSourceReader:
+    """Admit a typed corpus/expression store or fail with its concrete type.
+
+    ``CorpusStore`` is retained in the input union because the replay entrypoint
+    owns the generic corpus waist while this helper performs the narrower
+    expression-capability admission.  The runtime protocol check remains the
+    authority: a generic corpus store without ``read_source_expression`` is
+    rejected rather than being treated as an expression reader.
+    """
 
     if not isinstance(store, FinlandExpressionSourceReader):
         raise TypeError(
