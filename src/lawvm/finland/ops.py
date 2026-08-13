@@ -1016,6 +1016,15 @@ def _lo_with_path_update(lo: _LegalOperation, target: Optional[LegalAddress] = N
         new_target == lo.target
         and dependency is lo.target_version_dependency
     ):
+        stored_scope = cast(ScopeConfidence | None, lo.scope_confidence)
+        chapter = _last_path_label(lo.target.path, "chapter")
+        if stored_scope is None or stored_scope.resolved_chapter == chapter:
+            # The update is a typed no-op.  The old path still called
+            # ``lo_scope_confidence`` and ``lo_with_scope_confidence`` to prove
+            # this, scanning the same path twice.  The explicit carrier check
+            # below preserves the stale-witness repair path while allowing the
+            # common already-normalized operation to return directly.
+            return lo
         return lo_with_scope_confidence(lo, lo_scope_confidence(lo))
     return lo_with_scope_confidence(
         dc_replace(
