@@ -4,9 +4,12 @@ from lxml import etree
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, StructuralAction
 from lawvm.core.semantic_types import FacetKind, IRNodeKind
+from lawvm.finland import compile_amendment as compile_amendment_module
+from lawvm.finland import compile_group as compile_group_module
 from lawvm.finland.compile_amendment import compile_amendment_ops
 from lawvm.finland.compile_group_scope_recovery import (
     CompileGroupScopeRecoveryRequest,
+    resolve_compile_group_scope_recovery as _resolve_compile_group_scope_recovery,
     resolve_compile_group_scope_recovery,
 )
 from lawvm.finland.ops import (
@@ -19,6 +22,81 @@ from lawvm.finland.ops import (
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState
 from lawvm.finland.strict_profile import default_finland_strict_profile
+
+
+def test_compile_amendment_reuses_exact_scope_recovery_for_shadow_pruning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production compiler owns one recovery result per unsplit group."""
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="5",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="53"),),
+                ),
+            ),
+        )
+    )
+    source = etree.fromstring(
+        """
+        <act xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <body>
+            <chapter>
+              <num>5 luku</num>
+              <section>
+                <num>53 §</num>
+                <subsection><content><p>Updated.</p></content></subsection>
+              </section>
+            </chapter>
+          </body>
+        </act>
+        """
+    )
+    op = AmendmentOp(
+        op_id="replace_53",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="53",
+        target_chapter="5",
+        source_statute="2010/1357",
+        lo=LegalOperation(
+            op_id="replace_53",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("chapter", "5"), ("section", "53"))),
+            payload=IRNode(kind=IRNodeKind.SECTION, label="53"),
+        ),
+    )
+    calls = 0
+
+    def wrapped(request):
+        nonlocal calls
+        calls += 1
+        return _resolve_compile_group_scope_recovery(request)
+
+    monkeypatch.setattr(
+        compile_amendment_module,
+        "resolve_compile_group_scope_recovery",
+        wrapped,
+    )
+    monkeypatch.setattr(
+        compile_group_module,
+        "resolve_compile_group_scope_recovery",
+        wrapped,
+    )
+
+    compile_amendment_ops(
+        master,
+        [op],
+        AmendmentSourceModel.from_tree(source),
+        "muutetaan 5 luvun 53 § seuraavasti:",
+        "legal_pit",
+    )
+
+    assert calls == 1
 
 
 @pytest.mark.parametrize(

@@ -21,10 +21,12 @@ from lawvm.finland.compile_group import compile_group_typed as _compile_group_ty
 from lawvm.finland.compile_group_boundary import CompileGroupRequest, CompileGroupSinks
 from lawvm.finland.compile_group_scope_recovery import (
     CompileGroupScopeRecoveryRequest,
+    CompileGroupScopeRecoveryResult,
     resolve_compile_group_scope_recovery,
 )
 from lawvm.finland.effect_lowering import UnsupportedMetaClause, lower_johto_effects
 from lawvm.finland.group_plan import (
+    GroupTargetKey,
     coalesce_same_target_mixed_scope_section_groups,
     group_ops_by_target,
 )
@@ -256,6 +258,7 @@ def _scope_recovered_ops_for_shadow_pruning(
     source_model: AmendmentSourceModel,
     johto: str,
     strict_profile: Optional[StrictProfile],
+    recovery_results_out: dict[GroupTargetKey, PhaseResult[CompileGroupScopeRecoveryResult]] | None = None,
 ) -> list[AmendmentOp]:
     recovered_ops: list[AmendmentOp] = []
     amendment_group_ops = tuple(op for group_ops in section_groups.values() for op in group_ops)
@@ -276,6 +279,8 @@ def _scope_recovered_ops_for_shadow_pruning(
                 amendment_group_ops=amendment_group_ops,
             )
         )
+        if recovery_results_out is not None:
+            recovery_results_out[group_key] = recovery_result
         recovery = recovery_result.output
         recovered_ops.extend(group_ops if recovery.blocked else recovery.group_ops)
     return recovered_ops
@@ -337,6 +342,10 @@ def compile_amendment_ops(
         for source_chapter in source_model.source_pseudo_chapters()
         if source_chapter.chapter_label
     )
+    scope_recovery_by_group: dict[
+        GroupTargetKey,
+        PhaseResult[CompileGroupScopeRecoveryResult],
+    ] = {}
     shadow_pruning_ops = _scope_recovered_ops_for_shadow_pruning(
         master,
         section_groups,
@@ -344,6 +353,7 @@ def compile_amendment_ops(
         source_model=source_model,
         johto=johto,
         strict_profile=strict_profile,
+        recovery_results_out=scope_recovery_by_group,
     )
     sparse_omission_tail_claims = build_sparse_omission_tail_claims(
         shadow_pruning_ops,
@@ -404,6 +414,11 @@ def compile_amendment_ops(
                 )
             )
         for subgroup_ops in subgroups:
+            scope_recovery = (
+                scope_recovery_by_group.get(group_key)
+                if len(subgroups) == 1
+                else None
+            )
             group_result = _compile_group_typed(
                 CompileGroupRequest(
                     master=master,
@@ -426,6 +441,7 @@ def compile_amendment_ops(
                     lookups=precomputed_lookups,
                     amendment_group_ops=amendment_group_ops,
                     source_descendant_scope_parse=source_descendant_scope_parse,
+                    scope_recovery=scope_recovery,
                 ),
                 CompileGroupSinks(compiled_ops_out=compiled_ops_out),
             )

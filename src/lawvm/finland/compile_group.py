@@ -50,21 +50,23 @@ def compile_group_typed(
     sparse_omission_tail_claims = request.sparse_omission_tail_claims
     compiled_ops_out = sinks.compiled_ops_out
 
-    recovery_result = resolve_compile_group_scope_recovery(
-        CompileGroupScopeRecoveryRequest(
-            master=master,
-            target_unit_kind=target_unit_kind,
-            target_norm=target_norm,
-            target_chapter=target_chapter,
-            target_part=target_part,
-            group_ops=group_ops,
-            inserted_chapter_labels=inserted_chapter_labels,
-            source_model=source_model,
-            johto=johto,
-            strict_profile=strict_profile,
-            amendment_group_ops=request.amendment_group_ops,
+    recovery_result = request.scope_recovery
+    if recovery_result is None:
+        recovery_result = resolve_compile_group_scope_recovery(
+            CompileGroupScopeRecoveryRequest(
+                master=master,
+                target_unit_kind=target_unit_kind,
+                target_norm=target_norm,
+                target_chapter=target_chapter,
+                target_part=target_part,
+                group_ops=group_ops,
+                inserted_chapter_labels=inserted_chapter_labels,
+                source_model=source_model,
+                johto=johto,
+                strict_profile=strict_profile,
+                amendment_group_ops=request.amendment_group_ops,
+            )
         )
-    )
     recovery = recovery_result.output
     compile_findings = recovery_result.findings()
     if recovery.blocked:
