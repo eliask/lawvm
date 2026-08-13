@@ -4785,3 +4785,42 @@ Evidence and gates:
 This closes one source-complete standalone cross-heading payload shape.  It
 does not treat arbitrary titles or body-containing amendment wrappers as
 cross-heading authority.
+
+### v448 UK nested schedule-paragraph repeal-table range members (2026-08-14)
+
+The source-first ``ukpga/2006/52`` account exposed three conserved structural
+repeal residuals from ``ukpga/2012/10`` Sch. 25 Pt. 2, all fed as descendants
+``Sch. 16 para. 65(5)``, ``65(6)``, and ``65(7)``.  The exact source row says
+``In Schedule 16, paragraphs 65(4) to (8) and 66.``  The existing schedule
+matcher accepted the schedule and parent paragraph but required a literal
+``(5)``/``(6)``/``(7)`` token, so it could not prove these source-owned nested
+range members and conservatively blocked them.
+
+The typed table-cell target recognizer now admits a nested schedule paragraph
+range only when the nearest preceding schedule mention is the requested
+schedule, the parent paragraph agrees on both endpoints, and the child label
+is a numeric member of the closed range (or an explicit endpoint for an
+alphanumeric range).  The structural repeal carrier records the stable
+``source_schedule_nested_paragraph_range`` reason while preserving the exact
+feed descendant target; it never expands the operation to the parent or to
+the separately named paragraph 66.
+
+Evidence and gates:
+
+- synthetic production-path witnesses lower children ``(5)``, ``(6)``, and
+  ``(7)`` to one exact structural repeal each, while nearby ``(9)`` remains a
+  blocking unresolved residual;
+- the existing UK structural repeal shard (27 tests) remains green, including
+  section/subsection ranges, mixed lists, quoted references, and broad-container
+  guards;
+- bounded source-first ``ukpga/2006/52`` rescan moved operations 1128→1131 and
+  blocking residuals 10→7, removing all three
+  ``uk_effect_repeal_table_structural_repeal_unresolved`` rows while conserving
+  the remaining quoted-word, instruction-payload, placement, savings,
+  schedule-note, and missing-payload frontiers;
+- targeted Ruff/Ty and the focused nested-range/archive gates are the closure
+  checks for this checkpoint.
+
+This closes one source-complete nested schedule-range table family.  A range
+with a different parent, a foreign schedule, or an alphanumeric interior that
+the source does not enumerate remains unresolved rather than guessed.
