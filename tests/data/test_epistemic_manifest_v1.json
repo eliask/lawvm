@@ -621,6 +621,16 @@
       "proposition": "the replay-fold lane emits the registered flattened-sublist warning for the witnessed malformed child run",
       "independence": "this records production warning liveness only; it does not treat the warning as replay authority or an oracle-equivalence claim",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_ir_jsonable.py::test_irnode_json_projection_rejects_scalar_subclass_without_repr",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an IR node containing a string subclass whose repr raises is sent through the real JSON projection",
+      "source_or_reviewer": "Python-audit L7 determinism/residual frontier review",
+      "proposition": "the core IR projection rejects an unsupported scalar subclass without invoking repr-based ordering",
+      "independence": "the typed rejection and absence of repr execution are established by the projection contract, not replay output or an oracle",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }

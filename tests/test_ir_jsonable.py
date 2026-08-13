@@ -101,6 +101,21 @@ def test_irnode_to_jsonable_dict_rejects_non_jsonable_values() -> None:
         node.to_jsonable_dict()
 
 
+def test_irnode_json_projection_rejects_scalar_subclass_without_repr() -> None:
+    class ReprBomb(str):
+        def __repr__(self) -> str:
+            raise AssertionError("projection must not call repr")
+
+    node = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        attrs={"tags": frozenset({ReprBomb("x")})},
+    )
+
+    with pytest.raises(TypeError, match="not JSON-serializable"):
+        node.to_jsonable_dict()
+
+
 def test_ir_statute_to_jsonable_dict_rejects_non_string_metadata_keys() -> None:
     statute = IRStatute(
         statute_id="1/2000",

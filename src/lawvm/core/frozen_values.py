@@ -3,9 +3,12 @@
 from __future__ import annotations
 from copy import deepcopy
 from enum import StrEnum
+import json
+from math import isfinite
 from typing import Any, Dict, Mapping, Self, SupportsIndex, cast, override
 
 _SCALAR_VALUE_TYPES = (str, int, float, bool, type(None))
+FROZEN_JSON_PROJECTION_RULE_ID = "frozen_values.json_projection_v1"
 
 
 class FrozenDict(dict[str, Any]):
@@ -172,19 +175,63 @@ def freeze_mapping(values: Mapping[str, Any]) -> FrozenDict:
 
 
 def _jsonable_value(value: Any, *, path: str) -> Any:
-    """Validate and convert a Python value into a JSON-safe value."""
-    if value is None or isinstance(value, (str, int, float, bool)):
+    """Validate and convert one IR value into a JSON-safe projection.
+
+    The projection accepts only exact built-in containers and scalars (plus
+    declared string enums).  This is deliberately stricter than
+    ``_freeze_value``: a frozen in-memory value is not automatically a wire
+    value, and a subclass must not get to execute custom ``items``/``repr``
+    behavior at this boundary.  Set membership is projected as an array, but
+    its order is derived from the normalized JSON bytes rather than ambient
+    iteration or ``repr``.
+    """
+    value_type = type(value)
+    if value is None or value_type in (str, int, float, bool):
+        if value_type is float and not isfinite(cast(float, value)):
+            raise TypeError(
+                f"Value at {path} is not JSON-serializable: non-finite float; "
+                f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+            )
         return value
-    if isinstance(value, dict):
+    if isinstance(value, StrEnum):
+        enum_value = value.value
+        if type(enum_value) is not str:
+            raise TypeError(
+                f"Value at {path} is not JSON-serializable: non-string StrEnum; "
+                f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+            )
+        return enum_value
+    if value_type in (dict, FrozenDict):
         out: Dict[str, Any] = {}
         for key, inner in value.items():
-            if not isinstance(key, str):
-                raise TypeError(f"Non-string key at {path}: {key!r}")
+            if type(key) is not str:
+                raise TypeError(
+                    f"Non-string key at {path}: type {type(key).__name__}; "
+                    f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+                )
             out[key] = _jsonable_value(inner, path=f"{path}.{key}")
         return out
-    if isinstance(value, (list, tuple)):
+    if value_type in (list, tuple):
         return [_jsonable_value(inner, path=f"{path}[{idx}]") for idx, inner in enumerate(value)]
-    if isinstance(value, set | frozenset):
+    if value_type in (set, frozenset):
         normalized = [_jsonable_value(inner, path=f"{path}[]") for inner in value]
-        return sorted(normalized, key=repr)
-    raise TypeError(f"Value at {path} is not JSON-serializable: {type(value).__name__}")
+        try:
+            return sorted(
+                normalized,
+                key=lambda item: json.dumps(
+                    item,
+                    ensure_ascii=True,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                ),
+            )
+        except (TypeError, ValueError) as exc:
+            raise TypeError(
+                f"Value at {path} is not JSON-serializable: set member ordering failed; "
+                f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+            ) from exc
+    raise TypeError(
+        f"Value at {path} is not JSON-serializable: {value_type.__name__}; "
+        f"rule_id={FROZEN_JSON_PROJECTION_RULE_ID}"
+    )
