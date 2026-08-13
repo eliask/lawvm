@@ -2352,6 +2352,28 @@ _CITED_SCOPE_COMPILATION_DEPTH: contextvars.ContextVar[int] = contextvars.Contex
     "lawvm_cited_scope_compilation_depth",
     default=0,
 )
+_CITED_SCOPE_REFERENCE_ONLY: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "lawvm_cited_scope_reference_only",
+    default=False,
+)
+
+
+@contextmanager
+def cited_scope_reference_only() -> Iterator[None]:
+    """Run cited-scope compilation on the incumbent reference lane only.
+
+    This is an observation/shadow seam, not a production mode.  It suppresses
+    the detached/direct/destination projections and all cited-scope cache reads
+    and writes while retaining the typed parser and ordinary recursive
+    compiler.  The default path is unchanged; callers must compare the result
+    against a normal run before considering any candidate promotion.
+    """
+
+    token = _CITED_SCOPE_REFERENCE_ONLY.set(True)
+    try:
+        yield
+    finally:
+        _CITED_SCOPE_REFERENCE_ONLY.reset(token)
 
 _FP = ParamSpec("_FP")
 _FR = TypeVar("_FR")
@@ -3491,6 +3513,7 @@ def _compiled_cited_section_scopes(
     parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
     required_sections: Sequence[str] | None = None,
 ) -> dict[str, tuple[str | None, str | None]]:
+    reference_only = _CITED_SCOPE_REFERENCE_ONLY.get()
     if not cited_id or cited_id == amendment_id:
         return {}
     required_sections_key = (
@@ -3505,10 +3528,11 @@ def _compiled_cited_section_scopes(
         parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
         required_sections=required_sections_key,
     )
-    cached = _cited_scope_cache.get(cache_key)
-    if cached is not None:
-        _cited_scope_cache.move_to_end(cache_key)
-        return cached
+    if not reference_only:
+        cached = _cited_scope_cache.get(cache_key)
+        if cached is not None:
+            _cited_scope_cache.move_to_end(cache_key)
+            return cached
 
     # The recursive compiler's result is independent of ``required_sections``:
     # that argument only gates the partial source-artifact projection above.
@@ -3526,19 +3550,20 @@ def _compiled_cited_section_scopes(
         parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
         required_sections=None,
     )
-    if required_sections_key is not None:
+    if not reference_only and required_sections_key is not None:
         cached = _cited_scope_cache.get(recursive_cache_key)
         if cached is not None:
             _cited_scope_cache.move_to_end(recursive_cache_key)
             _store_cited_scope_cache(cache_key, cached)
             return cached
-    topology_cache = _CITED_SCOPE_TOPOLOGY_SCOPE.get()
+    topology_cache = None if reference_only else _CITED_SCOPE_TOPOLOGY_SCOPE.get()
     topology_key: _CitedScopeTopologyCacheKey | None = None
 
     cs = get_corpus()
     xml_bytes = cs.read_source(cited_id)
     if xml_bytes is None:
-        _store_cited_scope_cache(cache_key, {})
+        if not reference_only:
+            _store_cited_scope_cache(cache_key, {})
         return {}
 
     cited_johto = _normalize_fi_parse_text(get_johtolause(xml_bytes))
@@ -3564,34 +3589,35 @@ def _compiled_cited_section_scopes(
             ),
             lowering_diagnostics=tuple(lowering_diagnostics),
         )
-    direct_scopes = _direct_cited_section_scopes_from_parse_result(
-        cited_parse_result,
-        legal_ops=(
-            typed_legal_product.operations
-            if typed_legal_product is not None
-            else None
-        ),
-    )
-    if direct_scopes is not None:
-        _store_cited_scope_cache(cache_key, direct_scopes)
-        return direct_scopes
-    artifact_scopes = _cited_scope_artifact_projection(
-        cited_id=cited_id,
-        source_bytes=xml_bytes,
-        parse_result=cited_parse_result,
-        master=master,
-        legal_ops=(
-            typed_legal_product.operations
-            if typed_legal_product is not None
-            else None
-        ),
-        parent_id=parent_id,
-        parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
-        required_sections=required_sections,
-    )
-    if artifact_scopes is not None:
-        _store_cited_scope_cache(cache_key, artifact_scopes)
-        return artifact_scopes
+    if not reference_only:
+        direct_scopes = _direct_cited_section_scopes_from_parse_result(
+            cited_parse_result,
+            legal_ops=(
+                typed_legal_product.operations
+                if typed_legal_product is not None
+                else None
+            ),
+        )
+        if direct_scopes is not None:
+            _store_cited_scope_cache(cache_key, direct_scopes)
+            return direct_scopes
+        artifact_scopes = _cited_scope_artifact_projection(
+            cited_id=cited_id,
+            source_bytes=xml_bytes,
+            parse_result=cited_parse_result,
+            master=master,
+            legal_ops=(
+                typed_legal_product.operations
+                if typed_legal_product is not None
+                else None
+            ),
+            parent_id=parent_id,
+            parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+            required_sections=required_sections,
+        )
+        if artifact_scopes is not None:
+            _store_cited_scope_cache(cache_key, artifact_scopes)
+            return artifact_scopes
 
     # Rule id: perf.fi.cited_scope.renumber_destination_body_projection.v1.
     # A broad cited amendment can make the recursive compiler costly even
@@ -3599,20 +3625,21 @@ def _compiled_cited_section_scopes(
     # and detached source-body path already prove the chapter/part.  Keep this
     # projection after the existing artifact lane so every unsupported or
     # ambiguous shape still reaches the incumbent compiler unchanged.
-    destination_scopes = _renumber_destination_cited_section_scopes(
-        cited_id=cited_id,
-        source_bytes=xml_bytes,
-        legal_ops=(
-            typed_legal_product.operations
-            if typed_legal_product is not None
-            else ()
-        ),
-        master=master,
-        required_sections=required_sections,
-    )
-    if destination_scopes is not None:
-        _store_cited_scope_cache(cache_key, destination_scopes)
-        return destination_scopes
+    if not reference_only:
+        destination_scopes = _renumber_destination_cited_section_scopes(
+            cited_id=cited_id,
+            source_bytes=xml_bytes,
+            legal_ops=(
+                typed_legal_product.operations
+                if typed_legal_product is not None
+                else ()
+            ),
+            master=master,
+            required_sections=required_sections,
+        )
+        if destination_scopes is not None:
+            _store_cited_scope_cache(cache_key, destination_scopes)
+            return destination_scopes
 
     # Direct and detached-artifact projections above either own the answer or
     # decline without consulting the live topology cache.  Only the recursive
@@ -3647,20 +3674,24 @@ def _compiled_cited_section_scopes(
         source_bytes=xml_bytes,
     )
     normalized_legal_operations: list[_CitedScopeNormalizedOperationProduct] = []
-    if not _cited_scope_preflight_has_candidate(
-        cited_parse_result=cited_parse_result,
-        cited_johto=cited_johto,
-        cited_tree=cited_tree,
-        master=master,
-        legal_ops=(
-            typed_legal_product.operations
-            if typed_legal_product is not None
-            else None
-        ),
-        source_model=cited_source_model,
-        normalized_legal_operations_out=normalized_legal_operations,
-    ):
-        _store_cited_scope_cache(cache_key, {})
+    preflight_candidate = True
+    if not reference_only:
+        preflight_candidate = _cited_scope_preflight_has_candidate(
+            cited_parse_result=cited_parse_result,
+            cited_johto=cited_johto,
+            cited_tree=cited_tree,
+            master=master,
+            legal_ops=(
+                typed_legal_product.operations
+                if typed_legal_product is not None
+                else None
+            ),
+            source_model=cited_source_model,
+            normalized_legal_operations_out=normalized_legal_operations,
+        )
+    if not preflight_candidate:
+        if not reference_only:
+            _store_cited_scope_cache(cache_key, {})
         if topology_cache is not None and topology_key is not None:
             topology_cache.put(topology_key, {})
         return {}
@@ -3746,9 +3777,10 @@ def _compiled_cited_section_scopes(
                 section_scopes.setdefault(section_norm, next(iter(candidates)))
     # Store the complete recursive map under its subject-independent key first;
     # callers with a narrower requested set receive a bounded alias below.
-    _store_cited_scope_cache(recursive_cache_key, section_scopes)
-    if cache_key != recursive_cache_key:
-        _store_cited_scope_cache(cache_key, section_scopes)
+    if not reference_only:
+        _store_cited_scope_cache(recursive_cache_key, section_scopes)
+        if cache_key != recursive_cache_key:
+            _store_cited_scope_cache(cache_key, section_scopes)
     if topology_cache is not None and topology_key is not None:
         topology_cache.put(
             _CitedScopeTopologyCacheKey(

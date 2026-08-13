@@ -1483,6 +1483,83 @@ def test_cited_scope_recursive_lane_reuses_typed_operation_product(
     assert product.lowering_diagnostics == ()
 
 
+def test_cited_scope_reference_only_skips_candidate_lanes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The opt-in shadow lane reaches the incumbent compiler only."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "9"),)),
+    )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return b"<body><chapter><num>2</num><section><num>9</num></section></chapter></body>"
+
+    def _normalize(*_args: object, **_kwargs: object) -> SimpleNamespace:
+        return SimpleNamespace(
+            output=(
+                SimpleNamespace(
+                    op_type=OpType.REPLACE,
+                    target_cols=SimpleNamespace(
+                        target_unit_kind="section",
+                        target_section="9",
+                        target_part=None,
+                        target_chapter="2",
+                    ),
+                ),
+            )
+        )
+
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda *_args, **_kwargs: (legal_op,),
+    )
+    for name in (
+        "_direct_cited_section_scopes_from_parse_result",
+        "_cited_scope_artifact_projection",
+        "_renumber_destination_cited_section_scopes",
+        "_cited_scope_preflight_has_candidate",
+    ):
+        monkeypatch.setattr(
+            frontend_compile,
+            name,
+            lambda *_args, _name=name, **_kwargs: pytest.fail(
+                f"reference-only cited scope invoked candidate lane {_name}"
+            ),
+        )
+    monkeypatch.setattr(frontend_compile, "normalize_and_compile_ops", _normalize)
+    frontend_compile.clear_cited_scope_caches()
+    try:
+        with frontend_compile.cited_scope_reference_only():
+            result = frontend_compile._compiled_cited_section_scopes(
+                cited_id="2018/575",
+                amendment_id="1993/1501",
+                parent_id="1968/360",
+                master=_master(),
+            )
+        assert result == {"9": (None, "2")}
+        assert not frontend_compile._cited_scope_cache
+    finally:
+        frontend_compile.clear_cited_scope_caches()
+
+
 def test_cited_scope_recursive_result_reused_across_subject_requests(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
