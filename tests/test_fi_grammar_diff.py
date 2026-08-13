@@ -8,6 +8,7 @@ reports field-path-qualified deltas so a divergence is never silent.
 
 from __future__ import annotations
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.finland.johtolause.grammar.diff import (
     canonicalize_surface_model,
     compare_canonical,
@@ -46,6 +47,7 @@ def test_canonical_is_json_safe_and_captures_full_contract() -> None:
     # witness rule_id + span survive as a plain dict/list
     assert node["witness"]["rule_id"] == "fi.section_ref"
     assert node["witness"]["source_span"] == [2, 7]
+    assert to_wire_jsonable(c) == c
 
 
 def test_canonical_is_stable_across_reparse() -> None:
