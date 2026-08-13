@@ -4560,3 +4560,36 @@ Evidence and gates:
   violations, and zero collision rows with selected structural surfaces;
 - the comparison owner remains projection-only: no replay target, operation,
   or oracle authority changed.
+
+### v442 UK heading-to-that-section comma production (2026-08-13)
+
+The bounded heading-facet recognizer already owned the source production
+``For the heading to that section substitute ...`` but did not accept the
+official CLML spelling with a comma after ``section``.  One real
+``ukpga/2006/52`` effect therefore remained a blocking
+``uk_effect_heading_only_ref_rejected`` row even though the source named the
+heading facet, the replacement text, and the affected section exactly.
+
+The canonical heading recognizer now permits only that punctuation in the
+existing ``for the heading ... substitute`` production.  It emits the same
+typed ``TEXT_ALL`` heading-facet patch, preserves the explicit heading target,
+and does not alter body text or target scope.  Unqualified heading mentions,
+missing substitution payloads, and deictic sidenote inserts remain rejected.
+
+Evidence and gates:
+
+- synthetic comma-shape recognizer and production lowering witness;
+- archive-backed effect ``key-7bea8f382e147b299a208912598794f8`` from
+  ``ukpga/2011/18`` against ``ukpga/2006/52`` now lowers to one rooted
+  ``section:332`` heading replacement with no blocking lowering receipt;
+- focused heading/schedule tests: 9 passed;
+- bounded source-first ``ukpga/2006/52`` rescan: operations 1120→1121 and
+  blocking lowering residuals 18→17; all unrelated repeal-table,
+  appropriate-place, source-payload, schedule-note, and cross-heading
+  frontiers remain conserved;
+- targeted Ruff/Ty and the subsequent affected UK gate are required before
+  this checkpoint is considered closed.
+
+This closes one source-complete punctuation variant only.  It does not widen
+heading targets, infer body mutations, or turn the remaining manual/source
+frontiers into replay authority.

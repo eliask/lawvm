@@ -112,6 +112,17 @@ def test_heading_to_part_substitute_fragment_recognized() -> None:
         assert fragment["rule_id"] == "uk_effect_heading_facet_full_replacement_text_patch"
 
 
+def test_heading_to_that_section_substitute_comma_is_recognized() -> None:
+    """CLML's comma after ``that section`` is punctuation, not a new family."""
+    fragment = _heading_facet_full_replacement_fragment(
+        '2 For the heading to that section, substitute '
+        '“ Administrative reduction in rank or rate ” .'
+    )
+    assert fragment is not None
+    assert fragment["original"] == "TEXT_ALL"
+    assert fragment["replacement"] == "Administrative reduction in rank or rate"
+
+
 def test_heading_to_chapter_and_schedule_substitute_fragment_recognized() -> None:
     """Synthetic positives: the container-scoped form generalizes past Part."""
     for raw, expected in [
@@ -438,6 +449,49 @@ def test_real_crossheading_inline_inserts_lower_and_structural_insert_stays_fron
                     assert not [row for row in lowering_rejections if row.get("blocking")]
             finally:
                 evict_source_root_caches(selection.source_context.root)
+
+
+@pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
+def test_real_2006_52_heading_to_that_section_comma_lowers() -> None:
+    """Archive witness: Armed Forces Act 2011 s.19(2) changes s.332's heading."""
+    from farchive import Farchive
+
+    effect_id = "key-7bea8f382e147b299a208912598794f8"
+    with Farchive(str(_DB_PATH), readonly=True) as archive:
+        effect = next(
+            effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2006/52", archive)
+            if effect.effect_id == effect_id
+        )
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            lowering_rejections: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_rejections,
+                allow_payload_identity_synthesis=False,
+            )
+            assert len(ops) == 1
+            assert ops[0].target == LegalAddress(
+                path=(("section", "332"),), special=FacetKind.HEADING
+            )
+            assert ops[0].text_patch is not None
+            assert ops[0].text_patch.selector.match_text == "TEXT_ALL"
+            assert ops[0].text_patch.replacement == (
+                "Administrative reduction in rank or rate"
+            )
+            assert not [row for row in lowering_rejections if row.get("blocking")]
+        finally:
+            evict_source_root_caches(selection.source_context.root)
 
 
 @pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
