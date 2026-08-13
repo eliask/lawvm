@@ -51,6 +51,8 @@ import textwrap
 from lxml import etree as ET
 from typing import Optional
 
+from lawvm.core.ir import LegalAddress
+from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
     _FIRST_COMPONENT_MATCHES_CACHE,
@@ -93,10 +95,12 @@ from lawvm.uk_legislation.table_selectors import (
 from lawvm.uk_legislation.table_sources import (
     _REPEAL_EXTENT_TABLE_CACHE,
     _SOURCE_ID_ELEMENTS_CACHE,
+    _UK_FEE_TARGET_REFINEMENT_CACHE,
     _UK_FEE_TABLE_INDEX_CACHE,
     _UK_TABLE_ROWSPAN_ROWS_CACHE,
     _source_elements_by_id,
     _uk_get_fee_table_index,
+    _uk_table_driven_fee_target_refinements,
     _uk_repeal_extent_source_tables,
     _uk_table_rows_with_rowspans,
 )
@@ -141,6 +145,7 @@ _EVICTED_CACHE_NAMES: frozenset[str] = frozenset(
         # table_sources.py — evicted inline by evict_source_root_caches
         "_REPEAL_EXTENT_TABLE_CACHE",
         "_SOURCE_ID_ELEMENTS_CACHE",
+        "_UK_FEE_TARGET_REFINEMENT_CACHE",
         "_UK_TABLE_ROWSPAN_ROWS_CACHE",
         "_UK_FEE_TABLE_INDEX_CACHE",
         # table_selectors.py — evicted by evict_table_selector_caches
@@ -720,6 +725,60 @@ def test_uk_fee_table_index_cache_evicts_with_source_root() -> None:
 
     evict_source_root_caches(other_root)
     assert other_root not in _UK_FEE_TABLE_INDEX_CACHE
+
+
+def test_uk_fee_target_refinement_cache_evicts_with_source_root() -> None:
+    """Root-local fee-target refinement results do not outlive their XML root."""
+    fee_xml = ET.fromstring(
+        """
+        <Legislation>
+          <table>
+            <tr><th>Enactment specifying fees</th><th>Provision</th><th>Description</th></tr>
+            <tr><td>1970 c. 9</td><td>section 8(1)</td><td>Fee</td></tr>
+          </table>
+        </Legislation>
+        """
+    )
+    other_root = ET.fromstring(ET.tostring(fee_xml))
+    effect = UKEffectRecord(
+        effect_id="lifecycle-fee-refinement",
+        effect_type="words substituted",
+        applied=True,
+        requires_applied=True,
+        modified="2024-01-01",
+        affected_uri="/id/ukpga/1970/9/section/8/subsection/1",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="1970",
+        affected_number="9",
+        affected_provisions="s. 8(1)",
+        affecting_uri="/id/ukpga/2024/10",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2024",
+        affecting_number="10",
+        affecting_provisions="Sch. 1",
+        affecting_title="Fees Amendment Act 2024",
+    )
+    target = LegalAddress(path=(("section", "8"), ("subsection", "1")))
+    _uk_table_driven_fee_target_refinements(
+        effect=effect,
+        source_root=fee_xml,
+        target=target,
+    )
+    _uk_table_driven_fee_target_refinements(
+        effect=effect,
+        source_root=other_root,
+        target=target,
+    )
+    assert fee_xml in _UK_FEE_TARGET_REFINEMENT_CACHE
+    assert other_root in _UK_FEE_TARGET_REFINEMENT_CACHE
+
+    evict_source_root_caches(fee_xml)
+
+    assert fee_xml not in _UK_FEE_TARGET_REFINEMENT_CACHE
+    assert other_root in _UK_FEE_TARGET_REFINEMENT_CACHE
+
+    evict_source_root_caches(other_root)
+    assert other_root not in _UK_FEE_TARGET_REFINEMENT_CACHE
 
 
 def test_uk_source_id_index_preserves_order_duplicates_and_eviction() -> None:
