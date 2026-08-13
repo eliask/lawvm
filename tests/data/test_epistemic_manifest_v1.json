@@ -583,6 +583,26 @@
       "reviewed_on": "2026-08-13"
     },
     {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_amendment_selection_resolution_uses_named_projection_carrier",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "the public amendment-selection return annotation is inspected for the named replay-plan record carrier",
+      "source_or_reviewer": "Python-audit L6 authority-boundary slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "selected amendment records retain one named typed projection carrier at the selection-to-replay seam",
+      "independence": "the assertion checks the declared carrier contract and does not derive authority from replay output or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_amendment_selection_legacy_tuple_shape_fails_loud",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a malformed two-field compatibility tuple is sent through the explicit selection adapter",
+      "source_or_reviewer": "Python-audit L6 authority-boundary slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "legacy selection compatibility rejects an incomplete positional result instead of guessing field roles",
+      "independence": "the expected TypeError follows the adapter contract and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
       "test_id": "tests/test_fi_abstraction_modules.py::test_merge_event_carries_findings_not_logger_only",
       "phase": "apply",
       "categories": ["independent_semantic"],

@@ -1,6 +1,7 @@
 """Tests for FI abstraction iteration modules."""
 from __future__ import annotations
 
+import typing
 from typing import Any, cast
 
 import pytest
@@ -59,6 +60,23 @@ from lawvm.finland.recovery_rule_registry import recovery_rule_ids
 from lawvm.finland.replay_fold_projection import ReplayFoldProjectionRequest, project_replay_fold
 from lawvm.finland.statute import ReplayState
 from lawvm.tools.audit_channels import normalize_warning_message, warnings_channel_spec
+
+
+def test_amendment_selection_resolution_uses_named_projection_carrier() -> None:
+    from lawvm.finland import amendment_selection
+
+    resolved = typing.get_type_hints(
+        amendment_selection.resolve_applicable_amendment_records
+    )
+    assert resolved["return"] is amendment_selection.AmendmentSelectionResolution
+    assert typing.get_type_hints(amendment_selection.AmendmentSelectionRecord)
+
+
+def test_amendment_selection_legacy_tuple_shape_fails_loud() -> None:
+    from lawvm.finland.replay_pipeline import _coerce_amendment_selection_resolution
+
+    with pytest.raises(TypeError, match="three-field legacy tuple"):
+        _coerce_amendment_selection_resolution(cast(Any, ([], None)))
 
 
 def test_elaboration_rule_registry_has_uncovered_rules() -> None:

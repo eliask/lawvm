@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace as dataclasses_replace
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Literal, Optional
 
@@ -47,7 +48,11 @@ from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE, 
 from lawvm.core.replay_contracts import ReplayCheckpoint, ReplayCheckpointCallback
 from lawvm.core.tree_ops import resort_children as _resort_children
 from lawvm.core.timeline_addresses import legal_address_identity_token
-from lawvm.finland.amendment_selection import AmendmentSourcePathology
+from lawvm.finland.amendment_selection import (
+    AmendmentSelectionResolutionLike,
+    AmendmentSelectionResolution,
+    AmendmentSourcePathology,
+)
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.chapter_seed import ChapterSeedDiagnostic
 from lawvm.finland.empty_trailing_chapter_adoption import (
@@ -548,6 +553,40 @@ def _dedupe_consecutive_amendment_records(
     return deduped
 
 
+def _coerce_amendment_selection_resolution(
+    value: AmendmentSelectionResolutionLike,
+) -> AmendmentSelectionResolution:
+    """Admit the named selection carrier or one legacy tuple at this seam.
+
+    Injected tools and older tests still return the historical three-value
+    tuple.  Compatibility is explicit and fail-loud: malformed tuple shape or
+    cutoff/version fields are rejected here rather than being unpacked by
+    replay code and silently assigning semantic roles by position.
+    """
+
+    if type(value) is AmendmentSelectionResolution:
+        return value
+    if type(value) is not tuple or len(value) != 3:
+        raise TypeError(
+            "amendment selection resolver must return AmendmentSelectionResolution "
+            "or a three-field legacy tuple"
+        )
+    records, cutoff_date, oracle_version = value
+    if type(records) is not list:
+        raise TypeError("legacy amendment selection records must be a list")
+    if cutoff_date is not None and type(cutoff_date) is not dt.date:
+        raise TypeError("legacy amendment selection cutoff_date must be date or None")
+    if oracle_version is not None and type(oracle_version) is not str:
+        raise TypeError(
+            "legacy amendment selection oracle version must be str or None"
+        )
+    return AmendmentSelectionResolution(
+        records=records,
+        cutoff_date=cutoff_date,
+        oracle_version_amendment_id=oracle_version,
+    )
+
+
 def prepare_replay_plan(
     parent_id: str,
     *,
@@ -557,7 +596,7 @@ def prepare_replay_plan(
     stop_before: str,
     label_postprocessor: Callable[[str, str], str],
     get_replay_profile: Callable[..., Any],
-    resolve_applicable_amendment_records: Callable[..., tuple[list[dict[str, Any]], Any, Any]],
+    resolve_applicable_amendment_records: Callable[..., AmendmentSelectionResolutionLike],
     get_consolidated_oracle_suspect: Callable[..., Optional[str]],
     extract_inline_corrections: Callable[[bytes, str], tuple[list[Any], bytes]],
     include_attachment_supplements: bool = True,
@@ -701,13 +740,18 @@ def prepare_replay_plan(
     initial_state = ReplayState(ir=ctx.base_ir)
     replay_profile = get_replay_profile(mode)
     amendment_selection_residuals: list[AmendmentSourcePathology] = []
-    amendment_records, cutoff_date, oracle_version_amendment_id = resolve_applicable_amendment_records(
-        parent_id,
-        mode,
-        corpus=corpus,
-        residuals_out=amendment_selection_residuals,
-        apply_source_corrections=corr_gate,
+    selection_resolution = _coerce_amendment_selection_resolution(
+        resolve_applicable_amendment_records(
+            parent_id,
+            mode,
+            corpus=corpus,
+            residuals_out=amendment_selection_residuals,
+            apply_source_corrections=corr_gate,
+        )
     )
+    amendment_records = list(selection_resolution.records)
+    cutoff_date = selection_resolution.cutoff_date
+    oracle_version_amendment_id = selection_resolution.oracle_version_amendment_id
     blocking_selection_residuals = tuple(
         residual for residual in amendment_selection_residuals if residual.blocking
     )
@@ -950,7 +994,7 @@ def build_prescan_finding(
 
 
 def _effective_dates_by_amendment_record(
-    amendment_records: list[dict[str, Any]],
+    amendment_records: Iterable[Mapping[str, Any]],
 ) -> dict[str, dt.date]:
     effective_dates: dict[str, dt.date] = {}
     for record in amendment_records:
@@ -962,7 +1006,7 @@ def _effective_dates_by_amendment_record(
 
 
 def _selection_metadata_by_amendment_record(
-    amendment_records: list[dict[str, Any]],
+    amendment_records: Iterable[Mapping[str, Any]],
 ) -> dict[str, SourceMetadataSeed]:
     metadata_by_amendment: dict[str, SourceMetadataSeed] = {}
     for record in amendment_records:
