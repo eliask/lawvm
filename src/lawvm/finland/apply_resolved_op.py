@@ -1188,14 +1188,14 @@ def apply_resolved_op_with_audit(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
 ) -> ApplyResolvedOpResult:
-    """Apply one resolved op with a bounded per-operation path memo."""
+    """Apply one resolved op with a bounded per-op path-resolution memo."""
     token = _APPLY_PATH_RESOLUTION_SCOPE.set({})
     try:
         return _apply_resolved_op_with_audit(request, sinks)
     finally:
-        # The cache is deliberately per operation. Resetting the ContextVar
-        # releases any IR-valued result immediately and prevents an identity
-        # from being reused across state transitions.
+        # The cache is deliberately per apply operation.  Resetting the
+        # ContextVar releases any root-valued result immediately and prevents
+        # an IR identity from being reused across state transitions.
         _APPLY_PATH_RESOLUTION_SCOPE.reset(token)
 
 
