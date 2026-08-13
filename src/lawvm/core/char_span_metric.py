@@ -51,6 +51,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional, Protocol, TypeVar
 
+from lawvm.core.ir import LegalOperation
+
 __all__ = [
     "Span",
     "CharSpanState",
@@ -77,7 +79,9 @@ class _RegionMetricProtocol(Protocol[Region]):
     boundary operations the char-span audit needs.
     """
 
-    def declared_region(self, op: object, state: object) -> Optional[Region]: ...
+    def declared_region(
+        self, op: LegalOperation | None, state: CharSpanState
+    ) -> Optional[Region]: ...
 
     def observed_region(self, before: object, after: object) -> Region: ...
 
@@ -193,9 +197,13 @@ class CharSpanRegionMetric:
     """
 
     def declared_region(
-        self, op: object, state: object
+        self, op: LegalOperation | None, state: CharSpanState
     ) -> Optional[Span]:
         """The located target span: the node text's offset, or the whole blob.
+
+        ``op`` is carried for metric-protocol symmetry; the standalone audit
+        entry point passes ``None`` because this method never interprets the
+        operation or re-resolves its target.
 
         ``state`` is a :class:`CharSpanState`. When it carries a
         ``located_node_text`` the declared span is that fragment's first-occurrence
