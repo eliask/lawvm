@@ -400,7 +400,7 @@ class ExpressionRowAnchorAlias:
     match_kind: Literal["exact_anchor", "shared_tail_signature"]
     shared_tail_signature: tuple[str, ...] = ()
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "operation_anchor": self.operation_anchor,
             "payload_anchor": self.payload_anchor,
