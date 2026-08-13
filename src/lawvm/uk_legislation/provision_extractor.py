@@ -179,6 +179,7 @@ def _instruction_text_before_amendment_container(el: ET._Element) -> str:
     return text
 
 
+@lru_cache(maxsize=131072)
 def _norm_prov_ref(ref: str) -> str:
     """Normalise a provision reference for comparison."""
     return _NON_ALNUM_RE.sub("", ref).lower()
