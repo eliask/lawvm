@@ -17630,7 +17630,7 @@ def test_compile_source_carried_definition_entry_substitution_from_parent_contex
                 <P3 id="schedule-1-paragraph-7-a">
                   <Pnumber>a</Pnumber>
                   <P3para>
-                    <Text>for the definition of “Chief Investigating Officer” there is substituted—</Text>
+                        <Text>for the definition of “Chief Investigating Officer” in relation to investigations there is substituted—</Text>
                     <BlockAmendment>
                       <P3para>
                         <Text>“Commissioner” means the Public Standards Commissioner for Scotland;</Text>

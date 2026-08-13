@@ -366,6 +366,37 @@ def source_definition_entry_text_fragments(
                 },
             )
 
+    # A complete replacement can name only the definition term and then carry
+    # the new entry after ``substitute—`` (without a quoted old-word anchor).
+    # Keep this distinct from the anchored ``for the words ... substitute``
+    # production: the complete payload owns the replacement entry, while the
+    # target still requires replay to prove one live definition preimage.
+    complete_substitution_match = re.search(
+        rf"\bfor\s+(?:the\s+)?definition\s+of\s+"
+        rf"{_SOURCE_DEFINITION_ENTRY_QUOTED_TERM}"
+        rf".{{0,260}}?\bsubstitute\s*[\u2014\u2013-]?\s*"
+        rf"(?P<payload>.+?)\s*\.?$",
+        text,
+        flags=re.I | re.S,
+    )
+    if complete_substitution_match is not None:
+        term = " ".join(
+            str(complete_substitution_match.group("term") or "").split()
+        ).strip()
+        payload = " ".join(
+            str(complete_substitution_match.group("payload") or "").split()
+        ).strip()
+        if term and payload and _looks_like_definition_entry_payload(payload):
+            return (
+                {
+                    "original": f"TEXT_DEFINITION_ENTRY_{term}",
+                    "replacement": payload,
+                    "source_definition_term": term,
+                    "target_refinement": "source_definition_entry",
+                    "rule_id": UK_SOURCE_DEFINITION_ENTRY_INTERNAL_SUBSTITUTION_RULE_ID,
+                },
+            )
+
     # The same source-owned insertion is also published as ``before the
     # definition of X insert`` (without the word ``entry``).  This is an
     # explicit named-definition witness, not a generic schedule insertion:
@@ -2072,6 +2103,22 @@ def _source_definition_term_from_substitution_formula(text: str) -> str:
         if formula_index < 0:
             return ""
         term_start = formula_index + len("for the definition of")
+        # The statutory term is normally the first quoted token after the
+        # formula, even when a qualifier follows it (``“Registered” in
+        # relation to nurses and midwives, substitute—``).  Stop at that
+        # closing quote before considering the longer fallback span; otherwise
+        # the qualifier is silently smuggled into the legal address and the
+        # later replay selector can no longer name the definition entry.
+        while term_start < len(normalized) and normalized[term_start].isspace():
+            term_start += 1
+        opening_quote = normalized[term_start : term_start + 1]
+        closing_quote = _SOURCE_DEFINITION_QUOTE_CLOSE.get(opening_quote)
+        if closing_quote is not None:
+            closing_index = normalized.find(closing_quote, term_start + 1)
+            if closing_index > term_start and closing_index - term_start <= 240:
+                quoted_term = normalized[term_start + 1 : closing_index].strip()
+                if quoted_term:
+                    return quoted_term
         end_candidates = [
             lower.find(phrase, term_start)
             for phrase in end_phrases

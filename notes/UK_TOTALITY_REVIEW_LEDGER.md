@@ -3097,3 +3097,42 @@ Evidence and gates:
 This closes the deterministic ``before the definition of`` source/replay family;
 it does not widen generic schedule text patches or reconstruct absent historical
 preimages in the remaining multi-prior chronology frontier.
+
+### v376 UK named complete-definition substitution ownership (2026-08-13)
+
+Two archived ``ukpga/1978/30`` rows exposed the same source-ownership seam in a
+different spelling: the clause names a definition term and then supplies the
+complete replacement entry after ``substitute—``.  One row carries the formula
+in a parent context with a qualifier after the quoted term; the other carries the
+complete formula directly.  The old source recognizer could retain the qualifier
+as part of the term or leave the broad schedule target unresolved.
+
+The source waist now stops a quoted term at its first bounded closing quote in
+``for the definition of … substitute`` formulas, and has one bounded recognizer
+for the complete ``substitute— payload`` production.  Both remain source
+observations: lowering refines only a supplements schedule to the typed
+``schedule_entry`` named by the source, and replay still requires one live
+preimage before changing text.  No generic schedule operation or absent entry is
+silently invented.
+
+The synthetic table fixture proves the exact ``Registered`` selector and payload;
+the archive-backed regression proves that effect ids
+``key-241796a3657c3e0cff9d674a0a38fa66`` and
+``key-8f952bf941c926410ddefb094c7ed051`` both lower to
+``@supplements/schedule:1/schedule_entry:Registered`` with their named
+source rules.  The production replay remains conservative when chronology leaves
+the enacted preimage unavailable, retaining the typed
+``uk_replay_definition_entry_shape_gap`` rather than widening the target.
+
+Evidence and gates:
+
+- schedule-terminology synthetic complete-substitution witness: passed;
+- archive-backed definition-entry ownership/replay witnesses: 3 passed;
+- source-carried compile witnesses: 2 passed;
+- targeted Ruff/byte-compile and diff checks run under bounded 8 GiB
+  systemd scopes.
+
+This closes the deterministic complete-definition source/target ownership family;
+it does not assert a missing historical preimage, collapse qualifier text into a
+legal term, or claim an oracle-score improvement where replay remains correctly
+blocked.

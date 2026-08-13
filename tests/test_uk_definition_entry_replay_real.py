@@ -19,6 +19,8 @@ _WITHDRAWAL_STATUTE_ID = "ukpga/1978/30"
 _SECTION_REPLACE_EFFECT_ID = "key-9f98dfc54dcf9409e59cf5c1fff741be"
 _FILING_DATE_EFFECT_ID = "key-c746a1ad127e31a1514fccca47fbf7e5"
 _BEFORE_EXIT_DAY_EFFECT_ID = "key-b0e2c8db4156fc2ec22843c5e97938cd"
+_REGISTERED_SOURCE_EFFECT_ID = "key-241796a3657c3e0cff9d674a0a38fa66"
+_REGISTERED_2018_EFFECT_ID = "key-8f952bf941c926410ddefb094c7ed051"
 _SECTION_93_REPEAL_IDS = frozenset(
     {
         "key-8cab944abf284aca4898a5ca1260c949",
@@ -197,3 +199,46 @@ def test_real_withdrawal_2020_before_definition_insert_replays_against_flat_entr
         return any(contains_text(child, needle) for child in node.children)
 
     assert contains_text(materialized.supplements[0], "EU withdrawal agreement")
+
+
+@pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
+def test_real_definition_substitutions_target_named_schedule_entries() -> None:
+    """Source-owned complete substitutions retain their exact definition term."""
+
+    from farchive import Farchive
+
+    with Farchive(_DB_PATH, readonly=True) as archive:
+        effects = load_effects_for_statute_from_archive(
+            _WITHDRAWAL_STATUTE_ID,
+            archive,
+        )
+        lowering_records: list[dict[str, object]] = []
+        operations = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+            _WITHDRAWAL_STATUTE_ID,
+            archive=archive,
+            allow_metadata_backfill=False,
+            applicability_mode="effective_date_plus_feed_applied",
+            authority_mode="source_text_only",
+            allow_metadata_only_effects=False,
+            lowering_rejections_out=lowering_records,
+            preloaded_effects=effects,
+        )
+
+    for effect_id in (_REGISTERED_SOURCE_EFFECT_ID, _REGISTERED_2018_EFFECT_ID):
+        operation = next(op for op in operations if op.op_id == effect_id)
+        assert operation.target.root == "supplements"
+        assert operation.target.path[-1] == ("schedule_entry", "Registered")
+        assert operation.text_patch is not None
+        assert operation.text_patch.selector.match_text == (
+            "TEXT_DEFINITION_ENTRY_Registered"
+        )
+        assert any(
+            row.get("effect_id") == effect_id
+            and row.get("rule_id")
+            in {
+                "uk_effect_source_carried_definition_entry_substitution_text_patch",
+                "uk_effect_source_definition_entry_internal_text_substitution",
+            }
+            and row.get("blocking") is False
+            for row in lowering_records
+        )

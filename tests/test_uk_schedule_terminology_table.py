@@ -421,6 +421,15 @@ def test_source_definition_entry_text_actions_bind_named_schedule_entries() -> N
             "uk_effect_source_definition_entry_internal_text_substitution",
         ),
         (
+            'For the definition of “Registered” substitute— “Registered” in relation '
+            'to nurses and midwives, means registered in the relevant register.',
+            "Registered",
+            "TEXT_DEFINITION_ENTRY_Registered",
+            '“Registered” in relation to nurses and midwives, means registered in the '
+            'relevant register',
+            "uk_effect_source_definition_entry_internal_text_substitution",
+        ),
+        (
             'd in the definition of “enactment”, before “does” insert '
             '“includes any retained direct EU legislation but”, and',
             "enactment",

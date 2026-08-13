@@ -211,6 +211,7 @@ def refine_source_definition_entry_target(
             "uk_effect_source_definition_entry_after_insert",
             "uk_effect_source_definition_entry_before_insert",
             "uk_effect_source_definition_entry_repeal",
+            "uk_effect_definition_entry_substitution_text_patch",
         }
     ):
         return target
@@ -225,12 +226,6 @@ def refine_source_definition_entry_target(
         fragment_rule_id == "uk_effect_appropriate_place_definition_entry_insert_text_patch"
         or original.startswith("TEXT_APPROPRIATE_DEFINITION_ENTRY_")
     ):
-        return target
-    # A substitution must prove that the old definition entry exists before a
-    # schedule_entry target can be admitted.  Lowering has only source facts;
-    # leave a broad target for replay's typed definition rewrite/residual lane
-    # instead of converting a missing live entry into a guessed target.
-    if fragment_rule_id == "uk_effect_source_carried_definition_entry_substitution_text_patch":
         return target
     if not target.path or str(target.path[-1][0]).lower() != "schedule":
         return target
