@@ -73,6 +73,7 @@ from lawvm.us_federal.amendatory import (
     RULE_FOLLOWING_SECTION_LIST,
     RULE_RELATIVE_PLURAL_SECTION_TARGET,
     RULE_RELATIVE_SIBLING_TITLE_SCOPE,
+    RULE_RELATIVE_CONTAINER_TITLE_SCOPE,
     RULE_REPEAL_SECTION_NUMBER,
     RULE_EXPLICIT_SUBUNIT_TARGET_LIST,
     RULE_TARGET_INHERITED_FROM_PRIOR_SIBLING,
@@ -3989,6 +3990,60 @@ def test_whole_title_scope_without_structural_predecessor_stays_unresolved():
     assert instr.operation is None
     assert instr.target_address is None
     assert instr.finding is not None
+
+
+def test_title_only_ref_narrows_to_source_owned_relative_section_target():
+    # Some USLM records retain only a title-level href on the instruction while
+    # the operative chapeau names the concrete target as ``Section 2481(a) of
+    # such title``.  The title href is scope; the relative prose owns the
+    # section/child address.  This drives the full lowerer path, not just the
+    # standalone recognizer, so a title-root fallback cannot hide in production.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/e"><num value="e">(e) </num>'
+        '<content><ref href="/us/usc/t10/s2483">Section 2483 of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended'
+        '</amendingAction> by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old phrase</quotedText>”.</content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/f"><num value="f">(f) </num>'
+        '<sidenote><p><ref href="/us/usc/t10">title 10, United States Code</ref>'
+        '</p></sidenote><heading>Clarification.</heading><content>'
+        'Section 2481(a) of such title <amendingAction type="amend">is amended'
+        '</amendingAction> by <amendingAction type="add">adding</amendingAction> '
+        'at the end the following new sentence: '
+        '“<quotedText>Any reference in this chapter shall be treated as referring '
+        'to each separate administrative entity.</quotedText>”.</content>'
+        '</subsection></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = next(i for i in report.instructions if i.instruction_id.endswith("/s1/f"))
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
+    assert instr.target_address == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2481"),
+            ("subsection", "a"),
+        )
+    )
+    assert instr.operation is not None
+    assert RULE_RELATIVE_CONTAINER_TITLE_SCOPE in instr.operation.provenance_tags
+    assert "target_resolution:container_relative_prose" in instr.operation.provenance_tags
+
+    # Nearby valid title-only scope remains a container target when no relative
+    # section head is present; the new narrowing lane must not turn it into a
+    # guessed section.
+    title_only = (
+        '<section identifier="/us/pl/116/900/s2"><num value="2">SEC. 2. </num>'
+        '<content><ref href="/us/usc/t10">Title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old phrase</quotedText>”.</content></section>'
+    )
+    negative = lower_plaw_amendatory(_synthetic_plaw(title_only), proof_title="10")
+    negative_instr = negative.instructions[0]
+    assert negative_instr.target_address == LegalAddress(path=(("title", "10"),))
+    assert negative_instr.operation is not None
+    assert RULE_RELATIVE_CONTAINER_TITLE_SCOPE not in negative_instr.operation.provenance_tags
 
 
 def test_insert_node_after_a_paragraph_lowers_to_an_anchored_insert():

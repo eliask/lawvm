@@ -6205,6 +6205,83 @@ def test_real_title10_2330a_section_terminal_payload_replays_in_window() -> None
     not _usc_editions_present((2014, 2016), 10),
     reason="USC 2014/2016 Title 10 editions not present in the canonical archive",
 )
+def test_real_title10_2481_relative_section_head_beats_title_only_href() -> None:
+    """PL 114-328 §661(f)'s ``Section 2481(a) of such title`` reaches §2481(a).
+
+    The USLM source carries only a title-level converter href on the instruction;
+    its typed relative prose supplies the section/subsection identity.  The
+    source patch must land and remain visible even though OLRC re-renders the
+    inserted quotation marks on the comparison surface.
+    """
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={
+                "PL 114-92": plaw_locator(114, 92),
+                "PL 114-328": plaw_locator(114, 328),
+            },
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2481"]
+    assert "/us/pl/114/328/dA/tVI/stE/s661/f" in row.op_id
+    assert row.row_status is USDryRunRowStatus.RESIDUAL
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert "Any reference in this chapter" in row.materialized_text
+    assert "Any reference in this chapter" in row.oracle_text
+    assert not any(
+        refusal.op_id == "/us/pl/114/328/dA/tVI/stE/s661/f"
+        for refusal in report.refusals
+    )
+    occurrence = next(
+        item
+        for item in report.source_occurrences
+        if item.operation_id == "/us/pl/114/328/dA/tVI/stE/s661/f"
+    )
+    assert "Section 2481(a) of such title" in occurrence.normalized_surface
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="USC 2014/2016 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_1513_relative_such_title_head_replays() -> None:
+    """The same quoted-heading target family also owns §1513(3)(B)."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={"PL 114-328": plaw_locator(114, 328)},
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:1513"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert "/us/pl/114/328/dA/tIX/stF/s953/c" in row.op_id
+    assert row.target_address == "title:10/section:1513/paragraph:3/subparagraph:B"
+    assert "are recovered to the extent practicable" in row.materialized_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="USC 2014/2016 Title 10 editions not present in the canonical archive",
+)
 def test_real_title10_383_cross_act_renumber_moves_inserted_section_body() -> None:
     """PL 114-92 §1082(a)'s new §383 follows PL 114-328's §283 rekey."""
     from lawvm.us_federal.dry_run import build_us_dry_run_from_archive

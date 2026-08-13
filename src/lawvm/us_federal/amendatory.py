@@ -333,6 +333,12 @@ RULE_FOLLOWING_SECTION_LIST = "us_amend_following_section_list"
 # §501(c)(1)'s explicit 10 U.S.C. §525 target). The scope is admitted only when
 # that sibling group proves exactly one title; conflicting titles stay unresolved.
 RULE_RELATIVE_SIBLING_TITLE_SCOPE = "us_amend_relative_sibling_title_scope"
+# A title-only converter href can accompany a source-owned relative section head
+# (for example, ``Section 2481(a) of such title``).  The title href supplies only
+# the inherited title; the relative prose still owns the exact section and child
+# scope.  Keep this provenance distinct from sibling/chapeau title threading so
+# a title-root target can never masquerade as the enacted section.
+RULE_RELATIVE_CONTAINER_TITLE_SCOPE = "us_amend_relative_container_title_scope"
 # Historical USLM prose sometimes uses the plural noun with one section operand
 # ("Sections 138c of such title is repealed").  The canonical relative-target
 # recognizer admits that exact one-label shape and carries this witness on the
@@ -5354,8 +5360,8 @@ def _resolve_target(
 
     Returns ``(address, resolution_status)`` where status is one of
     ``prose``, ``href``, ``prose_href_agree``, ``nonpositive_<status>``,
-    ``relative_prose``, ``sibling_title_relative``, ``inherited``, or
-    ``unresolved``.
+    ``relative_prose``, ``container_relative_prose``,
+    ``sibling_title_relative``, ``inherited``, or ``unresolved``.
 
     NOTE: ``resolution_status`` is left a typed-OPEN ``str`` (not a closed
     ``StrEnum``) on purpose: it is an OPEN serialized provenance vocabulary —
@@ -5484,6 +5490,43 @@ def _resolve_target(
         refined, _ = _direct_singular_subunit_anchor(href_addr, raw_prefix)
         return refined, "href"
     if container_addr is not None:
+        # Some USLM converters retain only a title-level ``<ref>`` on an
+        # instruction whose own typed prose names the concrete relative target,
+        # e.g. ``Section 2481(a) of such title is amended``.  The container is
+        # presentation scope; the relative section grammar is the source-owned
+        # semantic target.  Admit it before returning the bare container, using
+        # only the title carried by that typed href/prose (never a live-tree
+        # lookup).  A title-only href may therefore narrow to one exact section,
+        # while an unrelated title-level instruction remains a container target.
+        container_title = _address_title(container_addr)
+        # Only a title-only converter scope may be narrowed here.  A typed
+        # chapter/subchapter container already carries stronger placement
+        # context (for example ``Subchapter V ...`` around ``section 2890``);
+        # replacing it with a title-root relative parse would silently discard
+        # that source witness and move the anchor to the wrong branch.
+        container_is_title_only = (
+            len(container_addr.path) == 1
+            and container_addr.path[0][0] == "title"
+        )
+        if raw_prefix and container_title and container_is_title_only:
+            relative_container = parse_relative_usc_target(
+                raw_prefix,
+                inherited_title=container_title,
+            )
+            relative_match = _RELATIVE_PROSE_TARGET_RE.search(raw_prefix)
+            relative_match_is_operative = (
+                relative_match is not None
+                and (
+                    "of such title" in relative_match.group(0).casefold()
+                    or "of such code" in relative_match.group(0).casefold()
+                    or "is amended" in relative_match.group(0).casefold()
+                )
+            )
+            if relative_container is not None and relative_match_is_operative:
+                return (
+                    _refine_with_subunit_scope_anchor(relative_container, raw_prefix),
+                    "container_relative_prose",
+                )
         # A source unit can carry an editorial chapter heading/ref while its
         # operative clause says ``Subsection (b) of such section``.  When the
         # typed prior-sibling resolver has already proved that section identity,
@@ -5542,7 +5585,19 @@ def _resolve_target(
     if raw_prefix and inherited_title:
         rel = parse_relative_usc_target(raw_prefix, inherited_title=inherited_title)
         if rel is not None:
-            return _refine_with_subunit_scope_anchor(rel, raw_prefix), "relative_prose"
+            # A title-only inherited address is a container/title scope, not a
+            # complete target.  Preserve the narrowing as a distinct typed
+            # resolution so the operation provenance records that the relative
+            # section head supplied the missing identity.
+            relative_status = (
+                "container_relative_prose"
+                if inherited_address is not None
+                and inherited_address.path
+                and len(inherited_address.path) == 1
+                and inherited_address.path[0][0] == "title"
+                else "relative_prose"
+            )
+            return _refine_with_subunit_scope_anchor(rel, raw_prefix), relative_status
         bare_section_strike = _parse_bare_section_strike_target(
             raw_prefix,
             inherited_title=inherited_title,
@@ -12356,8 +12411,11 @@ def _instruction_target_scope_text(
     scope recognizer hides the explicit child behind ``SEC. N. HEADING.``. Read
     only the first direct content carrier when the typed source exposes one, and
     retain the flattened witness as the conservative fallback for malformed XML.
+    A nested unit is narrowed to that direct content only for the source-owned
+    case where a quoted editorial heading precedes a ``of such title`` relative
+    section head; broad content replacement would discard enclosing scope evidence.
     """
-    if source_unit is None or _localname(source_unit.tag) != "section":
+    if source_unit is None:
         return raw_text
     content = next(
         (
@@ -12368,6 +12426,37 @@ def _instruction_target_scope_text(
         None,
     )
     if content is None:
+        return raw_text
+    if _localname(source_unit.tag) != "section":
+        # Nested units normally need their flattened chapeau/ancestor context.
+        # Narrow only when a typed direct-content target is visibly hidden behind
+        # an earlier editorial quote (the real ``“Exchange System”.—Section
+        # 2481(a) of such title`` shape).  Match the same section/segments on both
+        # projections before admitting this source-owned target witness; a quote
+        # inside a payload cannot authorize a new target.
+        content_text = _unquoted_instruction_text(content, "")
+        if content_text:
+            content_relative = _RELATIVE_PROSE_TARGET_RE.search(content_text)
+            raw_relative = _RELATIVE_PROSE_TARGET_RE.search(raw_text)
+            first_quote = min(
+                (position for position in (raw_text.find("“"), raw_text.find('"')) if position >= 0),
+                default=-1,
+            )
+            hidden_relative = (
+                content_relative is not None
+                and raw_relative is not None
+                and first_quote >= 0
+                and raw_relative.start() > first_quote
+                and content_relative.group("section") == raw_relative.group("section")
+                and (content_relative.group("segments") or "")
+                == (raw_relative.group("segments") or "")
+                and (
+                    "of such title" in content_relative.group(0).casefold()
+                    or "of such code" in content_relative.group(0).casefold()
+                )
+            )
+            if hidden_relative:
+                return content_text
         return raw_text
     content_text = _text_of(content)
     return content_text if content_text.strip() else raw_text
@@ -12714,6 +12803,8 @@ def _lower_instruction(
             provenance.append(TARGET_TITLE_FROM_PLAW_METADATA)
         if resolution_status == "sibling_title_relative":
             provenance.append(RULE_RELATIVE_SIBLING_TITLE_SCOPE)
+        if resolution_status == "container_relative_prose":
+            provenance.append(RULE_RELATIVE_CONTAINER_TITLE_SCOPE)
         if inherited_via_sibling_title:
             provenance.append(RULE_RELATIVE_SIBLING_TITLE_SCOPE)
         if inherited_via_prior_sibling:
