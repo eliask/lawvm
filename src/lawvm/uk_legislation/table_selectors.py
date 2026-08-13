@@ -467,12 +467,17 @@ _UK_RELATING_ENTRY_NUMBER_RE = re.compile(
 # lxml _Element objects do not support weak references; use _RootScopedCache
 # so eviction is O(keys-for-this-root) via evict_source_root_caches() (§2.7).
 _NORMALIZED_ELEMENT_TEXT_CACHE: _RootScopedCache = _RootScopedCache()
+# Observation-only table-boundary details are root-scoped because their keys
+# and values retain source elements through the nested result map.  Keep this
+# cache on the same explicit eviction seam as normalized element text.
+_SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE: _RootScopedCache = _RootScopedCache()
 
 
 def evict_table_selector_caches(root: Optional[ET._Element]) -> None:
     if root is None:
         return
     _NORMALIZED_ELEMENT_TEXT_CACHE.evict_root(root)
+    _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE.evict_root(root)
 
 # Site 2 module-scope patterns per §1.11.  The alternation below previously
 # appeared as a single re.search call with two .*? lazy quantifiers sharing one
@@ -748,20 +753,13 @@ def _source_parent_table_instruction_text(
     return "", ""
 
 
-def source_table_context_boundary_detail(
+def _source_table_context_boundary_detail_uncached(
     *,
     extracted_el: Optional[ET._Element],
     source_root: Optional[ET._Element],
 ) -> dict[str, str] | None:
-    """Report a blocked outer table context for an ordinary child instruction.
+    """Compute the blocked outer table context for one source pair."""
 
-    This is an observation-only companion to
-    :func:`_source_parent_table_instruction_text`.  It identifies the source
-    shape in which a nearer provision-level instruction is non-table while a
-    broad outer ancestor mentions a table.  The detail lets lowering explain
-    why the table lane was deliberately not selected; it never grants replay
-    authority and never changes the returned operation.
-    """
     carried_text = ""
     if extracted_el is not None:
         carried_text = " ".join(_text_content(extracted_el).split()).strip()
@@ -809,6 +807,40 @@ def source_table_context_boundary_detail(
             "outer_context_instruction": instruction[:400],
         }
     return None
+
+
+def source_table_context_boundary_detail(
+    *,
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+) -> dict[str, str] | None:
+    """Report a blocked outer table context for an ordinary child instruction.
+
+    This is an observation-only companion to
+    :func:`_source_parent_table_instruction_text`.  It identifies the source
+    shape in which a nearer provision-level instruction is non-table while a
+    broad outer ancestor mentions a table.  The detail lets lowering explain
+    why the table lane was deliberately not selected; it never grants replay
+    authority and never changes the returned operation.
+    """
+    if source_root is None or extracted_el is None:
+        return _source_table_context_boundary_detail_uncached(
+            extracted_el=extracted_el,
+            source_root=source_root,
+        )
+    cached_by_element = _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE.get(source_root)
+    if cached_by_element is None:
+        cached_by_element = {}
+        _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE[source_root] = cached_by_element
+    elif extracted_el in cached_by_element:
+        cached = cached_by_element[extracted_el]
+        return None if cached is None else dict(cached)
+    result = _source_table_context_boundary_detail_uncached(
+        extracted_el=extracted_el,
+        source_root=source_root,
+    )
+    cached_by_element[extracted_el] = result
+    return None if result is None else dict(result)
 
 
 def _source_parent_deictic_table_witness(

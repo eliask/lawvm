@@ -354,12 +354,16 @@ def clear_all_source_root_caches() -> None:
     _UK_TABLE_ROWSPAN_ROWS_CACHE.clear()
     _UK_FEE_TABLE_INDEX_CACHE.clear()
 
-    from lawvm.uk_legislation.table_selectors import _NORMALIZED_ELEMENT_TEXT_CACHE
+    from lawvm.uk_legislation.table_selectors import (
+        _NORMALIZED_ELEMENT_TEXT_CACHE,
+        _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE,
+    )
     from lawvm.uk_legislation.xml_helpers import (
         _DIRECT_STRUCTURAL_NUM_CACHE,
         _TEXT_CONTENT_CACHE,
     )
     _NORMALIZED_ELEMENT_TEXT_CACHE.clear()
+    _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE.clear()
     _TEXT_CONTENT_CACHE.clear()
     _DIRECT_STRUCTURAL_NUM_CACHE.clear()
 

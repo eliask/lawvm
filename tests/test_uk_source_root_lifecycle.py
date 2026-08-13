@@ -89,8 +89,10 @@ from lawvm.uk_legislation.source_fragment_context import (
 )
 from lawvm.uk_legislation.table_selectors import (
     _NORMALIZED_ELEMENT_TEXT_CACHE,
+    _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE,
     _normalized_element_text,
     evict_table_selector_caches,
+    source_table_context_boundary_detail,
 )
 from lawvm.uk_legislation.table_sources import (
     _REPEAL_EXTENT_TABLE_CACHE,
@@ -150,6 +152,7 @@ _EVICTED_CACHE_NAMES: frozenset[str] = frozenset(
         "_UK_FEE_TABLE_INDEX_CACHE",
         # table_selectors.py — evicted by evict_table_selector_caches
         "_NORMALIZED_ELEMENT_TEXT_CACHE",
+        "_SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE",
         # xml_helpers.py — evicted by evict_xml_helper_caches
         "_TEXT_CONTENT_CACHE",
         "_DIRECT_STRUCTURAL_NUM_CACHE",
@@ -406,6 +409,33 @@ def test_table_selector_normalized_text_cache_evicts_with_source_root() -> None:
 
     evict_source_root_caches(other_root)
     assert other_child not in _NORMALIZED_ELEMENT_TEXT_CACHE
+
+
+def test_table_context_boundary_detail_cache_evicts_with_source_root() -> None:
+    """Observation-only table detail is root-scoped and explicitly evictable."""
+    root = _make_root()
+    other_root = _make_root(_ANOTHER_XML)
+    child = next(iter(root))
+    other_child = next(iter(other_root))
+
+    assert source_table_context_boundary_detail(
+        extracted_el=child,
+        source_root=root,
+    ) is None
+    assert source_table_context_boundary_detail(
+        extracted_el=other_child,
+        source_root=other_root,
+    ) is None
+    assert root in _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE
+    assert other_root in _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE
+
+    evict_source_root_caches(root)
+
+    assert root not in _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE
+    assert other_root in _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE
+
+    evict_source_root_caches(other_root)
+    assert other_root not in _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE
 
 
 def test_table_rowspan_rows_cache_evicts_with_source_root() -> None:
