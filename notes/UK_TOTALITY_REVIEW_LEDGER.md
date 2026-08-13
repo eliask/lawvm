@@ -4112,3 +4112,19 @@ Evidence and gates:
 - production duplicate-position account regression remains conserved;
 - focused operation-account suite: 21 passed;
 - targeted Ruff and Ty checks: green.
+
+### v420 UK oracle-alignment report carrier validation (2026-08-13)
+
+The oracle-alignment adapter produced typed change/report/result objects, but
+direct projection construction could still carry unknown grounding labels,
+grounding on matched nodes, list-shaped changes, serialized enum values, or
+negative/count-map values.  The alignment carriers now validate exact identity,
+classification, enum, scalar, count-map, and tuple-member shapes before the
+comparison-only report is serialized.  This does not make alignment a replay
+authority; source-first callers still disable it by default.
+
+Evidence and gates:
+
+- negative unknown/matched-grounding, list-lane, and count witnesses;
+- focused grounding/alignment suite: 16 passed, 1 skipped;
+- targeted Ruff and Ty checks: green.

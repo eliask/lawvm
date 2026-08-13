@@ -25,6 +25,7 @@ Property test (requires data/uk_legislation.farchive):
 from __future__ import annotations
 
 from pathlib import Path
+from dataclasses import replace
 
 import pytest
 
@@ -43,6 +44,11 @@ from lawvm.uk_legislation.grounding_classification import (
     unclassified_suppression_events,
 )
 from lawvm.uk_legislation.oracle_align import align_uk_replay_to_oracle_with_report
+from lawvm.uk_legislation.oracle_align import (
+    UKOracleAlignmentChange,
+    UKOracleAlignmentReport,
+)
+from lawvm.core.quirks_disposition import QuirksDisposition
 
 _DB_PATH = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
 
@@ -66,6 +72,51 @@ def test_default_classification_is_unresolved_not_source_faithful() -> None:
     # that the oracle lacks the node.
     assert GROUNDING_DEFAULT_CLASSIFICATION == GROUNDING_UNRESOLVED
     assert GROUNDING_DEFAULT_CLASSIFICATION != GROUNDING_SOURCE_FAITHFUL_ORACLE_ABSENT
+
+
+def test_oracle_alignment_change_rejects_unknown_or_matched_grounding() -> None:
+    change = UKOracleAlignmentChange(
+        path="body/0",
+        kind="section",
+        label="1",
+        before_eid="before",
+        after_eid=None,
+        grounding_classification=GROUNDING_UNRESOLVED,
+    )
+    with pytest.raises(ValueError, match="grounding classification is unknown"):
+        replace(change, grounding_classification="guessed")
+    with pytest.raises(ValueError, match="matched.*grounding"):
+        replace(change, after_eid="after")
+
+
+def test_oracle_alignment_report_rejects_list_changes_and_bad_counts() -> None:
+    report = UKOracleAlignmentReport(
+        enabled=False,
+        stage="none",
+        rule_id="uk_oracle_eid_alignment_adapter",
+        phase="oracle_alignment",
+        family="oracle_alignment_adapter",
+        input_oracle_key_count=0,
+        input_oracle_eid_count=0,
+        before_node_count=0,
+        after_node_count=0,
+        node_count_mismatch=False,
+        changed_count=0,
+        cleared_count=0,
+        oracle_assigned_count=0,
+        local_fallback_count=0,
+        local_fallback_suppressed_count=0,
+        transparent_wrapper_cleared_count=0,
+        match_method_counts={},
+        grounding_classification_counts={},
+        unclassified_count=0,
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.RECORD,
+    )
+    with pytest.raises(TypeError, match="changes must be a tuple"):
+        replace(report, changes=[])
+    with pytest.raises(ValueError, match="changed_count must be non-negative"):
+        replace(report, changed_count=-1)
 
 
 # ---------------------------------------------------------------------------

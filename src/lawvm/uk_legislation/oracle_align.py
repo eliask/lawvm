@@ -3,13 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from lawvm.core.ir import IRNode, IRStatute
 from lawvm.uk_legislation.grounding_classification import (
     GROUNDING_CLASSIFICATIONS,
     classify_suppression_mechanism,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayExecutor
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.ir import IRNode, IRStatute
 
 UK_ORACLE_ALIGNMENT_RULE_ID = "uk_oracle_eid_alignment_adapter"
 _TRANSPARENT_WRAPPER_KINDS = frozenset({"p1group", "pblock", "crossheading"})
@@ -29,6 +29,31 @@ class UKOracleAlignmentChange:
     # changes.
     grounding_classification: str | None = None
     rule_id: str = UK_ORACLE_ALIGNMENT_RULE_ID
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("path", self.path),
+            ("kind", self.kind),
+            ("rule_id", self.rule_id),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"oracle alignment change {field_name} must be text")
+        if not self.path.strip() or not self.kind.strip() or not self.rule_id.strip():
+            raise ValueError("oracle alignment change requires path, kind, and rule_id")
+        for field_name, value in (
+            ("label", self.label),
+            ("before_eid", self.before_eid),
+            ("after_eid", self.after_eid),
+            ("match_method", self.match_method),
+            ("match_key", self.match_key),
+            ("grounding_classification", self.grounding_classification),
+        ):
+            if value is not None and type(value) is not str:
+                raise TypeError(f"oracle alignment change {field_name} must be text or None")
+        if self.grounding_classification is not None and self.grounding_classification not in GROUNDING_CLASSIFICATIONS:
+            raise ValueError("oracle alignment change grounding classification is unknown")
+        if self.after_eid is not None and self.grounding_classification is not None:
+            raise ValueError("matched oracle alignment changes cannot carry grounding classification")
 
 
 @dataclass(frozen=True)
@@ -59,6 +84,57 @@ class UKOracleAlignmentReport:
     strict_disposition: str
     quirks_disposition: QuirksDisposition
     changes: tuple[UKOracleAlignmentChange, ...] = ()
+
+    def __post_init__(self) -> None:
+        for field_name, value in (
+            ("enabled", self.enabled),
+            ("node_count_mismatch", self.node_count_mismatch),
+        ):
+            if type(value) is not bool:
+                raise TypeError(f"oracle alignment report {field_name} must be bool")
+        for field_name, value in (
+            ("stage", self.stage),
+            ("rule_id", self.rule_id),
+            ("phase", self.phase),
+            ("family", self.family),
+            ("strict_disposition", self.strict_disposition),
+        ):
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"oracle alignment report {field_name} must be non-empty text")
+        count_fields = (
+            "input_oracle_key_count",
+            "input_oracle_eid_count",
+            "before_node_count",
+            "after_node_count",
+            "changed_count",
+            "cleared_count",
+            "oracle_assigned_count",
+            "local_fallback_count",
+            "local_fallback_suppressed_count",
+            "transparent_wrapper_cleared_count",
+            "unclassified_count",
+        )
+        for field_name in count_fields:
+            value = getattr(self, field_name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"oracle alignment report {field_name} must be non-negative int")
+        for field_name, values in (
+            ("match_method_counts", self.match_method_counts),
+            ("grounding_classification_counts", self.grounding_classification_counts),
+        ):
+            if type(values) is not dict:
+                raise TypeError(f"oracle alignment report {field_name} must be a dict")
+            if any(
+                type(key) is not str or not key.strip() or type(value) is not int or value < 0
+                for key, value in values.items()
+            ):
+                raise ValueError(f"oracle alignment report {field_name} must map text to non-negative ints")
+        if type(self.quirks_disposition) is not QuirksDisposition:
+            raise TypeError("oracle alignment report quirks_disposition must be QuirksDisposition")
+        if type(self.changes) is not tuple:
+            raise TypeError("oracle alignment report changes must be a tuple")
+        if any(type(change) is not UKOracleAlignmentChange for change in self.changes):
+            raise TypeError("oracle alignment report changes must contain typed changes")
 
     def to_jsonable_dict(self) -> dict[str, object]:
         return {
@@ -93,6 +169,12 @@ class UKOracleAlignmentReport:
 class UKOracleAlignmentResult:
     statute: IRStatute
     report: UKOracleAlignmentReport
+
+    def __post_init__(self) -> None:
+        if type(self.statute) is not IRStatute:
+            raise TypeError("oracle alignment result statute must be IRStatute")
+        if type(self.report) is not UKOracleAlignmentReport:
+            raise TypeError("oracle alignment result report must be UKOracleAlignmentReport")
 
 
 def _empty_alignment_report(*, enabled: bool, eid_map: Optional[dict[str, str]]) -> UKOracleAlignmentReport:
