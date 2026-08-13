@@ -7,11 +7,14 @@ from typing import Any, cast
 
 import pytest
 
+from lawvm.core import frontier_work_item as frontier_work_item_module
 from lawvm.core.frontier_work_item import (
     FrontierWorkItem,
     frontier_work_item_evidence_report,
+    frontier_work_item_claim_template,
     frontier_work_item_with_claim_template,
 )
+from lawvm.core.manual_claims.kind_registry import ClaimKindSpec
 
 
 def _item(
@@ -94,6 +97,33 @@ def test_frontier_work_item_mapping_boundary_normalizes_wire_lists() -> None:
     assert item.candidate_targets == ("section:2",)
     assert item.required_proofs == ("mutation_boundary_proof",)
     assert item.forbidden_shortcuts == ("manual_claim_as_replay_authorization",)
+
+
+def test_frontier_claim_template_reads_registered_spec_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = ClaimKindSpec(
+        claim_kind="fi.v1.TEST_FRONTIER",
+        jurisdiction="fi",
+        layer="extraction",
+        description="test frontier claim",
+        target_fields=("section",),
+        value_fields=("payload",),
+        span_validator=None,
+        entailment_validator=None,
+        is_semantic_compilation_claim=True,
+    )
+    monkeypatch.setattr(
+        frontier_work_item_module,
+        "_registered_claim_kind_spec",
+        lambda _claim_kind: spec,
+    )
+
+    template = frontier_work_item_claim_template(_item())
+
+    assert template["required_target_fields"] == ["section"]
+    assert template["required_value_fields"] == ["payload"]
+    assert template["claim_layer"] == "extraction"
+    assert template["claim_description"] == "test frontier claim"
+    assert template["semantic_compilation_claim"] is True
 
 
 @pytest.mark.parametrize(

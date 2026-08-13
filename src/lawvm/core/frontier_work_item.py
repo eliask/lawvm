@@ -21,6 +21,7 @@ from lawvm.core.typed_carrier_protocols import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.core.manual_claims.kind_registry import ClaimKindSpec
     from lawvm.core.typed_carrier_protocols import (
         ClaimAssertion,
         ExecutionAuthorizationResult,
@@ -343,11 +344,11 @@ def frontier_work_item_claim_template(
     row = _frontier_mapping(work_item)
     claim_kind = str(row.get("required_claim_kind") or "")
     spec = _registered_claim_kind_spec(claim_kind)
-    target_fields = tuple(getattr(spec, "target_fields", ()) or ())
-    value_fields = tuple(getattr(spec, "value_fields", ()) or ())
-    layer = str(getattr(spec, "layer", "") or "")
-    description = str(getattr(spec, "description", "") or "")
-    semantic = bool(getattr(spec, "is_semantic_compilation_claim", False))
+    target_fields = tuple(spec.target_fields) if spec is not None else ()
+    value_fields = tuple(spec.value_fields) if spec is not None else ()
+    layer = spec.layer if spec is not None else ""
+    description = spec.description if spec is not None else ""
+    semantic = spec.is_semantic_compilation_claim if spec is not None else False
     forbidden_shortcuts = tuple(
         dict.fromkeys(
             (
@@ -1025,7 +1026,7 @@ def _string_sequence_issues(field_name: str, value: Any) -> tuple[str, ...]:
     return tuple(issues)
 
 
-def _registered_claim_kind_spec(claim_kind: str) -> Any:
+def _registered_claim_kind_spec(claim_kind: str) -> "ClaimKindSpec | None":
     if not claim_kind:
         return None
     from lawvm.core.manual_claims.kind_registry import get_claim_kind_spec
