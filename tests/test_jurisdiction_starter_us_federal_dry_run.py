@@ -148,6 +148,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_SECTION_AGREES_RULE_ID,
     US_DRY_RUN_TARGET_RECOVERY_DUPLICATE_OBSERVATION_RULE_ID,
     US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID,
+    US_DRY_RUN_RECOVERED_COMPOUND_SECTION_CHILD_SCOPE_RULE_ID,
     US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_CASE_NORMALIZED_LABEL_RULE_ID,
     US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_INTERVENING_SOURCE_CONTAINER_RULE_ID,
     US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_SOURCE_PARENT_PATH_RULE_ID,
@@ -178,6 +179,7 @@ from lawvm.us_federal.dry_run import (
     _locate_subsection_text,
     _locate_subsection_text_resolved,
     _materialize_one,
+    _resolve_compound_section_child_scope,
     _norm_editorial,
     _replace_token_tail_in_text,
     _renumber_destination_used_later,
@@ -1693,6 +1695,112 @@ def test_source_witnessed_act_section_cross_reference_rekey_is_oracle_projection
 # ``US_DRY_RUN_RECOVERED_BARE_LEAF_TARGET_VIA_UNIQUE_SUFFIX_RULE_ID`` and surfaces
 # as a typed ``USDryRunTargetRecovery`` witness on the report.
 # ---------------------------------------------------------------------------
+
+
+def _compound_section_child_scope_witness_operations() -> tuple[LegalOperation, LegalOperation]:
+    source_parent = OperationSource(
+        statute_id="PL 99-902",
+        raw_text='(1) by striking “(1)”; and',
+    )
+    source_child = OperationSource(
+        statute_id="PL 99-902",
+        raw_text="(2) by striking paragraph (2).",
+    )
+    section_target = LegalAddress(
+        path=(("title", "10"), ("section", "5022-synth"))
+    )
+    parent_strike = LegalOperation(
+        op_id="/us/pl/99/902/s1/u/1",
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=section_target,
+        source=source_parent,
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.DELETE,
+            selector=TextSelector(match_text="(1)"),
+        ),
+    )
+    child_repeal = LegalOperation(
+        op_id="/us/pl/99/902/s1/u/2",
+        sequence=2,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(
+            path=(
+                ("title", "10"),
+                ("section", "5022-synth"),
+                ("paragraph", "2"),
+            )
+        ),
+        source=source_child,
+    )
+    return parent_strike, child_repeal
+
+
+def test_compound_section_child_scope_recovery_uses_typed_source_group() -> None:
+    section = synthetic_usc_section(
+        title=10,
+        section="5022-synth",
+        text=(
+            "(a)(1) First run-in. (2) Second a. (b) Other. "
+            "(1) First b. (2) Second b."
+        ),
+    )
+    parent_strike, child_repeal = _compound_section_child_scope_witness_operations()
+    resolution = _resolve_compound_section_child_scope(
+        child_repeal,
+        (parent_strike, child_repeal),
+        1,
+        section,
+        section.statutory_text,
+    )
+    assert resolution is not None
+    assert resolution.original_segments == (("paragraph", "2"),)
+    assert resolution.resolved_segments == (
+        ("subsection", "a"),
+        ("paragraph", "2"),
+    )
+    assert resolution.operation.target.path == (
+        ("title", "10"),
+        ("section", "5022-synth"),
+        ("subsection", "a"),
+        ("paragraph", "2"),
+    )
+    assert (
+        US_DRY_RUN_RECOVERED_COMPOUND_SECTION_CHILD_SCOPE_RULE_ID
+        in resolution.operation.provenance_tags
+    )
+
+
+def test_compound_section_child_scope_recovery_refuses_non_adjacent_group() -> None:
+    section = synthetic_usc_section(
+        title=10,
+        section="5022-synth",
+        text=(
+            "(a)(1) First run-in. (2) Second a. (b) Other. "
+            "(1) First b. (2) Second b."
+        ),
+    )
+    parent_strike, child_repeal = _compound_section_child_scope_witness_operations()
+    unrelated = replace(
+        parent_strike,
+        op_id="/us/pl/99/902/s1/u/1b",
+        sequence=2,
+        source=OperationSource(
+            statute_id="PL 99-902",
+            raw_text="(1b) by striking an unrelated phrase.",
+        ),
+    )
+    child_repeal = replace(child_repeal, sequence=3)
+    assert (
+        _resolve_compound_section_child_scope(
+            child_repeal,
+            (parent_strike, unrelated, child_repeal),
+            2,
+            section,
+            section.statutory_text,
+        )
+        is None
+    )
 
 
 def _bare_leaf_unique_match_section() -> UscSection:
@@ -8571,6 +8679,60 @@ def test_real_title10_138c_relative_section_repeal_materializes_absence() -> Non
     assert row.oracle_text == ""
     assert "/s901/g/2" in row.op_id
     assert not any("/s901/g/2" in refusal.op_id for refusal in report.refusals)
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
+)
+def test_real_title10_5022_compound_run_in_child_repeal_materializes_in_agreement() -> None:
+    """PL 114-328 §502(u) keeps the omitted parent scope source-auditable.
+
+    The source first strikes the run-in ``(1)`` marker at section scope, then
+    strikes paragraph ``(2)`` without repeating subsection ``(a)``.  The typed
+    before-edition tree proves that the earliest run-in paragraph is ``(a)(1)``
+    and that its ``(2)`` sibling is unique; the dry-run may therefore recover
+    exactly ``subsection:a/paragraph:2`` while preserving the original bare
+    target and recovery witness.
+    """
+    from lawvm.us_federal.bench import derive_window_law_locators
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        locators = derive_window_law_locators(
+            archive, title=10, before_year=2014, after_year=2016
+        )
+        assert locators is not None
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators=locators,
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:5022"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.materialized_text == row.oracle_text
+    assert "(2) Unless appointed" not in row.materialized_text
+    recovery = next(
+        item
+        for item in report.target_recoveries
+        if item.op_id.endswith("/s502/u/2")
+    )
+    assert recovery.rule_id == US_DRY_RUN_RECOVERED_COMPOUND_SECTION_CHILD_SCOPE_RULE_ID
+    assert recovery.target_segments == (("paragraph", "2"),)
+    assert recovery.resolved_node_segments == (
+        ("subsection", "a"),
+        ("paragraph", "2"),
+    )
+    assert not any(
+        refusal.op_id.endswith("/s502/u/2") for refusal in report.refusals
+    )
 
 
 @pytest.mark.skipif(

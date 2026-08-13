@@ -715,6 +715,16 @@ US_DRY_RUN_RECOVERED_SUBSECTION_TARGET_VIA_SOURCE_PARENT_PATH_RULE_ID = (
 US_DRY_RUN_RECOVERED_PARAGRAPH_TARGET_VIA_SOURCE_PARENT_PATH_RULE_ID = (
     "us_dry_run_recovered_paragraph_target_via_source_parent_path"
 )
+# A source instruction can state a section-level first run-in marker operation
+# immediately followed by a bare ``paragraph (N)`` operation.  When the before
+# edition's typed tree proves that the first marker belongs to exactly one
+# subsection and that subsection has the named paragraph sibling, recover the
+# omitted parent scope for that one compound pair.  This is deliberately
+# narrower than the ordinary bare-leaf suffix fallback: duplicate paragraph
+# labels, non-adjacent operations, and unproved source groups remain refused.
+US_DRY_RUN_RECOVERED_COMPOUND_SECTION_CHILD_SCOPE_RULE_ID = (
+    "us_dry_run_recovered_compound_section_child_scope"
+)
 # The running-node and running-subtree helpers can inspect the same typed
 # recovery twice while composing one operation (for example, a case-normalized
 # child followed by an each-place subtree pass).  The duplicate is one witness,
@@ -3635,6 +3645,21 @@ class _ResolvedSubsectionNode:
 
 
 @dataclass(frozen=True, slots=True)
+class _CompoundSectionChildScopeResolution:
+    """Typed resolution of one omitted parent in a compound source group.
+
+    The lowerer owns the source instruction identity and action family, while
+    the annual-edition tree owns the only safe parent-selection witness.  Keep
+    both the rewritten operation and its audit segments together so the
+    composition loop cannot apply one without accounting for the other.
+    """
+
+    operation: LegalOperation
+    original_segments: tuple[tuple[str, str], ...]
+    resolved_segments: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class _SourceParentPathResolution:
     """A unique contiguous span witnessed by ``source_parent_path`` metadata.
 
@@ -3914,6 +3939,136 @@ def _locate_subsection_text_resolved(
     if len(suffix_matches) == 1:
         return suffix_matches[0]
     return None
+
+
+def _resolve_compound_section_child_scope(
+    operation: LegalOperation,
+    operations: Sequence[LegalOperation],
+    operation_index: int,
+    before_section: UscSection | None,
+    running_text: str,
+) -> _CompoundSectionChildScopeResolution | None:
+    """Recover one omitted subsection from an adjacent typed source group.
+
+    A small USLM family writes a run-in first paragraph as a section-level
+    ``striking \"(1)\"`` operation and immediately follows it with ``striking
+    paragraph (2)``.  The second lowered address contains only ``paragraph:2``;
+    ordinary suffix resolution must refuse when several subsections have a
+    paragraph ``(2)``.  Admit this one compound shape only when the source group
+    and the before-edition typed tree prove the same subsection: the preceding
+    operation is the exact section-level ``(1)`` strike, both operations are
+    adjacent siblings of the same source instruction, and the earliest typed
+    run-in ``subsection/(1)`` has exactly one ``paragraph/(2)`` sibling.
+
+    Raw source text is used solely as a witness for the already-typed action
+    family; it never supplies the target or the parent label.  Any missing,
+    duplicate, non-adjacent, or reordered evidence returns ``None`` so the
+    existing refusal remains visible.
+    """
+    if (
+        before_section is None
+        or operation_index <= 0
+        or operation_index >= len(operations)
+        or operation.action is not StructuralAction.REPEAL
+        or _subsection_segments(operation.target) != (("paragraph", "2"),)
+    ):
+        return None
+    previous = operations[operation_index - 1]
+    previous_patch = previous.text_patch
+    if (
+        previous.action is not StructuralAction.TEXT_PATCH
+        or previous.target.leaf_kind() != "section"
+        or _subsection_segments(previous.target)
+        or previous_patch is None
+        or previous_patch.kind is not TextPatchKindEnum.DELETE
+        or previous_patch.selector.match_text != "(1)"
+        or previous_patch.selector.occurrence != 0
+        or previous_patch.selector.occurrence_mode != "Auto"
+        or previous.source is None
+        or operation.source is None
+        or not previous.source.statute_id
+        or previous.source.statute_id != operation.source.statute_id
+        or previous.op_id.rsplit("/", 1)[0] != operation.op_id.rsplit("/", 1)[0]
+        or operation.sequence != previous.sequence + 1
+        or previous.target.path[:2] != operation.target.path[:2]
+        or previous.target.path[:2] != before_section.address.path[:2]
+    ):
+        return None
+    previous_source = previous.source.raw_text.casefold()
+    operation_source = operation.source.raw_text.casefold()
+    if (
+        "striking" not in previous_source
+        or "(1)" not in previous_source
+        or "striking" not in operation_source
+        or "paragraph (2)" not in operation_source
+    ):
+        return None
+
+    nodes, _findings = split_statutory_subsections(before_section)
+    run_in_candidates: list[tuple[int, int, tuple[tuple[str, str], ...]]] = []
+    source_text = before_section.statutory_text
+    for node_index, node in enumerate(nodes):
+        node_segments = _subsection_segments(node.address)
+        if (
+            len(node_segments) != 2
+            or node_segments[0][0] != "subsection"
+            or _normalized_label_key(node_segments[1][1]) != "1"
+        ):
+            continue
+        parent_label = node_segments[0][1]
+        marker_prefix = f"({parent_label})({node_segments[1][1]})"
+        leading_text = node.text.lstrip()
+        if not leading_text.startswith(marker_prefix):
+            continue
+        node_start = source_text.find(node.text)
+        if node_start < 0 or source_text.count(node.text) != 1:
+            continue
+        marker_start = node_start + node.text.find(f"({node_segments[1][1]})")
+        run_in_candidates.append((node_index, marker_start, node_segments))
+    if not run_in_candidates:
+        return None
+    earliest_marker = min(marker_start for _index, marker_start, _segments in run_in_candidates)
+    earliest = [
+        candidate
+        for candidate in run_in_candidates
+        if candidate[1] == earliest_marker
+    ]
+    if len(earliest) != 1:
+        return None
+    first_index, _marker_start, first_segments = earliest[0]
+    parent_segments = first_segments[:-1]
+    resolved_segments = parent_segments + (("paragraph", "2"),)
+    second_matches = [
+        (node_index, node)
+        for node_index, node in enumerate(nodes)
+        if _normalized_subsection_segments(_subsection_segments(node.address))
+        == _normalized_subsection_segments(resolved_segments)
+    ]
+    if len(second_matches) != 1 or second_matches[0][0] <= first_index:
+        return None
+    # The running composition must still carry the sibling named by the source
+    # group.  This prevents a prior non-local mutation from making the recovery
+    # look valid merely because the pristine tree had the right labels.
+    second_text = second_matches[0][1].text
+    if second_text not in running_text and _normalize_text(second_text) not in _normalize_text(
+        running_text
+    ):
+        return None
+    resolved_path = operation.target.path[:2] + resolved_segments
+    rewritten = _dc_replace(
+        operation,
+        target=LegalAddress(path=resolved_path),
+        provenance_tags=tuple(
+            dict.fromkeys(
+                (*operation.provenance_tags, US_DRY_RUN_RECOVERED_COMPOUND_SECTION_CHILD_SCOPE_RULE_ID)
+            )
+        ),
+    )
+    return _CompoundSectionChildScopeResolution(
+        operation=rewritten,
+        original_segments=_subsection_segments(operation.target),
+        resolved_segments=resolved_segments,
+    )
 
 
 def _section_key_from_address(address: LegalAddress) -> tuple[str, str] | None:
@@ -11716,6 +11871,25 @@ def build_us_dry_run(
                     )
                 )
                 continue
+            compound_resolution = _resolve_compound_section_child_scope(
+                operation,
+                operations,
+                operation_index,
+                before_section,
+                running,
+            )
+            if compound_resolution is not None:
+                original_operation = operation
+                operation = compound_resolution.operation
+                target_recoveries.append(
+                    USDryRunTargetRecovery(
+                        op_id=original_operation.op_id,
+                        target_address=str(original_operation.target),
+                        target_segments=compound_resolution.original_segments,
+                        resolved_node_segments=compound_resolution.resolved_segments,
+                        rule_id=US_DRY_RUN_RECOVERED_COMPOUND_SECTION_CHILD_SCOPE_RULE_ID,
+                    )
+                )
             outcome = _materialize_one(
                 operation,
                 running,
