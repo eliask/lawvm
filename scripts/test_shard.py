@@ -309,7 +309,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_us_release_points.py",
         "test_us_release_point_coordinate.py",
         "test_us_measurement.py",
+        "test_us_classifier_admission.py",
+        "test_us_temporal_overlays.py",
+        "test_us_codification_ledger.py",
         "test_us_structured_state.py",
+        "test_us_source_account.py",
+        "test_us_clause_ast.py",
         "test_us_source_anchor.py",
         "test_us_table3_import.py",
         "test_us_table3_resolver.py",
@@ -621,6 +626,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_fi_checkpoints.py",
         "test_fi_normal_no_write_observation.py",
         "test_fi_parameter_update_numeric.py",
+        "test_fi_replay_all_fail_loud.py",
     ),
     "finland_replay_products_support": (
         "test_fi_replay_fold_timeline_audit.py",
@@ -1272,6 +1278,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_indexed_tree_snapshot.py",
         "test_fi_migration_ledger.py",
         "test_mutation_boundary.py",
+        "test_tree_ops_move_witnessed.py",
         "test_core_mutation_boundary_audit.py",
         "test_mutation_events.py",
         "test_mutation_gaps.py",
@@ -1657,13 +1664,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_explain_snippet.py",
         "test_fi_reconcile_sweep.py",
         "test_fi_reconcile_sweep_fail_loud.py",
+        "test_coverage_totality_report.py",
         "test_replay_cli_contract.py",
         "test_fi_replay_all_cli.py",
-        "test_fi_replay_all_fail_loud.py",
         "test_verify_facade_execution.py",
         "test_verify_observations.py",
-        "test_fi_reconcile_sweep_fail_loud.py",
-        "test_fi_replay_all_fail_loud.py",
     ),
     "tools_ctsf_gate": (
         # CTSF residual-set-diff gate surface. Split out of tools_cli_debug so
@@ -1829,17 +1834,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # false-graduation rate (fold non-masking, Gate-B correlated false-corroboration,
         # the omitted-cell census blind-spot). Stub witnesses, hermetic (no :8080/subprocess).
         "test_fi_verification_canary.py",
-        # Tool-boundary fail-loud witnesses follow the same runtime-I/O owners
-        # as their production modules; each preserves typed failures rather
-        # than converting an unavailable source into a skip.
-        "test_corpus_sweep.py",
-        "test_export_fi_actors_fail_loud.py",
-        "test_export_fi_he_branch_ops_fail_loud.py",
-        "test_export_fi_pools_fail_loud.py",
-        "test_export_fi_sections_text_fail_loud.py",
-        "test_fi_producer_compare_fail_loud.py",
-        "test_parallel_lint_fail_loud.py",
-        "test_projection_freshness_fail_loud.py",
     ),
     "tools_audit_restructure": (
         "test_fi_restructure_plan.py",

@@ -71,6 +71,10 @@ from lawvm.finland.execution_subject_adapter import (
     extract_closed_executable_operation,
     project_closed_elaboration_bundle,
 )
+from lawvm.finland.source_normalize import (
+    project_source_semantic_operation,
+    project_source_semantic_resolved_op,
+)
 from lawvm.finland.execution_subject_reconcile import FiClaimActionFamily
 from lawvm.finland.effective_date_authority import FI_TYPED_ENTRY_INTO_FORCE_STEP
 from lawvm.finland.effective_date_authority import (
@@ -127,6 +131,36 @@ _CANDIDATE_IDENTITY_CROSSWALK_DOMAIN = (
     "lawvm.fi.pilot_candidate_identity.crosswalk.v3_to_v4"
 )
 _ACCOUNT_MIGRATION_DOMAIN = "lawvm.fi.pilot_candidate_account.migration.v5"
+
+
+def _source_semantic_operation(operation: LegalOperation) -> LegalOperation:
+    """Project source-order metadata out of one semantic operation carrier.
+
+    Native XML positional labels are source evidence.  The Finland source
+    normalization owner already removes them at replay publication; the pilot
+    candidate identity must apply that same typed projection before hashing its
+    operation/payload seam, otherwise parser-order metadata becomes a false
+    candidate identity change.
+    """
+
+    if type(operation) is not LegalOperation:
+        raise FiPilotCandidateAccountError(
+            "source semantic projection requires an exact LegalOperation"
+        )
+    return project_source_semantic_operation(operation)
+
+
+def _source_semantic_resolved_op(rop: ResolvedOp) -> ResolvedOp:
+    """Carry the source-witness projection through all typed payload lanes."""
+
+    if type(rop) is not ResolvedOp:
+        raise FiPilotCandidateAccountError(
+            "source semantic projection requires an exact ResolvedOp"
+        )
+    try:
+        return project_source_semantic_resolved_op(rop)
+    except TypeError as error:
+        raise FiPilotCandidateAccountError(str(error)) from error
 
 FI_PILOT_CANDIDATE_GENERATOR_RULE_ID = "fi_2000_1021_compiler_candidate_capture_v3"
 FI_PILOT_CANDIDATE_V3_IDENTITY_MIGRATION_POLICY = (
@@ -1419,7 +1453,9 @@ def _parser_output_root(
     operation = operations[0]
     if operation.action is not StructuralAction.REPLACE or operation.target.path != (("section", "2"),):
         raise FiPilotCandidateAccountError("pilot parser output is not REPLACE section:2")
-    operation_projection = fi_composite_operation_projection(operation).selected_projection
+    operation_projection = fi_composite_operation_projection(
+        _source_semantic_operation(operation)
+    ).selected_projection
     return (
         content_address(
             _PARSER_OUTPUT_DOMAIN,
@@ -1592,10 +1628,11 @@ def _stage_output(
         raise FiPilotCandidateAccountError("pilot resolved operation is not a resolved REPLACE")
     if address.path != (("section", "2"),):
         raise FiPilotCandidateAccountError("pilot resolved operation does not target section:2")
-    operation = rop.op.lo
+    semantic_rop = _source_semantic_resolved_op(rop)
+    operation = semantic_rop.op.lo
     if type(operation) is not LegalOperation:
         raise FiPilotCandidateAccountError("pilot ResolvedOp lost its exact LegalOperation")
-    elaboration_bundle = project_closed_elaboration_bundle(rop)
+    elaboration_bundle = project_closed_elaboration_bundle(semantic_rop)
     operation_projection = fi_composite_operation_projection(operation).selected_projection
     finding_commitments = tuple(
         content_address(
@@ -1826,7 +1863,7 @@ def _derive_candidate_record(
             prelowering_population.recompute_population_root()
         ),
         "legal_operation": fi_composite_operation_projection(
-            resolved_operation
+            _source_semantic_operation(resolved_operation)
         ).selected_projection,
         "elaboration_bundle": elaboration_bundle,
         "effective_time_scope": scope.to_canonical_dict(),

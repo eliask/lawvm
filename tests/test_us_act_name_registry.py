@@ -16,6 +16,8 @@ Two layers:
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from lawvm.core.ir import LegalAddress
@@ -154,6 +156,48 @@ def test_parse_named_act_citation_carries_explicit_public_law_key() -> None:
     assert cite.act_name == "Example Act of 2020"
     assert cite.act_section == "4(b)"
     assert cite.origin_act_key == "116-5"
+
+
+def test_parse_named_act_citation_keeps_parenthetical_alias_and_fiscal_year() -> None:
+    cite = parse_named_act_citation(
+        "Section 1256 of the William M. (Mac) Thornberry National Defense "
+        "Authorization Act for Fiscal Year 2021 "
+        "(Public Law 116–283; 10 U.S.C. 333 note) is amended"
+    )
+    assert cite is not None
+    assert cite.act_name == (
+        "William M. (Mac) Thornberry National Defense Authorization Act "
+        "for Fiscal Year 2021"
+    )
+    assert cite.act_section == "1256"
+    assert cite.origin_act_key == "116-283"
+
+
+def test_parse_named_act_citation_keeps_unicode_dash_name() -> None:
+    cite = parse_named_act_citation(
+        "Section 186(d) of the Vision 100—Century of Aviation Reauthorization "
+        "Act (Public Law 108–176; 117 Stat. 2518) is amended"
+    )
+    assert cite is not None
+    assert cite.act_name == "Vision 100—Century of Aviation Reauthorization Act"
+    assert cite.origin_act_key == "108-176"
+
+
+def test_parse_named_act_citation_rejects_historical_alias_false_head() -> None:
+    assert (
+        parse_named_act_citation(
+            "Section 5 of the Act of August 18, 1941 (commonly known as the "
+            "‘Flood Control Act’) is amended"
+        )
+        is None
+    )
+
+
+def test_parse_named_act_citation_adversarial_near_misses_are_bounded() -> None:
+    text = " ".join("Section 123 of the " + ("X" * 320) for _ in range(80))
+    started = time.perf_counter()
+    assert parse_named_act_citation(text) is None
+    assert time.perf_counter() - started < 0.1
 
 
 def test_parse_named_act_citation_does_not_scan_quoted_payload_for_public_law() -> None:

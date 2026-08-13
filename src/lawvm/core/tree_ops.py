@@ -1225,6 +1225,127 @@ def insert_sorted_witnessed(
     )
 
 
+def insert_relative_witnessed(
+    tree: IRNode,
+    parent_path: Sequence[PathStep],
+    anchor_label: str,
+    content: IRNode,
+    *,
+    before: bool = False,
+    op_id: str = "",
+    helper: str = "tree_ops.insert_relative_witnessed",
+) -> WriteOutcome:
+    """Insert a sibling immediately before/after an exact typed anchor.
+
+    Unlike ``insert_sorted``, this primitive preserves the source-owned
+    relative direction.  It requires one matching sibling under the named
+    parent and never broadens to another container.
+    """
+
+    parent = _as_path(parent_path)
+    resolve_required(tree, parent)
+
+    def insert_into(node: IRNode, remaining: TreePath) -> IRNode:
+        if not remaining:
+            children = list(node.children)
+            matches = [
+                index
+                for index, child in enumerate(children)
+                if _kind_matches(child.kind, content.kind)
+                and _match_label(child.label, anchor_label)
+            ]
+            if len(matches) != 1:
+                raise ValueError(
+                    "relative insert anchor must resolve to exactly one sibling"
+                )
+            index = matches[0]
+            children.insert(index if before else index + 1, content)
+            return _with_children(node, children)
+        kind, label = remaining[0]
+        candidates = [
+            child
+            for child in node.children
+            if _kind_matches(child.kind, kind) and _match_label(child.label, label)
+        ]
+        if len(candidates) != 1:
+            raise ValueError("relative insert parent must resolve to exactly one node")
+        child = candidates[0]
+        replaced = insert_into(child, remaining[1:])
+        return _with_children(
+            node,
+            tuple(replaced if candidate is child else candidate for candidate in node.children),
+        )
+
+    after = insert_into(tree, parent)
+    created = parent + ((_kind_str(content.kind), content.label or ""),)
+    return _witnessed_outcome(
+        tree,
+        after,
+        op_id=op_id,
+        helper=helper,
+        action="insert",
+        bound_target_path=created,
+        footprint_kind="create",
+    )
+
+
+def move_at_witnessed(
+    tree: IRNode,
+    source_path: Sequence[PathStep],
+    destination_parent_path: Sequence[PathStep],
+    *,
+    destination_label: str | None = None,
+    sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]] = _default_sort_key,
+    op_id: str = "",
+    helper: str = "tree_ops.move_at_witnessed",
+) -> WriteOutcome:
+    """Move one existing subtree to a proved destination parent.
+
+    The source is removed and the same intrinsic node (optionally relabelled)
+    is inserted through the shared copy-on-write primitives.  Occupancy and
+    descendant-destination checks are explicit; callers must resolve those
+    conditions before this helper is invoked.  The returned receipt is computed
+    from the complete before/after diff, so both the source removal and landed
+    destination remain in one conservation account.
+    """
+
+    source = _as_path(source_path)
+    destination_parent = _as_path(destination_parent_path)
+    if not source:
+        raise ValueError("move source path must be non-empty")
+    resolve_required(tree, source)
+    resolve_required(tree, destination_parent)
+    if destination_parent[: len(source)] == source:
+        raise ValueError("move destination parent cannot be inside the source subtree")
+    moving = resolve_required(tree, source)
+    if destination_label is not None and not destination_label.strip():
+        raise ValueError("move destination label must be non-empty when supplied")
+    landed_label = destination_label if destination_label is not None else moving.label
+    if landed_label is None or not landed_label.strip():
+        raise ValueError("move source must carry a label or an explicit destination label")
+    content = IRNode(
+        kind=moving.kind,
+        label=landed_label,
+        text=moving.text,
+        attrs=moving.attrs,
+        children=moving.children,
+    )
+    destination = destination_parent + ((_kind_str(content.kind), landed_label),)
+    if resolve(tree, destination) is not None and destination != source:
+        raise ValueError(f"move destination is occupied: {destination!r}")
+    without = remove_at_required(tree, source)
+    after = insert_sorted_required(without, destination_parent, content, sort_key_fn)
+    return _witnessed_outcome(
+        tree,
+        after,
+        op_id=op_id,
+        helper=helper,
+        action="move",
+        bound_target_path=source,
+        footprint_kind="replace",
+    )
+
+
 # ---------------------------------------------------------------------------
 # Staged structural ops — the WriteReceipt footprint account, RETURNED.
 # ---------------------------------------------------------------------------

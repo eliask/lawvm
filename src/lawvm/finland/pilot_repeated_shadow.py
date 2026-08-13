@@ -514,8 +514,7 @@ class FiPilotRepeatedShadowAgreed:
             != self.prefix_snapshot_root
             or self.reconstruction.prefix_snapshot_root
             != self.prefix_snapshot_root
-            or candidate.snapshot_root
-            != validation.candidate_root
+            or candidate.snapshot_root != validation.candidate_root
         ):
             raise ValueError(
                 "agreement requires two complete candidates equal to the "
@@ -1380,13 +1379,17 @@ class FiPilotDryRunTransitionVerified:
             raise ValueError("verified terminal retains forged checked contents")
         reconstruction = self.agreement.reconstruction.recompute_validation()
         context_root = self.transition_context.recompute_root()
+        candidate_after_root = self.agreement.first_result.candidate_snapshot
+        if candidate_after_root is None:
+            raise ValueError("agreement lost its candidate snapshot")
+        candidate_after_root_value = candidate_after_root.snapshot_root
         for checks in (self.first_checks, self.second_checks):
             core = checks.core_checks
             if (
                 core.execution_subject_root != reconstruction.execution_subject_root
                 or core.transition_context_root != context_root
                 or core.before_state_root != self.agreement.prefix_snapshot_root
-                or core.after_state_root != reconstruction.candidate_root
+                or core.after_state_root != candidate_after_root_value
             ):
                 raise ValueError(
                     "checked contents differ from the invoked reconstructed transition"

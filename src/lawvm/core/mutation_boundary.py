@@ -194,6 +194,18 @@ def operation_storage_boundary_prefixes(
         if op.destination is not None:
             prefixes.append(_parent_tree_path(tree_path_from_legal_address(op.destination)))
         return dedupe_tree_paths((*prefixes, *declared_extra_prefixes))
+    if action is StructuralAction.MOVE:
+        # A move is a declared migration across two sibling containers: the
+        # source parent loses the witnessed subtree and the destination parent
+        # receives it.  Keep both coordinates in the shared boundary so strict
+        # apply can prove the complete CoW footprint instead of treating the
+        # destination as an unexplained sibling mutation.
+        prefixes = [_parent_tree_path(target_path)]
+        if op.destination is not None:
+            prefixes.append(
+                _parent_tree_path(tree_path_from_legal_address(op.destination))
+            )
+        return dedupe_tree_paths((*prefixes, *declared_extra_prefixes))
     if action is StructuralAction.REPLACE:
         if _replace_payload_changes_target_key(op):
             return dedupe_tree_paths((_parent_tree_path(target_path), *declared_extra_prefixes))

@@ -178,6 +178,21 @@ def test_operation_storage_boundary_prefixes_renumber_covers_source_and_destinat
     )
 
 
+def test_operation_storage_boundary_prefixes_move_covers_source_and_destination_parents() -> None:
+    op = LegalOperation(
+        op_id="op",
+        sequence=1,
+        action=StructuralAction.MOVE,
+        target=LegalAddress(path=(("section", "1"), ("subsection", "2"))),
+        destination=LegalAddress(path=(("section", "3"), ("subsection", "4"))),
+    )
+
+    assert operation_storage_boundary_prefixes(op) == (
+        (("section", "1"),),
+        (("section", "3"),),
+    )
+
+
 def test_diff_ir_paths_reports_leaf_text_change() -> None:
     before = IRNode(
         kind=IRNodeKind.BODY,

@@ -44,6 +44,7 @@ this module introduces no new rule ids.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from collections import Counter
 from dataclasses import dataclass
@@ -70,6 +71,7 @@ from lawvm.us_federal.dry_run import (
     USDryRunReport,
     USDryRunRefusal,
     USDryRunSectionRow,
+    USDryRunSourceOccurrence,
 )
 from lawvm.us_federal.sunset import (
     DISPOSITION_SUNSET_REVERSION,
@@ -157,6 +159,85 @@ def _section_row_status(row: USDryRunSectionRow) -> CorpusRowStatus:
     return CorpusRowStatus.DIVERGED
 
 
+def _source_occurrences_for_row(
+    report: USDryRunReport, row: USDryRunSectionRow
+) -> tuple[USDryRunSourceOccurrence, ...]:
+    """Join a composed section row to its already-owned operation witnesses."""
+
+    operation_ids = {row.op_id}
+    if "+" in row.op_id:
+        operation_ids.update(part for part in row.op_id.split("+") if part)
+    if row.op_id.endswith("@destination"):
+        operation_ids.add(row.op_id[: -len("@destination")])
+    matches = tuple(
+        occurrence
+        for occurrence in report.source_occurrences
+        if operation_ids.intersection(occurrence.operation_ids)
+    )
+    return tuple(
+        sorted(
+            matches,
+            key=lambda occurrence: (
+                occurrence.operation_id,
+                occurrence.source_artifact_id,
+                occurrence.byte_span or (-1, -1),
+            ),
+        )
+    )
+
+
+def _source_occurrence_detail(
+    source_occurrences: tuple[USDryRunSourceOccurrence, ...],
+) -> dict[str, Any]:
+    """Project typed source occurrences into the shared evidence detail map."""
+
+    if not source_occurrences:
+        return {}
+    detail: dict[str, Any] = {
+        "source_occurrences": [
+            occurrence.to_jsonable() for occurrence in source_occurrences
+        ]
+    }
+    if len(source_occurrences) == 1:
+        occurrence = source_occurrences[0]
+        detail.update(
+            {
+                "source_artifact_id": occurrence.source_artifact_id,
+                "source_span": occurrence.source_span,
+                "source_span_status": occurrence.status.value,
+                "normalized_surface": occurrence.normalized_surface,
+            }
+        )
+        return detail
+
+    # A section row can compose several source operations.  Preserve a
+    # deterministic aggregate witness and only mark it proved when every
+    # member already carries a typed byte span.
+    artifacts = tuple(
+        sorted({occurrence.source_artifact_id for occurrence in source_occurrences})
+    )
+    spans = tuple(
+        occurrence.source_span
+        for occurrence in source_occurrences
+        if occurrence.source_span
+    )
+    detail["source_artifact_id"] = (
+        artifacts[0] if len(artifacts) == 1 else "compound:" + "|".join(artifacts)
+    )
+    detail["source_span"] = (
+        "|".join(spans) if len(spans) == len(source_occurrences) else ""
+    )
+    detail["source_span_status"] = (
+        "proved" if len(spans) == len(source_occurrences) else "incomplete"
+    )
+    detail["normalized_surface"] = " | ".join(
+        occurrence.normalized_surface
+        for occurrence in source_occurrences
+        if occurrence.normalized_surface
+    )
+    return detail
+
+
 def _operation_row(report: USDryRunReport, row: USDryRunSectionRow) -> CorpusOperationEvidenceRow:
     """Project one per-section dry-run row into a shared operation evidence row.
 
@@ -184,6 +265,7 @@ def _operation_row(report: USDryRunReport, row: USDryRunSectionRow) -> CorpusOpe
         "materialized_text_len": len(row.materialized_text),
         "oracle_text_len": len(row.oracle_text),
     }
+    detail.update(_source_occurrence_detail(_source_occurrences_for_row(report, row)))
     if status in (CorpusRowStatus.DIVERGED,):
         # A claim-bearing diverged status does not require finding_ids, but carry a
         # reason so the row is self-evidencing when sampled.
@@ -351,8 +433,27 @@ def _sunset_ambiguous_finding(
 def _refusal_finding(report: USDryRunReport, refusal: USDryRunRefusal) -> CorpusFindingEvidenceRow:
     """A typed refusal (no materialization attempted) carried verbatim."""
     window = _window_dict(report)
+    evidence: dict[str, Any] = {
+        "window": window,
+        "target_address": refusal.target_address,
+        "op_id": refusal.op_id,
+        "detail": dict(refusal.detail),
+    }
+    refusal_occurrences = tuple(
+        occurrence
+        for occurrence in report.source_occurrences
+        if refusal.op_id in occurrence.operation_ids
+    )
+    evidence.update(_source_occurrence_detail(refusal_occurrences))
+    # A fan-out operation keeps its source ``op_id`` while changing the target
+    # section.  The target is therefore part of the finding identity; omitting it
+    # collapses distinct refused members into a duplicate measurement row even
+    # though their typed target witnesses differ.
+    finding_identity = refusal.op_id
+    if refusal.target_address:
+        finding_identity = f"{finding_identity}:{refusal.target_address}"
     return CorpusFindingEvidenceRow(
-        finding_id=f"us-dry-run:{window['key']}:refusal:{refusal.op_id}:{refusal.rule_id}",
+        finding_id=f"us-dry-run:{window['key']}:refusal:{finding_identity}:{refusal.rule_id}",
         frontend_id=_FRONTEND_ID,
         family="refusal",
         rule_id=refusal.rule_id,
@@ -363,12 +464,7 @@ def _refusal_finding(report: USDryRunReport, refusal: USDryRunRefusal) -> Corpus
         blocking=False,
         strict_disposition=_STRICT_WARN,
         quirks_disposition=_QUIRKS_RECORD,
-        evidence={
-            "window": window,
-            "target_address": refusal.target_address,
-            "op_id": refusal.op_id,
-            "detail": dict(refusal.detail),
-        },
+        evidence=evidence,
     )
 
 
@@ -384,7 +480,36 @@ def _lowering_finding(
     """
     window = _window_dict(report)
     source_unit_id = finding.instruction_id or finding.target_phrase or finding.statute_id
-    finding_key = finding.instruction_id or finding.target_phrase or finding.rule_id
+    # Scope-less lowering findings (notably the metadata-title conflict) have no
+    # instruction id or target phrase.  Include the source statute in that
+    # fallback identity so one window's findings for distinct Public Laws cannot
+    # collide in the persisted measurement account.
+    finding_key = (
+        finding.instruction_id
+        or finding.target_phrase
+        or finding.statute_id
+        or finding.rule_id
+    )
+    # USLM instruction paths are normally stable, but a malformed or converted
+    # source can reuse one path for distinct source units.  Keep the typed path as
+    # the primary discriminator and add a content-addressed witness suffix when
+    # the finding carries one; this distinguishes real source occurrences without
+    # inventing a row ordinal or changing replay authority.
+    if finding.raw_text or finding.target_phrase or finding.target_href:
+        witness = json.dumps(
+            {
+                "statute_id": finding.statute_id,
+                "instruction_id": finding.instruction_id,
+                "target_phrase": finding.target_phrase,
+                "target_href": finding.target_href,
+                "raw_text": finding.raw_text,
+                "rule_id": finding.rule_id,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        finding_key = f"{finding_key}:witness-{hashlib.sha256(witness).hexdigest()}"
     return CorpusFindingEvidenceRow(
         finding_id=f"us-dry-run:{window['key']}:lowering:{finding_key}:{finding.rule_id}",
         frontend_id=_FRONTEND_ID,
