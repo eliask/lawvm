@@ -1959,20 +1959,31 @@ def _canonical_exact_heading_payload(rop: ResolvedOp) -> IRNode | None:
 FI_EXACT_IDEMPOTENT_SUBSECTION_NOOP_RULE_ID = (
     "fi.timeline.exact_idempotent_subsection_noop.v1"
 )
+FI_EXACT_IDEMPOTENT_HEADING_NOOP_RULE_ID = (
+    "fi.timeline.exact_idempotent_heading_noop.v1"
+)
+FI_EXACT_IDEMPOTENT_FACET_NOOP_RULE_ID = (
+    "fi.timeline.exact_idempotent_facet_noop.v1"
+)
 
 
-def _exact_idempotent_subsection_noop_is_proved(
+def _exact_idempotent_facet_noop_is_proved(
     rop: ResolvedOp,
     evidence: AppliedGroupMemberEvidence,
     target_path: tuple[tuple[str, str], ...],
+    *,
+    node_kind: IRNodeKind,
 ) -> bool:
-    """Prove a typed subsection INSERT/REPLACE was already present.
+    """Prove a typed intrinsic-facet INSERT/REPLACE was already present.
 
     A required canonical operation may legitimately produce no write when the
-    named subsection already equals its parser-owned payload.  This proof is
-    deliberately narrower than the normal exact-write lane: it requires the
-    complete before/after root to be identical, an explicit no-write receipt
-    shape, a parse witness, a plain canonical address, and exact IR equality.
+    named subsection or heading already equals its parser-owned payload.  This
+    proof is deliberately narrower than the normal exact-write lane: it
+    requires the complete before/after root to be identical, an explicit
+    no-write receipt shape, a parse witness, a plain canonical address, and
+    exact IR equality.  The caller selects the one supported intrinsic node
+    kind; this keeps the proof shared without turning a generic facet address
+    into a semantic fallback.
     It authorizes accounting of the operation only; it does not invent a
     timeline row for a transition that did not occur.
     """
@@ -1992,27 +2003,78 @@ def _exact_idempotent_subsection_noop_is_proved(
         or rop.resolved_action_type not in {"INSERT", "REPLACE"}
         or rop.op.lo is None
         or rop.op.lo.parse_witness is None
-        or len(target_path) < 2
-        or target_path[-1][0] != "subsection"
     ):
         return False
     address = rop.resolved_target_address
     if address is None or address.root is not None or address.ordinals:
         return False
-    if tuple(address.path) != target_path or address.special is not None:
-        return False
-    payload = rop.resolved_amend_sub_ir()
-    if payload is None or payload.kind is not IRNodeKind.SUBSECTION:
-        payload = rop.muutos_ir
-    if payload is None or payload.kind is not IRNodeKind.SUBSECTION:
-        return False
-    if normalized_label_key(payload.label) != normalized_label_key(target_path[-1][1]):
+    if node_kind is IRNodeKind.SUBSECTION:
+        if (
+            len(target_path) < 2
+            or target_path[-1][0] != "subsection"
+            or tuple(address.path) != target_path
+            or address.special is not None
+        ):
+            return False
+        payload = rop.resolved_amend_sub_ir()
+        if payload is None or payload.kind is not IRNodeKind.SUBSECTION:
+            payload = rop.muutos_ir
+        if payload is None or payload.kind is not IRNodeKind.SUBSECTION:
+            return False
+        if normalized_label_key(payload.label) != normalized_label_key(
+            target_path[-1][1]
+        ):
+            return False
+    elif node_kind is IRNodeKind.HEADING:
+        if (
+            len(target_path) < 2
+            or target_path[-1] != ("heading", "")
+            or tuple(address.path) != target_path[:-1]
+            or address.special is not FacetKind.HEADING
+            or target_path[-2][0] != "section"
+            or not target_path[-2][1]
+        ):
+            return False
+        payload = _canonical_exact_heading_payload(rop)
+        if payload is None or payload.kind is not IRNodeKind.HEADING:
+            return False
+    else:
         return False
     landed = _resolve_canonical_receipt_path(
         evidence.full_tree_after,
         target_path,
     )
-    return landed is not None and landed.kind is IRNodeKind.SUBSECTION and landed == payload
+    return landed is not None and landed.kind is node_kind and landed == payload
+
+
+def _exact_idempotent_subsection_noop_is_proved(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    target_path: tuple[tuple[str, str], ...],
+) -> bool:
+    """Prove a typed subsection INSERT/REPLACE was already present."""
+
+    return _exact_idempotent_facet_noop_is_proved(
+        rop,
+        evidence,
+        target_path,
+        node_kind=IRNodeKind.SUBSECTION,
+    )
+
+
+def _exact_idempotent_heading_noop_is_proved(
+    rop: ResolvedOp,
+    evidence: AppliedGroupMemberEvidence,
+    target_path: tuple[tuple[str, str], ...],
+) -> bool:
+    """Prove a typed heading INSERT/REPLACE was already present."""
+
+    return _exact_idempotent_facet_noop_is_proved(
+        rop,
+        evidence,
+        target_path,
+        node_kind=IRNodeKind.HEADING,
+    )
 
 
 def _heading_insert_transition_failure_reason(
@@ -2267,11 +2329,22 @@ def emit_granular_subsection_timeline_ops(
             len(matching_evidence) == 1
             and matching_evidence[0].disposition == "NO_APPLY_PASS"
         ):
-            if _exact_idempotent_subsection_noop_is_proved(
-                rop,
-                matching_evidence[0],
-                target_path,
-            ):
+            exact_noop_proved = (
+                _exact_idempotent_heading_noop_is_proved(
+                    rop,
+                    matching_evidence[0],
+                    target_path,
+                )
+                if descendant_kind == "heading"
+                else _exact_idempotent_subsection_noop_is_proved(
+                    rop,
+                    matching_evidence[0],
+                    target_path,
+                )
+                if descendant_kind == "subsection"
+                else False
+            )
+            if exact_noop_proved:
                 # The canonical source payload is already present in an
                 # unchanged full tree.  Account the typed no-op without
                 # fabricating a duplicate timeline transition.

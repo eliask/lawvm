@@ -89,6 +89,8 @@ from lawvm.finland.replay_history_emission import (
     FI_COMPLETE_SECTION_FACET_NOOP_ACCOUNT_RULE_ID,
     FI_FRAGMENTARY_SECTION_FACET_NOOP_ACCOUNT_RULE_ID,
     FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID,
+    FI_EXACT_IDEMPOTENT_FACET_NOOP_RULE_ID,
+    FI_EXACT_IDEMPOTENT_HEADING_NOOP_RULE_ID,
     FI_EXACT_IDEMPOTENT_SUBSECTION_NOOP_RULE_ID,
     FI_PART_REBOUND_HEADING_PROJECTION_RULE_ID,
     FI_CROSS_VERB_MOVE_RETARGET_PROJECTION_RULE_ID,
@@ -99,6 +101,8 @@ from lawvm.finland.replay_history_emission import (
     _has_unproved_semantic_projection_attrs,
     _has_unproved_native_positional_witness,
     _exact_recovery_semantic_failure_reason,
+    _exact_idempotent_facet_noop_is_proved,
+    _exact_idempotent_heading_noop_is_proved,
     _exact_idempotent_subsection_noop_is_proved,
     _expression_payload_projection_is_proved,
     _omission_merge_source_payload_matches_landed,
@@ -12275,4 +12279,146 @@ def test_exact_subsection_noop_rejects_payload_drift() -> None:
     assert rows == []
     assert [item.detail["reason_code"] for item in pathologies] == [
         "exact_apply_disposition_no_apply_pass"
+    ]
+
+
+def _exact_heading_noop_fixture() -> tuple[
+    ResolvedOp,
+    AppliedGroupMemberEvidence,
+    ReplayState,
+    tuple[tuple[str, str], ...],
+]:
+    section_path = (("chapter", "5"), ("section", "18"))
+    heading = IRNode(
+        kind=IRNodeKind.HEADING,
+        text="Begäran om omprövning och besvär",
+    )
+    payload = _section(
+        "18",
+        IRNode(kind=IRNodeKind.NUM, text="18 §"),
+        heading,
+        _subsection("1", _content("already present")),
+    )
+    tree = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="5",
+            children=(payload,),
+        )
+    )
+    source = OperationSource(
+        statute_id="2099/850",
+        effective="2099-06-14",
+        raw_text="18 §:n otsikko muutetaan",
+    )
+    op = AmendmentOp(
+        op_id="exact-heading-noop",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="18",
+        target_chapter="5",
+        target_special="otsikko",
+        preserve_explicit_heading_facet=True,
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=1,
+        action=StructuralAction.HEADING_REPLACE,
+        target=LegalAddress(path=section_path, special=FacetKind.HEADING),
+        payload=payload,
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.test.heading_ref"),
+        witness_rule_id="fi.test.heading_ref",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="18",
+        target_chapter="5",
+        target_address=LegalAddress(path=section_path, special=FacetKind.HEADING),
+        op_source=source,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="NO_APPLY_PASS",
+        write_receipt=None,
+        write_audit=None,
+        boundary_account=_CLEAR_BOUNDARY,
+        full_tree_before=tree,
+        full_tree_after=tree,
+    )
+    return rop, evidence, ReplayState(ir=tree), (*section_path, ("heading", ""))
+
+
+def test_exact_heading_idempotent_noop_is_accounted_without_duplicate_row() -> None:
+    rop, evidence, state, target = _exact_heading_noop_fixture()
+    assert FI_EXACT_IDEMPOTENT_FACET_NOOP_RULE_ID == (
+        "fi.timeline.exact_idempotent_facet_noop.v1"
+    )
+    assert FI_EXACT_IDEMPOTENT_HEADING_NOOP_RULE_ID == (
+        "fi.timeline.exact_idempotent_heading_noop.v1"
+    )
+    assert _exact_idempotent_facet_noop_is_proved(
+        rop,
+        evidence,
+        target,
+        node_kind=IRNodeKind.HEADING,
+    )
+    assert _exact_idempotent_heading_noop_is_proved(rop, evidence, target)
+
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    owned = emit_granular_subsection_timeline_ops(
+        state,
+        [rop],
+        rows,
+        "2099/850",
+        "Test amendment",
+        None,
+        dt.date(2099, 6, 14),
+        (evidence,),
+        source_pathologies_out=pathologies,
+    )
+    assert owned is True
+    assert rows == []
+    assert pathologies == []
+
+
+def test_exact_heading_noop_rejects_payload_drift() -> None:
+    rop, evidence, state, target = _exact_heading_noop_fixture()
+    drifted = IRNode(kind=IRNodeKind.HEADING, text="wrong heading")
+    payload = rop.muutos_ir
+    assert payload is not None
+    drifted_payload = dc_replace(payload, children=(
+        payload.children[0],
+        drifted,
+        *payload.children[2:],
+    ))
+    drifted_rop = dc_replace(rop, muutos_ir=drifted_payload)
+    drifted_evidence = dc_replace(evidence, rop=drifted_rop)
+    assert not _exact_idempotent_heading_noop_is_proved(
+        drifted_rop,
+        drifted_evidence,
+        target,
+    )
+
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+    assert emit_granular_subsection_timeline_ops(
+        state,
+        [drifted_rop],
+        rows,
+        "2099/850",
+        "Test amendment",
+        None,
+        dt.date(2099, 6, 14),
+        (drifted_evidence,),
+        source_pathologies_out=pathologies,
+    ) is True
+    assert rows == []
+    assert [item.detail["reason_code"] for item in pathologies] == [
+        "exact_heading_apply_disposition_no_apply_pass"
     ]
