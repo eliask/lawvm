@@ -11332,6 +11332,510 @@
       "proposition": "the synthetic address-parser case checks that pykälän synonym plain section ref",
       "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_c1_lain_tarkoitus_flagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that c1 lain tarkoitus flagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_c2_tarkoitus_ja_soveltamisala_flagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that c2 tarkoitus ja soveltamisala flagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_c3_soveltamisala_with_telos_body_flagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that c3 soveltamisala with telos body flagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_c4_soveltamisala_without_telos_body_unflagged_with_observation",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that c4 soveltamisala without telos body unflagged with observation",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_c5_no_section_1_unflagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that c5 no section 1 unflagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_c6_definitions_heading_unflagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that c6 definitions heading unflagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_c6_yleiset_saannokset_unflagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that c6 yleiset saannokset unflagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_c7_split_telos_sec2_unflagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that c7 split telos sec2 unflagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_c8_tavoite_flagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that c8 tavoite flagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_c9_lain_tavoite_flagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that c9 lain tavoite flagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_c11_soveltamisala_ja_tarkoitus_flagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that c11 soveltamisala ja tarkoitus flagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_c12_label_with_section_symbol_flagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that c12 label with section symbol flagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_c13_section_3_lain_tarkoitus_unflagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that c13 section 3 lain tarkoitus unflagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestConformanceCorpus::test_tarkoitus_simple_flagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that tarkoitus simple flagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestBorderlineTelosCandidateEmission::test_soveltamisala_no_telos_body_emits_candidate",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that soveltamisala no telos body emits candidate",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestBorderlineTelosCandidateEmission::test_canonical_heading_no_candidate_emitted",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that canonical heading no candidate emitted",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestBorderlineTelosCandidateEmission::test_definitions_heading_no_candidate_emitted",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that definitions heading no candidate emitted",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestBorderlineTelosCandidateEmission::test_borderline_candidate_has_body_snippet",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that borderline candidate has body snippet",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestBorderlineTelosCandidateEmission::test_borderline_candidate_reason_non_empty",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that borderline candidate reason non empty",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestNegativeCases::test_no_heading_section_1_unflagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that no heading section 1 unflagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestNegativeCases::test_siirtymassaantos_unflagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that siirtymassaantos unflagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestNegativeCases::test_voimaantulo_unflagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that voimaantulo unflagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestNegativeCases::test_soveltamisala_with_unrelated_body_unflagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that soveltamisala with unrelated body unflagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestNegativeCases::test_section_label_none_unflagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that section label none unflagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestNegativeCases::test_empty_label_unflagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that empty label unflagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestStrictMode::test_strict_mode_identical_to_non_strict_flagged",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed result-carrier or strict-mode contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the telos-section public contract holds for strict mode identical to non strict flagged",
+      "independence": "the result/strict contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestStrictMode::test_strict_mode_identical_to_non_strict_borderline",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed result-carrier or strict-mode contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the telos-section public contract holds for strict mode identical to non strict borderline",
+      "independence": "the result/strict contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestNoLeak::test_no_synthetic_label_prefix_in_rule_id",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that no synthetic label prefix in rule id",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestNoLeak::test_no_synthetic_label_prefix_in_snippet",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that no synthetic label prefix in snippet",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestNoLeak::test_result_fields_are_correct_types",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed result-carrier or strict-mode contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the telos-section public contract holds for result fields are correct types",
+      "independence": "the result/strict contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestSchemaStability::test_flagged_result_has_expected_fields",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed result-carrier or strict-mode contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the telos-section public contract holds for flagged result has expected fields",
+      "independence": "the result/strict contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestSchemaStability::test_unflagged_result_has_expected_fields",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed result-carrier or strict-mode contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the telos-section public contract holds for unflagged result has expected fields",
+      "independence": "the result/strict contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestSchemaStability::test_borderline_candidate_has_expected_fields",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed result-carrier or strict-mode contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the telos-section public contract holds for borderline candidate has expected fields",
+      "independence": "the result/strict contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestSchemaStability::test_snippet_max_300_chars",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed result-carrier or strict-mode contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the telos-section public contract holds for snippet max 300 chars",
+      "independence": "the result/strict contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestSchemaStability::test_snippet_is_none_when_not_flagged",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed result-carrier or strict-mode contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the telos-section public contract holds for snippet is none when not flagged",
+      "independence": "the result/strict contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestSchemaStability::test_borderline_candidate_is_frozen",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed result-carrier or strict-mode contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the telos-section public contract holds for borderline candidate is frozen",
+      "independence": "the result/strict contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestSchemaStability::test_result_is_frozen",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed result-carrier or strict-mode contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the telos-section public contract holds for result is frozen",
+      "independence": "the result/strict contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestFalsePositiveGuard::test_non_telos_section_not_flagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that non telos section not flagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestFalsePositiveGuard::test_empty_section_not_flagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that empty section not flagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestFalsePositiveGuard::test_section_with_canonical_heading_but_empty_body_not_flagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that section with canonical heading but empty body not flagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestFalsePositiveGuard::test_canonical_heading_wrong_section_number_not_flagged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that canonical heading wrong section number not flagged",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_telos_section_flag.py::TestFalsePositiveGuard::test_all_canonical_headings_require_section_1",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic telos-section fixture checks the typed purpose-classification contract",
+      "source_or_reviewer": "E1 FI telos-section family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic telos classifier case checks that all canonical headings require section 1",
+      "independence": "expected telos classification and typed observations follow the classifier contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
