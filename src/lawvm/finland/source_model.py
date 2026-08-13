@@ -848,6 +848,26 @@ class SourceBodySectionWrapperIndex:
     section_chapters_by_label_part: dict[tuple[str, str | None], frozenset[str]]
 
 
+# The wrapper index is a detached source-stage projection: its values contain
+# only normalized labels and immutable sets, never an XML element or parsed
+# root.  A replay can construct several source models for the same corrected
+# artifact (notably cited-version scope queries), so reuse the projection by
+# intrinsic content identity.  This cache is deliberately bounded and is
+# cleared at the FI replay boundary; it is not a process-lifetime source-root
+# cache.
+_SOURCE_BODY_WRAPPER_INDEX_CACHE_MAX = 256
+_source_body_wrapper_index_cache: OrderedDict[
+    str,
+    SourceBodySectionWrapperIndex,
+] = OrderedDict()
+
+
+def clear_source_model_caches() -> None:
+    """Release detached source projections at the replay lifecycle boundary."""
+
+    _source_body_wrapper_index_cache.clear()
+
+
 def _wrapper_index_from_facts(
     facts: ObservedBodyWrapperFacts,
 ) -> SourceBodySectionWrapperIndex:
@@ -1732,26 +1752,38 @@ class AmendmentSourceModel:
 
     def _body_section_wrapper_index(self) -> SourceBodySectionWrapperIndex:
         if self._body_section_wrapper_index_cache is None:
+            # Only source bytes whose expression owns the payload tree may
+            # enter the detached cache.  When a paired payload tree has no
+            # carried bytes, the operation bytes describe a different
+            # expression and therefore cannot key this projection.
+            if self.payload_tree is None:
+                digest = self.source_digest.digest if self.source_digest is not None else None
+            else:
+                digest = (
+                    self.payload_source_digest.digest
+                    if self.payload_source_digest is not None
+                    else None
+                )
+            if digest is not None:
+                cached = _source_body_wrapper_index_cache.get(digest)
+                if cached is not None:
+                    _source_body_wrapper_index_cache.move_to_end(digest)
+                    self._body_section_wrapper_index_cache = cached
+                    return cached
             combined = build_observed_body_inventory_with_wrapper_facts(
                 self._payload_muutos_tree,
                 include_non_section_source_text=False,
             )
             self._observed_body_inventory = combined.inventory
-            self._body_section_wrapper_index_cache = _wrapper_index_from_facts(
+            index = _wrapper_index_from_facts(
                 combined.wrapper_facts
             )
-            self._observed_body_inventory = combined.inventory
-            index = _wrapper_index_from_facts(combined.wrapper_facts)
             self._body_section_wrapper_index_cache = index
             if digest is not None:
                 _source_body_wrapper_index_cache[digest] = index
                 _source_body_wrapper_index_cache.move_to_end(digest)
                 while len(_source_body_wrapper_index_cache) > _SOURCE_BODY_WRAPPER_INDEX_CACHE_MAX:
                     _source_body_wrapper_index_cache.popitem(last=False)
-                _source_body_inventory_cache[digest] = combined
-                _source_body_inventory_cache.move_to_end(digest)
-                while len(_source_body_inventory_cache) > _SOURCE_BODY_INVENTORY_CACHE_MAX:
-                    _source_body_inventory_cache.popitem(last=False)
         return self._body_section_wrapper_index_cache
 
     def _operation_body_section_wrapper_index(self) -> SourceBodySectionWrapperIndex:

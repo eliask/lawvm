@@ -26,7 +26,7 @@ from typing import ParamSpec, TypeVar
 from lawvm.core.elaboration_context import clear_replay_lookup_caches
 from lawvm.finland.frontend_compile import clear_cited_scope_caches
 from lawvm.finland.metadata import clear_replay_source_caches
-from lawvm.finland.source_model import clear_source_model_root_caches
+from lawvm.finland.source_model import clear_source_model_caches
 from lawvm.finland.scope import clear_scope_caches
 
 _P = ParamSpec("_P")
@@ -45,7 +45,7 @@ def clear_fi_replay_local_caches() -> None:
     clear_cited_scope_caches()
     clear_scope_caches()
     clear_replay_source_caches()
-    clear_source_model_root_caches()
+    clear_source_model_caches()
 
 
 @contextmanager

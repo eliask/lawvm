@@ -226,6 +226,69 @@ def test_source_model_caches_body_inventory_and_coverage() -> None:
     )
 
 
+def test_source_model_wrapper_projection_cache_is_content_addressed() -> None:
+    source_model_module.clear_source_model_caches()
+    raw = etree.tostring(_tree())
+    first = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="same-name/1",
+        source_bytes=raw,
+    )
+    second = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="same-name/1",
+        source_bytes=raw,
+    )
+
+    first_index = first._body_section_wrapper_index()
+    second_index = second._body_section_wrapper_index()
+
+    assert first_index is second_index
+    assert second.body_section_wrapper_scope("5") == ("5", "2")
+
+    changed = raw.replace(b"2 luku", b"3 luku")
+    changed_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(changed),
+        source_ref="same-name/1",
+        source_bytes=changed,
+    )
+    assert changed_model._body_section_wrapper_index() is not first_index
+    assert changed_model.body_section_wrapper_scope("5") == ("5", "3")
+    source_model_module.clear_source_model_caches()
+
+
+def test_expression_projection_marker_strip_preserves_unmarked_subtrees() -> None:
+    unmarked_leaf = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="same")
+    unmarked_root = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(unmarked_leaf,),
+    )
+
+    assert strip_expression_payload_projection_markers(unmarked_root) is unmarked_root
+    assert unmarked_root.children[0] is unmarked_leaf
+
+    marked_leaf = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="2",
+        text="project",
+        attrs={EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR: "rule"},
+    )
+    sibling = IRNode(kind=IRNodeKind.SUBSECTION, label="3", text="keep")
+    marked_root = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(marked_leaf, sibling),
+    )
+    projected = strip_expression_payload_projection_markers(marked_root)
+
+    assert projected is not marked_root
+    assert projected.children[0] is not marked_leaf
+    assert (
+        EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR
+        not in projected.children[0].attrs
+    )
+    assert projected.children[1] is sibling
+
+
 def test_source_model_inventory_keeps_section_text_but_not_container_text() -> None:
     model = AmendmentSourceModel.from_tree(_tree(), source_ref="2000/1")
 
