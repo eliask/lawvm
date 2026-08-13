@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 import hashlib
-from typing import Iterator, TypeAlias
+from typing import TypeAlias
 
 from lawvm.substrate.source import (
     ExtractionCorrectionAssertion,
@@ -297,20 +297,14 @@ def _delta(comparison: FiUntouchedSourceComparison) -> SourceDeltaClassification
 class FiSourceCorrectionCensus:
     """Named account emitted by the untouched-source census.
 
-    ``rows``, ``events``, and ``deltas`` are distinct evidence lanes.  The
-    iterator is an explicit compatibility adapter for existing inspection
-    callers that unpacked the former three-field tuple.
+    ``rows``, ``events``, and ``deltas`` are distinct evidence lanes.  Callers
+    consume the named fields so the source-correction, event, and recompute
+    accounts cannot be confused by positional unpacking.
     """
 
     rows: tuple[FiSourceCorrectionRow, ...]
     events: tuple[CorrectionEvent, ...]
     deltas: tuple[SourceDeltaClassification, ...]
-
-    def __iter__(self) -> Iterator[object]:
-        yield self.rows
-        yield self.events
-        yield self.deltas
-
 
 def census_untouched_fi_units(
     comparisons: tuple[FiUntouchedSourceComparison, ...] | list[FiUntouchedSourceComparison],

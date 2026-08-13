@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass, replace as dc_replace
 from itertools import pairwise
-from typing import TYPE_CHECKING, Dict, Iterator, List, Optional
+from typing import TYPE_CHECKING, Dict, List, Optional
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
@@ -96,12 +96,6 @@ class BodyRootReplaceGroupRemap:
     target_norm: str
     muutos_ir: IRNode | None
     group_ops: list[AmendmentOp]
-
-    def __iter__(self) -> Iterator[object]:
-        yield self.target_norm
-        yield self.muutos_ir
-        yield self.group_ops
-
 
 def remap_body_root_replace_group_before_terminal_voimaantulo(
     target_ctx: TargetContext,

@@ -667,7 +667,7 @@ def test_fi_correction_census_projects_into_source_history_without_replay() -> N
     manifestation_by_id = account.manifestation_map
     old_manifestation, new_manifestation = account.manifestations
     old_revision, new_revision = account.revisions
-    rows, events, _ = census_untouched_fi_units(
+    census = census_untouched_fi_units(
         (
             FiUntouchedSourceComparison(
                 work_id="fi:vertical",
@@ -684,9 +684,9 @@ def test_fi_correction_census_projects_into_source_history_without_replay() -> N
             ),
         )
     )
-    assert rows[0].correction_event_id == events[0].correction_event_id
+    assert census.rows[0].correction_event_id == census.events[0].correction_event_id
     projected = SourceCorrectionRecord.from_existing(
-        events[0],
+        census.events[0],
         account_seq=4,
         source_record_id=old_manifestation.source_record_id,
         from_manifestation_id=old_manifestation.manifestation_id,
@@ -694,7 +694,7 @@ def test_fi_correction_census_projects_into_source_history_without_replay() -> N
         delta_account_id=delta.delta_account_id,
     )
     projected_event = SourceCorrectionEvent.from_existing(
-        events[0],
+        census.events[0],
         account_seq=4,
         recorded_at="2026-01-02T00:04:00Z",
         source_record_id=old_manifestation.source_record_id,

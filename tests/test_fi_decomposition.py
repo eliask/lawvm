@@ -1485,7 +1485,9 @@ class TestNormalizeAndCompileOps:
         )
         assert isinstance(remap_result, BodyRootReplaceGroupRemap)
         assert remap_result.target_norm == "3a"
-        remapped_target, remapped_muutos_ir, remapped_ops = remap_result
+        remapped_target = remap_result.target_norm
+        remapped_muutos_ir = remap_result.muutos_ir
+        remapped_ops = remap_result.group_ops
 
         assert remapped_target == "3a"
         assert remapped_muutos_ir is not None
@@ -1540,16 +1542,16 @@ class TestNormalizeAndCompileOps:
             )
         ]
 
-        remapped_target, remapped_muutos_ir, remapped_ops = remap_body_root_replace_group_before_terminal_voimaantulo(
+        remapped = remap_body_root_replace_group_before_terminal_voimaantulo(
             target_ctx,
             lookups,
             muutos_ir,
             group_ops,
         )
 
-        assert remapped_target == "4"
-        assert remapped_muutos_ir is muutos_ir
-        assert remapped_ops == group_ops
+        assert remapped.target_norm == "4"
+        assert remapped.muutos_ir is muutos_ir
+        assert remapped.group_ops == group_ops
 
     def test_snapshot_target_context_uses_chapter_parent_for_absent_section(self) -> None:
         master = _make_master(
