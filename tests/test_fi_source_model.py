@@ -226,6 +226,45 @@ def test_source_model_caches_body_inventory_and_coverage() -> None:
     )
 
 
+def test_source_model_reuses_model_local_orphan_body_view_across_indexes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tree = etree.fromstring(
+        b"""
+        <akomaNtoso><act><body>
+          <section><num>5 &#xA7;</num><content>body</content></section>
+          <subsection><num>1 mom.</num><content>continuation</content></subsection>
+        </body></act></akomaNtoso>
+        """
+    )
+    original = source_model_module._body_with_orphan_subsections_attached
+    calls: list[etree._Element] = []
+
+    def counted(body: etree._Element) -> etree._Element:
+        calls.append(body)
+        return original(body)
+
+    monkeypatch.setattr(
+        source_model_module,
+        "_body_with_orphan_subsections_attached",
+        counted,
+    )
+    model = AmendmentSourceModel.from_tree(tree, source_ref="2000/orphan")
+
+    wrapper_index = model._body_section_wrapper_index()
+    inventory = model.observed_body_inventory()
+    payload_index = model._source_payload_ir_index()
+
+    assert len(calls) == 1
+    assert model._payload_body_with_orphans() is model._payload_body_with_orphans()
+    assert wrapper_index.section_scopes_by_label["5"] == frozenset({(None, None)})
+    assert any(unit.unit_id == "section:5" for unit in inventory)
+    assert "section:5" in payload_index.observed_entries_by_unit_id
+    assert not tree.xpath(
+        './/*[local-name()="section"]/*[local-name()="subsection"]'
+    )
+
+
 def test_source_model_wrapper_projection_cache_is_content_addressed() -> None:
     source_model_module.clear_source_model_caches()
     raw = etree.tostring(_tree())

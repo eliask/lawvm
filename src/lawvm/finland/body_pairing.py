@@ -276,6 +276,7 @@ def build_observed_body_inventory_with_wrapper_facts(
     muutos_tree: etree._Element,
     *,
     include_non_section_source_text: bool = True,
+    _body_view: etree._Element | None = None,
 ) -> ObservedBodyInventoryWithWrapperFacts:
     """Extract all operative body units from amendment XML.
 
@@ -304,7 +305,8 @@ def build_observed_body_inventory_with_wrapper_facts(
                 section_chapters_by_label_part={},
             ),
         )
-    body = _body_with_orphan_subsections_attached(body)
+    if _body_view is None:
+        body = _body_with_orphan_subsections_attached(body)
 
     units: List[ObservedBodyUnit] = []
     seen_ids: set[str] = set()

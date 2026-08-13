@@ -1231,6 +1231,7 @@ def _source_payload_ir_index(
     *,
     expression_payload: bool = False,
     detached_cache_prefix: tuple[str, bool] | None = None,
+    body_view: etree._Element | None = None,
 ) -> SourcePayloadIrIndex:
     """Return converted payload IR keyed by observed and coverage unit ids."""
     if body_view is not None:
@@ -1450,21 +1451,13 @@ class AmendmentSourceModel:
         init=False,
         repr=False,
     )
-    _body_lookup_cache: dict[SourceBodyUnitQuery, SourceBodyLookupResult] = field(
-        default_factory=dict,
+    _payload_body_with_orphans_cache: etree._Element | None = field(
+        default=None,
         init=False,
         repr=False,
     )
-    _body_section_scope_cache: dict[
-        SourceBodyUnitQuery,
-        tuple[str | None, str | None] | None,
-    ] = field(default_factory=dict, init=False, repr=False)
-    _body_section_wrapper_scope_cache: dict[
-        SourceBodyWrapperScopeQuery,
-        tuple[str | None, str | None] | None,
-    ] = field(default_factory=dict, init=False, repr=False)
-    _body_real_chapter_section_labels_cache: dict[str, tuple[str, ...]] = field(
-        default_factory=dict,
+    _payload_body_with_orphans_initialized: bool = field(
+        default=False,
         init=False,
         repr=False,
     )
@@ -1688,10 +1681,11 @@ class AmendmentSourceModel:
         """Return the model-local read-only body view used by payload indexes.
 
         Orphan-subsection attachment is a structural source projection, not a
-        legal-state mutation.  Keep its detached result on this source model
-        so inventory and payload IR consume the same view without repeating a
-        full XML clone.  The cache is model-local and never becomes replay
-        authority.
+        legal-state mutation.  Keep its (possibly detached) result on this
+        source model so inventory, wrapper facts, and payload IR all consume
+        the same view.  The cache is deliberately model-local: it cannot keep
+        a source root alive after the model itself is released and it never
+        becomes a shared replay authority.
         """
         if not self._payload_body_with_orphans_initialized:
             payload_tree = self._payload_muutos_tree
@@ -1773,6 +1767,7 @@ class AmendmentSourceModel:
             combined = build_observed_body_inventory_with_wrapper_facts(
                 self._payload_muutos_tree,
                 include_non_section_source_text=False,
+                _body_view=self._payload_body_with_orphans(),
             )
             self._observed_body_inventory = combined.inventory
             self._body_section_wrapper_index_cache = _wrapper_index_from_facts(
@@ -1827,6 +1822,7 @@ class AmendmentSourceModel:
             combined = build_observed_body_inventory_with_wrapper_facts(
                 self._payload_muutos_tree,
                 include_non_section_source_text=False,
+                _body_view=self._payload_body_with_orphans(),
             )
             self._observed_body_inventory = combined.inventory
             index = _wrapper_index_from_facts(
@@ -2245,6 +2241,7 @@ class AmendmentSourceModel:
                 self._payload_muutos_tree,
                 expression_payload=expression_payload,
                 detached_cache_prefix=detached_cache_prefix,
+                body_view=self._payload_body_with_orphans(),
             )
         return self._source_payload_ir_index_cache
 
