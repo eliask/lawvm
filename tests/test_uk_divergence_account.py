@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
-from typing import cast
+from typing import Any, cast
+
+import pytest
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.assumption_register import assumption_register_root
@@ -112,6 +114,38 @@ def test_source_witness_projects_typed_manifestation_assessment() -> None:
     assert witness.schema_identity.endswith("#Legislation")
     assert witness.root_counts is not None
     assert witness.root_counts.body_structural == 1
+
+
+def test_source_witness_rejects_untyped_identity_and_findings() -> None:
+    with pytest.raises(TypeError, match="statute_id must be text"):
+        UKDivergenceSourceWitness(
+            statute_id=cast(Any, 17),
+            status=UKDivergenceSourceStatus.PARSED_NONEMPTY,
+        )
+    with pytest.raises(TypeError, match="finding_ids must be a tuple"):
+        UKDivergenceSourceWitness(
+            statute_id="ukpga/test/causal",
+            status=UKDivergenceSourceStatus.PARSED_NONEMPTY,
+            finding_ids=cast(Any, ["finding-1"]),
+        )
+
+
+def test_node_evidence_rejects_untyped_key_and_sequence() -> None:
+    with pytest.raises(TypeError, match="key must be UKComparisonNodeKey"):
+        UKDivergenceNodeEvidence(key=cast(Any, "body/section-1"))
+    snapshot = snapshot_from_ir(_statute(_section("1", "same")))
+    with pytest.raises(TypeError, match="source_effect_ids must be a tuple"):
+        UKDivergenceNodeEvidence(
+            key=snapshot.nodes[0].key,
+            source_effect_ids=cast(Any, ["effect-1"]),
+        )
+
+
+def test_divergence_count_rejects_untyped_count() -> None:
+    from lawvm.tools.uk_divergence_account import UKDivergenceCount
+
+    with pytest.raises(TypeError, match="count must be an integer"):
+        UKDivergenceCount(label="same", count=cast(Any, "1"))
 
 
 def test_exact_agreement_has_a_terminal_and_stable_account_root() -> None:

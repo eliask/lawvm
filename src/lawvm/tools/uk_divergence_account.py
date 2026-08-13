@@ -143,10 +143,22 @@ class UKDivergenceSourceWitness:
     root_counts: UKSourceRootCounts | None = None
 
     def __post_init__(self) -> None:
-        if not self.statute_id.strip():
-            raise ValueError("divergence source witness requires statute_id")
+        if type(self.statute_id) is not str:
+            raise TypeError("divergence source witness statute_id must be text")
         if type(self.status) is not UKDivergenceSourceStatus:
             raise TypeError("divergence source status must be UKDivergenceSourceStatus")
+        for field_name in (
+            "locator",
+            "body_sha256",
+            "requested_manifestation",
+            "schema_identity",
+        ):
+            if type(getattr(self, field_name)) is not str:
+                raise TypeError(f"source witness {field_name} must be text")
+        if type(self.finding_ids) is not tuple:
+            raise TypeError("source finding_ids must be a tuple")
+        if not self.statute_id.strip():
+            raise ValueError("divergence source witness requires statute_id")
         if any(type(value) is not str or not value.strip() for value in self.finding_ids):
             raise ValueError("source finding_ids must contain non-empty text")
         if self.body_sha256 and (
@@ -158,6 +170,8 @@ class UKDivergenceSourceWitness:
             self.source_quality_tier, UKSourceQualityTier
         ):
             raise TypeError("source_quality_tier must be UKSourceQualityTier")
+        if self.root_counts is not None and type(self.root_counts) is not UKSourceRootCounts:
+            raise TypeError("root_counts must be UKSourceRootCounts")
 
     @classmethod
     def from_assessment(
@@ -201,6 +215,19 @@ class UKDivergenceNodeEvidence:
     keeper_status: OracleKeeperStatusWitness | None = None
 
     def __post_init__(self) -> None:
+        if type(self.key) is not UKComparisonNodeKey:
+            raise TypeError("divergence node evidence key must be UKComparisonNodeKey")
+        for field_name in (
+            "source_effect_ids",
+            "operation_ids",
+            "receipts",
+            "write_audits",
+            "mutation_events",
+            "apply_terminals",
+            "finding_ids",
+        ):
+            if type(getattr(self, field_name)) is not tuple:
+                raise TypeError(f"{field_name} must be a tuple")
         for field_name in (
             "source_effect_ids",
             "operation_ids",
@@ -240,6 +267,10 @@ class UKDivergenceCount:
     count: int
 
     def __post_init__(self) -> None:
+        if type(self.label) is not str:
+            raise TypeError("divergence count label must be text")
+        if type(self.count) is not int:
+            raise TypeError("divergence count count must be an integer")
         if not self.label.strip() or self.count < 0:
             raise ValueError("divergence count requires a label and non-negative count")
 
@@ -272,6 +303,8 @@ class UKDivergenceRow:
     oracle_collision_count: int = 0
 
     def __post_init__(self) -> None:
+        if type(self.key) is not UKComparisonNodeKey:
+            raise TypeError("divergence row key must be UKComparisonNodeKey")
         if type(self.disposition) is not UKComparisonDisposition:
             raise TypeError("divergence disposition must be UKComparisonDisposition")
         if type(self.terminal) is not UKDivergenceTerminal:
@@ -290,6 +323,8 @@ class UKDivergenceRow:
             "apply_terminal_reason_codes",
             "finding_ids",
         ):
+            if type(getattr(self, field_name)) is not tuple:
+                raise TypeError(f"{field_name} must be a tuple")
             values = getattr(self, field_name)
             if any(type(value) is not str or not value.strip() for value in values):
                 raise ValueError(f"{field_name} must contain non-empty text")
@@ -300,6 +335,8 @@ class UKDivergenceRow:
                 "oracle_suspect_proof_validation must be an "
                 "OracleSuspectProofValidation"
             )
+        if type(self.reason) is not str:
+            raise TypeError("divergence row reason must be text")
         if type(self.replay_collision_count) is not int or self.replay_collision_count < 0:
             raise ValueError("replay_collision_count must be a non-negative integer")
         if type(self.oracle_collision_count) is not int or self.oracle_collision_count < 0:

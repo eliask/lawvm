@@ -3791,3 +3791,22 @@ Evidence and gates:
 - negative generation-certificate payload-flag and invalid-page witnesses;
 - focused effect-feed/acquisition/accounting suite: 40 passed;
 - targeted Ruff and Ty checks: green.
+
+### v402 UK divergence-account evidence carrier validation (2026-08-13)
+
+The source-first divergence account had a strict JSON/projection boundary, but
+direct construction of its source witness, node evidence, count, and row
+carriers still relied on attribute access and iterable shape.  A caller could
+therefore pass a non-text statute id, list-shaped evidence ids, an untyped
+comparison key, or a serialized count before the account partition ran.  The
+carriers now validate exact key/status/field/tuple types while preserving their
+existing conservative hash and evidence checks.  No comparison or replay
+authority changes; malformed evidence fails at the account waist.
+
+Evidence and gates:
+
+- negative source-witness, node-evidence, and divergence-count constructor
+  witnesses;
+- focused divergence/baseline/oracle/rooted-comparison suite: 75 passed,
+  1 skipped;
+- targeted Ruff and Ty checks: green.
