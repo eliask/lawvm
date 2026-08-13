@@ -106,7 +106,6 @@ from lawvm.core.operation_calculus import (
     OperationOutcomeResidual,
     OperationStateCarrier,
     derive_operation_outcome,
-    project_operation_identity,
 )
 from lawvm.core.operation_closure import (
     ClosureRequirements,
@@ -1738,6 +1737,26 @@ def _empty_invariant_account(
     )
 
 
+def _identity_from_closure(
+    closure: OperationClosureResult,
+) -> OperationIdentityProjection:
+    """Return the closure-owned identity for one exact apply attempt.
+
+    ``close_operation`` is the first typed owner of this immutable projection
+    for the apply attempt.  Reusing it avoids a second projection while still
+    leaving account/checker seams free to validate their supplied carrier
+    independently.  A missing branch identity is an impossible typed result
+    and therefore fails loudly rather than falling back.
+    """
+
+    if closure.closed is not None:
+        return closure.closed.identity
+    blocked = closure.blocked
+    if blocked is not None and blocked.identity is not None:
+        return blocked.identity
+    raise ValueError("operation closure has no typed identity projection")
+
+
 def _blocked_before_replay(
     base_state: State,
     typed_op: LegalOperation,
@@ -1751,7 +1770,7 @@ def _blocked_before_replay(
     """Return a complete typed rejection without invoking the materializer."""
 
     del provenance  # closure blocking is source-bound to ``typed_op`` already
-    identity = project_operation_identity(typed_op)
+    identity = _identity_from_closure(closure)
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=identity,
@@ -2567,7 +2586,7 @@ def apply_op(
     # Wave-1 calculus projection.  This is deliberately built from the seam's
     # already-computed metric/account facts: it never resolves a target, reads
     # raw prose, or turns an assessment into mutation authority.
-    operation_identity = project_operation_identity(typed_op)
+    operation_identity = _identity_from_closure(operation_closure)
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=operation_identity,
