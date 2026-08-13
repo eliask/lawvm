@@ -4325,3 +4325,8 @@ Evidence and gates:
 
 The source-root cache remains covered by explicit lifecycle eviction; no
 additional source-root retention or replay fallback was introduced.
+
+The full UK integration shard was rerun after the imported account and lookup
+changes: 6,108 passed and 3 skipped.  This is the current jurisdiction gate
+for the checkpoint; it does not alter the separate Finland saved-fixture
+failures recorded in v429.
