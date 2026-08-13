@@ -1129,14 +1129,17 @@ class FiFiSourceFurnitureWitness:
         if self.position != "trailing":
             raise ValueError("source-furniture witness must be trailing")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "rule_id": self.rule_id,
-            "semantic_path": list(self.semantic_path),
-            "source_text": self.source_text,
-            "oracle_text": self.oracle_text,
-            "position": self.position,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "rule_id": self.rule_id,
+                "semantic_path": list(self.semantic_path),
+                "source_text": self.source_text,
+                "oracle_text": self.oracle_text,
+                "position": self.position,
+            },
+            path="FiFiSourceFurnitureWitness",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1174,18 +1177,21 @@ class FiFiEventCTSFEqualityWitness:
     def normalization_basis(self) -> str:
         return "ctsf.heading+wording" if self.heading else "ctsf.wording"
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "rule_id": self.rule_id,
-            "semantic_path": list(self.semantic_path),
-            "event_kind": self.event_kind,
-            "unit_label": self.unit_label,
-            "heading": self.heading,
-            "normalization_basis": self.normalization_basis,
-            "left_normalized_text": self.left_normalized_text,
-            "right_normalized_text": self.right_normalized_text,
-            "safe_default": "preserve_residual_without_replay_mutation",
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "rule_id": self.rule_id,
+                "semantic_path": list(self.semantic_path),
+                "event_kind": self.event_kind,
+                "unit_label": self.unit_label,
+                "heading": self.heading,
+                "normalization_basis": self.normalization_basis,
+                "left_normalized_text": self.left_normalized_text,
+                "right_normalized_text": self.right_normalized_text,
+                "safe_default": "preserve_residual_without_replay_mutation",
+            },
+            path="FiFiEventCTSFEqualityWitness",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1241,21 +1247,24 @@ class FiFiSourceTextQualityWitness:
         ):
             raise ValueError("source-text-quality witness must preserve missing proofs")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "rule_id": self.rule_id,
-            "semantic_path": list(self.semantic_path),
-            "event_kind": self.event_kind,
-            "candidate_kind": self.candidate_kind,
-            "left_text_digest": self.left_text_digest,
-            "right_text_digest": self.right_text_digest,
-            "changed_left_token": self.changed_left_token,
-            "changed_right_token": self.changed_right_token,
-            "source_manifestation_id": self.source_manifestation_id,
-            "missing_proofs": list(self.missing_proofs),
-            "safe_default": self.safe_default,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "rule_id": self.rule_id,
+                "semantic_path": list(self.semantic_path),
+                "event_kind": self.event_kind,
+                "candidate_kind": self.candidate_kind,
+                "left_text_digest": self.left_text_digest,
+                "right_text_digest": self.right_text_digest,
+                "changed_left_token": self.changed_left_token,
+                "changed_right_token": self.changed_right_token,
+                "source_manifestation_id": self.source_manifestation_id,
+                "missing_proofs": list(self.missing_proofs),
+                "safe_default": self.safe_default,
+                "replay_authorized": False,
+            },
+            path="FiFiSourceTextQualityWitness",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1319,25 +1328,28 @@ class FiFiAlignmentOrdinalWitness:
         ):
             raise ValueError("ordinal-alignment witness must preserve missing proofs")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "rule_id": self.rule_id,
-            "semantic_path": list(self.semantic_path),
-            "event_kind": self.event_kind,
-            "match_basis": self.match_basis,
-            "change_profile": self.change_profile,
-            "left_text_digest": self.left_text_digest,
-            "right_text_digest": self.right_text_digest,
-            "left_preview": self.left_preview,
-            "right_preview": self.right_preview,
-            "left_digit_sequence": self.left_digit_sequence,
-            "right_digit_sequence": self.right_digit_sequence,
-            "source_manifestation_id": self.source_manifestation_id,
-            "related_source_quality_rule_id": self.related_source_quality_rule_id,
-            "missing_proofs": list(self.missing_proofs),
-            "safe_default": self.safe_default,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "rule_id": self.rule_id,
+                "semantic_path": list(self.semantic_path),
+                "event_kind": self.event_kind,
+                "match_basis": self.match_basis,
+                "change_profile": self.change_profile,
+                "left_text_digest": self.left_text_digest,
+                "right_text_digest": self.right_text_digest,
+                "left_preview": self.left_preview,
+                "right_preview": self.right_preview,
+                "left_digit_sequence": self.left_digit_sequence,
+                "right_digit_sequence": self.right_digit_sequence,
+                "source_manifestation_id": self.source_manifestation_id,
+                "related_source_quality_rule_id": self.related_source_quality_rule_id,
+                "missing_proofs": list(self.missing_proofs),
+                "safe_default": self.safe_default,
+                "replay_authorized": False,
+            },
+            path="FiFiAlignmentOrdinalWitness",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1427,29 +1439,32 @@ class FiFiTableRowCellResidual:
         if not self.missing_proofs and self.mismatch_kind != "row_count":
             raise ValueError("table row/cell residual must preserve missing proofs")
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "rule_id": self.rule_id,
-            "table_witness_id": self.table_witness_id,
-            "semantic_path": list(self.semantic_path),
-            "table_side": self.table_side,
-            "mismatch_kind": self.mismatch_kind,
-            "table_row_count": self.table_row_count,
-            "counterpart_row_count": self.counterpart_row_count,
-            "unmatched_table_rows": [list(item) for item in self.unmatched_table_rows],
-            "unmatched_counterpart_rows": [
-                list(item) for item in self.unmatched_counterpart_rows
-            ],
-            "unmatched_table_cells": [
-                list(item) for item in self.unmatched_table_cells
-            ],
-            "cell_selector_keys": list(self.cell_selector_keys),
-            "selector_proof_ids": list(self.selector_proof_ids),
-            "row_cell_proof_ids": list(self.row_cell_proof_ids),
-            "missing_proofs": list(self.missing_proofs),
-            "safe_default": self.safe_default,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "rule_id": self.rule_id,
+                "table_witness_id": self.table_witness_id,
+                "semantic_path": list(self.semantic_path),
+                "table_side": self.table_side,
+                "mismatch_kind": self.mismatch_kind,
+                "table_row_count": self.table_row_count,
+                "counterpart_row_count": self.counterpart_row_count,
+                "unmatched_table_rows": [list(item) for item in self.unmatched_table_rows],
+                "unmatched_counterpart_rows": [
+                    list(item) for item in self.unmatched_counterpart_rows
+                ],
+                "unmatched_table_cells": [
+                    list(item) for item in self.unmatched_table_cells
+                ],
+                "cell_selector_keys": list(self.cell_selector_keys),
+                "selector_proof_ids": list(self.selector_proof_ids),
+                "row_cell_proof_ids": list(self.row_cell_proof_ids),
+                "missing_proofs": list(self.missing_proofs),
+                "safe_default": self.safe_default,
+                "replay_authorized": False,
+            },
+            path="FiFiTableRowCellResidual",
+        )
 
 
 @dataclass(frozen=True, slots=True)
