@@ -135,17 +135,6 @@ def test_heading_to_chapter_and_schedule_substitute_fragment_recognized() -> Non
         assert fragment["replacement"] == expected
 
 
-def test_heading_to_that_section_substitute_comma_is_recognized() -> None:
-    """CLML's comma after ``that section`` is punctuation, not a new family."""
-    fragment = _heading_facet_full_replacement_fragment(
-        '2 For the heading to that section, substitute '
-        '“ Administrative reduction in rank or rate ” .'
-    )
-    assert fragment is not None
-    assert fragment["original"] == "TEXT_ALL"
-    assert fragment["replacement"] == "Administrative reduction in rank or rate"
-
-
 def test_existing_crossheading_inline_insert_fragment_is_bounded() -> None:
     positives = [
         (

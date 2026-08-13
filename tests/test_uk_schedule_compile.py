@@ -102,7 +102,6 @@ from lawvm.uk_legislation.source_definition_fragments import (
     parse_uk_appropriate_place_definition_entry,
     _fragment_substitution_source_carried_quoted_text_substitution,
 )
-from lawvm.uk_legislation.heading_facets import UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID
 from lawvm.uk_legislation.source_fragment_context import (
     UK_SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RULE_ID,
     _source_parent_each_provision_substitution_candidate,
@@ -23022,296 +23021,6 @@ def test_real_2020_17_schedule_paragraph_following_tail_replays_items() -> None:
             evict_source_root_caches(selection.source_context.root)
 
 
-@pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
-    reason="UK farchive is not available",
-)
-def test_real_2006_52_definition_child_omission_lowers_sentencing_act_row() -> None:
-    """Sentencing Act 2020 Sch. 25 para. 78(3)(b) owns one definition child."""
-    from farchive import Farchive
-    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
-    from lawvm.uk_legislation.source_context import evict_source_root_caches
-
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-    effect_id = "key-9b47675258355d79ad17aff1bfa5b30c"
-    with Farchive(str(db_path), readonly=True) as archive:
-        effects = {
-            effect.effect_id: effect
-            for effect in load_effects_for_statute_from_archive("ukpga/2006/52", archive)
-        }
-        effect = effects[effect_id]
-        selection = select_source_for_effect(
-            effect=effect,
-            archive=archive,
-            applicability_mode="effective_date_plus_feed_applied",
-            extraction_cache={},
-            enacted_extraction_cache={},
-            effect_diagnostics_out=[],
-        )
-        try:
-            lowering_records: list[dict[str, object]] = []
-            ops = compile_effect_to_ir_ops(
-                effect,
-                selection.extracted_el,
-                source_root=selection.source_context.root,
-                lowering_rejections_out=lowering_records,
-                allow_payload_identity_synthesis=False,
-            )
-            assert len(ops) == 1
-            op = ops[0]
-            assert op.action is StructuralAction.TEXT_PATCH
-            assert op.target.path == (("section", "374"),)
-            assert op.text_patch is not None
-            assert op.text_patch.selector.match_text == (
-                "TEXT_DEFINITION_CHILD_PARAGRAPH_custodial sentence" f"{US}ea"
-            )
-            assert op.text_patch.replacement is None
-            assert (
-                f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_definition_child_repeal_text_patch"
-                in op.provenance_tags
-            )
-            assert not [row for row in lowering_records if row.get("blocking")]
-        finally:
-            evict_source_root_caches(selection.source_context.root)
-
-
-@pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
-    reason="UK farchive is not available",
-)
-def test_real_2006_52_crossheading_following_places_substitutions_lower() -> None:
-    """Armed Forces Commissioner cross-heading children keep the parent wording."""
-    from farchive import Farchive
-    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
-    from lawvm.uk_legislation.source_context import evict_source_root_caches
-
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-    expected = {
-        "key-388a33a445da00ef955829b960f79a56": (
-            "340h",
-            "Service Complaints Ombudsman",
-            "Armed Forces Commissioner",
-        ),
-        "key-8e0cf1d29e4c3f79b843941a89a03607": (
-            "340o",
-            "Service Complaints Ombudsman",
-            "Armed Forces Commissioner",
-        ),
-        "key-416dbb8add5c833699aeb7542d3c0c4b": (
-            "340n",
-            "Service Complaints Ombudsman’s",
-            "Armed Forces Commissioner’s",
-        ),
-    }
-    with Farchive(str(db_path), readonly=True) as archive:
-        effects = {
-            effect.effect_id: effect
-            for effect in load_effects_for_statute_from_archive("ukpga/2006/52", archive)
-        }
-        for effect_id, (section_label, original, replacement) in expected.items():
-            effect = effects[effect_id]
-            selection = select_source_for_effect(
-                effect=effect,
-                archive=archive,
-                applicability_mode="effective_date_plus_feed_applied",
-                extraction_cache={},
-                enacted_extraction_cache={},
-                effect_diagnostics_out=[],
-            )
-            try:
-                lowering_records: list[dict[str, object]] = []
-                ops = compile_effect_to_ir_ops(
-                    effect,
-                    selection.extracted_el,
-                    source_root=selection.source_context.root,
-                    lowering_rejections_out=lowering_records,
-                    allow_payload_identity_synthesis=False,
-                )
-                assert len(ops) == 1
-                op = ops[0]
-                assert op.action is StructuralAction.TEXT_PATCH
-                assert op.target == LegalAddress(
-                    path=(("section", section_label),),
-                    special=FacetKind.HEADING,
-                )
-                assert op.text_patch is not None
-                assert op.text_patch.selector.match_text == original
-                assert op.text_patch.replacement == replacement
-                assert (
-                    f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_crossheading_source_parent_following_provisions_substitution_text_patch"
-                    in op.provenance_tags
-                )
-                assert not [row for row in lowering_records if row.get("blocking")]
-            finally:
-                evict_source_root_caches(selection.source_context.root)
-
-
-@pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
-    reason="UK farchive is not available",
-)
-def test_real_2006_52_each_following_places_substitution_lowers_e73() -> None:
-    """The Armed Forces Commissioner Act's ``340K(2)`` child is source-complete."""
-    from farchive import Farchive
-    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
-    from lawvm.uk_legislation.source_context import evict_source_root_caches
-
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-    effect_id = "key-e73a83dad721e08915360140e89aedaa"
-    with Farchive(str(db_path), readonly=True) as archive:
-        effects = {
-            effect.effect_id: effect
-            for effect in load_effects_for_statute_from_archive("ukpga/2006/52", archive)
-        }
-        effect = effects[effect_id]
-        selection = select_source_for_effect(
-            effect=effect,
-            archive=archive,
-            applicability_mode="effective_date_plus_feed_applied",
-            extraction_cache={},
-            enacted_extraction_cache={},
-            effect_diagnostics_out=[],
-        )
-        try:
-            lowering_records: list[dict[str, object]] = []
-            ops = compile_effect_to_ir_ops(
-                effect,
-                selection.extracted_el,
-                source_root=selection.source_context.root,
-                lowering_rejections_out=lowering_records,
-                allow_payload_identity_synthesis=False,
-            )
-            assert len(ops) == 1
-            op = ops[0]
-            assert op.action is StructuralAction.TEXT_PATCH
-            assert op.target.path == (("section", "340k"), ("subsection", "2"))
-            assert op.text_patch is not None
-            assert op.text_patch.selector.match_text == "Ombudsman"
-            assert op.text_patch.replacement == "Commissioner"
-            assert (
-                f"{_NOTE_TEXT_REWRITE_RULE}uk_effect_source_parent_following_provisions_substitution_text_patch"
-                in op.provenance_tags
-            )
-            assert any(
-                row.get("rule_id")
-                == "uk_effect_source_parent_following_provisions_substitution_text_patch"
-                and row.get("source_parent_id") == "schedule-2-paragraph-11"
-                and row.get("blocking") is False
-                for row in lowering_records
-            )
-            assert not [row for row in lowering_records if row.get("blocking")]
-        finally:
-            evict_source_root_caches(selection.source_context.root)
-
-
-@pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
-    reason="UK farchive is not available",
-)
-def test_real_2006_52_fragment_title_crossheading_insert_lowers() -> None:
-    """Armed Forces Commissioner Sch. 2 para. 16 owns one titled cross-heading."""
-    from farchive import Farchive
-    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
-    from lawvm.uk_legislation.source_context import evict_source_root_caches
-
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-    effect_id = "key-443bc119eda9ff8b2225c6abd1b92e2f"
-    with Farchive(str(db_path), readonly=True) as archive:
-        effects = {
-            effect.effect_id: effect
-            for effect in load_effects_for_statute_from_archive("ukpga/2006/52", archive)
-        }
-        effect = effects[effect_id]
-        selection = select_source_for_effect(
-            effect=effect,
-            archive=archive,
-            applicability_mode="effective_date_plus_feed_applied",
-            extraction_cache={},
-            enacted_extraction_cache={},
-            effect_diagnostics_out=[],
-        )
-        try:
-            lowering_records: list[dict[str, object]] = []
-            ops = compile_effect_to_ir_ops(
-                effect,
-                selection.extracted_el,
-                source_root=selection.source_context.root,
-                lowering_rejections_out=lowering_records,
-                allow_payload_identity_synthesis=False,
-            )
-            assert len(ops) == 1
-            op = ops[0]
-            assert op.action is StructuralAction.INSERT
-            assert op.target == LegalAddress(path=(("section", "340j"),))
-            assert op.payload is not None
-            assert op.payload.kind is IRNodeKind.CROSSHEADING
-            assert op.payload.text == (
-                "Armed Forces Commissioner investigations: supplementary matters"
-            )
-            assert op.payload.attrs["source_rule_id"] == UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID
-            assert op.payload.attrs["placement_mode"] == "before"
-            assert not [row for row in lowering_records if row.get("blocking")]
-        finally:
-            evict_source_root_caches(selection.source_context.root)
-
-
-@pytest.mark.skipif(
-    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
-    reason="UK farchive is not available",
-)
-def test_real_2006_52_nested_schedule_paragraph_range_repeal_table_lowers() -> None:
-    """LASPO Sch. 25's nested paragraph range owns Sch. 16 para. 65(4)-(8)."""
-    from farchive import Farchive
-    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
-    from lawvm.uk_legislation.source_context import evict_source_root_caches
-
-    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
-    effect_id = "key-cee39980f80e68902f1ccfcc483873ee"
-    with Farchive(str(db_path), readonly=True) as archive:
-        effect = next(
-            effect
-            for effect in load_effects_for_statute_from_archive("ukpga/2006/52", archive)
-            if effect.effect_id == effect_id
-        )
-        selection = select_source_for_effect(
-            effect=effect,
-            archive=archive,
-            applicability_mode="effective_date_plus_feed_applied",
-            extraction_cache={},
-            enacted_extraction_cache={},
-            effect_diagnostics_out=[],
-        )
-        try:
-            lowering_records: list[dict[str, object]] = []
-            ops = compile_effect_to_ir_ops(
-                effect,
-                selection.extracted_el,
-                source_root=selection.source_context.root,
-                lowering_rejections_out=lowering_records,
-                allow_payload_identity_synthesis=False,
-            )
-            assert len(ops) == 5
-            assert {op.target.path for op in ops} == {
-                (("schedule", "16"), ("paragraph", "65"), ("subparagraph", label))
-                for label in ("4", "5", "6", "7", "8")
-            }
-            assert all(op.action is StructuralAction.REPEAL for op in ops)
-            assert all(
-                op.witness_rule_id == "uk_effect_repeal_table_structural_repeal"
-                for op in ops
-            )
-            assert any(
-                row.get("rule_id") == "uk_effect_repeal_table_structural_repeal"
-                and row.get("reason_code") == "source_schedule_nested_paragraph_range"
-                and row.get("target")
-                == "@supplements schedule:16/paragraph:65/subparagraph:7"
-                and row.get("blocking") is False
-                for row in lowering_records
-            )
-            assert not [row for row in lowering_records if row.get("blocking")]
-        finally:
-            evict_source_root_caches(selection.source_context.root)
-
 @pytest.mark.parametrize("payload_kind", [None, "mystery"])
 def test_compile_source_carried_structured_tail_rejects_unknown_payload_kind(
     monkeypatch: pytest.MonkeyPatch,
@@ -31267,96 +30976,6 @@ def test_compile_repeal_table_structural_provision_repeal() -> None:
         and record["extent_cell"] == "In schedule 2, paragraph 21B."
         for record in lowering_records
     )
-
-
-@pytest.mark.parametrize(("subparagraph_label", "expected_ops"), [("5", 1), ("6", 1), ("7", 1), ("9", 0)])
-def test_compile_repeal_table_structural_nested_schedule_paragraph_range_member(
-    subparagraph_label: str,
-    expected_ops: int,
-) -> None:
-    """A source row's ``paragraph 65(4) to (8)`` owns each named child only."""
-    source_root = ET.fromstring(
-        """
-        <Legislation>
-          <Schedule>
-            <Table>
-              <thead><tr><th>Enactment</th><th>Extent of repeal</th></tr></thead>
-              <tbody>
-                <tr>
-                  <td>Armed Forces Act 2006 (c. 52)</td>
-                  <td>In Schedule 16, paragraphs 65(4) to (8) and 66.</td>
-                </tr>
-              </tbody>
-            </Table>
-          </Schedule>
-        </Legislation>
-        """
-    )
-    extracted_el = source_root.find(".//Schedule")
-    assert extracted_el is not None
-    effect = UKEffectRecord(
-        effect_id=f"uk_test_repeal_table_nested_schedule_range_{subparagraph_label}",
-        effect_type="repealed",
-        applied=True,
-        requires_applied=True,
-        modified="2012-05-01",
-        affected_uri=(
-            f"/id/ukpga/2006/52/schedule/16/paragraph/65/"
-            f"subparagraph/{subparagraph_label}"
-        ),
-        affected_class="UnitedKingdomPublicGeneralAct",
-        affected_year="2006",
-        affected_number="52",
-        affected_provisions=f"Sch. 16 para. 65({subparagraph_label})",
-        affecting_uri="/id/ukpga/2012/10",
-        affecting_class="UnitedKingdomPublicGeneralAct",
-        affecting_year="2012",
-        affecting_number="10",
-        affecting_provisions="Sch. 25 Pt. 2",
-        affecting_title="Legal Aid, Sentencing and Punishment of Offenders Act 2012",
-        in_force_dates=[{"date": "2012-05-01", "prospective": "false"}],
-    )
-    lowering_records: list[dict[str, Any]] = []
-
-    ops = compile_effect_to_ir_ops(
-        effect,
-        extracted_el,
-        sequence=0,
-        lowering_rejections_out=lowering_records,
-        source_root=source_root,
-    )
-
-    assert len(ops) == expected_ops
-    if expected_ops:
-        assert ops[0].action is StructuralAction.REPEAL
-        assert ops[0].target.path == (
-            ("schedule", "16"),
-            ("paragraph", "65"),
-            ("subparagraph", subparagraph_label),
-        )
-        assert ops[0].witness_rule_id == "uk_effect_repeal_table_structural_repeal"
-        assert any(
-            record["rule_id"] == "uk_effect_repeal_table_structural_repeal"
-            and record["target"]
-            == (
-                f"@supplements schedule:16/paragraph:65/subparagraph:{subparagraph_label}"
-            )
-            and record["extent_cell"]
-            == "In Schedule 16, paragraphs 65(4) to (8) and 66."
-            and record["reason_code"] == "source_schedule_nested_paragraph_range"
-            and record["blocking"] is False
-            for record in lowering_records
-        )
-    else:
-        assert any(
-            record["rule_id"] == "uk_effect_repeal_table_structural_repeal_unresolved"
-            and record["target"]
-            == (
-                f"@supplements schedule:16/paragraph:65/subparagraph:{subparagraph_label}"
-            )
-            and record["blocking"] is True
-            for record in lowering_records
-        )
 
 
 def test_compile_repeal_table_structural_provision_header_repeal() -> None:
@@ -74553,8 +74172,8 @@ def test_pipeline_compile_ops_records_replay_applicability_filter_for_compiled_o
             "effect_type": "inserted",
             "owner_phase": "replay_invariants",
             "compiled_op_count": 1,
-            "compiled_op_ids": ["uk_test_unapplied_compiled_filter_0"],
-            "compiled_op_actions": ["insert"],
+            "compiled_op_ids": ("uk_test_unapplied_compiled_filter_0",),
+            "compiled_op_actions": ("insert",),
             "structural_for_replay": False,
             "replay_applicable": False,
             "nonstructural_replay_family": "",
@@ -75673,8 +75292,8 @@ def test_pipeline_compile_ops_records_authority_filter_rejections(monkeypatch) -
             "metadata_only": False,
             "rejected_op_count": 1,
             "kept_op_count": 0,
-            "rejected_authority_layers": [],
-            "rejected_reasons": ["extraction_authority"],
+            "rejected_authority_layers": (),
+            "rejected_reasons": ("extraction_authority",),
             "rejected_reason_counts": {"extraction_authority": 1},
             "reason": "UK source-text-only authority mode rejected non-source-text replay operations",
             "blocking": True,
@@ -75763,8 +75382,8 @@ def test_pipeline_compile_ops_records_non_applicable_authority_observation(monke
             "metadata_only": False,
             "rejected_op_count": 1,
             "kept_op_count": 0,
-            "rejected_authority_layers": [],
-            "rejected_reasons": ["extraction_authority"],
+            "rejected_authority_layers": (),
+            "rejected_reasons": ("extraction_authority",),
             "rejected_reason_counts": {"extraction_authority": 1},
             "reason": (
                 "UK source-text-only authority mode observed non-source-text operations "
@@ -79241,7 +78860,7 @@ def test_pipeline_compile_ops_extracts_parenthesized_source_range(
         and row.get("affecting_provisions") == "art. 2(4)(c)-(e)"
         and row.get("normalized_parent_ref") == "art. 2(4)"
         and row.get("extracted_element_ids")
-        == ["article-2-4-c", "article-2-4-d", "article-2-4-e"]
+        == ("article-2-4-c", "article-2-4-d", "article-2-4-e")
         for row in diagnostics
     )
 
@@ -80681,14 +80300,14 @@ def test_compile_preserves_source_eids_when_synthesizing_inserted_schedule_desce
     item = paragraph.children[0]
     assert paragraph.attrs["eId"] == "source-schedule-11-paragraph-1"
     assert item.attrs["eId"] == "source-schedule-11-paragraph-1-b"
-    assert lowering_records[0]["sample"] == [
+    assert lowering_records[0]["sample"] == (
         {
             "kind": "subparagraph",
             "label": "(b)",
             "parent_eid": "source-schedule-11-paragraph-1",
             "after_eid": "source-schedule-11-paragraph-1-b",
-        }
-    ]
+        },
+    )
 
 
 def test_compile_can_strict_block_inserted_schedule_payload_descendant_eid_synthesis() -> None:

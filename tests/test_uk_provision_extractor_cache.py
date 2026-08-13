@@ -16,9 +16,12 @@ from __future__ import annotations
 
 import time
 from lxml import etree as ET
+import pytest
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
+    _DirectParentMap,
     _build_extraction_context,
+    _norm_prov_ref,
     extract_provision_element_from_bytes,
 )
 
@@ -268,6 +271,29 @@ def test_extraction_context_id_selector_preserves_index_contract() -> None:
     assert ctx.exact_id_map["ukpga20011section4"] is nested[0]
     assert duplicate is not first
     assert eid_only.get("eId") == "ukpga-2001-1-section-3"
+
+
+def test_direct_parent_view_has_exact_root_scope_for_mapping_operations() -> None:
+    """The zero-copy view matches dict scope, including attached roots."""
+    root = ET.fromstring("<Body><P1><P2 /></P1></Body>")
+    view = _DirectParentMap(root)
+    foreign = ET.fromstring("<Foreign><P2 /></Foreign>")
+
+    assert root not in view
+    assert foreign[0] not in view
+    assert view.get(foreign[0]) is None
+    with pytest.raises(KeyError):
+        _ = view[foreign[0]]
+
+    outer = ET.fromstring("<Outer><Body><P1 /></Body><Other /></Outer>")
+    attached = outer[0]
+    attached_view = _DirectParentMap(attached)
+    assert attached in attached_view
+    assert attached_view[attached] is outer
+    assert attached[0] in attached_view
+    assert outer not in attached_view
+    assert len(attached_view) == 2
+
 
 
 def test_rule_reference_resolves_article_eid_fixture() -> None:

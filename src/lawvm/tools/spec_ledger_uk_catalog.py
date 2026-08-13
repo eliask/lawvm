@@ -89,8 +89,6 @@ _UK_RULE_SPECS: Dict[str, str] = {
         "An oracle-suspect claim with any missing or mismatched rooted source, coordinate, receipt, audit, mutation, or keeper annotation/effect-status proof remains explicitly rejected and cannot change replay state.",
     "uk_replay_ordering_cycle_blocked":
         "A cyclic UK amendment dependency graph is conserved as a blocking ordering finding; replay never falls back to input iteration order.",
-    "uk_replay_text_patch_preimage_chain_blocked":
-        "A same-target UK text-patch preimage graph with branching or a cycle is conserved as blocking evidence; replay never chooses its result from caller input order.",
     "uk_state_coordinate.typed_commensurability_v1":
         "UK replay and keeper states are comparable only when every explicit legal-state dimension and source checkpoint is terminal and equal; unknown or mismatched dimensions remain blocking evidence.",
     "uk_state_coordinate.manifest_v1":
