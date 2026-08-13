@@ -180,23 +180,20 @@ class SourceLaneSelectionEvidence:
         )
 
     def to_diagnostic_detail(self) -> dict[str, FrozenDiagnosticValue]:
-        return cast(
-            dict[str, FrozenDiagnosticValue],
-            diagnostic_detail(
-                rule_id=self.rule_id,
-                family="source_lane_selection",
-                phase=self.phase,
-                reason=self.reason,
-                blocking=self.blocking,
-                strict_disposition=self.strict_disposition,
-                quirks_disposition=self.quirks_disposition,
-                selected_source_lane=self.selected_lane,
-                selected_source_locator=self.selected_locator,
-                source_lane_attempts=tuple(
-                    attempt._to_diagnostic_dict() for attempt in self.attempts
-                ),
-                detail=self.detail,
+        return diagnostic_detail(
+            rule_id=self.rule_id,
+            family="source_lane_selection",
+            phase=self.phase,
+            reason=self.reason,
+            blocking=self.blocking,
+            strict_disposition=self.strict_disposition,
+            quirks_disposition=self.quirks_disposition,
+            selected_source_lane=self.selected_lane,
+            selected_source_locator=self.selected_locator,
+            source_lane_attempts=tuple(
+                attempt._to_diagnostic_dict() for attempt in self.attempts
             ),
+            detail=self.detail,
         )
 
 

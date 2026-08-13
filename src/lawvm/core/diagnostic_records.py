@@ -9,6 +9,10 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Optional
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    require_frozen_diagnostic_mapping,
+)
 
 
 BLOCKING_STRICT_DISPOSITIONS = frozenset({"block", "reject", "fail", "hard_fail", "strict_block"})
@@ -39,7 +43,7 @@ def diagnostic_detail(
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD,
     detail: Optional[Mapping[str, Any]] = None,
     **extra: Any,
-) -> dict[str, Any]:
+) -> dict[str, FrozenDiagnosticValue]:
     """Build a standard diagnostic detail dictionary.
 
     The envelope is a projection contract only. Source-pathology, replay, and
@@ -67,7 +71,12 @@ def diagnostic_detail(
     if detail:
         payload.update(dict(detail))
     payload.update(extra)
-    return payload
+    # Keep the legacy top-level mapping mutable because phase-local callers
+    # still append one explicitly owned projection field after construction.
+    # Nested values nevertheless cross this shared evidence waist only after
+    # the frozen diagnostic algebra has validated and recursively frozen them.
+    frozen = require_frozen_diagnostic_mapping(payload, path="diagnostic_detail")
+    return dict(frozen)
 
 
 def _reject_envelope_overrides(source: str, values: Mapping[str, Any]) -> None:
