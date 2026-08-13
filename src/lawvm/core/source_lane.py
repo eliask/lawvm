@@ -8,11 +8,15 @@ authority or fallback policy.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import diagnostic_detail
-from lawvm.core.frozen_values import FrozenDict, freeze_mapping
+from lawvm.core.frozen_values import (
+    FrozenDiagnosticValue,
+    FrozenDict,
+    freeze_mapping,
+)
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
@@ -76,7 +80,7 @@ class SourceLaneAttempt:
         row.update(detail)
         return row
 
-    def _to_diagnostic_dict(self) -> dict[str, Any]:
+    def _to_diagnostic_dict(self) -> dict[str, FrozenDiagnosticValue]:
         """Preserve the in-memory diagnostic envelope shape.
 
         ``to_dict`` is the exact persisted wire waist and therefore encodes
@@ -85,13 +89,13 @@ class SourceLaneAttempt:
         the established diagnostic contract while the wire serializer tightens.
         """
 
-        row: dict[str, Any] = {
+        row: dict[str, FrozenDiagnosticValue] = {
             "lane": str(self.lane),
             "lane_attempt_status": str(self.lane_attempt_status),
         }
         if self.locator:
             row["locator"] = str(self.locator)
-        row.update(dict(self.detail))
+        row.update(cast(dict[str, FrozenDiagnosticValue], dict(self.detail)))
         return row
 
 
@@ -175,21 +179,24 @@ class SourceLaneSelectionEvidence:
             {"selected_source_lane", "selected_source_locator", "source_lane_attempts"},
         )
 
-    def to_diagnostic_detail(self) -> dict[str, Any]:
-        return diagnostic_detail(
-            rule_id=self.rule_id,
-            family="source_lane_selection",
-            phase=self.phase,
-            reason=self.reason,
-            blocking=self.blocking,
-            strict_disposition=self.strict_disposition,
-            quirks_disposition=self.quirks_disposition,
-            selected_source_lane=self.selected_lane,
-            selected_source_locator=self.selected_locator,
-            source_lane_attempts=tuple(
-                attempt._to_diagnostic_dict() for attempt in self.attempts
+    def to_diagnostic_detail(self) -> dict[str, FrozenDiagnosticValue]:
+        return cast(
+            dict[str, FrozenDiagnosticValue],
+            diagnostic_detail(
+                rule_id=self.rule_id,
+                family="source_lane_selection",
+                phase=self.phase,
+                reason=self.reason,
+                blocking=self.blocking,
+                strict_disposition=self.strict_disposition,
+                quirks_disposition=self.quirks_disposition,
+                selected_source_lane=self.selected_lane,
+                selected_source_locator=self.selected_locator,
+                source_lane_attempts=tuple(
+                    attempt._to_diagnostic_dict() for attempt in self.attempts
+                ),
+                detail=self.detail,
             ),
-            detail=self.detail,
         )
 
 
