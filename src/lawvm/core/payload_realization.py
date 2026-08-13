@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from math import ceil
 
@@ -23,6 +24,7 @@ _MIN_CHUNK_CHARS = 24
 _MIN_ORDERED_TOKENS = 4
 _MIN_APPROX_TOKENS = 8
 _MIN_APPROX_TOKEN_COVERAGE = 0.80
+_TOKEN_POSITION_INDEX_MIN_CHUNKS = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,11 +77,22 @@ def audit_payload_realization(
     if not normalized_after:
         return ()
     after_tokens = tuple(normalized_after.split())
+    chunk_count = sum(len(unit.text_chunks) for unit in units)
+    after_token_positions = (
+        _token_positions(after_tokens)
+        if chunk_count >= _TOKEN_POSITION_INDEX_MIN_CHUNKS
+        else None
+    )
 
     gaps: list[PayloadRealizationGap] = []
     for unit in units:
         for index, chunk in enumerate(unit.text_chunks):
-            if not _chunk_realized_in_text(chunk, normalized_after, after_tokens):
+            if not _chunk_realized_in_text(
+                chunk,
+                normalized_after,
+                after_tokens,
+                after_token_positions=after_token_positions,
+            ):
                 gaps.append(
                     PayloadRealizationGap(
                         unit_id=unit.unit_id,
@@ -120,6 +133,14 @@ def drop_materialized_payload_realization_false_positives(
     if not normalized_materialized:
         return findings
     materialized_tokens = tuple(normalized_materialized.split())
+    gap_count = sum(
+        finding.kind == "COVERAGE.PAYLOAD_REALIZATION_GAP" for finding in findings
+    )
+    materialized_token_positions = (
+        _token_positions(materialized_tokens)
+        if gap_count >= _TOKEN_POSITION_INDEX_MIN_CHUNKS
+        else None
+    )
 
     retained: list[Finding] = []
     for finding in findings:
@@ -131,6 +152,7 @@ def drop_materialized_payload_realization_false_positives(
             chunk,
             normalized_materialized,
             materialized_tokens,
+            after_token_positions=materialized_token_positions,
         ):
             continue
         retained.append(finding)
@@ -149,6 +171,8 @@ def _chunk_realized_in_text(
     chunk: str,
     normalized_after: str,
     after_tokens: tuple[str, ...],
+    *,
+    after_token_positions: Mapping[str, tuple[int, ...]] | None = None,
 ) -> bool:
     normalized_chunk = _normalized_text(chunk)
     if normalized_chunk in normalized_after:
@@ -156,7 +180,25 @@ def _chunk_realized_in_text(
     chunk_tokens = tuple(normalized_chunk.split())
     if len(chunk_tokens) < _MIN_ORDERED_TOKENS:
         return False
-    return _ordered_tokens_in_bounded_window(chunk_tokens, after_tokens)
+    return _ordered_tokens_in_bounded_window(
+        chunk_tokens,
+        after_tokens,
+        token_positions=after_token_positions,
+    )
+
+
+def _token_positions(tokens: tuple[str, ...]) -> dict[str, tuple[int, ...]]:
+    """Index token start positions for repeated bounded-window searches.
+
+    The index preserves the same ascending start order as ``enumerate`` in the
+    uncached path.  It is built only when one audit has several chunks, because
+    a one-chunk audit is cheaper with the original single scan.
+    """
+
+    positions: dict[str, list[int]] = {}
+    for index, token in enumerate(tokens):
+        positions.setdefault(token, []).append(index)
+    return {token: tuple(indexes) for token, indexes in positions.items()}
 
 
 def _all_chunks_exactly_realized(
@@ -175,6 +217,8 @@ def _all_chunks_exactly_realized(
 def _ordered_tokens_in_bounded_window(
     chunk_tokens: tuple[str, ...],
     after_tokens: tuple[str, ...],
+    *,
+    token_positions: Mapping[str, tuple[int, ...]] | None = None,
 ) -> bool:
     """Return whether ``chunk_tokens`` are realized within a local window.
 
@@ -194,9 +238,12 @@ def _ordered_tokens_in_bounded_window(
         return False
     first = chunk_tokens[0]
     max_window = max(len(chunk_tokens) * 4, len(chunk_tokens) + 80)
-    for start, token in enumerate(after_tokens):
-        if token != first:
-            continue
+    starts = (
+        token_positions.get(first, ())
+        if token_positions is not None
+        else (index for index, token in enumerate(after_tokens) if token == first)
+    )
+    for start in starts:
         index = 1
         end_limit = min(len(after_tokens), start + max_window)
         for after_token in after_tokens[start + 1 : end_limit]:

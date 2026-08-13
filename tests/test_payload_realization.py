@@ -6,6 +6,8 @@ from lawvm.core.payload_realization import (
     _approx_tokens_realized_in_window,
     _display_text,
     _normalized_text,
+    _ordered_tokens_in_bounded_window,
+    _token_positions,
     audit_payload_realization,
     drop_materialized_payload_realization_false_positives,
     payload_realization_gap_findings,
@@ -220,6 +222,32 @@ def test_approx_token_window_matches_reference_lcs_with_repeated_tokens() -> Non
             chunk_tokens,
             window_tokens,
         ) is _reference_approx_tokens_realized(chunk_tokens, window_tokens)
+
+
+def test_token_position_index_preserves_ordered_window_results() -> None:
+    cases = (
+        (
+            tuple("alpha beta gamma delta".split()),
+            tuple("prefix alpha filler beta gamma delta suffix".split()),
+        ),
+        (
+            tuple("alpha beta gamma delta epsilon".split()),
+            tuple("alpha filler".split() * 60 + " beta gamma delta epsilon".split()),
+        ),
+        (
+            tuple("missing token sequence longer than four".split()),
+            tuple("unrelated text without the first marker".split()),
+        ),
+    )
+
+    for chunk_tokens, after_tokens in cases:
+        expected = _ordered_tokens_in_bounded_window(chunk_tokens, after_tokens)
+        indexed = _ordered_tokens_in_bounded_window(
+            chunk_tokens,
+            after_tokens,
+            token_positions=_token_positions(after_tokens),
+        )
+        assert indexed is expected
 
 
 def _reference_approx_tokens_realized(
