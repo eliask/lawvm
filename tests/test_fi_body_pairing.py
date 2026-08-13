@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import lxml.etree as etree
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.clause_ast import (
     ClauseAST,
     LabelAmend,
@@ -1212,6 +1213,7 @@ class TestAnalyzeAmendmentPairing:
         assert d["unmatched"] == 1
         assert len(d["findings"]) >= 1
         assert d["findings"][0]["kind"] == "unmatched_body_unit"
+        assert to_wire_jsonable(d) == d
 
     def test_does_not_reparse_supplied_tree(self, monkeypatch) -> None:
         """Regression: analyze_amendment_pairing must not re-parse its supplied tree.

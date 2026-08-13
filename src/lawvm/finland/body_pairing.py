@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
-from typing import Any, List, Literal, Optional, Union
+from typing import List, Literal, Optional, Union
 
 import lxml.etree as etree
 
@@ -52,6 +52,7 @@ from lawvm.core.clause_ast import (
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind, LabelAction, StructuralAction
 from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.contracts import WireValue
 from lawvm.finland.helpers import (
     _normalize_source_part_num,
     _normalize_source_section_num,
@@ -1236,7 +1237,7 @@ class AmendmentPairingResult:
     def has_anomalies(self) -> bool:
         return bool(self.findings) or self.repeal_blocked > 0
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "statute_id": self.statute_id,
             "amendment_id": self.amendment_id,
