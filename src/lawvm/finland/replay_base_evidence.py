@@ -7,6 +7,7 @@ from typing import Iterable, Mapping, Protocol, cast
 from lawvm.finland.replay_findings import xml_ingest_observation_finding
 from lawvm.finland.replay_pipeline import ReplaySignalBuffers
 from lawvm.finland.source_normalize import source_normalization_fact_finding_kind
+from lawvm.core.semantic_types import SourceNormalizationFact
 
 
 class _ReplayBaseObservation(Protocol):
@@ -15,18 +16,6 @@ class _ReplayBaseObservation(Protocol):
     kind: str
     stage: str
     detail: Mapping[str, object] | None
-
-
-class _ReplaySourceNormalizationFact(Protocol):
-    """Typed shape for a source-normalization witness carried by a base context."""
-
-    kind_value: str
-    path: tuple[str, ...]
-    before: str
-    after: str
-    basis_value: str
-    confidence: float
-    explanation: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,7 +30,7 @@ class ReplayBaseEvidenceContext:
 
     ingest_metadata: Mapping[str, object] = field(default_factory=dict)
     base_observations: tuple[_ReplayBaseObservation, ...] = ()
-    source_normalization_facts: tuple[_ReplaySourceNormalizationFact, ...] = ()
+    source_normalization_facts: tuple[SourceNormalizationFact, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,7 +59,7 @@ def _coerce_replay_base_evidence_context(ctx: object) -> ReplayBaseEvidenceConte
         getattr(ctx, "source_normalization_facts", ()) or ()
     )
     source_normalization_facts = tuple(
-        cast(Iterable[_ReplaySourceNormalizationFact], raw_source_normalization_facts)
+        cast(Iterable[SourceNormalizationFact], raw_source_normalization_facts)
     )
     return ReplayBaseEvidenceContext(
         ingest_metadata=ingest_metadata,
@@ -145,7 +134,7 @@ def seed_replay_base_evidence_signals(
 
 
 def _source_normalization_fact_detail(
-    norm_fact: _ReplaySourceNormalizationFact,
+    norm_fact: SourceNormalizationFact,
 ) -> dict[str, object]:
     return {
         "path": list(norm_fact.path),
