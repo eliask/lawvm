@@ -1571,6 +1571,86 @@
       "proposition": "real nested chapter structure lowers to the chapter-qualified target and does not collapse to a bare section address",
       "independence": "this is a reviewed corpus witness through the direct independent-lowering helper, not an independently reconstructed consolidation or production replay liveness claim",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbSpanSegmentation::test_replace_plus_insert_coordination_lowers_both",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic coordinated clause with REPLACE and INSERT spans is lowered through the independent reference path",
+      "source_or_reviewer": "E1 FI coordinated-span review inspected by complexity-reduction/test-evidence",
+      "proposition": "each governing verb owns its named target and both action families lower without cross-span contamination",
+      "independence": "the expected action/target pairs follow the typed span-segmentation contract and do not use replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbSpanSegmentation::test_replace_plus_repeal_coordination_lowers_both",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic coordinated clause with REPLACE and REPEAL spans checks mixed action-family lowering and repeal payload absence",
+      "source_or_reviewer": "E1 FI coordinated-span review inspected by complexity-reduction/test-evidence",
+      "proposition": "coordinated REPLACE and REPEAL spans lower independently, with the repeal retaining no wrapper payload",
+      "independence": "the expected operation partition is stated from the typed action/span contract without a rival parser or oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbSpanSegmentation::test_three_verb_coordination_lowers_all_three",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic three-verb clause exercises complete span partitioning across REPLACE, REPEAL, and INSERT",
+      "source_or_reviewer": "E1 FI coordinated-span review inspected by complexity-reduction/test-evidence",
+      "proposition": "all three governed action spans lower to their declared targets without silently dropping a lane",
+      "independence": "the expected three-operation set follows the typed coordination contract and is not derived from oracle text",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbSpanSegmentation::test_section_claimed_by_no_span_is_unclaimed_section_residual",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an extra synthetic wrapper section is left unnamed by every governing span to exercise residual conservation",
+      "source_or_reviewer": "E1 FI coordinated-span review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unclaimed wrapper section emits unclaimed_section and cannot receive a guessed operation",
+      "independence": "the absent operation and residual code follow the typed span-ownership contract, not a rendered oracle or collection-order choice",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbSpanSegmentation::test_section_claimed_by_two_spans_is_ambiguous_residual",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "one synthetic wrapper section is deliberately claimed by incompatible coordinated spans",
+      "source_or_reviewer": "E1 FI coordinated-span review inspected by complexity-reduction/test-evidence",
+      "proposition": "a multiply claimed section remains ambiguous_span_segmentation and no arbitrary action is minted",
+      "independence": "the fail-closed ambiguity follows the typed multi-verb ownership rule without oracle agreement or parser precedence accident",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbSpanSegmentation::test_span_target_with_no_wrapper_body_is_span_target_unresolved",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a coordinated INSERT span names a target whose wrapper body is absent, while a neighboring REPLACE remains complete",
+      "source_or_reviewer": "E1 FI coordinated-span review inspected by complexity-reduction/test-evidence",
+      "proposition": "the missing wrapper body emits span_target_unresolved and does not erase the independently lowerable neighboring operation",
+      "independence": "the partial result and residual are asserted from the typed conservation contract, not inferred from an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbSpanSegmentation::test_single_distinct_verb_repeated_still_governs_whole_wrapper",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic clause repeats one distinct governing verb while the wrapper carries an additional unenumerated section",
+      "source_or_reviewer": "E1 FI coordinated-span review inspected by complexity-reduction/test-evidence",
+      "proposition": "repeated instances of one action family retain the single-verb whole-wrapper rule instead of creating false ambiguity",
+      "independence": "the expected all-REPLACE result follows the named compatibility rule and does not compare rendered oracle text",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestMultiVerbSpanSegmentation::test_history_marker_does_not_swallow_a_following_verb_span",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic historical-formula marker is placed between two governing spans to exercise span-boundary recognition",
+      "source_or_reviewer": "E1 FI coordinated-span review inspected by complexity-reduction/test-evidence",
+      "proposition": "a provenance/history clause cannot swallow the following INSERT span or inject a phantom target from prior-law text",
+      "independence": "the expected two operation targets follow the typed span recognizer contract without a second parser or oracle",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
