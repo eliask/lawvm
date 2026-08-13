@@ -138,6 +138,36 @@ def _plain_subsection_node() -> IRNode:
     )
 
 
+def test_strip_native_source_positional_witnesses_shares_untouched_subtrees() -> None:
+    untouched = IRNode(kind=IRNodeKind.CONTENT, text="no positional witness")
+    native_marker = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label="7",
+        attrs={"lawvm_source_positional_label": "7"},
+    )
+    expression_marker = IRNode(
+        kind=IRNodeKind.PARAGRAPH,
+        label=None,
+        attrs={
+            "lawvm_source_positional_label": "8",
+            "lawvm_expression_payload_source_positional_witness": True,
+        },
+    )
+    root = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(untouched, native_marker, expression_marker),
+    )
+
+    projected = strip_native_source_positional_witnesses(root)
+
+    assert projected is not root
+    assert projected.children[0] is untouched
+    assert projected.children[1].attrs.get("lawvm_source_positional_label") is None
+    assert projected.children[2] is expression_marker
+    assert strip_native_source_positional_witnesses(untouched) is untouched
+
+
 def test_combined_fi_projection_marker_strip_matches_two_owned_passes() -> None:
     """The fused publication walk preserves both marker ownership rules."""
 
@@ -188,6 +218,18 @@ def test_combined_fi_projection_marker_strip_matches_two_owned_passes() -> None:
     )
     assert FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR not in fused.node.children[3].attrs
     assert strip_fi_projection_markers(untouched).node is untouched
+
+
+def test_fused_marker_projection_preserves_unchanged_subtree_identity() -> None:
+    child = IRNode(kind=IRNodeKind.CONTENT, text="unchanged")
+    root = IRNode(kind=IRNodeKind.SECTION, children=(child,))
+
+    result = strip_fi_projection_markers(root)
+
+    assert result.node is root
+    assert result.node.children[0] is child
+    assert result.native_changed is False
+    assert result.expression_changed is False
 
 
 # ---------------------------------------------------------------------------

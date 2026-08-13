@@ -238,6 +238,87 @@ def _synthetic_plaw(section_body: str) -> bytes:
     ).encode("utf-8")
 
 
+def test_itertext_cache_is_flag_sensitive_and_compile_scoped() -> None:
+    """Pure source-text memoization preserves both pruning modes and does not leak."""
+    root = ET.fromstring(
+        "<quotedContent><content>head<sidenote>Evaluation.</sidenote></content>tail"
+        "</quotedContent>"
+    )
+    assert us_amendatory._US_ITER_TEXT_CACHE_CTX.get() is None
+    token = us_amendatory._US_ITER_TEXT_CACHE_CTX.set({})
+    try:
+        plain = us_amendatory._itertext_excluding_sidenotes(root)
+        assert plain == "headEvaluation.tail"
+        assert us_amendatory._itertext_excluding_sidenotes(root) == plain
+        cache = us_amendatory._US_ITER_TEXT_CACHE_CTX.get()
+        assert cache is not None
+        assert len(cache) == 1
+
+        pruned = us_amendatory._itertext_excluding_sidenotes(
+            root, prune_unclassified_sidenotes=True
+        )
+        assert pruned == "headtail"
+        assert len(cache) == 2
+        assert us_amendatory._itertext_excluding_sidenotes(
+            root, prune_unclassified_sidenotes=True
+        ) == pruned
+    finally:
+        us_amendatory._US_ITER_TEXT_CACHE_CTX.reset(token)
+    assert us_amendatory._US_ITER_TEXT_CACHE_CTX.get() is None
+
+
+def test_lowerer_resets_itertext_cache_after_compile() -> None:
+    """The production lowerer owns and evicts the per-source text cache."""
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s1">Section 1 of title 10, United States Code'
+        '</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="strike">striking</amendingAction> "old".</content>'
+        "</section>"
+    )
+    lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    assert us_amendatory._US_ITER_TEXT_CACHE_CTX.get() is None
+
+
+def test_first_usc_ref_cache_is_exclusion_sensitive() -> None:
+    """The source-only ref memo cannot reuse a result across excluded subtrees."""
+    root = ET.fromstring(
+        '<section><ref href="/us/usc/t10/s1">Section 1 of title 10</ref>'
+        '<paragraph><ref href="/us/usc/t10/s2">Section 2 of title 10</ref>'
+        "</paragraph></section>"
+    )
+    excluded = next(iter(root))
+    assert us_amendatory._US_FIRST_USC_REF_CACHE_CTX.get() is None
+    token = us_amendatory._US_FIRST_USC_REF_CACHE_CTX.set({})
+    try:
+        assert us_amendatory._first_usc_ref(root) == (
+            "Section 1 of title 10",
+            "/us/usc/t10/s1",
+        )
+        assert us_amendatory._first_usc_ref(root, exclude=excluded) == (
+            "Section 2 of title 10",
+            "/us/usc/t10/s2",
+        )
+        cache = us_amendatory._US_FIRST_USC_REF_CACHE_CTX.get()
+        assert cache is not None
+        assert len(cache) == 2
+    finally:
+        us_amendatory._US_FIRST_USC_REF_CACHE_CTX.reset(token)
+
+
+def test_lowerer_resets_first_usc_ref_cache_after_compile() -> None:
+    """The first-ref memo is evicted at the same source-root boundary as text caches."""
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s1">Section 1 of title 10, United States Code'
+        '</ref>, <amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="strike">striking</amendingAction> "old".</content>'
+        "</section>"
+    )
+    lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    assert us_amendatory._US_FIRST_USC_REF_CACHE_CTX.get() is None
+
+
 def _canonical_archive_available() -> bool:
     root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
     if not root:

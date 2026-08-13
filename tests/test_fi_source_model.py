@@ -216,6 +216,19 @@ def test_source_model_caches_body_inventory_and_coverage() -> None:
     )
 
 
+def test_source_model_inventory_keeps_section_text_but_not_container_text() -> None:
+    model = AmendmentSourceModel.from_tree(_tree(), source_ref="2000/1")
+
+    inventory = model.observed_body_inventory()
+    section = next(unit for unit in inventory if unit.kind == "section")
+    chapter = next(unit for unit in inventory if unit.kind == "chapter")
+    part = next(unit for unit in inventory if unit.kind == "part")
+
+    assert "Uusi teksti." in section.source_text
+    assert chapter.source_text == ""
+    assert part.source_text == ""
+
+
 def test_source_model_reuses_model_local_orphan_body_view_across_indexes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

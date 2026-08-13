@@ -2221,6 +2221,456 @@
       "proposition": "prior-law history labels do not become phantom new targets, while the independently resolvable current targets retain their typed residual/operation status",
       "independence": "the target partition follows the history-clause firewall and chapter scope contract through the candidate seam without oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_simple_no_intro_list_shape",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic plain subsection sequence exercises literal one-based subsection resolution",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "plain subsection labels resolve to their exact live indexes without implicit shape reinterpretation",
+      "independence": "the expected indexes follow the typed resolver contract and do not use replay text or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_out_of_range_returns_n_minus_1",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic one-subsection sequence exercises the resolver's explicit out-of-range sentinel",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an out-of-range numeric request returns the named resolver sentinel rather than silently selecting a different legal label",
+      "independence": "the sentinel is asserted from the local typed helper contract and not derived from an oracle or replay state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_intro_list_shape_item_target_para1",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic intro-list subsection distinguishes item-target resolution from generic moment lookup",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an item target in intro-list shape resolves to the list subsection's exact index",
+      "independence": "the expected index follows the typed shape-aware resolver contract without an oracle or second implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_intro_list_shape_moment_target_para2_resolves_exact_label",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic intro-list shape exercises exact label-based resolution for a generic moment target",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "generic moment lookup remains label-based even when the preceding subsection carries an intro-list shape",
+      "independence": "the expected exact label follows the typed resolver contract and does not derive from replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_intro_list_shape_accepts_consecutive_numeric_items_beyond_one_two",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic intro-list contains consecutive numeric items beyond the first two positions",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "shape recognition accepts consecutive numeric list items beyond one and two while preserving the exact subsection target",
+      "independence": "the expected item and moment indexes follow the typed shape predicate without a second parser or oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_intro_list_shape_does_not_require_trailing_colon",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic intro-list heading omits a trailing colon while retaining the list structure",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a missing presentation colon does not erase the typed intro-list shape or redirect the target",
+      "independence": "the expected indexes follow the shape-aware resolver contract and are not oracle-derived",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_prefers_exact_surviving_label_over_shifted_position",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic sequence begins at label 2 and 3 to distinguish exact surviving label lookup from positional fallback",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the resolver selects the exact surviving legal label rather than assuming a shifted positional index",
+      "independence": "the expected index follows the explicit-label resolver contract without replay or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_label_based_after_insert_creates_letter_suffix_subsection",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic post-insert sequence places a letter-suffixed subsection before exact labels 2 and 3",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "post-insert targets resolve by their visible legal labels and do not rebind to the inserted suffix by position",
+      "independence": "the expected indexes follow the named label-based resolver rule and do not use an oracle projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_skips_content_only_continuation_fragment_when_resolving_exact_label",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic stale continuation fragment follows an intro-list subsection before the exact target label",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "content-only continuation fragments do not hijack exact label resolution",
+      "independence": "the expected index follows the typed continuation-fragment resolver contract without an oracle or replay comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_skips_duplicate_suffix_continuation_fragment_when_resolving_exact_label",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic duplicate-suffix continuation fragment repeats content from an intro-list item before the exact target label",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate-suffix continuation content is skipped as a rebound fragment rather than treated as the requested legal subsection",
+      "independence": "the expected index follows the named typed continuation-fragment rule and does not use oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_replace_removes_stale_continuation_fragment_and_preserves_legal_label",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a real apply_op replacement drives stale continuation-fragment rebound, pathology emission, and legal-label preservation",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production apply seam removes the stale continuation fragment while preserving the requested legal subsection label and emits both named pathologies",
+      "independence": "the expected mutation and findings follow the typed apply contract; production liveness is witnessed directly and no oracle text supplies authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestResolveSubsectionIndex::test_replace_rejects_stale_continuation_fragment_rebound_in_strict_mode",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the same stale-fragment rebound is driven through apply_op with the Finland strict profile",
+      "source_or_reviewer": "E1 FI subsection-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode preserves the rebound pathology, emits the named failed operation, and leaves legal state unchanged",
+      "independence": "the refusal and diagnostics follow the typed strict apply contract and are witnessed on the production seam without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_insert_new_subsection",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic subsection INSERT is applied through the typed insertion helper and inspected for the new structural child",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "a new subsection INSERT creates exactly the addressed subsection without unrelated structure changes",
+      "independence": "the expected child count follows the direct structural insertion contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_insert_new_first_subsection_renumbers_existing_head",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic permanent INSERT at subsection 1 exercises named existing-head renumbering and pathology emission",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "a permanent first-subsection INSERT shifts the old head to label 2 and records the destructive-shape recovery",
+      "independence": "the labels, texts, and pathology follow the typed insertion/renumber contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_permanent_insert_same_payload_still_renumbers_existing_head",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a permanent first-subsection INSERT repeats the existing payload text to distinguish action family from text equality",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "text equality does not convert a permanent INSERT into an in-place replacement; the existing head is still renumbered",
+      "independence": "the expected duplicate text and labels follow the typed action-family contract, not an oracle or equality heuristic",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_routed_duplicate_same_payload_overwrites_existing_slot",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a typed ResolvedOp slot assignment routes a duplicate subsection INSERT to its existing slot",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "an explicitly routed duplicate occupies the assigned slot without creating a duplicate subsection",
+      "independence": "the exact two-subsection result follows the typed slot-assignment contract and does not derive from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_not_applicable_without_amend_sub",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection INSERT without an amendment payload exercises the helper's typed applicability boundary",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "missing payload returns no helper result rather than inventing subsection content",
+      "independence": "the no-result contract is asserted directly from the typed helper and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_not_applicable_for_item_op",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item-granularity operation is passed to the subsection INSERT helper as a negative granularity witness",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "the subsection helper declines an item operation instead of escalating or widening its target",
+      "independence": "the expected no-result follows the typed granularity dispatch contract and does not use an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_insert_duplicate_label_replaces_not_duplicates",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic temporary duplicate-label INSERT exercises the named in-place replacement recovery and emitted pathology",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporary duplicate labels replace the existing slot exactly once and never create duplicate legal subsections",
+      "independence": "the labels, text ownership, and recovery rule follow the typed temporary-insert contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_subsection_insert_temporary_duplicate_label_replace_strict_blocks",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the temporary duplicate-label recovery is passed a strict profile at the insertion helper boundary",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict mode blocks the named destructive-shape recovery rather than applying a silent duplicate replacement",
+      "independence": "the no-result and pathology contract is asserted at the typed helper seam without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_subsection_insert_replaces_repeal_placeholder_slot_without_renumber",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic repeal-placeholder subsection is targeted by INSERT beside a live later sibling",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "INSERT consumes the repeal placeholder in place, preserves the later sibling label, and emits the named recovery pathology",
+      "independence": "the exact labels and pathology follow the typed placeholder-slot contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionInsert::test_in_place_merge_insert_replaces_existing_subsection_without_renumber",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic in-place-merge payload is inserted into subsection 1 beside a live subsection 2",
+      "source_or_reviewer": "E1 FI subsection-insert review inspected by complexity-reduction/test-evidence",
+      "proposition": "an explicitly marked in-place merge updates subsection 1 without renumbering or corrupting subsection 2",
+      "independence": "the two-subsection invariant and merged item count follow the typed in-place merge contract, not an oracle projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSubsectionMigrationRebinding::test_non_insert_subsection_replace_follows_same_wave_migration",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a typed same-wave subsection renumber ledger is supplied to a non-INSERT replacement",
+      "source_or_reviewer": "E1 FI migration-rebinding review inspected by complexity-reduction/test-evidence",
+      "proposition": "a non-INSERT replacement follows the declared same-wave destination while preserving the source slot and labels",
+      "independence": "the before/after labels and replacement text follow the typed migration contract and do not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSubsectionMigrationRebinding::test_insert_does_not_follow_same_wave_migration",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a typed same-wave renumber ledger is supplied to a new subsection INSERT",
+      "source_or_reviewer": "E1 FI migration-rebinding review inspected by complexity-reduction/test-evidence",
+      "proposition": "an INSERT does not hijack the migrated source identity and creates the requested new subsection in its declared slot",
+      "independence": "the exact five-label result follows the action-family/migration boundary without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSubsectionMigrationRebinding::test_shifted_replace_rebase_does_not_follow_same_wave_migration",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a shifted-replace rebase provenance tag is paired with a same-wave migration ledger",
+      "source_or_reviewer": "E1 FI migration-rebinding review inspected by complexity-reduction/test-evidence",
+      "proposition": "shifted-rebase recovery remains at its explicitly resolved address and does not acquire an unowned migration follow",
+      "independence": "the unchanged address and provenance tags follow the typed recovery firewall without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSubsectionMigrationRebinding::test_replaced_renumber_source_rebase_does_not_follow_same_wave_migration",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a replaced-renumber-source rebase provenance tag is paired with a same-wave migration ledger",
+      "source_or_reviewer": "E1 FI migration-rebinding review inspected by complexity-reduction/test-evidence",
+      "proposition": "replaced-renumber-source recovery does not silently follow a same-wave migration outside its declared provenance",
+      "independence": "the unchanged address and absence of migration-follow provenance follow the typed recovery rule without an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionRepeal::test_repeal_synthesizes_placeholder",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic subsection REPEAL is applied under the Finlex-oracle profile to inspect placeholder materialization",
+      "source_or_reviewer": "E1 FI subsection-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "Finlex-oracle subsection repeal preserves a typed repeal placeholder at the addressed subsection slot",
+      "independence": "the placeholder expectation follows the typed oracle-profile contract and does not use rendered oracle text as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionRepeal::test_repeal_removes_without_placeholder",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic subsection REPEAL is applied under the legal-PIT profile to inspect destructive removal",
+      "source_or_reviewer": "E1 FI subsection-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "legal-PIT subsection repeal removes the addressed subsection without retaining an oracle placeholder",
+      "independence": "the remaining subsection count follows the typed legal-PIT contract and does not compare rendered text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionRepeal::test_repeal_out_of_range_returns_state",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an out-of-range subsection REPEAL exercises the helper's no-mutation boundary",
+      "source_or_reviewer": "E1 FI subsection-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unresolved subsection repeal returns unchanged state rather than deleting a neighboring legal unit",
+      "independence": "the unchanged-state expectation follows the typed target-resolution contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionRepeal::test_not_applicable_for_item_op",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item-granularity REPEAL is passed to the subsection helper as a negative dispatch witness",
+      "source_or_reviewer": "E1 FI subsection-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "the subsection repeal helper declines an item operation instead of escalating granularity",
+      "independence": "the no-result expectation follows the typed action/granularity dispatch contract and does not use an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_group_target_key_keeps_named_fields_and_tuple_protocol",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a typed GroupTargetKey is checked for named-field values and its explicit tuple compatibility protocol",
+      "source_or_reviewer": "E1 FI group-key normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "group target identity retains named fields while preserving the declared tuple projection",
+      "independence": "the expected carrier values follow the typed group-key contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_roman_iii_normalized_to_3",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic part target labeled with Roman III enters target_group_key",
+      "source_or_reviewer": "E1 FI group-key normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "Roman part label III normalizes to canonical part label 3 without changing target kind or scope fields",
+      "independence": "the expected normalized key follows the typed part-label normalization contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_roman_v_normalized_to_5",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic part target labeled with Roman V enters target_group_key",
+      "source_or_reviewer": "E1 FI group-key normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "Roman part label V normalizes to canonical part label 5",
+      "independence": "the expected label follows the typed part-key normalization contract and does not use an oracle or replay result",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_arabic_3_unchanged",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic Arabic part label enters target_group_key as a normalization control",
+      "source_or_reviewer": "E1 FI group-key normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "already canonical Arabic part label 3 remains unchanged",
+      "independence": "the identity result follows the typed normalization contract without oracle text or replay state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_chapter_kind_not_affected",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic chapter target labeled III exercises the kind-specific Roman normalization boundary",
+      "source_or_reviewer": "E1 FI group-key normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "Roman conversion is restricted to part targets and does not rewrite chapter labels",
+      "independence": "the untouched chapter label follows the typed kind-specific normalization contract without an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_chapter_group_key_keeps_part_scope",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic chapter target carries explicit Roman part scope into target_group_key",
+      "source_or_reviewer": "E1 FI group-key normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter grouping preserves explicit part scope while normalizing that part label to canonical 5",
+      "independence": "the named fields follow the typed group-scope contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestContainerPartRomanRepeal::test_repeal_roman_iii_removes_part_3",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic part tree stores Arabic label 3 while the repeal operation names Roman III",
+      "source_or_reviewer": "E1 FI part-target normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "Roman III part repeal resolves to Arabic part 3 and removes only that part",
+      "independence": "the resulting part labels follow the typed target normalization/apply contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestContainerPartRomanRepeal::test_repeal_roman_v_removes_part_5",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic part tree stores Arabic label 5 while the repeal operation names Roman V",
+      "source_or_reviewer": "E1 FI part-target normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "Roman V part repeal resolves to Arabic part 5 and leaves unrelated parts intact",
+      "independence": "the resulting part labels follow the typed target normalization/apply contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestContainerPartRomanRepeal::test_repeal_arabic_3_removes_part_3",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic Arabic part target is applied as a normalization control",
+      "source_or_reviewer": "E1 FI part-target normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "Arabic part label 3 repeals the same part 3 without additional conversion",
+      "independence": "the resulting labels follow the typed container apply contract and do not use oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestContainerPartRomanRepeal::test_repeal_nonexistent_part_returns_same_state",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic part repeal names an absent Roman target and inspects unchanged-state behavior",
+      "source_or_reviewer": "E1 FI part-target normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "an absent container target leaves legal state unchanged rather than rerouting to another part",
+      "independence": "the unchanged-state expectation follows the typed target-resolution contract without oracle or collection-order selection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestContainerPartRomanRepeal::test_repeal_nonexistent_part_witnesses_absent_target_pathology",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an absent part repeal is supplied with a pathology sink to verify explicit residual ownership",
+      "source_or_reviewer": "E1 FI part-target normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "an absent container repeal emits CONTAINER_OP_TARGET_ABSENT with typed operation/target detail",
+      "independence": "the pathology fields follow the typed conservation contract and do not derive from oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestContainerPartRomanRepeal::test_repeal_present_part_emits_no_absent_target_pathology",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a present part repeal is supplied with a pathology sink as the resolved-target negative control",
+      "source_or_reviewer": "E1 FI part-target normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "a resolved container repeal removes the named part without emitting an absent-target pathology",
+      "independence": "the mutation and quiet pathology account follow the typed container apply contract without an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSameEffectiveContainerRepealShadow::test_same_effective_prior_replacement_blocks_destructive_chapter_repeal",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a same-effective prior chapter INSERT is supplied to a destructive chapter REPEAL",
+      "source_or_reviewer": "E1 FI container-precedence review inspected by complexity-reduction/test-evidence",
+      "proposition": "same-effective prior replacement shadows destructive repeal, preserves the chapter, and emits typed pathology detail",
+      "independence": "the unchanged state and pathology follow the typed same-effective precedence contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSameEffectiveContainerRepealShadow::test_different_effective_prior_replacement_does_not_block_chapter_repeal",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a prior chapter INSERT with a different effective date is supplied to the same destructive repeal",
+      "source_or_reviewer": "E1 FI container-precedence review inspected by complexity-reduction/test-evidence",
+      "proposition": "a different-effective prior replacement does not shadow repeal, which removes the chapter without pathology",
+      "independence": "the state transition follows the typed effective-date precedence contract and does not derive from oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestSameEffectiveContainerRepealShadow::test_uncovered_kumotaan_container_repeal_respects_same_effective_shadow",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the uncovered kumotaan recovery seam receives a same-effective prior chapter operation and typed pathology sink",
+      "source_or_reviewer": "E1 FI container-precedence review inspected by complexity-reduction/test-evidence",
+      "proposition": "uncovered container repeal recovery preserves the same-effective shadow rule and does not append a destructive operation",
+      "independence": "the unchanged state, operation conservation, and pathology follow the typed recovery contract without oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
