@@ -44,7 +44,6 @@ from lawvm.uk_legislation.source_parent_payloads import (
 from lawvm.uk_legislation.table_selectors import (
     _source_names_containing_target_for_table_cell,
     _source_root_element_by_id,
-    _uk_table_column_entry_omission_text_patch_claim,
     _uk_source_parent_table_column_entry_omission_text_patch_claim,
 )
 from lawvm.uk_legislation.source_parent_payloads import (
@@ -197,6 +196,34 @@ def test_site1_case_insensitive_match() -> None:
 def test_site1_word_boundary_no_false_positive() -> None:
     target = _addr_section("99")
     assert _source_names_containing_target_for_table_cell("in section 991 of Act", target) is False
+
+
+def test_source_root_element_by_id_preserves_exact_id_order_over_eid_bucket() -> None:
+    """The indexed lookup keeps the old exact-id/document-order contract."""
+    root = ET.fromstring(
+        """
+        <Root>
+          <First id="shared" />
+          <EidOnly eId="shared" />
+          <Second id="shared" />
+        </Root>
+        """
+    )
+    extracted = ET.Element("Extracted", id="shared")
+
+    resolved = _source_root_element_by_id(root, extracted)
+
+    assert resolved is root[0]
+    assert resolved is not root[1]
+    assert resolved is not root[2]
+
+
+def test_source_root_element_by_id_returns_extracted_when_exact_id_is_absent() -> None:
+    """An eId-only bucket must not broaden an exact-id source lookup."""
+    root = ET.fromstring('<Root><EidOnly eId="shared" /></Root>')
+    extracted = ET.Element("Extracted", id="shared")
+
+    assert _source_root_element_by_id(root, extracted) is extracted
 
 
 @pytest.mark.parametrize(
