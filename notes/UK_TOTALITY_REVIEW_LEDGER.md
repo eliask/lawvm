@@ -4593,3 +4593,41 @@ Evidence and gates:
 This closes one source-complete punctuation variant only.  It does not widen
 heading targets, infer body mutations, or turn the remaining manual/source
 frontiers into replay authority.
+
+### v443 UK scoped omission-child context and plural section references (2026-08-13)
+
+The source-first ``ukpga/2006/52`` account exposed a deterministic extraction
+seam in ``ukpga/2012/10`` Sch. 10 para. 41(2)(a): the selected ``P3`` carried
+only ``a the reference to sections 181 and 182 ...`` while its immediate
+``P2para`` supplied the authored ``In section 196 ..., omit—`` lead-in.  The
+generic parent-context recovery intentionally did not run for omission
+effects, and the canonical section-reference recognizer only accepted a
+singular reference, leaving a blocking source-payload residual.
+
+The omission lane now admits only the exact text before the selected child in
+its immediate source parent when that prefix ends a typed omission list
+introducer (dash/colon).  It never reads a broader ancestor or sibling row.
+The canonical parser extends the same section-reference repeal family with a
+bounded ``sections N and M``/comma-list production, stopping before an Act
+qualifier or punctuation.  Replay therefore emits one ordinary typed text
+delete with the existing rule id; no target or action family was broadened.
+
+Evidence and gates:
+
+- synthetic positive witness proves the parent prefix is scoped and the
+  sibling payload is absent from the augmented source; a later sibling remains
+  blocking rather than inheriting the first item's instruction;
+- parser positive/negative witnesses cover plural references and the missing
+  ``to`` near-miss;
+- archive-backed effect ``key-abab624f663669f1a954e1d91a5bb1d8`` now lowers to
+  one ``TEXT_PATCH`` deleting ``sections 181 and 182`` with the nonblocking
+  ``uk_effect_source_payload_instruction_context_augmented`` observation;
+- focused augmentation/parser suite: 295 passed;
+- the bounded ``ukpga/2006/52`` source-first account moved from 17 to 16
+  blocking residuals (operations 1121→1122); all unrelated table, savings,
+  appropriate-place, schedule-note, and cross-heading frontiers remain
+  conserved.
+
+This is a source-complete omission-list carrier, not a generic parent-text
+fallback: non-first children, detached elements, and parents without an
+explicit list introducer remain rejected.

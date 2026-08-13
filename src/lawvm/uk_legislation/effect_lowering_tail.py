@@ -24,7 +24,10 @@ from lawvm.uk_legislation.source_parent_payloads import (
     UK_SOURCE_PARENT_AT_END_ADDED_PAYLOAD_RULE_ID as _UK_SOURCE_PARENT_AT_END_ADDED_PAYLOAD_RULE_ID,
     UK_SOURCE_PARENT_SUBSTITUTION_RANGE_PAYLOAD_RULE_ID as _UK_SOURCE_PARENT_SUBSTITUTION_RANGE_PAYLOAD_RULE_ID,
 )
-from lawvm.uk_legislation.source_context import _source_ancestor_chain
+from lawvm.uk_legislation.source_context import (
+    _source_ancestor_chain,
+    _source_text_before_extracted_child,
+)
 from lawvm.uk_legislation.table_selectors import (
     _uk_source_parent_table_entry_following_replacement_context,
 )
@@ -407,6 +410,62 @@ def augment_extracted_text_with_instruction_context(
     if candidate.lower() == payload_norm.lower():
         return None
     return candidate
+
+
+def augment_omission_extracted_text_with_instruction_context(
+    *,
+    extracted_text: Optional[str],
+    extracted_el: Optional[ET._Element],
+    source_root: Optional[ET._Element],
+) -> Optional[str]:
+    """Recover an omission lead-in from the exact source parent/child seam.
+
+    Some CLML rows extract only the first enumerated child of an omission
+    instruction.  The child is not an instruction by itself, but the immediate
+    parent carries a lead-in such as ``In section 196, omit—``.  Only the text
+    before that exact child is admitted: preceding/succeeding sibling rows and
+    broader ancestors are deliberately excluded so a sibling cannot smuggle
+    payload into the operation.  The dash/colon requirement is the source
+    witness that the parent is opening the child list, not merely mentioning an
+    omission elsewhere in the container.
+    """
+    payload_text = " ".join(str(extracted_text or "").split()).strip()
+    if not payload_text or extracted_el is None or source_root is None:
+        return None
+    if _UK_OVERLAP_ACTION_WORD_RE.search(payload_text) is not None:
+        return None
+    ancestors = _source_ancestor_chain(source_root, extracted_el)
+    if not ancestors:
+        return None
+    parent = ancestors[0]
+    # The helper is intentionally restricted to the immediate parent.  If the
+    # extracted element was detached, its id may appear in a broader ancestor,
+    # but that broader text is not an admissible source-prefix witness.
+    if not any(
+        child is extracted_el
+        or (
+            extracted_el.get("id")
+            and child.get("id") == extracted_el.get("id")
+        )
+        for child in parent
+    ):
+        return None
+    prefix = " ".join(
+        _source_text_before_extracted_child(parent, extracted_el).split()
+    ).strip()
+    if not prefix or prefix == payload_text:
+        return None
+    if _UK_OVERLAP_ACTION_WORD_RE.search(prefix) is None:
+        return None
+    if re.search(r"\bomit(?:ted|ting)?\b", prefix, re.I) is None:
+        return None
+    if re.search(r"[—:–-]\s*$", prefix) is None:
+        return None
+    payload_part = _UK_ENUMERATED_ITEM_PREFIX_RE.sub("", payload_text, count=1)
+    if not payload_part or payload_part == payload_text:
+        return None
+    candidate = " ".join(f"{prefix} {payload_part}".split())
+    return candidate if candidate != payload_text else None
 
 
 # Compiled at module scope per §1.11.

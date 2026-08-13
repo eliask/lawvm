@@ -2580,6 +2580,27 @@ def test_parse_fragment_substitution_handles_section_reference_omission() -> Non
     ]
 
 
+def test_parse_fragment_substitution_handles_plural_section_reference_omission() -> None:
+    subs = parse_fragment_substitution(
+        "In section 196, omit— the reference to sections 181 and 182 "
+        "of the Criminal Justice Act 2003."
+    )
+
+    assert subs == [
+        {
+            "original": "sections 181 and 182",
+            "replacement": "",
+            "rule_id": "uk_effect_section_reference_repeal_text_patch",
+        }
+    ]
+
+
+def test_parse_fragment_substitution_rejects_section_reference_without_to() -> None:
+    assert parse_fragment_substitution(
+        "In section 196, omit the reference sections 181 and 182."
+    ) == []
+
+
 def test_parse_fragment_substitution_handles_missing_space_before_there_is_substituted() -> None:
     subs = parse_fragment_substitution(
         "4 In subsection (4), for the words \u201cneglecting or refusing to pay\u201d"
