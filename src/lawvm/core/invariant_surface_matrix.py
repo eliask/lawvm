@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from collections.abc import Sequence
-from typing import Callable, Iterable, Optional, cast
+from typing import Callable, Iterable, Optional, Protocol, cast
 
 from lawvm.core.invariant_detectors import (
     InvariantDetectorResult,
@@ -46,6 +46,19 @@ _WARNING_META_KEYS: dict[ReplayWarningFamily, str] = {
     "flattened_sublist_family": "flattened_sublist_warnings",
     "label_sequence_gap": "label_sequence_gap_warnings",
 }
+
+REPLAY_PROFILE_META_SHAPE_RULE_ID = "invariant_surface_matrix.replay_profile_meta_shape"
+
+
+class _ReplayProfileMetaSink(Protocol):
+    """Minimal mutable metadata seam owned by ``record_replay_profile``."""
+
+    def setdefault(
+        self,
+        key: str,
+        default: list[dict[str, JsonValue]],
+        /,
+    ) -> object: ...
 
 def _format_missing_labels(raw: object) -> str:
     if not isinstance(raw, list):
@@ -108,11 +121,16 @@ _TRANSITION_DETECTOR_RUNNERS = {
 
 
 def record_replay_profile(
-    replay_meta_out: dict[str, object],
+    replay_meta_out: _ReplayProfileMetaSink,
     surface: ReplayDiagnosticSurface,
 ) -> None:
     """Record the declarative replay invariant profile for one surface."""
     profiles = replay_meta_out.setdefault("replay_invariant_profiles", [])
+    if not isinstance(profiles, list) or not all(isinstance(row, dict) for row in profiles):
+        raise TypeError(
+            "replay_invariant_profiles must be a list of mapping rows; "
+            f"rule_id={REPLAY_PROFILE_META_SHAPE_RULE_ID}"
+        )
     rows = cast(list[dict[str, JsonValue]], profiles)
     profile_row = surface.replay_profile.to_dict()
     if profile_row not in rows:
