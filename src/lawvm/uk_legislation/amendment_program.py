@@ -210,10 +210,47 @@ class UKProgramOperation:
     text_split: TextSplitSpec | None = None
 
     def __post_init__(self) -> None:
+        if type(self.operation_key) is not str:
+            raise TypeError("program operation_key must be text")
         if len(self.operation_key) != 64 or any(
             char not in "0123456789abcdef" for char in self.operation_key
         ):
             raise ValueError("program operation_key must be lowercase SHA-256")
+        for field_name in (
+            "op_id",
+            "action",
+            "source_statute_id",
+            "source_effective",
+            "group_id",
+            "witness_rule_id",
+            "target_version_source_statute_id",
+            "target_version_rule_id",
+        ):
+            if type(getattr(self, field_name)) is not str:
+                raise TypeError(f"program operation {field_name} must be text")
+        if type(self.sequence) is not int:
+            raise TypeError("program operation sequence must be an integer")
+        for field_name in ("target", "destination", "target_version_target", "move_destination", "anchor"):
+            value = getattr(self, field_name)
+            if value is not None and type(value) is not LegalAddress:
+                raise TypeError(f"program operation {field_name} must be LegalAddress")
+        if self.target_version_source_span is not None:
+            if (
+                type(self.target_version_source_span) is not tuple
+                or len(self.target_version_source_span) != 2
+                or any(type(value) is not int or value < 0 for value in self.target_version_source_span)
+            ):
+                raise ValueError("program target version source span must be a non-negative pair")
+        if type(self.applicability) is not tuple:
+            raise TypeError("program operation applicability must be a tuple")
+        if any(type(value) is not ScopePredicate for value in self.applicability):
+            raise TypeError("program operation applicability must contain ScopePredicate values")
+        if self.text_patch is not None and type(self.text_patch) is not TextPatchSpec:
+            raise TypeError("program operation text_patch must be TextPatchSpec")
+        if self.parameter_update is not None and type(self.parameter_update) is not ParameterUpdateSpec:
+            raise TypeError("program operation parameter_update must be ParameterUpdateSpec")
+        if self.text_split is not None and type(self.text_split) is not TextSplitSpec:
+            raise TypeError("program operation text_split must be TextSplitSpec")
         if not self.op_id.strip() or not self.action.strip():
             raise ValueError("program operation requires op_id and action")
 
@@ -229,6 +266,11 @@ class UKProgramEdge:
     source_witness: str = ""
 
     def __post_init__(self) -> None:
+        for field_name in ("before_key", "after_key", "reason", "source_witness"):
+            if type(getattr(self, field_name)) is not str:
+                raise TypeError(f"program edge {field_name} must be text")
+        if type(self.rule) is not UKProgramEdgeRule:
+            raise TypeError("program edge rule must be UKProgramEdgeRule")
         if self.before_key == self.after_key:
             raise ValueError("program edge cannot connect an operation to itself")
         if not self.reason.strip():
@@ -245,6 +287,14 @@ class UKProgramConflict:
     source_witness: str = ""
 
     def __post_init__(self) -> None:
+        if type(self.rule) is not UKProgramConflictRule:
+            raise TypeError("program conflict rule must be UKProgramConflictRule")
+        if type(self.operation_keys) is not tuple or any(
+            type(key) is not str or not key.strip() for key in self.operation_keys
+        ):
+            raise TypeError("program conflict operation_keys must be a tuple of text")
+        if type(self.reason) is not str or type(self.source_witness) is not str:
+            raise TypeError("program conflict reason/source_witness must be text")
         if len(self.operation_keys) < 1:
             raise ValueError("program conflict requires an operation key")
         if len(set(self.operation_keys)) != len(self.operation_keys):
@@ -261,6 +311,14 @@ class UKProgramCycle:
     edge_rules: tuple[UKProgramEdgeRule, ...]
 
     def __post_init__(self) -> None:
+        if type(self.operation_keys) is not tuple or any(
+            type(key) is not str or not key.strip() for key in self.operation_keys
+        ):
+            raise TypeError("program cycle operation_keys must be a tuple of text")
+        if type(self.edge_rules) is not tuple or any(
+            type(rule) is not UKProgramEdgeRule for rule in self.edge_rules
+        ):
+            raise TypeError("program cycle edge_rules must be a tuple of UKProgramEdgeRule")
         if len(self.operation_keys) < 2:
             raise ValueError("program cycle requires at least two operations")
         if len(set(self.operation_keys)) != len(self.operation_keys):
@@ -279,6 +337,35 @@ class UKOrderingAdmissionReport:
     cycles: tuple[UKProgramCycle, ...]
     duplicate_operation_keys: tuple[str, ...]
     missing_dependency_operation_keys: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.input_operation_count) is not int or self.input_operation_count < 0:
+            raise ValueError("ordering admission input count must be non-negative")
+        for field_name in (
+            "accepted_operation_keys",
+            "rejected_operation_keys",
+            "edges",
+            "conflicts",
+            "cycles",
+            "duplicate_operation_keys",
+            "missing_dependency_operation_keys",
+        ):
+            if type(getattr(self, field_name)) is not tuple:
+                raise TypeError(f"ordering admission {field_name} must be a tuple")
+        for field_name in (
+            "accepted_operation_keys",
+            "rejected_operation_keys",
+            "duplicate_operation_keys",
+            "missing_dependency_operation_keys",
+        ):
+            if any(type(key) is not str or not key.strip() for key in getattr(self, field_name)):
+                raise TypeError(f"ordering admission {field_name} must contain text")
+        if any(type(edge) is not UKProgramEdge for edge in self.edges):
+            raise TypeError("ordering admission edges must contain UKProgramEdge values")
+        if any(type(conflict) is not UKProgramConflict for conflict in self.conflicts):
+            raise TypeError("ordering admission conflicts must contain UKProgramConflict values")
+        if any(type(cycle) is not UKProgramCycle for cycle in self.cycles):
+            raise TypeError("ordering admission cycles must contain UKProgramCycle values")
 
     @property
     def coverage(self) -> "UKOrderingCoverage":
@@ -364,6 +451,15 @@ class UKOrderingCoverage:
     cycle_group_count: int
 
     def __post_init__(self) -> None:
+        if any(type(count) is not int for count in (
+            self.input_operation_count,
+            self.accepted_operation_count,
+            self.rejected_operation_count,
+            self.edge_count,
+            self.conflict_group_count,
+            self.cycle_group_count,
+        )):
+            raise TypeError("ordering coverage counts must be integers")
         if any(
             count < 0
             for count in (
@@ -407,6 +503,19 @@ class UKAmendmentProgram:
     account_root: str
 
     def __post_init__(self) -> None:
+        if type(self.unit_id) is not str:
+            raise TypeError("amendment program unit_id must be text")
+        for field_name in ("operations", "edges"):
+            if type(getattr(self, field_name)) is not tuple:
+                raise TypeError(f"amendment program {field_name} must be a tuple")
+        if any(type(operation) is not UKProgramOperation for operation in self.operations):
+            raise TypeError("amendment program operations must contain UKProgramOperation values")
+        if any(type(edge) is not UKProgramEdge for edge in self.edges):
+            raise TypeError("amendment program edges must contain UKProgramEdge values")
+        if type(self.admission) is not UKOrderingAdmissionReport:
+            raise TypeError("amendment program admission must be UKOrderingAdmissionReport")
+        if type(self.account_root) is not str:
+            raise TypeError("amendment program account_root must be text")
         if not self.unit_id.strip():
             raise ValueError("amendment program requires unit_id")
         if len(self.account_root) != 64 or any(

@@ -3810,3 +3810,21 @@ Evidence and gates:
 - focused divergence/baseline/oracle/rooted-comparison suite: 75 passed,
   1 skipped;
 - targeted Ruff and Ty checks: green.
+
+### v403 UK amendment-program carrier validation (2026-08-13)
+
+The W5 amendment-program projection already detected cycles, duplicate
+operation identities, and unresolved dependencies, but direct construction of
+its operation, edge, conflict, cycle, admission, coverage, and program carriers
+could bypass typed address/enum/tuple/count validation.  The program now
+rejects untyped or foreign address riders, malformed source spans, non-enum
+ordering rules, non-conserved partition member shapes, and non-typed nested
+carriers before computing its account root.  This remains an ordering/evidence
+projection and never becomes replay authority.
+
+Evidence and gates:
+
+- negative operation-target/identity, admission-partition, and conflict-rule
+  production-constructor witnesses;
+- focused amendment-program and shared ordering-parity suite: 19 passed;
+- targeted Ruff and Ty checks: green.

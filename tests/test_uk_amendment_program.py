@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
+
+import pytest
 
 from lawvm.core.ir import (
     IRNode,
@@ -14,8 +16,11 @@ from lawvm.core.ir import (
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.uk_legislation.amendment_program import (
+    UKOrderingAdmissionReport,
+    UKProgramConflict,
     UKProgramConflictRule,
     UKProgramEdgeRule,
+    UKProgramOperation,
     build_uk_amendment_program,
 )
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
@@ -42,6 +47,58 @@ def _op(
             effective=effective,
         ),
     )
+
+
+def test_program_operation_rejects_untyped_target_and_identity() -> None:
+    with pytest.raises(TypeError, match="operation_key must be text"):
+        UKProgramOperation(
+            operation_key=cast(Any, 17),
+            op_id="op-1",
+            sequence=0,
+            action="replace",
+            target=LegalAddress(path=(("section", "1"),)),
+            destination=None,
+            source_statute_id="ukpga/test/1",
+            source_effective="2020-01-01",
+            group_id="",
+            witness_rule_id="",
+        )
+    with pytest.raises(TypeError, match="target must be LegalAddress"):
+        UKProgramOperation(
+            operation_key="a" * 64,
+            op_id="op-1",
+            sequence=0,
+            action="replace",
+            target=cast(Any, "section:1"),
+            destination=None,
+            source_statute_id="ukpga/test/1",
+            source_effective="2020-01-01",
+            group_id="",
+            witness_rule_id="",
+        )
+
+
+def test_program_admission_rejects_untyped_partition_members() -> None:
+    with pytest.raises(TypeError, match="accepted_operation_keys must be a tuple"):
+        UKOrderingAdmissionReport(
+            input_operation_count=1,
+            accepted_operation_keys=cast(Any, ["a" * 64]),
+            rejected_operation_keys=(),
+            edges=(),
+            conflicts=(),
+            cycles=(),
+            duplicate_operation_keys=(),
+            missing_dependency_operation_keys=(),
+        )
+
+
+def test_program_conflict_rejects_untyped_rule() -> None:
+    with pytest.raises(TypeError, match="conflict rule"):
+        UKProgramConflict(
+            rule=cast(Any, "same_moment_incompatible_target"),
+            operation_keys=("a" * 64,),
+            reason="conflict",
+        )
 
 
 def test_program_names_insert_before_descendant_edit_and_is_permutation_stable() -> None:
