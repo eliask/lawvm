@@ -4013,3 +4013,20 @@ Evidence and gates:
 - typed residual construction witness with no replay authority;
 - focused temporal/extent suite: 18 passed;
 - targeted Ruff and Ty checks: green.
+
+### v414 UK acquisition-frontier carrier validation (2026-08-13)
+
+The source acquisition-frontier classifier was deterministic, but its page and
+statute carriers could still be constructed with serialized enums, boolean or
+negative size/count values, list-shaped reason/page lanes, or totals that did
+not reconcile to the page evidence.  ``UKEffectFeedPageState`` and
+``UKAcquisitionFrontierState`` now validate exact enums/scalars/nested tuples,
+non-negative counts, unique reasons, and page/count conservation before a
+frontier report or diagnostic is projected.  This remains acquisition evidence
+only and never promotes a feed to replay authority.
+
+Evidence and gates:
+
+- negative page-size, list-lane, and count-drift production-carrier witnesses;
+- focused acquisition-frontier suite: 22 passed;
+- targeted Ruff and Ty checks: green.

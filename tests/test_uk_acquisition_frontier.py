@@ -276,3 +276,23 @@ def test_frozen_carriers_are_immutable() -> None:
         page.__setattr__("size", 1)
     with pytest.raises(dataclasses.FrozenInstanceError):
         state.__setattr__("statute_id", "x")
+
+
+def test_frontier_carriers_reject_untyped_lanes_and_count_drift() -> None:
+    page = UKEffectFeedPageState(state=UKEffectFeedState.FEED_EMPTY, size=10)
+    state = UKAcquisitionFrontierState(
+        statute_id="s",
+        state=UKEffectFeedState.FEED_EMPTY,
+        reasons=(UKEffectFeedState.FEED_EMPTY,),
+        feed_page_count=1,
+        total_entry_count=0,
+        page_states=(page,),
+    )
+    with pytest.raises(TypeError, match="page size/count must be integers"):
+        dataclasses.replace(page, size=True)
+    with pytest.raises(TypeError, match="reasons must be a tuple"):
+        dataclasses.replace(state, reasons=[UKEffectFeedState.FEED_EMPTY])
+    with pytest.raises(TypeError, match="page_states must be a tuple"):
+        dataclasses.replace(state, page_states=[page])
+    with pytest.raises(ValueError, match="total_entry_count must match"):
+        dataclasses.replace(state, total_entry_count=1)
