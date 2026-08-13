@@ -4627,6 +4627,8 @@ Evidence and gates:
   blocking residuals (operations 1121→1122); all unrelated table, savings,
   appropriate-place, schedule-note, and cross-heading frontiers remain
   conserved.
+- affected gate after the table-lane guard: Ruff, Ty, ownership, 47 boundary
+  tests, 6,133 UK tests (3 skipped), and release hygiene all green.
 
 This is a source-complete omission-list carrier, not a generic parent-text
 fallback: non-first children, detached elements, and parents without an
