@@ -1026,7 +1026,10 @@ def test_real_fi_sv_projects_whole_section_positional_nested_bodies() -> None:
         payload_language=FinlandExpressionLanguage.SV,
     )
     try:
-        for source_ref, section in (("2015/194", "101"), ("2018/720", "46")):
+        for source_ref, section, chapter in (
+            ("2015/194", "101", "6"),
+            ("2018/720", "46", "4"),
+        ):
             try:
                 pair = lane.source_pair(store, source_ref)
             except ExpressionLaneSourceMissing:
@@ -1039,10 +1042,12 @@ def test_real_fi_sv_projects_whole_section_positional_nested_bodies() -> None:
                 payload_source_bytes=pair.payload_bytes,
                 payload_language=LanguageTag(value="sv"),
             )
-            payload = model.lookup_payload_ir("section", section).payload_ir
+            payload = model.lookup_payload_ir(
+                "section", section, target_chapter=chapter
+            ).payload_ir
             assert payload is not None
             projection = model.project_expression_payload_operation_structure(
-                "section", section, None, None, "", payload
+                "section", section, chapter, None, "", payload
             )
 
             assert projection.status == "proved"

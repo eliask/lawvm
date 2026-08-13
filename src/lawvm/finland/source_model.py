@@ -353,6 +353,30 @@ class _FIEffectTargetEvidence:
 
 
 @dataclass(frozen=True, slots=True)
+class _ExpressionSubsectionTargetResolution:
+    """One typed subsection target lookup shared by expression projectors.
+
+    The result is source evidence only.  It keeps the expected coordinate and
+    the matched ClauseAST targets together so shape-specific projectors cannot
+    silently drift into separate LegalAddress lookup rules.
+    """
+
+    expected_target: LegalAddress
+    matched_targets: tuple[LegalAddress, ...]
+    scope_reconciled: bool
+
+    @property
+    def unique(self) -> bool:
+        return len(self.matched_targets) == 1
+
+    @property
+    def residual(self) -> str:
+        if self.matched_targets:
+            return "FI ClauseAST proves multiple named subsection targets"
+        return "FI ClauseAST does not prove one named subsection target"
+
+
+@dataclass(frozen=True, slots=True)
 class ExpressionRowAnchorAlias:
     """One source-proven row-anchor correspondence across paired expressions.
 
@@ -3463,6 +3487,44 @@ class AmendmentSourceModel:
             return None
         return binding
 
+    def _resolve_expression_subsection_target(
+        self,
+        *,
+        target_norm: str,
+        target_subsection: str,
+        operation_address: LegalAddress,
+        fi_target_proof: _FIEffectTargetProof,
+        operation_scope_reconciled: bool,
+    ) -> _ExpressionSubsectionTargetResolution:
+        """Resolve one named subsection through the FI target evidence waist."""
+
+        normalized_subsection = _norm_num_token(str(target_subsection or ""))
+        expected_target = LegalAddress(
+            path=(*operation_address.path, ("subsection", normalized_subsection))
+        )
+        scope_reconciled = (
+            operation_scope_reconciled
+            or fi_target_proof.target_proof_status == "scope_reconciled"
+        )
+        target_matches = tuple(
+            target
+            for target in self._fi_effect_targets()
+            if target == expected_target
+            or (
+                scope_reconciled
+                and target.path[-2:]
+                == (
+                    ("section", _norm_num_token(target_norm)),
+                    ("subsection", normalized_subsection),
+                )
+            )
+        )
+        return _ExpressionSubsectionTargetResolution(
+            expected_target=expected_target,
+            matched_targets=target_matches,
+            scope_reconciled=scope_reconciled,
+        )
+
     def reconciled_expression_structure_sections(
         self,
         section_labels: tuple[str, ...],
@@ -3606,37 +3668,17 @@ class AmendmentSourceModel:
         ):
             return result("not_applicable")
 
-        scope_reconciled = (
-            operation_scope_reconciled
-            or fi_target_proof.target_proof_status == "scope_reconciled"
+        target_resolution = self._resolve_expression_subsection_target(
+            target_norm=target_norm,
+            target_subsection=normalized_target_subsection,
+            operation_address=operation_address,
+            fi_target_proof=fi_target_proof,
+            operation_scope_reconciled=operation_scope_reconciled,
         )
-        expected_target = LegalAddress(
-            path=(
-                *operation_address.path,
-                ("subsection", normalized_target_subsection),
-            )
-        )
-        target_matches = tuple(
-            target
-            for target in self._fi_effect_targets()
-            if target == expected_target
-            or (
-                scope_reconciled
-                and target.path[-2:]
-                == (
-                    ("section", _norm_num_token(target_norm)),
-                    ("subsection", normalized_target_subsection),
-                )
-            )
-        )
-        if len(target_matches) != 1:
+        if not target_resolution.unique:
             return result(
                 "unresolved",
-                residual=(
-                    "FI ClauseAST does not prove one named subsection target"
-                    if not target_matches
-                    else "FI ClauseAST proves multiple named subsection targets"
-                ),
+                residual=target_resolution.residual,
             )
 
         payload_wrap_ups = tuple(
@@ -3864,7 +3906,11 @@ class AmendmentSourceModel:
                     "sv_payload_wrap_up_unique",
                     *(
                         ("fi_operation_subsection_scope_reconciled",)
-                        if scope_reconciled and target_matches[0] != expected_target
+                        if (
+                            target_resolution.scope_reconciled
+                            and target_resolution.matched_targets[0]
+                            != target_resolution.expected_target
+                        )
                         else ()
                     ),
                     *(
@@ -3968,33 +4014,17 @@ class AmendmentSourceModel:
         ):
             return result("not_applicable")
 
-        expected_target = LegalAddress(
-            path=(*operation_address.path, ("subsection", normalized_target_subsection))
+        target_resolution = self._resolve_expression_subsection_target(
+            target_norm=target_norm,
+            target_subsection=normalized_target_subsection,
+            operation_address=operation_address,
+            fi_target_proof=fi_target_proof,
+            operation_scope_reconciled=operation_scope_reconciled,
         )
-        scope_reconciled = operation_scope_reconciled or fi_target_proof.target_proof_status == "scope_reconciled"
-        target_matches = tuple(
-            target
-            for target in self._fi_effect_targets()
-            if (
-                target == expected_target
-                or (
-                    scope_reconciled
-                    and target.path[-2:]
-                    == (
-                        ("section", _norm_num_token(target_norm)),
-                        ("subsection", normalized_target_subsection),
-                    )
-                )
-            )
-        )
-        if len(target_matches) != 1:
+        if not target_resolution.unique:
             return result(
                 "unresolved",
-                residual=(
-                    "FI ClauseAST does not prove one named subsection target"
-                    if not target_matches
-                    else "FI ClauseAST proves multiple named subsection targets"
-                ),
+                residual=target_resolution.residual,
             )
 
         operation_subsection, payload_subsection = (
@@ -4194,7 +4224,11 @@ class AmendmentSourceModel:
                     "sv_payload_positional_subsection_witness",
                     *(
                         ("fi_operation_subsection_scope_reconciled",)
-                        if scope_reconciled and target_matches[0] != expected_target
+                        if (
+                            target_resolution.scope_reconciled
+                            and target_resolution.matched_targets[0]
+                            != target_resolution.expected_target
+                        )
                         else ()
                     ),
                     *(
@@ -5187,7 +5221,7 @@ class AmendmentSourceModel:
                     and not target_subsection
                     and operation_address.path
                     and operation_address.path[-1][0] == "section"
-                    and fi_target_proof.target_proof_status == "exact"
+                    and fi_target_proof.proved
                 ):
                     # A section-level FI replacement owns the entire typed
                     # operation body.  When both expressions carry exactly
