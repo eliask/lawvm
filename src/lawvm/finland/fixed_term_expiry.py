@@ -26,6 +26,7 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
 from typing import Callable, Mapping, Optional
 
+from lawvm.contracts import WireValue
 from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import MetaClauseKind
@@ -906,7 +907,7 @@ class FixedTermCorpusReport:
     anaphora_ambiguous: int = 0
     suppressed_non_commencement: int = 0
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "kind": "lawvm_fixed_term_corpus_report",
             "statutes_scanned": self.statutes_scanned,
