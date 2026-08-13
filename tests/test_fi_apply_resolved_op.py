@@ -2378,6 +2378,87 @@ def test_apply_absent_section_insert_ambiguous_parent_blocks_in_production() -> 
     ]
 
 
+def test_apply_part_scoped_duplicate_section_rejects_without_write() -> None:
+    """A duplicate chapterless section under one part cannot be first-match applied."""
+
+    from lawvm.finland.apply_replay_authorization import (
+        assess_apply_outcome_consistency,
+    )
+
+    before = ReplayState(
+        IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                _part_chapter_body(
+                    "2",
+                    "1",
+                    IRNode(kind=IRNodeKind.SECTION, label="8", text="first"),
+                ).children[0],
+                _part_chapter_body(
+                    "2",
+                    "2",
+                    IRNode(kind=IRNodeKind.SECTION, label="8", text="second"),
+                ).children[0],
+            ),
+        )
+    )
+    op = AmendmentOp(
+        op_id="replace_part_ii_section_8",
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="8",
+        target_part="II",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="8", text="replacement"),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="8",
+        target_chapter=None,
+        target_address=LegalAddress(
+            path=(("part", "2"), ("section", "8"))
+        ),
+    )
+    failed_ops: list[Any] = []
+    mutation_events: list[Any] = []
+    findings: list[Any] = []
+    sinks = ApplyResolvedOpSinks(
+        failed_ops_out=failed_ops,
+        mutation_events_out=mutation_events,
+        findings_out=findings,
+    )
+
+    result = apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=before,
+            ctx=_ctx(before),
+            rop=rop,
+            amendment_id="2099/1",
+            replay_mode="official_consolidation",
+            force_apply_pass=True,
+        ),
+        sinks,
+    )
+
+    assert result.state.ir == before.ir
+    assert result.disposition == "APPLY_FAILED"
+    assert sinks.write_receipts_out == []
+    assert sinks.write_audits_out == []
+    assert [failure.reason_code for failure in failed_ops] == [
+        "section_not_found"
+    ]
+    assert [
+        (event.outcome, event.reason_code)
+        for event in mutation_events
+        if event.op_id == rop.op_id
+    ] == [("failed", "section_not_found")]
+    assert not assess_apply_outcome_consistency(
+        write_receipts=sinks.write_receipts_out,
+        findings=findings,
+    ).consistent
+
+
 @pytest.mark.parametrize(
     "hostile_case",
     (
