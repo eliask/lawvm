@@ -4241,3 +4241,31 @@ Evidence and gates:
 - UK shard: 6099 passed, 3 skipped;
 - release hygiene and boundary: green;
 - final marker: ``=== SHARDED CI GREEN ===``.
+
+### v428 UK apply-observation state-head cache (2026-08-13)
+
+The first current-tree source-first canary reached the complete typed account
+but exposed a deterministic performance gap in the apply observation seam:
+each operation recomputed a full ``IRStatute.to_jsonable_dict()`` commitment for
+both sides of the transition.  Because UK replay is an immutable copy-on-write
+fold, the previous operation's after-state is the next operation's exact
+before-state.  The new core ``StateHeadCache`` memoizes only the two active
+immutable state objects and is threaded through the UK seam, operation outcome,
+and independent operation-observation capture.  It changes no state, receipt,
+boundary, or comparison semantics and cannot retain an entire replay history.
+
+Evidence and gates:
+
+- production-shaped sequential ``apply_op`` witness proves identical before /
+  after commitments across the cache seam;
+- cache unit witnesses prove canonical-hash equality, identity reuse, and a
+  two-entry retention bound;
+- focused observation/calculus/checker/UK COW set: 41 passed;
+- the source-first ``ukpga/2020/17`` canary now completes under the bounded
+  16-GiB systemd scope and writes a current v2 dossier.  Its status remains
+  correctly blocked by missing coordinate/effect-dimension proof, not by the
+  former observation hashing stall.
+
+This closes an algorithmic observation-accounting gap only.  The cache is
+evidence plumbing, never replay authority; temporal/application/purpose,
+savings, and source-account frontiers remain explicitly blocked.

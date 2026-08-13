@@ -35,6 +35,7 @@ from lawvm.core.observed_write_audit import (
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
+from lawvm.core.state_head import StateHeadCache
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.semantic_types import FacetKind, StructuralAction, legacy_text_action_value
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -356,6 +357,9 @@ class UKReplayExecutor(
         # ``mutable_ir.py`` shadow module (including ``UKMutableNode``,
         # ``UKMutableStatute``) is now deleted.
         self.statute: IRStatute = statute
+        # Keep only the active immutable fold heads for apply-owned observation
+        # commitments; this avoids retaining the full replay history.
+        self._state_head_cache = StateHeadCache()
         self.eid_map = eid_map or {}
         self.text_map = text_map or {}
         self.verbose = bool(verbose)
@@ -1799,6 +1803,7 @@ class UKReplayExecutor(
             provenance=op.source,
             profile=self._uk_seam_apply_profile(),
             source_statute=self.statute.statute_id,
+            state_head_cache=self._state_head_cache,
         )
 
     def _apply_op_with_context(self, op: LegalOperation) -> None:

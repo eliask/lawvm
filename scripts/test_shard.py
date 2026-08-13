@@ -1355,6 +1355,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # tests remain in the property/accounting lane until broader family
         # qualification is complete.
         "test_operation_observation_capture.py",
+        "test_state_head.py",
     ),
     "core_compile_projection": (
         "test_canonical_intent_projection.py",

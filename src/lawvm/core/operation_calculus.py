@@ -42,6 +42,7 @@ from lawvm.substrate.canonical_json import (
     canonical_json_bytes,
     semantic_hash,
 )
+from lawvm.core.state_head import StateHeadCache
 
 
 OPERATION_IDENTITY_SCHEMA = "lawvm.operation_identity.observation.v1"
@@ -716,12 +717,15 @@ def _state_head(
     value: OperationStateCarrier,
     *,
     role: Literal["before", "after"],
+    cache: StateHeadCache | None = None,
 ) -> tuple[str, OperationOutcomeResidual | None]:
     body: JsonValue
     if type(value) is IRNode:
         try:
+            if cache is not None:
+                return cache.head(value), None
             body = cast(JsonValue, value.to_jsonable_dict())
-        except TypeError as exc:
+        except (CanonicalJsonError, TypeError) as exc:
             return "", OperationOutcomeResidual(
                 code="state_head_unavailable",
                 detail=f"{role} IRNode state cannot be projected: {exc}",
@@ -729,8 +733,10 @@ def _state_head(
             )
     elif type(value) is IRStatute:
         try:
+            if cache is not None:
+                return cache.head(value), None
             body = cast(JsonValue, value.to_jsonable_dict())
-        except TypeError as exc:
+        except (CanonicalJsonError, TypeError) as exc:
             return "", OperationOutcomeResidual(
                 code="state_head_unavailable",
                 detail=f"{role} IRStatute state cannot be projected: {exc}",
@@ -910,6 +916,7 @@ def derive_operation_outcome(
     no_op: NoOpRecord | None,
     receipt_present: bool,
     additional_residuals: tuple[OperationOutcomeResidual, ...] = (),
+    state_head_cache: StateHeadCache | None = None,
 ) -> OperationOutcome:
     """Map existing seam accounting to a total typed outcome.
 
@@ -945,8 +952,12 @@ def derive_operation_outcome(
     # as typed residuals.  The mapper only carries them into the total outcome;
     # it never re-derives their meaning or upgrades them into replay authority.
     residuals.extend(additional_residuals)
-    before_head, before_residual = _state_head(before_state, role="before")
-    after_head, after_residual = _state_head(after_state, role="after")
+    before_head, before_residual = _state_head(
+        before_state, role="before", cache=state_head_cache
+    )
+    after_head, after_residual = _state_head(
+        after_state, role="after", cache=state_head_cache
+    )
     if before_residual is not None:
         residuals.append(before_residual)
     if after_residual is not None:

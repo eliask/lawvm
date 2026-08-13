@@ -67,6 +67,7 @@ from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRNode, IRStatute, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import legacy_text_action_value
+from lawvm.core.state_head import StateHeadCache
 from lawvm.core.occupancy import (
     InvalidOccupancyTransition,
     OccupancyAction,
@@ -1846,6 +1847,7 @@ def apply_op(
     provenance: Optional[OperationSource],
     profile: ApplyProfile[State],
     source_statute: str = "",
+    state_head_cache: StateHeadCache | None = None,
 ) -> AppliedOp[State]:
     """Apply one fully-resolved typed op through the universal per-op kernel.
 
@@ -2567,6 +2569,7 @@ def apply_op(
     # already-computed metric/account facts: it never resolves a target, reads
     # raw prose, or turns an assessment into mutation authority.
     operation_identity = project_operation_identity(typed_op)
+    transition_state_head_cache = state_head_cache or StateHeadCache()
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=operation_identity,
@@ -2582,6 +2585,7 @@ def apply_op(
         no_op=result.no_op,
         receipt_present=write_receipt is not None,
         additional_residuals=closure_outcome_residuals,
+        state_head_cache=transition_state_head_cache,
     )
 
     # CO7 production capture is deliberately independent of the producer-side
@@ -2603,6 +2607,7 @@ def apply_op(
             no_op_record=outcome.no_op_record,
             outcome_residuals=outcome.residuals,
             outcome_subtype=outcome.subtype,
+            state_head_cache=transition_state_head_cache,
         )
 
     observed_audit = None
