@@ -2021,6 +2021,206 @@
       "proposition": "promotion identity records the typed operation-equality basis and does not overclaim a state proof",
       "independence": "this is an equivalence-id semantics pin, not an independent legal-state comparison or oracle result",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_shared_section_sign_lists_bind_each_action",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a synthetic candidate clause uses shared section-sign lists for separate REPLACE and INSERT spans",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "shared-sign target lists bind every listed section to its own governing action without dropping or widening a target",
+      "independence": "the expected operation partition follows the typed candidate-lowering grammar and is exercised through its production entrypoint without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_numeric_and_abbreviated_letter_ranges_expand",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "synthetic numeric and abbreviated-letter ranges are expanded through the candidate proposal-lowering entrypoint",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "closed section ranges expand inclusively to the declared REPLACE/INSERT target set without inventing other levels",
+      "independence": "the expected expansion follows the bounded target-list contract and does not use an oracle or shared-parser fallback",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_target_list_scanner_rejects_long_malformed_surface_within_budget",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "performance_budget"],
+      "basis": "a long separator-heavy malformed target surface is sent to the candidate scanner and timed against its refusal budget",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "malformed target-list surface remains rejected and the single-pass scanner stays within the adversarial wall-time budget",
+      "independence": "the residual and budget are asserted from the scanner contract, not replay, oracle output, or another recognizer",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_point_range_never_becomes_section_targets",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a point-range target is paired with a valid neighboring section operation in the candidate lowering path",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "a point-range citation emits unsupported_target_granularity and cannot be turned into section endpoints",
+      "independence": "the retained neighboring operation and absent point operations follow the typed granularity contract through the proposal seam",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_finer_replace_refuses_whole_section_escalation",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a finer-grained REPLACE claim is combined with a valid INSERT to exercise no-granularity-escalation",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "a moment-level REPLACE cannot overwrite or stand in for a whole section and remains fully witnessed as residuals",
+      "independence": "the refusal and retained INSERT follow the typed granularity boundary through the candidate entrypoint, not an oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_omission_marker_refuses_incomplete_whole_section_snapshot",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a finer-grained REPLACE wrapper contains an explicit omission marker and no complete section snapshot",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "an incomplete omission-marked payload cannot authorize whole-section replacement and emits each blocking residual",
+      "independence": "the fail-closed residual set follows the typed source-pathology/coverage contract and is not inferred from an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_finer_repeal_is_accounted_as_unsupported",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a finer-grained REPEAL is paired with a valid section REPEAL to exercise unsupported-target conservation",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "the moment-level repeal is recorded as unsupported while the valid section repeal remains executable",
+      "independence": "the partition follows the typed action/granularity contract through the candidate seam without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_unrepresentable_structural_target_is_typed_residual",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "parametrized structural targets (title, appendix, chapter heading, new chapter, part, and other heading) enter candidate lowering",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "each unrepresentable structural target kind remains an explicitly named unsupported_target_granularity residual",
+      "independence": "the typed target-kind classification is asserted through the proposal entrypoint and does not use a fallback parser or oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_appendix_plural_cannot_be_consumed_as_section_numbers",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a plural appendix target is placed beside a valid section target to test target-list boundary ownership",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "appendix plural text cannot be consumed as section numbers and remains an explicit unclosed-target residual",
+      "independence": "the residual and valid-section handling follow the typed target grammar through the candidate seam without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_wrapper_level_unit_never_disappears",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "parametrized omission, commencement, and unowned-wrapper units are attached beside a valid section body",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "every unsupported wrapper-level unit remains represented by a typed residual instead of disappearing during candidate lowering",
+      "independence": "the conservation expectation follows the typed wrapper ownership contract and is not derived from an oracle projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_untyped_omission_run_never_becomes_payload",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "an untyped omission glyph run is embedded in a candidate wrapper body",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "untyped omission text blocks payload construction and emits unsupported_target_granularity rather than becoming legal content",
+      "independence": "the typed source-pathology residual is asserted through the candidate seam without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_known_untyped_omission_glyph_families_never_become_payload",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "parametrized dash, dot, and ellipsis glyph families exercise the registered untyped-omission residual lane",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "known untyped omission glyph families never become replacement payload and remain named residual evidence",
+      "independence": "the expected refusal follows the typed omission contract through the candidate entrypoint, not a raw-text fallback or oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_non_whitespace_wrapper_text_and_tails_never_disappear",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "parametrized non-whitespace wrapper text and XML tail placements are supplied around a valid section",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "unowned wrapper text and tails remain explicit residuals rather than being silently dropped during lowering",
+      "independence": "the conservation result follows the typed wrapper traversal contract through the candidate seam and does not use oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_duplicate_provisions_wrappers_are_all_residualized",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "two statuteProvisionsWrapper containers are supplied with distinct eIds to exercise duplicate-container accounting",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "every duplicate provisions wrapper receives its own ambiguous_wrapper_boundary residual and no operation is minted",
+      "independence": "the duplicate-container partition follows the typed wrapper uniqueness contract and does not use collection-order selection or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_new_modifier_is_not_accepted_for_replace_or_repeal",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "parametrized REPLACE and REPEAL clauses include the unsupported new modifier before a section target",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "the new modifier does not get silently consumed as an ordinary section target and leaves an unclosed-target residual",
+      "independence": "the action/target grammar refusal follows the typed candidate contract and is not resolved by oracle or parser fallback",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_reversed_range_does_not_match_its_end_as_a_section",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a reversed numeric range is paired with a valid INSERT target to test range-direction validation",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "a reversed range does not fabricate an operation for its endpoint while an independently resolvable neighboring target remains",
+      "independence": "the absent endpoint and retained INSERT follow the bounded-range contract through the candidate seam without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_missing_range_member_is_explicit_not_partial_silent",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a closed range names a missing wrapper member beside a present member and a valid neighboring INSERT",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "the missing range member emits span_target_unresolved rather than silently producing a partial range operation",
+      "independence": "the residual and retained operation follow the typed range conservation contract through the candidate entrypoint, not oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_whole_chapter_lists_claim_exact_structural_descendants",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "synthetic whole-chapter claims are paired with chapter-nested section descendants and a new chapter target",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "whole-chapter claims account for their exact structural descendants and do not silently emit section operations from an unsupported chapter-level action",
+      "independence": "the residual/unclaimed partition follows the typed chapter-scope contract through the candidate seam without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_chapter_receives_implicit_new_section_range",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a synthetic chapter-scoped INSERT uses an implicit abbreviated new-section range under the chapter wrapper",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter context binds the implicit new-section range to the exact chapter-qualified INSERT targets",
+      "independence": "the expected addresses follow the typed chapter/range scope contract through the candidate entrypoint and not a live-unique fallback or oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestBoundedTargetListGrammar::test_replace_history_labels_do_not_become_new_targets",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a synthetic historical-formula label is placed between chapter-scoped REPLACE and INSERT targets",
+      "source_or_reviewer": "E1 FI bounded-target grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "prior-law history labels do not become phantom new targets, while the independently resolvable current targets retain their typed residual/operation status",
+      "independence": "the target partition follows the history-clause firewall and chapter scope contract through the candidate seam without oracle text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
