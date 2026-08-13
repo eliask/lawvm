@@ -91,10 +91,12 @@ def test_source_unit_coverage_mapping_adapter_keeps_projection_normalization() -
             "safe_default": "accounting_only",
         },
         jurisdiction="fi",
-    ).to_dict()
+    )
+    report_data = cast(dict[str, Any], report.to_dict())
 
-    assert report["rows"][0]["refs"] == ["2020/1"]
-    assert report["rows"][0]["required_proofs"] == [
+    rows = cast(list[dict[str, Any]], report_data["rows"])
+    assert rows[0]["refs"] == ["2020/1"]
+    assert rows[0]["required_proofs"] == [
         "source_artifact_unit_inventory"
     ]
 

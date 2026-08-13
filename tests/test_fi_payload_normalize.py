@@ -1,5 +1,5 @@
 from dataclasses import replace as dc_replace
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import irnode_to_text
@@ -452,7 +452,7 @@ def test_payload_elaboration_projection_from_group_result_records_slot_bindings(
     )
 
     projection = payload_elaboration_projection_from_group_result(result, subject_id="fi-demo")
-    data = projection.to_dict()
+    data = cast(dict[str, Any], projection.to_dict())
 
     assert data["result_id"] == "fi:payload_elaboration:fi-demo"
     assert data["owner_phase"] == "payload_elaboration"
@@ -469,8 +469,10 @@ def test_payload_elaboration_projection_from_group_result_records_slot_bindings(
         projection,
         report_kind="finland_payload_elaboration",
     )
-    report_data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    report_data = cast(dict[str, Any], report.to_dict())
+    proof_surface = cast(
+        dict[str, Any], proof_surface_from_evidence_report(report).to_dict()
+    )
 
     assert report_data["replay_claims"] is False
     assert report_data["summary"]["slot_binding_count"] == 1
