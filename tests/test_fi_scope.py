@@ -48,6 +48,35 @@ def test_clear_scope_caches_releases_replay_root_references() -> None:
     assert not scope_module._PART_SCOPED_CHAPTERS_CACHE
 
 
+def test_scope_confidence_path_scan_preserves_last_duplicate_chapter() -> None:
+    """The allocation-free chapter lookup keeps the legacy last-value rule."""
+
+    operation = LegalOperation(
+        op_id="duplicate-chapter-scope",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("chapter", "1"),
+                ("section", "8"),
+                ("chapter", "3"),
+            )
+        ),
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+        ),
+    )
+
+    witness = lo_scope_confidence(operation)
+    assert witness is not None
+    assert witness.resolved_chapter == "3"
+    normalized = lo_with_scope_confidence(operation, witness)
+    assert normalized.scope_confidence is not None
+    assert normalized.scope_confidence.resolved_chapter == "3"
+
+
 def test_base_section_chapter_cache_preserves_duplicate_and_part_scope(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

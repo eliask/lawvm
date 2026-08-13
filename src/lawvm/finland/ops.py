@@ -632,7 +632,7 @@ def scope_authority_parity_for_op(
 
 def lo_scope_confidence(lo: _LegalOperation) -> ScopeConfidence | None:
     """Return the Finland-local scope witness stored on one LegalOperation."""
-    chapter = _lo_path_dict(lo).get("chapter")
+    chapter = _last_path_label(lo.target.path, "chapter")
     stored = cast(ScopeConfidence | None, lo.scope_confidence)
     return normalize_scope_confidence(stored, resolved_chapter=chapter)
 
@@ -644,7 +644,7 @@ def lo_with_scope_confidence(
     """Attach the Finland-local scope witness to one LegalOperation."""
     normalized = normalize_scope_confidence(
         scope_confidence,
-        resolved_chapter=_lo_path_dict(lo).get("chapter"),
+        resolved_chapter=_last_path_label(lo.target.path, "chapter"),
     )
     # This helper sits on a very hot normalization path.  Scope witnesses are
     # immutable; when the requested normalized carrier is already present,
@@ -731,7 +731,7 @@ def lo_with_added_scope_tag(lo: _LegalOperation, tag: str) -> _LegalOperation:
     lo_new = dc_replace(lo, provenance_tags=provenance_tags)
     derived = scope_confidence_from_tags(
         provenance_tags,
-        resolved_chapter=_lo_path_dict(lo_new).get("chapter"),
+        resolved_chapter=_last_path_label(lo_new.target.path, "chapter"),
     )
     existing = cast(ScopeConfidence | None, lo.scope_confidence)
     return lo_with_scope_confidence(
@@ -942,6 +942,25 @@ def _selector_from_columns(
 def _lo_path_dict(lo: _LegalOperation) -> Dict[str, str]:
     """Return {kind: label} from LegalOperation target path (flat dict)."""
     return {k: v for k, v in lo.target.path}
+
+
+def _last_path_label(
+    path: tuple[tuple[str, str], ...],
+    kind: str,
+) -> str | None:
+    """Return the last label for one path kind without allocating a dict.
+
+    ``LegalAddress.path`` is normally canonical and unique, but malformed
+    carriers can contain duplicate kinds.  The incumbent dictionary projection
+    keeps the last value, so this direct scan deliberately preserves that
+    behavior while avoiding a temporary mapping on hot scope paths.
+    """
+
+    found: str | None = None
+    for path_kind, label in path:
+        if path_kind == kind:
+            found = label
+    return found
 
 
 def _lo_with_path_update(lo: _LegalOperation, target: Optional[LegalAddress] = None, **updates) -> _LegalOperation:
