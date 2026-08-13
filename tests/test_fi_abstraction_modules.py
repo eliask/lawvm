@@ -28,6 +28,7 @@ from lawvm.finland.recovery_authorization_registry import (
     recovery_authorization_rule,
 )
 from lawvm.finland.pathology_failed_op_projector import (
+    failed_operation_row,
     source_pathology_execution_authorization,
     source_pathology_proof_surface_rows,
 )
@@ -338,6 +339,14 @@ def test_pathology_failed_op_projector_emits_authorization_rows() -> None:
     assert len(rows["source_pathology_execution_authorizations"]) == 1
     auth = source_pathology_execution_authorization(pathology)
     assert auth.effect_execution_authorization is False
+
+
+def test_failed_operation_row_rejects_non_text_optional_scope() -> None:
+    with pytest.raises(
+        TypeError,
+        match=r"failed-operation projection target_chapter must be str or None",
+    ):
+        failed_operation_row({"target_chapter": 7})
 
 
 def test_merge_event_carries_findings_not_logger_only() -> None:

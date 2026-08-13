@@ -573,6 +573,16 @@
       "reviewed_on": "2026-08-13"
     },
     {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_failed_operation_row_rejects_non_text_optional_scope",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a malformed failed-operation mapping carries an integer chapter value at the projection boundary",
+      "source_or_reviewer": "E1 FI abstraction-module slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the failed-operation projector rejects a non-text optional scope instead of silently stringifying it into evidence",
+      "independence": "the expected TypeError follows the named projection contract and does not depend on replay output or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
       "test_id": "tests/test_fi_abstraction_modules.py::test_merge_event_carries_findings_not_logger_only",
       "phase": "apply",
       "categories": ["independent_semantic"],
