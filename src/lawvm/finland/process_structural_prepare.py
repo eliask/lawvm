@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+from lawvm.contracts import WireValue
 from lawvm.core.filter_result import FilterResult, RejectedItem
 from lawvm.core.stage_result import PartitionResult, Residual
 from lawvm.finland.chapter_seed import _op_targets_chapter
@@ -52,7 +53,7 @@ class ChapterSeedDroppedOp:
             witness_rule_id=op.witness_rule_id,
         )
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "op_id": self.op_id,
             "op_type": self.op_type,

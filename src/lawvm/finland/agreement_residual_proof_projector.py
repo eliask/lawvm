@@ -169,7 +169,15 @@ def strict_report_agreement_surface_rows(
         surface,
         report_kind="finland_agreement_surface",
     ).to_dict()
-    return mapping_sequence(report.get("rows")), dict(report.get("summary") or {})
+    summary = report.get("summary")
+    if not isinstance(summary, Mapping):
+        raise TypeError(
+            "EvidenceSurfaceReport.summary must remain a string-keyed mapping"
+        )
+    summary_mapping: dict[str, Any] = {
+        str(key): value for key, value in summary.items()
+    }
+    return mapping_sequence(report.get("rows")), summary_mapping
 
 
 def _field(record: Any, name: str, default: Any = None) -> Any:

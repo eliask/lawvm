@@ -150,10 +150,17 @@ def prepare_uncovered_body_recovery(
             findings_out=findings_out,
         )
 
-    context = source_model.build_uncovered_recovery_context(
-        ops=ops,
-        new_chapter_labels=request.new_chapter_labels,
-    )
+    # Context extraction is a raw-text/evidence preparation step for the
+    # sequential candidate runner.  If coverage produced no actionable
+    # candidates, the runner cannot consult any of its fields; keep the typed
+    # empty carrier and avoid lexing the preamble on that dead lane.
+    if cov_report.supplemental_candidates:
+        context = source_model.build_uncovered_recovery_context(
+            ops=ops,
+            new_chapter_labels=request.new_chapter_labels,
+        )
+    else:
+        context = UncoveredRecoveryContext.empty()
     recovery_guards = UncoveredRecoveryGuards(
         covered_sections=covered_labels,
         chapter_payload_owned_sections=chapter_payload_owned_sections,

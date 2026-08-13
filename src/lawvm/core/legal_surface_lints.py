@@ -19,6 +19,7 @@ must never be read as making (e.g. "the statute is legally defective").
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Literal, Protocol, runtime_checkable
 
@@ -70,6 +71,29 @@ class SurfaceLintPass(Protocol):
     def run(self, graph: LegalSurfaceGraph) -> tuple[SurfaceLint, ...]: ...
 
 
+@dataclass(frozen=True, slots=True)
+class SurfaceLintPassRegistry:
+    """Named, ordered carrier for a surface-lint pass set.
+
+    The pass order is part of the surface-analysis contract, but the registry
+    is still a passive collection: it cannot authorize replay or legal state.
+    Keeping the collection behind a named carrier avoids exposing a positional
+    tuple of phase-boundary objects while preserving iteration for the existing
+    lint runner and callers.
+    """
+
+    passes: tuple[SurfaceLintPass, ...]
+
+    def __iter__(self) -> Iterator[SurfaceLintPass]:
+        return iter(self.passes)
+
+    def __len__(self) -> int:
+        return len(self.passes)
+
+    def __getitem__(self, index: int) -> SurfaceLintPass:
+        return self.passes[index]
+
+
 def _validate_lint(lint: SurfaceLint, *, origin: str) -> None:
     if lint.severity not in LINT_SEVERITIES:
         raise SurfaceLintError(
@@ -119,7 +143,7 @@ class LintRunReport:
 
 def run_lint_passes(
     graph: LegalSurfaceGraph,
-    lint_passes: tuple[SurfaceLintPass, ...],
+    lint_passes: Iterable[SurfaceLintPass],
 ) -> LintRunReport:
     """Run lint passes in declared order; validate each lint; fail loud.
 
@@ -131,7 +155,11 @@ def run_lint_passes(
     node_ids = frozenset(graph.nodes)
     for lint_pass in lint_passes:
         origin = f"lint_pass {lint_pass.lint_pass_id!r}"
-        if not getattr(lint_pass, "surface_only", False):
+        if not isinstance(lint_pass, SurfaceLintPass):
+            raise SurfaceLintError(
+                f"{origin}: lint pass does not implement SurfaceLintPass"
+            )
+        if not lint_pass.surface_only:
             raise SurfaceLintError(
                 f"{origin}: lint passes must declare surface_only=True (§D6)"
             )

@@ -52,6 +52,7 @@ from lawvm.finland.replay_notices import (
     set_replay_verbose as _set_replay_verbose,
 )
 from lawvm.finland.replay_cache_scope import clear_fi_replay_local_caches
+from lawvm.finland.source_model import clear_source_model_detached_caches
 from lawvm.finland.replay_pipeline import (
     ReplaySignalBuffers,
     build_amendment_selection_source_pathologies,
@@ -668,6 +669,7 @@ def replay_xml(
         # bench worker accepts its next row.  The transparent oracle store has
         # the same lifecycle for its selected PIT locators.
         clear_fi_replay_local_caches()
+        clear_source_model_detached_caches()
         if isinstance(corpus, TransparentCorpusStore):
             corpus.clear_replay_caches()
         _reset_replay_verbose(verbose_token)

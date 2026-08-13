@@ -219,11 +219,11 @@ def test_partial_diagnostic_detail_preserves_coverage_defect() -> None:
     detail = state.to_diagnostic_detail()
     assert detail["acquisition_frontier_state"] == "feed_partial"
     assert detail["is_acquisition_frontier"] is True
-    assert detail["acquisition_frontier_reasons"] == [
+    assert detail["acquisition_frontier_reasons"] == (
         "feed_partial",
         "feed_present_nonempty",
         "feed_page_absent",
-    ]
+    )
 
 
 def test_report_builder_is_deterministic_and_sorted() -> None:

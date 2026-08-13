@@ -1,24 +1,28 @@
 """Extraction-context cache tests for provision_extractor._build_extraction_context.
 
-§1.11 Hot-path: _build_extraction_context builds parent_map / exact_id_map /
-sequence_map once per root ET._Element instead of repeating the walk on every
-call.  A WeakKeyDictionary keyed on root releases entries when root is GC'd.
+§1.11 Hot-path: _build_extraction_context builds the exact/sequence indexes
+once per root ET._Element instead of repeating the walk on every call, while a
+direct-parent view avoids duplicating the lxml parent relation.  Root-scoped
+entries are released by the explicit source-root eviction seam.
 
 Tests:
   1. Cache identity — same root → same context object (cache hit)
   2. Cache isolation — different roots → distinct contexts
   3. Cache speedup — 100 hot calls are an order of magnitude faster than cold
-  4. Cache invalidation — after root is GC'd the entry is released
+  4. Cache invalidation — explicit root eviction releases the entry
   5. Behavior parity — cached result matches uncached build for same root
 """
 from __future__ import annotations
 
 import time
 from lxml import etree as ET
+import pytest
 
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
+    _DirectParentMap,
     _build_extraction_context,
+    _norm_prov_ref,
 )
 
 
@@ -53,6 +57,20 @@ _ACT_XML_B = """\
   </section>
 </body>
 """
+
+
+def test_provision_reference_normalization_reuses_pure_result() -> None:
+    _norm_prov_ref.cache_clear()
+    try:
+        assert _norm_prov_ref("Section 3(a)") == "section3a"
+        first_info = _norm_prov_ref.cache_info()
+        assert _norm_prov_ref("Section 3(a)") == "section3a"
+        second_info = _norm_prov_ref.cache_info()
+    finally:
+        _norm_prov_ref.cache_clear()
+
+    assert first_info.misses == 1
+    assert second_info.hits == 1
 
 
 # ---------------------------------------------------------------------------
@@ -133,9 +151,9 @@ def test_extraction_context_cache_speedup() -> None:
 def test_extraction_context_cache_entry_per_root_identity() -> None:
     """Cache entries are keyed on root identity; a new root (same XML) is a miss.
 
-    Note: UKExtractionContext holds ET._Element objects in parent_map (including
-    root as a parent value for its children), so the WeakKeyDictionary cannot
-    release entries purely via weak-reference expiry while the context is live.
+    Note: UKExtractionContext holds source-tree elements in its parent-map view
+    and indexes, so a root-scoped cache cannot release entries purely via
+    weak-reference expiry while the context is live.
     The cache is bounded per compile session: the extraction_cache dict in
     compile_ops_for_statute holds source_context.root alive for the session; when
     that dict drops at session end, the cyclic GC can collect the reference cycle
@@ -189,7 +207,7 @@ def test_extraction_context_cache_behavior_parity() -> None:
 
 
 def test_extraction_context_preserves_direct_parent_and_first_wins_indexes() -> None:
-    """The event-based builder keeps the exact old map ownership/order contract."""
+    """The builder keeps the exact old map ownership/order contract."""
     parser = ET.XMLParser(remove_comments=False, remove_pis=False)
     root = ET.fromstring(
         """
@@ -229,3 +247,46 @@ def test_extraction_context_preserves_direct_parent_and_first_wins_indexes() -> 
         ]
         is first_subsection
     )
+
+
+def test_direct_parent_view_has_exact_root_scope_for_mapping_operations() -> None:
+    """The zero-copy view matches dict scope, including attached roots."""
+    root = ET.fromstring("<Body><P1><P2 /></P1></Body>")
+    view = _DirectParentMap(root)
+    foreign = ET.fromstring("<Foreign><P2 /></Foreign>")
+
+    assert root not in view
+    assert foreign[0] not in view
+    assert view.get(foreign[0]) is None
+    with pytest.raises(KeyError):
+        _ = view[foreign[0]]
+
+    outer = ET.fromstring("<Outer><Body><P1 /></Body><Other /></Outer>")
+    attached = outer[0]
+    attached_view = _DirectParentMap(attached)
+    assert attached in attached_view
+    assert attached_view[attached] is outer
+    assert attached[0] in attached_view
+    assert outer not in attached_view
+    assert len(attached_view) == 2
+
+
+def test_extraction_context_index_selector_preserves_id_spellings() -> None:
+    """XPath selection is a routing optimization, not an index change."""
+    root = ET.fromstring(
+        """
+        <Body>
+          <P1 id="ukpga-2001-1-section-1" />
+          <P1 id="ukpga-2001-1-section-1" />
+          <P1 Id="ukpga-2001-1-section-2" />
+          <P1><P2 id="ukpga-2001-1-section-4" /></P1>
+        </Body>
+        """
+    )
+
+    ctx = _build_extraction_context(root)
+    first, duplicate, uppercase, nested = list(root)
+    assert ctx.exact_id_map["ukpga20011section1"] is first
+    assert ctx.exact_id_map["ukpga20011section2"] is uppercase
+    assert ctx.exact_id_map["ukpga20011section4"] is nested[0]
+    assert ctx.exact_id_map["ukpga20011section1"] is not duplicate

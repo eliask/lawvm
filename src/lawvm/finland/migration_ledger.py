@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from dataclasses import replace as dc_replace
 from functools import lru_cache
 
-from lawvm.core.ir import LegalAddress
+from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.timeline import current_address_from_migration_events
@@ -26,6 +26,7 @@ from lawvm.core.timeline_lineage import (
 from lawvm.core.timeline_lineage import prefix_migration_event_signatures
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.ops import AmendmentOp, ResolvedOp
 
 
 _NUMERIC_ADDRESS_KINDS = frozenset({"part", "chapter", "section", "subsection"})
@@ -123,7 +124,7 @@ def _unmigrated_normalized_address_result(
     return original_address
 
 
-def migration_lower_bound_for_op(op: object) -> str:
+def migration_lower_bound_for_op(op: AmendmentOp | ResolvedOp) -> str:
     """Lower-bound enactment date for following prefix migrations of *op*'s address.
 
     Returns the op source's *enacted* date, used as ``not_before`` so the
@@ -138,23 +139,30 @@ def migration_lower_bound_for_op(op: object) -> str:
     source effective date, then the raw legal-op source. Empty string disables
     the bound (legacy behaviour) when no date is recoverable.
     """
-    resolved_source = getattr(op, "resolved_op_source", None)
-    if resolved_source is not None:
-        enacted = getattr(resolved_source, "enacted", "") or ""
+    if isinstance(op, ResolvedOp):
+        resolved_source = op.resolved_op_source
+        if resolved_source is None:
+            return ""
+        enacted = resolved_source.enacted or ""
         if enacted:
             return enacted
-        effective = getattr(resolved_source, "effective", "") or ""
+        effective = resolved_source.effective or ""
         if effective:
             return effective
-    op_lo = getattr(op, "lo", None)
-    if op_lo is not None:
-        lo_source = getattr(op_lo, "source", None)
-        if lo_source is not None:
-            enacted = getattr(lo_source, "enacted", "") or ""
-            if enacted:
-                return enacted
-            return getattr(lo_source, "effective", "") or ""
-    return ""
+        return ""
+
+    if type(op) is not AmendmentOp:
+        raise TypeError(
+            "migration_lower_bound_for_op requires AmendmentOp or ResolvedOp"
+        )
+    op_lo: LegalOperation | None = op.lo
+    if op_lo is None or op_lo.source is None:
+        return ""
+    lo_source = op_lo.source
+    enacted = lo_source.enacted or ""
+    if enacted:
+        return enacted
+    return lo_source.effective or ""
 
 
 def current_address_with_prefix_migrations_from_events(

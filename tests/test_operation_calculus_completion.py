@@ -133,6 +133,25 @@ def test_family_aware_closure_is_closed_only_with_typed_source_and_payload() -> 
     }
 
 
+def test_apply_reuses_closure_owned_identity_carrier() -> None:
+    operation = _replace("1", "new one")
+    result = apply_op(
+        _body(),
+        operation,
+        provenance=operation.source,
+        profile=ApplyProfile(
+            jurisdiction="synthetic-closure-identity",
+            materializer=_replace_target,
+            closure_mode="block",
+            boundary_mode="off",
+            emit_receipts=False,
+        ),
+    )
+
+    assert result.operation_closure.closed is not None
+    assert result.outcome.operation_identity is result.operation_closure.closed.identity
+
+
 def test_closure_does_not_treat_bare_text_patch_or_meta_as_executable() -> None:
     bare_text_patch = LegalOperation(
         op_id="bare-text",

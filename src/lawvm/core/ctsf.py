@@ -47,8 +47,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import re
-from typing import Any, Literal
+from typing import Literal, cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.semantic.diff import (
     _is_editorial_or_empty_shell,
@@ -202,8 +203,8 @@ class CTSFNode:
     residuals: tuple[CTSFResidual, ...] = ()
     elisions: tuple[CTSFElisionWitness, ...] = ()
 
-    def to_dict(self) -> dict[str, Any]:
-        item: dict[str, Any] = {
+    def to_dict(self) -> dict[str, WireValue]:
+        item: dict[str, WireValue] = {
             "address": self.address,
             "kind": self.kind,
             "label": self.label,
@@ -214,11 +215,20 @@ class CTSFNode:
         if self.normalized_text:
             item["normalized_text"] = self.normalized_text
         if self.child_order:
-            item["child_order"] = [c.to_dict() for c in self.child_order]
+            item["child_order"] = cast(
+                WireValue,
+                [c.to_dict() for c in self.child_order],
+            )
         if self.residuals:
-            item["residuals"] = [r.to_dict() for r in self.residuals]
+            item["residuals"] = cast(
+                WireValue,
+                [r.to_dict() for r in self.residuals],
+            )
         if self.elisions:
-            item["elisions"] = [e.to_dict() for e in self.elisions]
+            item["elisions"] = cast(
+                WireValue,
+                [e.to_dict() for e in self.elisions],
+            )
         return item
 
     # -- CTSF-equality: exactly the addressable fields; residuals/elisions are
@@ -510,15 +520,27 @@ class CTSFTelemetry:
             inv[r.kind] = inv.get(r.kind, 0) + 1
         return inv
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "ctsf_version": CTSF_VERSION,
             "ctsf_equal": self.ctsf_equal,
-            "residual_inventory": self.residual_inventory(),
-            "replay_residuals": [r.to_dict() for r in self.replay_residuals],
-            "oracle_residuals": [r.to_dict() for r in self.oracle_residuals],
-            "replay_elisions": [e.to_dict() for e in self.replay_elisions],
-            "oracle_elisions": [e.to_dict() for e in self.oracle_elisions],
+            "residual_inventory": cast(WireValue, self.residual_inventory()),
+            "replay_residuals": cast(
+                WireValue,
+                [r.to_dict() for r in self.replay_residuals],
+            ),
+            "oracle_residuals": cast(
+                WireValue,
+                [r.to_dict() for r in self.oracle_residuals],
+            ),
+            "replay_elisions": cast(
+                WireValue,
+                [e.to_dict() for e in self.replay_elisions],
+            ),
+            "oracle_elisions": cast(
+                WireValue,
+                [e.to_dict() for e in self.oracle_elisions],
+            ),
             "disclaimer": self.disclaimer,
         }
 

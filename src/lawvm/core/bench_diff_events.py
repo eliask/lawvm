@@ -11,8 +11,9 @@ from dataclasses import dataclass, replace
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Iterable
 
+from lawvm.contracts import WireValue
 
 _SCHEMA = "lawvm.semantic_bench_event.v2"
 _RULE_ID = "bench.semantic_event_export.v1"
@@ -95,8 +96,8 @@ class BenchSemanticDiffEventRow:
         if self.identity_collision and not self.producer_event_id:
             raise ValueError("identity_collision requires producer_event_id")
 
-    def to_dict(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {
+    def to_dict(self) -> dict[str, WireValue]:
+        payload: dict[str, WireValue] = {
             "schema": _SCHEMA,
             "rule_id": _RULE_ID,
             "work_id": self.work_id,

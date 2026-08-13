@@ -27,7 +27,11 @@ from lawvm.finland.source_normalize import (
     normalize_source_ir,
     strip_native_source_positional_witnesses,
 )
-from lawvm.finland.projection_rows import projection_rows as _projection_rows
+from lawvm.finland.projection_rows import (
+    FindingProjectionRow,
+    projection_rows as _projection_rows,
+)
+from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.scoped_section_resolver import find_scoped_section_path
 
 if TYPE_CHECKING:
@@ -728,7 +732,14 @@ class ReplayState:
         target_part: Optional[str] = None,
     ) -> Optional[Path]:
         """Convenience: find path to a section by number, optionally scoped to chapter/part."""
-        cache_key = (target_norm, target_chapter, target_part)
+        # FI part lookup treats Roman and Arabic labels as the same scope;
+        # canonicalize only the cache key so equivalent probes share an entry
+        # without changing the resolver arguments or its authority.
+        cache_key = (
+            target_norm,
+            target_chapter,
+            _norm_num_token(target_part) if target_part else None,
+        )
         if self._section_path_cache is None:
             self._section_path_cache = {}
         elif cache_key in self._section_path_cache:
@@ -933,7 +944,7 @@ class ReplayResult:
 
         return qualify_fi_replay_source_history(self)
 
-    def projection_rows(self) -> tuple[dict[str, object], ...]:
+    def projection_rows(self) -> tuple[FindingProjectionRow, ...]:
         """Preferred compatibility read model for replay-facing tooling/tests."""
         return _projection_rows(self.findings)
 

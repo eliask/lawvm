@@ -60,6 +60,19 @@ def test_source_witness_rejects_nested_non_string_metadata_keys() -> None:
         )
 
 
+def test_source_witness_rejects_unsupported_metadata_wire_values() -> None:
+    witness = SourceWitness(
+        source_role="source",
+        metadata={"unsupported": object()},
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"wire value rejected at SourceWitness\.metadata\.unsupported",
+    ):
+        witness.to_dict()
+
+
 def test_source_witness_keeps_valid_empty_optional_fields() -> None:
     witness = SourceWitness(source_role="source")
     assert witness.artifact_id == ""

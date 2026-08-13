@@ -99,7 +99,7 @@ def test_wire_preserves_sparse_duplicate_label_ordinals() -> None:
 
     assert wire is not None
     assert wire["root"] == "supplements"
-    assert wire["ordinals"] == ((0, 2), (1, 3))
+    assert wire["ordinals"] == [[0, 2], [1, 3]]
 
 
 def test_effect_graph_wire_preserves_ordinal_target_identity() -> None:
@@ -125,9 +125,9 @@ def test_effect_graph_wire_preserves_ordinal_target_identity() -> None:
         effect_lifecycle_events=(),
     )
 
-    source_effects = cast(tuple[dict[str, object], ...], payload["source_effects"])
+    source_effects = cast(list[dict[str, object]], payload["source_effects"])
     target_wire = cast(dict[str, object], source_effects[0]["target_address"])
-    assert target_wire["ordinals"] == ((0, 2),)
+    assert target_wire["ordinals"] == [[0, 2]]
 
 
 def test_blank_root_is_rejected() -> None:

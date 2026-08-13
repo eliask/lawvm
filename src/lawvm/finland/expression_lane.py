@@ -24,9 +24,11 @@ from typing import Protocol, runtime_checkable
 
 import lxml.etree as etree
 
+from lawvm.corpus_store import CorpusStore
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.source_witness import DigestWitness
 from lawvm.core.xml_parse import parse_corpus_xml
+from lawvm.contracts import WireValue
 from lawvm.finland.citation_routing import (
     ExpressionCitationWitness,
     parse_source_citation_tokens,
@@ -50,6 +52,9 @@ FI_JOHTO_PAYLOAD_BODY_RULE_ID = "fi.expression_lane.fi_johtolause_payload_body.v
 FI_JOHTO_SV_BODY_RULE_ID = "fi.expression_lane.fi_johtolause_sv_body.v1"
 FI_EXPRESSION_MISSING_PAYLOAD_SECTION_SHELL_RULE_ID = (
     "fi.expression_lane.missing_payload_section_structural_shell.v1"
+)
+FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID = (
+    "fi.expression_lane.preserve_existing_payload_part_wrapper.v1"
 )
 class ExpressionLaneSourceMissing(LookupError):
     """An exact expression required by a paired source lane is absent."""
@@ -101,7 +106,7 @@ class ExpressionUnitCount:
         if self.count < 0:
             raise ValueError("expression unit count cannot be negative")
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {"unit_kind": self.unit_kind, "count": self.count}
 
 
@@ -121,7 +126,7 @@ class ExpressionSectionStructure:
         ):
             raise TypeError("direct_unit_counts must be a tuple of ExpressionUnitCount")
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "section_label": self.section_label,
             "direct_unit_counts": [
@@ -146,7 +151,7 @@ class ExpressionSectionStructureDivergence:
         if self.payload_structure.section_label != self.section_label:
             raise ValueError("payload structure label does not bind divergence")
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "section_label": self.section_label,
             "operation_structure": self.operation_structure.as_detail(),
@@ -166,14 +171,23 @@ class ExpressionStructureProjection:
 
     moved_chapter_labels: tuple[str, ...] = ()
     operation_part_labels: tuple[str, ...] = ()
+    preserved_payload_part_labels: tuple[str, ...] = ()
     ambiguous_chapter_labels: tuple[str, ...] = ()
     missing_payload_section_shell_labels: tuple[str, ...] = ()
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": "fi.expression_lane.operation_structure_payload_text.v1",
             "operation_part_labels": list(self.operation_part_labels),
             "moved_chapter_labels": list(self.moved_chapter_labels),
+            "preserved_payload_part_labels": list(
+                self.preserved_payload_part_labels
+            ),
+            "preserved_payload_part_rule_id": (
+                FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID
+                if self.preserved_payload_part_labels
+                else ""
+            ),
             "ambiguous_chapter_labels": list(self.ambiguous_chapter_labels),
             "missing_payload_section_shell_labels": list(
                 self.missing_payload_section_shell_labels
@@ -344,8 +358,17 @@ class FinlandExpressionSourceReader(Protocol):
     def read_source_expression(self, ref: LegalExpressionRef) -> bytes | None: ...
 
 
-def require_expression_source_reader(store: object) -> FinlandExpressionSourceReader:
-    """Admit a store to the expression-source seam or fail with its concrete type."""
+def require_expression_source_reader(
+    store: FinlandExpressionSourceReader | CorpusStore,
+) -> FinlandExpressionSourceReader:
+    """Admit a typed corpus/expression store or fail with its concrete type.
+
+    ``CorpusStore`` is retained in the input union because the replay entrypoint
+    owns the generic corpus waist while this helper performs the narrower
+    expression-capability admission.  The runtime protocol check remains the
+    authority: a generic corpus store without ``read_source_expression`` is
+    rejected rather than being treated as an expression reader.
+    """
 
     if not isinstance(store, FinlandExpressionSourceReader):
         raise TypeError(
@@ -422,7 +445,7 @@ class FinlandExpressionSourcePair:
                 "ExpressionSectionStructureDivergence"
             )
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         """Stable evidence projection for findings and bench dossiers."""
 
         return {
@@ -756,6 +779,7 @@ class FinlandExpressionLane:
             )
         )
         moved: list[str] = []
+        preserved_parts: list[str] = []
         missing_shells: list[str] = []
         projected = copy.deepcopy(payload_tree)
         projected_body = self._single_body(projected, role="payload structure copy")
@@ -765,6 +789,27 @@ class FinlandExpressionLane:
         # pseudo-marker section are not structural siblings and must not be
         # hoisted by this projection.
         for parent in tuple(projected_body.iter()):
+            # A translated expression may already carry the same structural
+            # part wrapper as the FI operation expression.  Its chapters are
+            # already in the correct containment; wrapping them again would
+            # create an illegal ``part:X/part:X/chapter:Y`` path and duplicate
+            # the legal container.  Preserve the existing payload wrapper as
+            # a witnessed source-shape fact and leave its children untouched.
+            if _local_name(parent) == "part":
+                parent_num = _first_child(parent, "num")
+                if parent_num is not None and (parent_num.text or "").strip():
+                    raw_parent_part = _norm_num_token(parent_num.text or "")
+                    raw_parent_part = raw_parent_part.removesuffix("osasto").removesuffix(
+                        "osa"
+                    )
+                    parent_part_label = canonical_structural_label(
+                        "part", raw_parent_part
+                    )
+                    if parent_part_label in {
+                        spec[0] for spec in part_specs
+                    }:
+                        preserved_parts.append(parent_part_label)
+                        continue
             direct_chapters = [
                 child
                 for child in parent
@@ -780,8 +825,8 @@ class FinlandExpressionLane:
                 chapter_label = canonical_structural_label(
                     "chapter", _norm_num_token(chapter_num.text or "").removesuffix("kap").removesuffix("luku")
                 )
-                parts = chapter_to_parts.get(chapter_label, ())
-                if len(set(parts)) != 1:
+                parts = chapter_to_parts.get(chapter_label)
+                if parts is None or len(set(parts)) != 1:
                     continue
                 eligible.setdefault(parts[0], []).append(chapter)
             if not eligible:
@@ -801,8 +846,8 @@ class FinlandExpressionLane:
                     if chapter_num is not None and (chapter_num.text or "").strip()
                     else ""
                 )
-                parts = chapter_to_parts.get(chapter_label, ())
-                if len(set(parts)) != 1 or parts[0] not in eligible:
+                parts = chapter_to_parts.get(chapter_label)
+                if parts is None or len(set(parts)) != 1 or parts[0] not in eligible:
                     replacement.append(child)
                     continue
                 part_label = parts[0]
@@ -810,20 +855,29 @@ class FinlandExpressionLane:
                     continue
                 emitted_parts.add(part_label)
                 part_spec = next(spec for spec in part_specs if spec[0] == part_label)
-                part_copy = etree.Element(part_spec[1].tag, nsmap=part_spec[1].nsmap)
+                part_copy = etree.Element(
+                    part_spec[1].tag,
+                    nsmap={
+                        key: value
+                        for key, value in part_spec[1].nsmap.items()
+                        if key is not None
+                    },
+                )
                 part_num = _first_child(part_spec[1], "num")
                 if part_num is not None:
                     part_copy.append(copy.deepcopy(part_num))
                 for moved_chapter in eligible[part_label]:
                     part_copy.append(moved_chapter)
-                    moved.append(
-                        canonical_structural_label(
-                            "chapter",
-                            _norm_num_token(
-                                (_first_child(moved_chapter, "num").text or "")
-                            ).removesuffix("kap").removesuffix("luku"),
+                    moved_num = _first_child(moved_chapter, "num")
+                    if moved_num is not None:
+                        moved.append(
+                            canonical_structural_label(
+                                "chapter",
+                                _norm_num_token(moved_num.text or "")
+                                .removesuffix("kap")
+                                .removesuffix("luku"),
+                            )
                         )
-                    )
                 replacement.append(part_copy)
             parent[:] = replacement
 
@@ -887,6 +941,7 @@ class FinlandExpressionLane:
         projection = ExpressionStructureProjection(
             moved_chapter_labels=tuple(dict.fromkeys(moved)),
             operation_part_labels=tuple(spec[0] for spec in part_specs),
+            preserved_payload_part_labels=tuple(dict.fromkeys(preserved_parts)),
             ambiguous_chapter_labels=ambiguous,
             missing_payload_section_shell_labels=tuple(dict.fromkeys(missing_shells)),
         )

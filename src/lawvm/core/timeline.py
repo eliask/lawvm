@@ -448,8 +448,13 @@ def compile_timelines(
         """Normalize labels in address using label_norm callback."""
         if label_norm is None:
             return addr
+        normalized_path = tuple(
+            (kind, label_norm(label)) for kind, label in addr.path
+        )
+        if normalized_path == addr.path:
+            return addr
         return LegalAddress(
-            path=tuple((k, label_norm(v)) for k, v in addr.path),
+            path=normalized_path,
             special=addr.special,
             ordinals=addr.ordinals,
             root=addr.root,
@@ -3160,13 +3165,16 @@ def materialize_pit_ex(
                         key=lambda v: (v.expires or "", v.enacted or "", v.effective or ""),
                     )
 
-    active, active_versions, ambiguous_address_tuple = _project_materialization_selection_states(
+    materialization_projection = _project_materialization_selection_states(
         selection_states,
         migration_events,
         as_of=as_of,
         source_suppression_events=selection_migration_events,
         timeline_issue_sink=selection_issues,
     )
+    active = materialization_projection.active
+    active_versions = materialization_projection.active_versions
+    ambiguous_address_tuple = materialization_projection.ambiguous_addresses
     lineage_branch_addresses = {
         issue.address
         for issue in selection_issues

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -29,6 +29,7 @@ from lawvm.finland.replay_pipeline import (
     build_stop_before_replay_notice,
     execute_replay_plan,
     prepare_replay_plan,
+    _coerce_amendment_selection_resolution,
     _truncate_amendment_records_before_source,
 )
 from lawvm.finland.expression_lane import FinlandExpressionLane
@@ -55,6 +56,11 @@ def _base_source_xml(statute_id: str) -> bytes:
         + f"{number}/{year}".encode()
         + b"</docNumber><docTitle>Test</docTitle></preface><body/></act></akomaNtoso>"
     )
+
+
+def test_selection_legacy_adapter_rejects_non_mapping_rows() -> None:
+    with pytest.raises(TypeError, match="list of dict rows"):
+        _coerce_amendment_selection_resolution(cast(Any, ([object()], None, None)))
 
 
 def test_sv_gap_mode_records_missing_payload_and_continues() -> None:

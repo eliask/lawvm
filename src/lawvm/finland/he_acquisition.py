@@ -34,6 +34,7 @@ beyond finlex:state, lausunnot, ptk_speeches, MeV integration.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import sys
@@ -65,7 +66,7 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 _FINLEX_NS = "http://data.finlex.fi/schema/finlex"
 
 _DEFAULT_FARCHIVE = "data/fi_government_proposal.farchive"
-_DEFAULT_SOURCE = str(Path.home() / "Downloads" / "government-proposal.zip")
+_DEFAULT_SOURCE = "https://www.finlex.fi/api/assets/open-data/archives/government-proposal.zip"
 _HTTP_CHUNK = 1024 * 1024  # 1 MB streaming chunk
 _PROGRESS_INTERVAL = 500
 _USER_AGENT = "LawVM/0.1 (+https://lawvm.org)"
@@ -1203,7 +1204,7 @@ def acquire_fi_proposals(
     source:
         Local file path or ``https://`` URL to government-proposal.zip.
         Default: ``$LAWVM_GOVPROP_ZIP`` env, falling back to
-        ``~/Downloads/government-proposal.zip``.
+        ``https://www.finlex.fi/api/assets/open-data/archives/government-proposal.zip``.
     dest:
         Farchive path. Default: ``data/fi_government_proposal.farchive``.
     incremental:
@@ -1413,16 +1414,16 @@ def acquire_fi_proposals(
 # ---------------------------------------------------------------------------
 
 
-def main(args: object) -> None:
+def main(args: argparse.Namespace) -> None:
     """CLI entry point for ``lawvm acquire-fi-proposals``."""
-    source: str | None = getattr(args, "source", None) or None
-    dest: str | None = getattr(args, "dest", None) or None
-    full: bool = getattr(args, "full", False)
+    source: str | None = args.source or None
+    dest: str | None = args.dest or None
+    full: bool = args.full
     incremental = not full
-    workers = int(getattr(args, "workers", 4))
-    limit_raw = getattr(args, "limit", None)
+    workers = int(args.workers)
+    limit_raw = args.limit
     limit: int | None = int(limit_raw) if limit_raw is not None else None
-    year_range_raw: str | None = getattr(args, "year_range", None)
+    year_range_raw: str | None = args.year_range
     year_range: tuple[int, int] | None = None
     if year_range_raw:
         yr_parts = year_range_raw.split(":")
@@ -1435,12 +1436,12 @@ def main(args: object) -> None:
             )
             sys.exit(1)
 
-    stream_mode = getattr(args, "stream_mode", "tempfile") or "tempfile"
-    keep_tempfile = getattr(args, "keep_tempfile", False)
-    strict = getattr(args, "strict", False)
-    verbose = getattr(args, "verbose", False)
-    dry_run = getattr(args, "dry_run", False)
-    include_pdfs = getattr(args, "include_pdfs", False)
+    stream_mode = args.stream_mode or "tempfile"
+    keep_tempfile = args.keep_tempfile
+    strict = args.strict
+    verbose = args.verbose
+    dry_run = args.dry_run
+    include_pdfs = args.include_pdfs
 
     run = acquire_fi_proposals(
         source=source,

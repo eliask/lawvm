@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Mapping, cast
 
-from lawvm.core.frozen_values import freeze_mapping
+from lawvm.core.frozen_values import FrozenDiagnosticValue, freeze_mapping
 
 if TYPE_CHECKING:
     # Forward-only import to resolve the ``Finding`` return-annotation type
@@ -196,9 +196,12 @@ class PolicyExpr:
         object.__setattr__(self, "op", _carrier_string("PolicyExpr.op", self.op))
         object.__setattr__(self, "args", _carrier_args(self.args))
 
-    def canonical_dict(self) -> dict[str, Any]:
+    def canonical_dict(self) -> dict[str, FrozenDiagnosticValue]:
         """Return a canonical JSON-encodable dict for hashing."""
-        return {"op": self.op, "args": dict(sorted(self.args.items()))}
+        return cast(
+            dict[str, FrozenDiagnosticValue],
+            {"op": self.op, "args": dict(sorted(self.args.items()))},
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -256,13 +259,16 @@ class EvidenceGraphPredicate:
             _carrier_expr_tuple("EvidenceGraphPredicate.forbidden", self.forbidden),
         )
 
-    def canonical_dict(self) -> dict[str, Any]:
-        return {
-            "predicate_id": self.predicate_id,
-            "claim_kind": self.claim_kind,
-            "required": [e.canonical_dict() for e in self.required],
-            "forbidden": [e.canonical_dict() for e in self.forbidden],
-        }
+    def canonical_dict(self) -> dict[str, FrozenDiagnosticValue]:
+        return cast(
+            dict[str, FrozenDiagnosticValue],
+            {
+                "predicate_id": self.predicate_id,
+                "claim_kind": self.claim_kind,
+                "required": [e.canonical_dict() for e in self.required],
+                "forbidden": [e.canonical_dict() for e in self.forbidden],
+            },
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -478,13 +484,16 @@ def _extract_dimension_value(a: ProvenanceAttestation, dim: IndependenceDimensio
 # ---------------------------------------------------------------------------
 
 
-def registry_to_dict(reg: EvidencePolicyRegistry) -> dict[str, Any]:
-    return {
-        "registry_id": reg.registry_id,
-        "registry_version": reg.registry_version,
-        "registry_hash": reg.registry_hash,
-        "predicates": [_predicate_to_dict(p) for p in reg.predicates],
-    }
+def registry_to_dict(reg: EvidencePolicyRegistry) -> dict[str, FrozenDiagnosticValue]:
+    return cast(
+        dict[str, FrozenDiagnosticValue],
+        {
+            "registry_id": reg.registry_id,
+            "registry_version": reg.registry_version,
+            "registry_hash": reg.registry_hash,
+            "predicates": [_predicate_to_dict(p) for p in reg.predicates],
+        },
+    )
 
 
 def _predicate_to_dict(p: EvidenceGraphPredicate) -> dict[str, Any]:
@@ -500,7 +509,9 @@ def _expr_to_dict(e: PolicyExpr) -> dict[str, Any]:
     return {"op": e.op, "args": dict(e.args)}
 
 
-def registry_from_dict(d: dict[str, Any]) -> EvidencePolicyRegistry:
+def registry_from_dict(
+    d: Mapping[str, FrozenDiagnosticValue],
+) -> EvidencePolicyRegistry:
     payload = _policy_mapping(d, field_name="registry")
     predicates = tuple(
         _predicate_from_dict(

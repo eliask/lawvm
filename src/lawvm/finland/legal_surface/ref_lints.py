@@ -46,6 +46,7 @@ from lawvm.core.legal_surface_graph import (
     SurfaceNode,
 )
 from lawvm.core.legal_surface_lints import SurfaceLint
+from lawvm.core.legal_surface_lints import SurfaceLintPassRegistry
 
 JURISDICTION = "fi"
 
@@ -336,18 +337,15 @@ class AmbiguousReferenceLintPass:
         return tuple(lints)
 
 
-def reference_lint_passes() -> tuple[
-    BrokenReferenceLintPass,
-    OpenReferenceLintPass,
-    StatuteOnlyMissLintPass,
-    AmbiguousReferenceLintPass,
-]:
+def reference_lint_passes() -> SurfaceLintPassRegistry:
     """The full ordered set of reference lint passes."""
-    return (
-        BrokenReferenceLintPass(),
-        OpenReferenceLintPass(),
-        StatuteOnlyMissLintPass(),
-        AmbiguousReferenceLintPass(),
+    return SurfaceLintPassRegistry(
+        passes=(
+            BrokenReferenceLintPass(),
+            OpenReferenceLintPass(),
+            StatuteOnlyMissLintPass(),
+            AmbiguousReferenceLintPass(),
+        )
     )
 
 

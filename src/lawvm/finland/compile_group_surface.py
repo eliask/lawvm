@@ -14,7 +14,7 @@ from lawvm.core.phase_result import Finding, PhaseBuilder, PhaseResult
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.helpers import _is_omission_ir, _norm_num_token
 from lawvm.finland.op_provenance import Recovered, RecoverySurface
-from lawvm.finland.ops import AmendmentOp, OpType
+from lawvm.finland.ops import AmendmentOp, OpType, ReplayProfile
 from lawvm.finland.payload_normalize import payload_slot_contains_typed_item
 from lawvm.finland.payload_realization_binding import PayloadRealizationBindingStatus
 from lawvm.finland.sparse_tail_claims import (
@@ -24,7 +24,9 @@ from lawvm.finland.sparse_tail_claims import (
 )
 from lawvm.finland.source_model import (
     FI_PRECEDING_CROSS_HEADING_PAYLOAD_RULE_ID,
+    FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID,
     AmendmentSourceModel,
+    ExpressionPayloadStructureProjection,
 )
 from lawvm.finland.source_normalize import (
     SourceNormalizationProfile,
@@ -727,6 +729,11 @@ class BuildGroupSurfaceRequest:
     target_chapter: Optional[str]
     target_part: Optional[str]
     source_model: AmendmentSourceModel
+    # ``None`` is the observation-only surface seam used by isolated source
+    # projection callers.  The production compile-group owner passes the
+    # typed replay profile explicitly so a proved paired projection can be
+    # promoted to a profile-local strict obligation without rescanning source.
+    replay_profile: ReplayProfile | None = None
     sparse_omission_tail_claims: tuple[SparseOmissionTailClaim, ...] = ()
     amendment_group_ops: tuple[AmendmentOp, ...] = ()
 
@@ -759,6 +766,38 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
         target_part,
     )
     preceding_cross_heading_recovered = False
+    if (
+        source_payload.payload_binding is not None
+        and source_payload.payload_binding.binding_status
+        is PayloadRealizationBindingStatus.PROVED
+        and FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID
+        in source_payload.payload_binding.proof_refs
+    ):
+        surface_findings.append(
+            Finding(
+                kind="ELAB.SOURCE_PATHOLOGY",
+                role="observation",
+                stage="_build_group_surface",
+                detail={
+                    "code": FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID,
+                    "rule_id": FI_PAYLOAD_BINDING_UNSCOPED_SCOPE_RULE_ID,
+                    "target_unit_kind": target_unit_kind,
+                    "target_norm": target_norm,
+                    "target_chapter": target_chapter or "",
+                    "target_part": target_part or "",
+                    "payload_source_address": str(
+                        source_payload.payload_binding.payload_source_address
+                    ),
+                    "message": (
+                        "A uniquely bound root-level payload leaf was selected "
+                        "for the explicit Finnish structural scope."
+                    ),
+                    "strict_disposition": "record_exact_typed_scope_reconciliation",
+                },
+                source_statute=source_statute,
+                blocking=False,
+            )
+        )
     if (
         source_payload.payload_ir is None
         and target_unit_kind == "section"
@@ -1150,15 +1189,24 @@ def build_group_surface(request: BuildGroupSurfaceRequest) -> PhaseResult[GroupS
             )
 
     projection_target_subsection = _single_plain_subsection_target(group_ops)
-    structure_projection = request.source_model.project_expression_payload_operation_structure(
-        target_unit_kind,
-        target_norm,
-        target_chapter,
-        target_part,
-        projection_target_subsection or "",
-        muutos_ir,
-    )
-    if structure_projection.status != "not_applicable":
+    if any(op.op_type in {OpType.REPLACE, OpType.INSERT} for op in group_ops):
+        # A paired body projection is a replacement/insert payload seam.  A
+        # repeal, renumber, or metadata-only group may still have a Swedish
+        # source alias in the shared body inventory, but that text is not a
+        # replacement payload and must not trigger a structure residual.
+        structure_projection = request.source_model.project_expression_payload_operation_structure(
+            target_unit_kind,
+            target_norm,
+            target_chapter,
+            target_part,
+            projection_target_subsection or "",
+            muutos_ir,
+        )
+    else:
+        structure_projection = ExpressionPayloadStructureProjection(
+            projection_status="not_applicable"
+        )
+    if structure_projection.projection_status != "not_applicable":
         surface_findings.append(
             Finding(
                 kind=_PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION,

@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass, replace as dc_replace
 from itertools import pairwise
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
@@ -83,12 +83,26 @@ def normalize_group_ops_for_repeal_reenact(
     return group_ops
 
 
+@dataclass(frozen=True, slots=True)
+class BodyRootReplaceGroupRemap:
+    """Named result for the body-root replacement recovery seam.
+
+    The old helper returned three positionally meaningful values.  The
+    compatibility iterator keeps the small test/debug surface unpackable while
+    production consumers use the named fields and cannot confuse target, IR,
+    and operation lanes.
+    """
+
+    target_norm: str
+    muutos_ir: IRNode | None
+    group_ops: list[AmendmentOp]
+
 def remap_body_root_replace_group_before_terminal_voimaantulo(
     target_ctx: TargetContext,
     lookups: ReplayLookups,
     muutos_ir: Optional[IRNode],
     group_ops: List[AmendmentOp],
-) -> Tuple[str, Optional[IRNode], List[AmendmentOp]]:
+) -> BodyRootReplaceGroupRemap:
     """Turn malformed body-root ``REPLACE 4 §`` into ``INSERT 3a §`` before terminal voimaantulo.
 
     Some short decrees are restated in full and encoded as generic body-root section
@@ -137,31 +151,31 @@ def remap_body_root_replace_group_before_terminal_voimaantulo(
             for op in group_ops
         )
     ):
-        return target_norm, muutos_ir, group_ops
+        return BodyRootReplaceGroupRemap(target_norm, muutos_ir, group_ops)
 
     # Use target_ctx.live_node instead of master.find_section_path + resolve
     existing = target_ctx.live_node
     if existing is None:
-        return target_norm, muutos_ir, group_ops
+        return BodyRootReplaceGroupRemap(target_norm, muutos_ir, group_ops)
 
     if not _heading_text(existing).startswith("voimaantulo"):
-        return target_norm, muutos_ir, group_ops
+        return BodyRootReplaceGroupRemap(target_norm, muutos_ir, group_ops)
     if not _heading_text(muutos_ir) or _heading_text(muutos_ir).startswith("voimaantulo"):
-        return target_norm, muutos_ir, group_ops
+        return BodyRootReplaceGroupRemap(target_norm, muutos_ir, group_ops)
 
     # Use target_ctx.parent_node instead of resolving parent from master.ir
     parent = target_ctx.parent_node
     section_siblings = [c for c in parent.children if c.kind == IRNodeKind.SECTION] if parent is not None else []
     if existing not in section_siblings:
-        return target_norm, muutos_ir, group_ops
+        return BodyRootReplaceGroupRemap(target_norm, muutos_ir, group_ops)
     existing_idx = section_siblings.index(existing)
     if existing_idx <= 0:
-        return target_norm, muutos_ir, group_ops
+        return BodyRootReplaceGroupRemap(target_norm, muutos_ir, group_ops)
 
     insert_label = _next_letter_label(section_siblings[existing_idx - 1].label or "")
     # Use lookups.all_section_labels for existence check (no master access)
     if not insert_label or insert_label in lookups.all_section_labels:
-        return target_norm, muutos_ir, group_ops
+        return BodyRootReplaceGroupRemap(target_norm, muutos_ir, group_ops)
 
     remapped_ops = [
         dc_replace(
@@ -171,7 +185,11 @@ def remap_body_root_replace_group_before_terminal_voimaantulo(
         )
         for op in group_ops
     ]
-    return insert_label, _relabel_section_ir(muutos_ir, insert_label), remapped_ops
+    return BodyRootReplaceGroupRemap(
+        insert_label,
+        _relabel_section_ir(muutos_ir, insert_label),
+        remapped_ops,
+    )
 
 
 @dataclass(frozen=True)

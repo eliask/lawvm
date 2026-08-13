@@ -21,6 +21,7 @@ from lawvm.finland.section_text_extractor import (
 )
 from lawvm.finland.statute_id import engine_statute_id
 from lawvm.tools.transition_graph_interlinks import (
+    InterlinkProjector,
     InterlinkTargetPreviewContext,
     LawvmInterlinkExportProvider,
     LawvmInterlinkRow,
@@ -28,7 +29,10 @@ from lawvm.tools.transition_graph_interlinks import (
     LawvmInterlinkTargetRow,
     default_interlink_target_row,
 )
-from lawvm.tools.transition_graph_overlays import LawvmSurfaceOverlayExportProvider
+from lawvm.tools.transition_graph_overlays import (
+    LawvmSurfaceOverlayExportProvider,
+    SurfaceOverlayProjector,
+)
 
 
 class _PreviewCorpus(Protocol):
@@ -114,7 +118,7 @@ class InterlinkProjection(PartitionResult[LawvmInterlinkRow]):
 
 def project_fi_interlinks_partition(
     statute_id: str,
-    corpus: object,
+    corpus: _PreviewCorpus,
 ) -> InterlinkProjection:
     """Project Finnish interlink rows as a conserving partition.
 
@@ -127,9 +131,7 @@ def project_fi_interlinks_partition(
     """
     from lawvm.tools.export_fi_interlinks import _project_interlinks_for_statute
 
-    projection = _project_interlinks_for_statute(
-        statute_id, cast(_PreviewCorpus, corpus)
-    )
+    projection = _project_interlinks_for_statute(statute_id, corpus)
     interlink_rows = tuple(
         LawvmInterlinkRow.from_mapping(row) for row in projection.rows
     )
@@ -150,7 +152,7 @@ def project_fi_interlinks_partition(
 
 def project_fi_interlinks_for_transition_graph(
     statute_id: str,
-    corpus: object,
+    corpus: _PreviewCorpus,
 ) -> list[LawvmInterlinkRow]:
     """Project Finnish citation/interlink rows for transition-graph export.
 
@@ -177,7 +179,7 @@ def project_fi_interlinks_for_transition_graph(
 
 def project_fi_surface_overlays_for_transition_graph(
     statute_id: str,
-    corpus: object,
+    corpus: _PreviewCorpus,
 ) -> list[dict[str, object]]:
     """Project Finnish Legal Surface Graph overlay rows for transition-graph export.
 
@@ -194,7 +196,13 @@ def project_fi_surface_overlays_for_transition_graph(
 
 def fi_transition_graph_overlay_provider() -> LawvmSurfaceOverlayExportProvider:
     return LawvmSurfaceOverlayExportProvider(
-        project_overlays=project_fi_surface_overlays_for_transition_graph,
+        # Neutral exporter callbacks accept an optional opaque corpus because
+        # jurisdictions own different acquisition waists.  Finland's provider
+        # is concrete: the projector requires the local preview protocol.
+        project_overlays=cast(
+            SurfaceOverlayProjector,
+            project_fi_surface_overlays_for_transition_graph,
+        ),
     )
 
 
@@ -213,7 +221,10 @@ def resolve_fi_interlink_target_row(
 
 def fi_transition_graph_interlink_provider() -> LawvmInterlinkExportProvider:
     return LawvmInterlinkExportProvider(
-        project_interlinks=project_fi_interlinks_for_transition_graph,
+        project_interlinks=cast(
+            InterlinkProjector,
+            project_fi_interlinks_for_transition_graph,
+        ),
         resolve_target=resolve_fi_interlink_target_row,
     )
 

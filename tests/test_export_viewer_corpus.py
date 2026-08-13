@@ -15,7 +15,139 @@ from lawvm.tools import export_viewer_corpus as exporter
 from lawvm.tools.export_transition_graph import ExportStats
 from lawvm.tools.transition_graph_jurisdictions import transition_graph_task_scope
 from lawvm.finland import title_metadata
-from tests.api_support import make_synthetic_family_db, make_synthetic_transition_db
+from tests.api_support import (
+    FixtureCatalog,
+    FixtureCatalogError,
+    FixtureResolutionStatus,
+    FixtureSpec,
+    make_synthetic_family_db,
+    make_synthetic_transition_db,
+)
+
+
+def _api_viewer_fixture_catalog() -> FixtureCatalog:
+    root = Path(__file__).resolve().parents[1]
+    return FixtureCatalog.from_file(
+        root / "tests" / "data" / "api_viewer_fixture_catalog_v1.json",
+        root=root,
+    )
+
+
+def test_api_viewer_fixture_catalog_is_explicit_and_content_bound() -> None:
+    catalog = _api_viewer_fixture_catalog()
+    assert catalog.catalog_id == "lawvm.api_viewer_minimal.v1"
+    assert catalog.entry_manifest_root == "d7b7d62608a7996e3124b32f90a22159143f1c11b44b4eb9fc0ec29f04e1ed49"
+
+    resolutions = tuple(catalog.resolve(entry.fixture_id) for entry in catalog.entries)
+    assert all(result.status is FixtureResolutionStatus.AVAILABLE for result in resolutions)
+    assert {entry.purpose for entry in catalog.entries} == {
+        "api_wire_fixture",
+        "fi_timeline_identity",
+        "viewer_manifest",
+    }
+    api_fixture = catalog.resolve("api.synthetic_release")
+    assert api_fixture.path is not None
+    payload = json.loads(api_fixture.path.read_text(encoding="utf-8"))
+    assert payload["schema"] == "lawvm.api.fixture.v1"
+    assert payload["work_id"] == "9/2023"
+
+
+def test_fixture_catalog_reports_missing_and_tampered_content_without_scanning(tmp_path: Path) -> None:
+    good = tmp_path / "good.json"
+    good.write_bytes(b"good")
+    expected = hashlib.sha256(b"good").hexdigest()
+    catalog = FixtureCatalog.from_entries(
+        tmp_path,
+        catalog_id="test.fixture_catalog",
+        entries=(
+            FixtureSpec(
+                fixture_id="tampered",
+                purpose="negative",
+                relative_path="good.json",
+                sha256=expected,
+                byte_length=4,
+            ),
+        ),
+    )
+    good.write_bytes(b"bad!")
+    tampered = catalog.resolve("tampered")
+    assert tampered.status is FixtureResolutionStatus.MISMATCH
+    assert tampered.reason == "FIXTURE_CONTENT_MISMATCH"
+    missing = catalog.resolve("not-declared")
+    assert missing.status is FixtureResolutionStatus.UNAVAILABLE
+    assert missing.reason == "FIXTURE_ID_NOT_DECLARED"
+
+    unavailable_catalog = FixtureCatalog.from_entries(
+        tmp_path,
+        catalog_id="test.unavailable",
+        entries=(
+            FixtureSpec(
+                fixture_id="declared-but-missing",
+                purpose="negative",
+                relative_path="missing.json",
+                sha256=expected,
+                byte_length=4,
+            ),
+        ),
+    )
+    unavailable = unavailable_catalog.resolve("declared-but-missing")
+    assert unavailable.status is FixtureResolutionStatus.UNAVAILABLE
+    assert unavailable.reason == "FIXTURE_CONTENT_UNAVAILABLE"
+
+
+def test_fixture_catalog_rejects_duplicate_ids_and_accepts_entry_permutation(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    source = root / "tests" / "data" / "api_viewer_fixture_catalog_v1.json"
+    raw = json.loads(source.read_text(encoding="utf-8"))
+    raw["entries"] = list(reversed(raw["entries"]))
+    permuted = tmp_path / "permuted.json"
+    permuted.write_text(json.dumps(raw), encoding="utf-8")
+    catalog = FixtureCatalog.from_file(permuted, root=root)
+    assert tuple(entry.fixture_id for entry in catalog.entries) == tuple(
+        sorted(entry.fixture_id for entry in catalog.entries)
+    )
+
+    entry = catalog.entries[0]
+    with pytest.raises(FixtureCatalogError, match="duplicate fixture_id"):
+        FixtureCatalog.from_entries(
+            tmp_path,
+            catalog_id="test.duplicate",
+            entries=(entry, entry),
+        )
+
+
+def test_fixture_catalog_rejects_symlink_escape_and_manifest_root_tamper(tmp_path: Path) -> None:
+    outside = tmp_path.parent / "fixture-catalog-outside.json"
+    outside.write_bytes(b"outside")
+    link = tmp_path / "declared.json"
+    link.symlink_to(outside)
+    catalog = FixtureCatalog.from_entries(
+        tmp_path,
+        catalog_id="test.escape",
+        entries=(
+            FixtureSpec(
+                fixture_id="escape",
+                purpose="negative",
+                relative_path="declared.json",
+                sha256=hashlib.sha256(b"outside").hexdigest(),
+                byte_length=7,
+            ),
+        ),
+    )
+    escaped = catalog.resolve("escape")
+    assert escaped.status is FixtureResolutionStatus.MISMATCH
+    assert escaped.reason == "FIXTURE_PATH_ESCAPES_ROOT"
+
+    manifest = json.loads(
+        (Path(__file__).resolve().parent / "data" / "api_viewer_fixture_catalog_v1.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    manifest["entry_manifest_root"] = "0" * 64
+    tampered = tmp_path / "tampered-catalog.json"
+    tampered.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(FixtureCatalogError, match="entry_manifest_root"):
+        FixtureCatalog.from_file(tampered, root=Path(__file__).resolve().parents[1])
 
 
 def _stats(path: Path, work_id: str) -> ExportStats:
@@ -239,7 +371,7 @@ def test_export_writes_manifest_and_accounts_failed_language_job(tmp_path: Path,
     )
 
     def fake_export(_work_id, out_path, **_kwargs):
-        if out_path.name.startswith("sv-"):
+        if "sv-" in out_path.name:
             raise RuntimeError("synthetic Swedish source missing")
         return _stats(Path(out_path), "2000/1")
 
@@ -957,3 +1089,69 @@ def test_export_worker_runs_task_teardown_after_export(tmp_path: Path, monkeypat
     assert outcome.failure is None
     assert outcome.entry is not None
     assert calls == ["cleanup"]
+    assert job.db_path.read_text(encoding="utf-8") == "2000/1\n"
+
+
+def test_export_worker_does_not_publish_partial_artifact_on_failure(
+    tmp_path: Path, monkeypatch
+) -> None:
+    adapter = exporter._adapter_for("fi")
+    monkeypatch.setattr(
+        exporter,
+        "_profile_for_jurisdiction",
+        lambda *_args: (adapter, adapter.profile),
+    )
+    monkeypatch.setattr(exporter, "_runner_for_jurisdiction", lambda *_args: object())
+
+    def failing_export(_work_id, out_path, **_kwargs):
+        Path(out_path).write_bytes(b"partial")
+        raise RuntimeError("synthetic export crash")
+
+    monkeypatch.setattr(exporter, "export_transition_graph", failing_export)
+    job = exporter.ViewerExportJob(
+        work_id="2000/1",
+        language="sv",
+        jurisdiction="fi",
+        db_path=tmp_path / "sv-2000-1.db",
+        manifest_path=tmp_path / "manifest.json",
+        granularity="subsection",
+    )
+
+    outcome = exporter._export_job_worker(job)
+
+    assert outcome.entry is None
+    assert outcome.failure is not None
+    assert not job.db_path.exists()
+    assert not list(job.db_path.parent.glob(f".{job.db_path.name}.*.tmp"))
+
+
+def test_export_worker_cleans_temp_artifact_on_interrupt(
+    tmp_path: Path, monkeypatch
+) -> None:
+    adapter = exporter._adapter_for("fi")
+    monkeypatch.setattr(
+        exporter,
+        "_profile_for_jurisdiction",
+        lambda *_args: (adapter, adapter.profile),
+    )
+    monkeypatch.setattr(exporter, "_runner_for_jurisdiction", lambda *_args: object())
+
+    def interrupted_export(_work_id, out_path, **_kwargs):
+        Path(out_path).write_bytes(b"partial")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(exporter, "export_transition_graph", interrupted_export)
+    job = exporter.ViewerExportJob(
+        work_id="2000/1",
+        language="sv",
+        jurisdiction="fi",
+        db_path=tmp_path / "sv-2000-1.db",
+        manifest_path=tmp_path / "manifest.json",
+        granularity="subsection",
+    )
+
+    with pytest.raises(KeyboardInterrupt):
+        exporter._export_job_worker(job)
+
+    assert not job.db_path.exists()
+    assert not list(job.db_path.parent.glob(f".{job.db_path.name}.*.tmp"))

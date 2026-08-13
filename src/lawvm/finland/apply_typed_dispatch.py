@@ -104,6 +104,15 @@ from lawvm.substrate.canonical_json import nfc
 # continues; the existing FailedOp path for typed-target skips is preserved.
 _APPLY_OP_SKIPPED_WITNESSED_KIND = "APPLY.OP_SKIPPED_WITNESSED"
 
+# A section attempt carries two typed views of the same lookup: the resolver's
+# ladder result and the binding that the apply contract is allowed to consume.
+# They must agree before a write is even considered. Keep the diagnostic
+# stable so a production-path falsifier can distinguish this stale-envelope
+# failure from an ordinary unresolved target.
+FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH_CODE = (
+    "FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH"
+)
+
 
 def _emit_apply_op_skipped_witness(
     findings_out: Optional[List[Finding]],
@@ -1171,6 +1180,30 @@ def _apply_intent_section_level(
             use_resolved_target_path=True,
         )
         return state
+    if binding.target_path != section_resolution.path:
+        mismatch_reason = (
+            "section resolver binding target path differs from the resolver "
+            f"result (binding={binding.target_path!r}, "
+            f"resolution={section_resolution.path!r})"
+        )
+        used_fallback_tags = (
+            FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH_CODE,
+        )
+        _fail(
+            mismatch_reason,
+            reason_code=FI_SECTION_RESOLVER_BINDING_PATH_MISMATCH_CODE,
+            helper="section_resolver_binding",
+            resolved_target_path=(
+                _resolved_target_path_for_rop_event(
+                    rop,
+                    section_resolution.path,
+                )
+                if section_resolution.path is not None
+                else None
+            ),
+            use_resolved_target_path=True,
+        )
+        return state
     logger.debug(
         "  %s → resolver binding %s rung=%s status=%s candidates=%s",
         ctx_label,
@@ -1179,7 +1212,11 @@ def _apply_intent_section_level(
         binding.binding_status,
         binding.candidate_count,
     )
-    sec_path = section_resolution.path
+    # The validated binding is the mutation-facing owner of the target path.
+    # ``SectionPathResolution`` remains ladder evidence; consuming it directly
+    # here would leave a stale resolver result able to steer the write after
+    # the binding boundary.
+    sec_path = binding.target_path
     if (
         section_resolution.reason_code
         is SectionPathResolutionReason.LIVE_UNIQUE_SUBSTANTIVE_OVER_PLACEHOLDER
@@ -3620,7 +3657,6 @@ def _apply_canonical_intent(
             ctx_label=ctx_label,
             migration_ledger=migration_ledger,
         )
-    occupancy_resolution = section_preparation.resolution
     section_attempt = section_preparation.attempt
     if (
         section_attempt_recorder is not None
@@ -3629,7 +3665,21 @@ def _apply_canonical_intent(
         section_attempt_recorder.record(state, rop, section_attempt)
     if section_attempts_out is not None and section_attempt is not None:
         section_attempts_out.append(section_attempt)
-    sec_path = occupancy_resolution.path if occupancy_resolution is not None else None
+    # Section apply consumes the exact binding path after the envelope check
+    # above. Keep the ladder result as evidence, but do not let it become a
+    # second target authority at occupancy/apply time.
+    if section_attempt is not None and section_attempt.binding is not None:
+        sec_path = section_attempt.binding.target_path
+    else:
+        # Non-structural section intents (notably relabel) do not emit a
+        # ``FiSectionResolverAttempt`` and keep their existing observation-only
+        # resolution path. Structural section lanes are the ones whose binding
+        # was validated and now owns the mutation target above.
+        sec_path = (
+            section_preparation.resolution.path
+            if section_preparation.resolution is not None
+            else None
+        )
     _check_occupancy_policy(
         state,
         rop,

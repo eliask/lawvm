@@ -12,7 +12,7 @@ The census used the canonical archive resolved from:
 
 ```text
 data/finlex.farchive
-→ <canonical data root>/data/finlex.farchive
+→ `<canonical-data-root>/data/finlex.farchive`
 ```
 
 The read-only `farchive.Farchive` API exposes `locators`, `history(locator)`,

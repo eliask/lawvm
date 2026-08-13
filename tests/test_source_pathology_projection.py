@@ -48,6 +48,19 @@ def test_source_pathology_projection_rejects_untyped_direct_metadata() -> None:
         replace(projection, detail=cast(Any, {1: "malformed witness"}))
 
 
+def test_source_pathology_projection_rejects_unsupported_wire_detail() -> None:
+    projection = replace(
+        _projection(),
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"wire value rejected at SourcePathologyProjection\.detail\.unsupported",
+    ):
+        projection.to_dict()
+
+
 def test_source_pathology_mapping_boundary_projects_a_passive_row() -> None:
     projection = source_pathology_projection(
         {
@@ -65,7 +78,9 @@ def test_source_pathology_mapping_boundary_projects_a_passive_row() -> None:
     report = source_pathology_evidence_report(projection, jurisdiction="fi")
 
     assert projection.source_artifact_id == "2001/1234"
-    assert report.to_dict()["rows"][0]["effect_execution_authorization"] is False
+    report_data = cast(dict[str, Any], report.to_dict())
+    rows = cast(list[dict[str, Any]], report_data["rows"])
+    assert rows[0]["effect_execution_authorization"] is False
 
 
 def test_source_pathology_mapping_boundary_rejects_untyped_fields() -> None:

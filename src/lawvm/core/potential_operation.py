@@ -8,8 +8,9 @@ does not authorize replay and does not prove source-text cue exhaustiveness.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping, cast
+from typing import Any, Literal, Mapping, TypedDict, cast
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import (
@@ -52,6 +53,31 @@ POTENTIAL_OPERATION_SOURCE_ANCHOR_RULE_ID = (
     "potential_operation.typed_source_anchor_mapping"
 )
 POTENTIAL_OPERATION_DETAIL_RULE_ID = "potential_operation.typed_detail_mapping"
+
+
+class PotentialOperationWire(TypedDict):
+    """Stable wire shape for one passive potential-operation row.
+
+    The source-anchor and detail maps are recognizer-owned witness payloads.
+    Their keys vary by frontend, but ``to_dict`` closes every nested value
+    through the exact wire codec before returning this named row carrier.
+    """
+
+    potential_operation_id: str
+    jurisdiction: str
+    source_artifact_id: str
+    source_unit_id: str
+    source_anchor: dict[str, Any]
+    owner_phase: str
+    classification: PotentialOperationClassification
+    operation_family: str
+    action: str
+    target: str
+    refs: list[str]
+    required_proofs: list[str]
+    safe_default: str
+    forbidden_shortcuts: list[str]
+    detail: dict[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,13 +173,16 @@ class PotentialOperation:
             ),
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> PotentialOperationWire:
         return {
             "potential_operation_id": self.potential_operation_id,
             "jurisdiction": self.jurisdiction,
             "source_artifact_id": self.source_artifact_id,
             "source_unit_id": self.source_unit_id,
-            "source_anchor": _plain_jsonable(self.source_anchor),
+            "source_anchor": _wire_mapping(
+                self.source_anchor,
+                path="PotentialOperation.source_anchor",
+            ),
             "owner_phase": self.owner_phase,
             "classification": self.classification,
             "operation_family": self.operation_family,
@@ -163,7 +192,10 @@ class PotentialOperation:
             "required_proofs": list(self.required_proofs),
             "safe_default": self.safe_default,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(
+                self.detail,
+                path="PotentialOperation.detail",
+            ),
         }
 
 
@@ -362,11 +394,10 @@ def _counts(values: Any) -> dict[str, int]:
     return dict(sorted(counts.items()))
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project potential-operation witness metadata through the wire waist."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded

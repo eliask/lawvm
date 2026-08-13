@@ -39,6 +39,7 @@ from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import _kind_str
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_addresses import _sort_label_key
+from lawvm.finland.attachment_ir import AttachmentIRSupplement
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import TombstoneRecord
@@ -88,6 +89,23 @@ _KIND_LABELS_FI: dict[str, str] = {
     "SCHEDULE": "Liite",
     "SCHEDULE_ENTRY": "alaviite",
 }
+
+
+def _attachment_pdf_label(supplement: object, fallback: str) -> str:
+    """Read the typed label, preserving the named legacy duck-type fallback.
+
+    ``merge_attachments_into_root`` is also exercised by a small projection
+    adapter that predates ``AttachmentIRSupplement`` and may omit ``pdf_name``.
+    Keep that compatibility lookup isolated here; it never crosses into replay
+    or legal-state semantics.
+    """
+
+    if isinstance(supplement, AttachmentIRSupplement):
+        return supplement.pdf_name or fallback
+    legacy_name = getattr(supplement, "pdf_name", "")
+    if isinstance(legacy_name, str) and legacy_name:
+        return legacy_name
+    return fallback
 
 
 def format_ir_tree(
@@ -575,7 +593,7 @@ def _collect_heading_text(node: IRNode) -> str:
 
 def format_statute_with_attachments(
     body_ir: IRNode,
-    attachment_supplements: Sequence,
+    attachment_supplements: Sequence["AttachmentIRSupplement"],
     *,
     max_text: Optional[int] = None,
     max_table_rows: int = 5,
@@ -609,13 +627,13 @@ def format_statute_with_attachments(
 
 def merge_attachments_into_root(
     body_ir: IRNode,
-    attachment_supplements: Sequence,
+    attachment_supplements: Sequence["AttachmentIRSupplement"],
 ) -> IRNode:
     """Merge body + attachment IRs under a single HCONTAINER root (SDOC-13).
 
     Per SDOC-13 (``a projection must include attachments/schedules unless
     explicitly scoped out``) and the architectural target in
-    ``notes_internal/REMAINING_WORK.md``: today attachment_supplements is
+    : today attachment_supplements is
     a separate tuple on StatuteContext. Target: attachments are siblings
     of BODY under one HCONTAINER root — one tree, one walk, one dump
     output.
@@ -644,7 +662,7 @@ def merge_attachments_into_root(
         supp_ir = supp.ir
         # Use the supplement's pdf_name (without .pdf suffix) as the
         # APPENDIX label; fall back to a positional label when missing.
-        supp_label = getattr(supp, "pdf_name", "") or f"attachment_{idx + 1}"
+        supp_label = _attachment_pdf_label(supp, f"attachment_{idx + 1}")
         supp_label = supp_label.removesuffix(".pdf")
         appendix_children.append(
             IRNode(
@@ -662,7 +680,7 @@ def merge_attachments_into_root(
 
 def format_unified_statute(
     body_ir: IRNode,
-    attachment_supplements: Sequence,
+    attachment_supplements: Sequence["AttachmentIRSupplement"],
     *,
     max_text: Optional[int] = None,
     max_table_rows: int = 5,

@@ -11,12 +11,11 @@ Shared evidence contract header. Stable enough for report/query consumers, but
 still deliberately small; frontends own their local semantics.
 """
 from __future__ import annotations
-from typing_extensions import override
-
 from dataclasses import asdict, dataclass, field
 from enum import Enum
-from typing import Any, Mapping
+from typing import Any, Mapping, override
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import validate_blocking_disposition
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import (
@@ -95,10 +94,8 @@ class EvidenceSummary:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
-        data = asdict(self)
-        data["detail"] = dict(self.detail)
-        return data
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(asdict(self), path="EvidenceSummary")
 
 
 class CorpusRowStatus(Enum):
@@ -162,11 +159,10 @@ class CorpusOperationEvidenceRow:
             subject="CorpusOperationEvidenceRow",
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         data = asdict(self)
         data["evidence_status"] = self.evidence_status.value
-        data["detail"] = dict(self.detail)
-        return data
+        return _wire_mapping(data, path="CorpusOperationEvidenceRow")
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,10 +206,9 @@ class CorpusFindingEvidenceRow:
             subject="CorpusFindingEvidenceRow",
         )
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         data = asdict(self)
-        data["evidence"] = dict(self.evidence)
-        return data
+        return _wire_mapping(data, path="CorpusFindingEvidenceRow")
 
 
 _NON_CLAIM_STATUSES = frozenset({
@@ -385,6 +380,13 @@ def _validate_string_sequence(value: Any, *, field_name: str) -> _StringSequence
             continue
         values.append(text)
     return _StringSequenceValidation(values=tuple(values), issues=tuple(issues))
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 _RULE_DETAIL_KEYS = (

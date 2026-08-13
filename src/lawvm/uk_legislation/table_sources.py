@@ -4659,10 +4659,23 @@ class _UKFeeTableIndexEntry:
     rows: tuple[_UKFeeTableIndexRow, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class _UKFeeTargetRefinementKey:
+    """Exact typed inputs for a root-local fee-target refinement result."""
+
+    target: LegalAddress
+    affected_year: str
+
+
 # Process-level cache: source_root → list[_UKFeeTableIndexEntry]
 # lxml _Element objects do not support weak references; use _RootScopedCache
 # so eviction is O(keys-for-this-root) via evict_source_root_caches() (§2.7).
 _UK_FEE_TABLE_INDEX_CACHE: _RootScopedCache = _RootScopedCache()
+# Root-local pure-result cache for the refinement scan below.  The value is a
+# detached tuple of typed addresses; the root is only the eviction key.  Do
+# not move this to a process-wide string cache: the same target/year can have
+# different table evidence in different source roots.
+_UK_FEE_TARGET_REFINEMENT_CACHE: _RootScopedCache = _RootScopedCache()
 
 
 def _uk_build_fee_table_index(
@@ -5061,6 +5074,21 @@ def _uk_table_driven_fee_target_refinements(
         return []
 
     affected_year = str(effect.affected_year or "")
+    cache: dict[
+        _UKFeeTargetRefinementKey,
+        tuple[LegalAddress, ...],
+    ] | None = _UK_FEE_TARGET_REFINEMENT_CACHE.get(source_root)
+    if cache is None:
+        cache = {}
+        _UK_FEE_TARGET_REFINEMENT_CACHE[source_root] = cache
+    cache_key = _UKFeeTargetRefinementKey(
+        target=target,
+        affected_year=affected_year,
+    )
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return list(cached)
+
     refined_targets = []
 
     for entry in fee_tables:
@@ -5123,7 +5151,9 @@ def _uk_table_driven_fee_target_refinements(
                             )
                             refined_targets.append(refined)
 
-    return refined_targets
+    result = tuple(refined_targets)
+    cache[cache_key] = result
+    return list(result)
 
 
 def address_to_citation(addr: LegalAddress) -> str:

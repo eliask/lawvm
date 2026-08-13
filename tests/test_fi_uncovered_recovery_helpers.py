@@ -14,7 +14,7 @@ import lxml.etree as etree
 import pytest
 
 from lawvm.core.compile_result import SourcePathology
-from lawvm.core.coverage import CoverageGap, CoverageUnit
+from lawvm.core.coverage import CoverageGap, CoverageReport, CoverageUnit
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.uncovered_recovery_runner import _UncoveredRecoveryRun
@@ -34,7 +34,10 @@ from lawvm.finland.uncovered_recovery_support import (
 )
 from lawvm.finland.future_repeal import RepealTargetRef
 from lawvm.finland.source_model import AmendmentSourceModel
-from lawvm.finland.johto_scope_mentions import collect_johto_insert_section_targets
+from lawvm.finland.johto_scope_mentions import (
+    collect_johto_insert_section_targets,
+    collect_johto_named_subprovision_section_targets,
+)
 from lawvm.finland.uncovered_chapter_scaffold import (
     FI_RECOVERY_UNCOVERED_CHAPTER_MIGRATED_SECTION_SNAPSHOT_RULE_ID,
     FI_RECOVERY_UNCOVERED_CHAPTER_SCAFFOLD_RULE_ID,
@@ -57,6 +60,11 @@ from lawvm.finland.uncovered_recovery_state import (
     uncovered_section_key as _uncovered_section_key,
 )
 from lawvm.finland.uncovered_recovery_context import build_uncovered_recovery_context
+from lawvm.finland.uncovered_recovery_context import UncoveredRecoveryContext
+from lawvm.finland.uncovered_recovery_prepare import (
+    UncoveredRecoveryPreparationRequest,
+    prepare_uncovered_body_recovery,
+)
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef
 from lawvm.finland.uncovered_recovery_iteration import (
     FI_PAYLOAD_FREE_CHAPTER_REPLACE_CHILD_RULE_ID,
@@ -66,6 +74,7 @@ from lawvm.finland.uncovered_recovery_iteration import (
 )
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.target_selector_codec import AmendmentOpV1Record
+from lawvm.finland.target_version_recovery import TargetVersionRecoveryBinding
 
 
 def _op_cols(
@@ -248,6 +257,21 @@ def test_uncovered_context_treats_named_subprovision_as_non_whole_section_scope(
     assert "16" not in ctx.johto_whole_section_targets
 
 
+def test_named_subprovision_prefilter_keeps_descriptor_and_skips_numeric_kohta() -> None:
+    for text, section in (
+        ("muutetaan 16 §:n merkkiä 317 koskeva kohta", "16"),
+        ("muutetaan 8 §:n 1 ryhmän f kohta", "8"),
+        ("muutetaan 1 §:n Hämeen lääniä koskeva kohta", "1"),
+        ("muutetaan 14 §:n vekseliä koskeva kohta", "14"),
+    ):
+        assert collect_johto_named_subprovision_section_targets(text) == frozenset(
+            {section}
+        )
+    assert collect_johto_named_subprovision_section_targets(
+        "muutetaan 16 §:n 1 momentin 8 kohta"
+    ) == frozenset()
+
+
 def test_collect_johto_insert_section_targets_reads_uusi_section_not_moment() -> None:
     targets = collect_johto_insert_section_targets(
         "lisätään 2 §:ään uusi 9 ja 10 mom. ja asetukseen uusi 27 § seuraavasti:"
@@ -396,6 +420,39 @@ def test_uncovered_body_builder_mints_neutral_operation() -> None:
     assert lo.source is source
     assert lo.op_id == rop.op_id == "uncovered_insert_3"
     assert lo.witness_rule_id == "fi.recovery.uncovered_body"
+
+
+def test_uncovered_body_builder_rebinds_validated_target_version_selector() -> None:
+    """Recovery carries one validated cited-version dependency onto its LO."""
+
+    binding = TargetVersionRecoveryBinding(
+        target_label="160",
+        cited_statute_id="2007/360",
+        rule_id="fi.target_version_binding",
+        source_span=(12, 20),
+    )
+    rop = build_uncovered_rop(
+        UncoveredRopDraft(
+            op_type=OpType.REPLACE,
+            target_label="160",
+            target_chapter=None,
+            target_part=None,
+            muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="160"),
+            op_id="uncovered_replace_160",
+            target_version_binding=binding,
+        ),
+        amendment_id="2023/389",
+        op_source=OperationSource(statute_id="2023/389"),
+    )
+
+    assert rop.target_version_statute_id == "2007/360"
+    assert rop.op.target_version_statute_id == "2007/360"
+    assert rop.op.lo is not None
+    dependency = rop.op.lo.target_version_dependency
+    assert dependency is not None
+    assert dependency.source_statute_id == "2007/360"
+    assert dependency.target == LegalAddress(path=(("section", "160"),))
+    assert dependency.source_span == (12, 20)
 
 
 def test_uncovered_chapter_migrated_section_snapshot_requires_exact_typed_destination() -> None:
@@ -712,6 +769,56 @@ def test_chapter_disposition_mixed_finding() -> None:
     rstate.note_chapter_disposition("5", "owned")  # only owned → no mixed finding
     rstate.emit_chapter_payload_mixed_findings()
     assert len(findings) == 1  # only chapter 4 has both adopted and owned
+
+
+def test_prepare_skips_preamble_context_when_no_recovery_candidates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production preparation seam does not parse a dead recovery lane."""
+
+    tree = etree.fromstring(
+        b"""
+        <akomaNtoso><act><body>
+          <section eId="sec_1"><num>1</num><content><p>text</p></content></section>
+        </body></act></akomaNtoso>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(tree, source_ref="2000/8")
+
+    def no_gaps(
+        units: object,
+        claims: object,
+        **_: object,
+    ) -> CoverageReport:
+        return CoverageReport(units=tuple(units), claims=tuple(claims), gaps=())
+
+    def context_must_not_run(*_: object, **__: object) -> UncoveredRecoveryContext:
+        raise AssertionError("dead recovery lane built preamble context")
+
+    monkeypatch.setattr(
+        AmendmentSourceModel,
+        "build_uncovered_recovery_context",
+        context_must_not_run,
+    )
+    preparation = prepare_uncovered_body_recovery(
+        UncoveredRecoveryPreparationRequest(
+            statute_id="2000/1",
+            amendment_id="2000/8",
+            ops=[],
+            source_model=model,
+            failed_ops_out=None,
+            new_chapter_labels=None,
+            restructure_plans_out=None,
+            observations_out=None,
+            findings_out=None,
+            analyze_coverage_fn=no_gaps,
+            assign_body_units_fn=lambda *_args: [],
+        )
+    )
+
+    assert preparation.has_body
+    assert preparation.cov_report.supplemental_candidates == ()
+    assert preparation.context == UncoveredRecoveryContext.empty()
 
 
 # --- _UncoveredRecoveryRun decision helpers ---

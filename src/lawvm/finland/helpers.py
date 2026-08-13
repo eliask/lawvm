@@ -22,6 +22,10 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.roman import roman_to_arabic as _roman_to_arabic_shared
 
 _NUM_TOKEN_STRIP_RE = re.compile(r"[)\s§.]")
+# Structural labels are normalized on a hot path shared by source/XML and
+# replay-coordinate seams.  Keep the operation identical to ``re.sub`` while
+# avoiding a module-cache lookup for every label.
+_STRUCTURAL_WHITESPACE_RE = re.compile(r"\s+")
 # lawvm-regex: prefilter conservative penal heading-name evidence over normalized heading/intro text; classifier only
 _RANGAISTUS_HEADING_NAME_RE = compile_classifier_regex(r"\b(rangaistus|rikos)\b", classifier_id="fi.helpers.rangaistus_heading_name_re")
 _SECTION_SORT_RE = re.compile(r"^(\d+)([a-z]*)$")
@@ -461,7 +465,7 @@ def canonical_structural_label(tag: str, norm: str) -> str:
     # marker (``Luku 5``/``I avdelningen``).  Structural labels have no
     # meaningful internal whitespace; compact it before applying the shared
     # marker grammar so every seam reaches the same canonical waist.
-    norm = re.sub(r"\s+", "", norm.strip())
+    norm = _STRUCTURAL_WHITESPACE_RE.sub("", norm.strip())
     if tag in ("section", "chapter", "part"):
         norm = norm.rstrip(".,:*")
     if tag == "chapter":
@@ -500,7 +504,7 @@ def canonical_fi_clause_label(tag: str, raw: str) -> str:
     if tag == "chapter":
         return canonical_structural_label(tag, _norm_num_token(raw))
 
-    compact = re.sub(r"\s+", "", raw.strip()).rstrip(".,:*")
+    compact = _STRUCTURAL_WHITESPACE_RE.sub("", raw.strip()).rstrip(".,:*")
     normalized = _norm_num_token(raw)
     lowered = normalized.lower()
     has_part_marker = any(

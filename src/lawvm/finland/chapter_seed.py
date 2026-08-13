@@ -20,12 +20,13 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 import lxml.etree as etree
 
+from lawvm.contracts import WireValue
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.xml_ingest import xml_to_ir_node
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops as _tops
-from lawvm.core.tree_ops import default_label_sort_key
+from lawvm.core.tree_ops import DefaultLabelSortKey, default_label_sort_key
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.ops import AmendmentOp
 from lawvm.finland.replay_notices import replay_print
@@ -37,7 +38,7 @@ DEBUG = False
 _MISSING_CHAPTER_SPAN_RE = compile_classifier_regex(r"\bpuuttuu\s+luvut?\s+(\d+)\s*[-–]\s*(\d+)\b", re.IGNORECASE, classifier_id="fi.chapter_seed.missing_chapter_span_re")
 
 
-def _chapter_sort_key(label: str) -> Tuple[int, str, int]:
+def _chapter_sort_key(label: str) -> DefaultLabelSortKey:
     return default_label_sort_key(label)
 
 
@@ -55,7 +56,7 @@ class ChapterSeedDiagnostic:
     strict_disposition: str = "block"
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "family": self.family,
@@ -334,9 +335,9 @@ def _chapters_in_gap(
     next_label: Optional[str],
 ) -> List[str]:
     """Return seedable chapter labels that sort between prev and next."""
-    prev_key = default_label_sort_key(prev_label) if prev_label else (-1, '', 0)
+    prev_key = default_label_sort_key(prev_label) if prev_label else default_label_sort_key(None)
     # Use a very large upper bound if there's no next chapter
-    next_key = default_label_sort_key(next_label) if next_label else (999999, '', 0)
+    next_key = default_label_sort_key(next_label) if next_label else default_label_sort_key("999999")
     return [
         label for label in seedable
         if prev_key < default_label_sort_key(label) < next_key

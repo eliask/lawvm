@@ -67,6 +67,7 @@ from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.ir import IRNode, IRStatute, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import legacy_text_action_value
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.occupancy import (
     InvalidOccupancyTransition,
     OccupancyAction,
@@ -104,8 +105,8 @@ from lawvm.core.operation_calculus import (
     OperationOutcome,
     OperationOutcomeResidual,
     OperationStateCarrier,
+    StateHeadMemo,
     derive_operation_outcome,
-    project_operation_identity,
 )
 from lawvm.core.operation_closure import (
     ClosureRequirements,
@@ -364,8 +365,8 @@ OccupancyResolver = Callable[
 
 def no_op_occupancy(
     _op: LegalOperation,
-    _before: object,
-    _after: object,
+    _before: State,
+    _after: State,
 ) -> Optional[OccupancyClass]:
     """The honest default resolver: the kernel models NO slot occupancy.
 
@@ -1774,6 +1775,26 @@ def _empty_invariant_account(
     )
 
 
+def _identity_from_closure(
+    closure: OperationClosureResult,
+) -> OperationIdentityProjection:
+    """Return the closure-owned identity for one exact apply attempt.
+
+    ``close_operation`` is the first typed owner of this immutable projection
+    for the apply attempt.  Reusing it avoids a second projection while still
+    leaving account/checker seams free to validate their supplied carrier
+    independently.  A missing branch identity is an impossible typed result
+    and therefore fails loudly rather than falling back.
+    """
+
+    if closure.closed is not None:
+        return closure.closed.identity
+    blocked = closure.blocked
+    if blocked is not None and blocked.identity is not None:
+        return blocked.identity
+    raise ValueError("operation closure has no typed identity projection")
+
+
 def _blocked_before_replay(
     base_state: State,
     typed_op: LegalOperation,
@@ -1787,7 +1808,8 @@ def _blocked_before_replay(
     """Return a complete typed rejection without invoking the materializer."""
 
     del provenance  # closure blocking is source-bound to ``typed_op`` already
-    identity = project_operation_identity(typed_op)
+    identity = _identity_from_closure(closure)
+    state_head_memo = StateHeadMemo()
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=identity,
@@ -1803,6 +1825,7 @@ def _blocked_before_replay(
         no_op=None,
         receipt_present=False,
         additional_residuals=_closure_outcome_residuals(closure),
+        state_head_memo=state_head_memo,
     )
     declared = DeclaredFootprint.from_operation(typed_op, complete=True)
     observed = _tree_observed_footprint(
@@ -1845,6 +1868,7 @@ def _blocked_before_replay(
             base_state,
             outcome_residuals=outcome.residuals,
             outcome_subtype=outcome.subtype,
+            state_head_memo=state_head_memo,
         )
         if isinstance(base_state, (IRNode, IRStatute))
         else None
@@ -1908,6 +1932,7 @@ def apply_op(
         raise ValueError("footprint mode must be off, observe, or block")
     if type(typed_op) is not LegalOperation:
         raise TypeError("typed_op must be exactly LegalOperation")
+    state_head_memo = StateHeadMemo()
 
     # CO2 production seam: close the typed operation before replay.  In
     # observe/off profiles the materializer remains the compatibility owner,
@@ -2603,7 +2628,7 @@ def apply_op(
     # Wave-1 calculus projection.  This is deliberately built from the seam's
     # already-computed metric/account facts: it never resolves a target, reads
     # raw prose, or turns an assessment into mutation authority.
-    operation_identity = project_operation_identity(typed_op)
+    operation_identity = _identity_from_closure(operation_closure)
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=operation_identity,
@@ -2619,6 +2644,7 @@ def apply_op(
         no_op=result.no_op,
         receipt_present=write_receipt is not None,
         additional_residuals=closure_outcome_residuals,
+        state_head_memo=state_head_memo,
     )
 
     # CO7 production capture is deliberately independent of the producer-side
@@ -2640,6 +2666,7 @@ def apply_op(
             no_op_record=outcome.no_op_record,
             outcome_residuals=outcome.residuals,
             outcome_subtype=outcome.subtype,
+            state_head_memo=state_head_memo,
         )
 
     observed_audit = None
@@ -2826,6 +2853,15 @@ def _tree_mutation_boundary_audit(
         # without re-diffing these IRNode arguments.  The body nodes are honest
         # typed carriers for the existing verifier API; every observed path and
         # every allowed path is already in the full-statute rooted frame.
+        detail_extra: dict[str, JsonValue] = {
+            "address_frame": "ir_statute_rooted_v1",
+            "original_target": str(op.target),
+            "original_target_root": str(op.target.root or "body"),
+            "declared_recovery_rule_ids": list(declared_recovery_rule_ids),
+            "recovery_paths_without_rule_id": bool(
+                declared_recovery_prefixes and not declared_recovery_rule_ids
+            ),
+        }
         return audit_op_mutation_boundary(
             before_state.body,
             after_state.body,
@@ -2835,15 +2871,7 @@ def _tree_mutation_boundary_audit(
             is_strict=is_strict,
             declared_recovery_prefixes=admitted_recovery_prefixes,
             observed_paths=observed_paths,
-            detail_extra={
-                "address_frame": "ir_statute_rooted_v1",
-                "original_target": str(op.target),
-                "original_target_root": str(op.target.root or "body"),
-                "declared_recovery_rule_ids": list(declared_recovery_rule_ids),
-                "recovery_paths_without_rule_id": bool(
-                    declared_recovery_prefixes and not declared_recovery_rule_ids
-                ),
-            },
+            detail_extra=detail_extra,
         )
     raise TypeError(
         "tree RegionMetric does not match the materialized state type: "

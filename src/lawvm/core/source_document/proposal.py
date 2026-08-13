@@ -18,9 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Tuple, cast
-
-from typing_extensions import override
+from typing import Tuple, cast, override
 
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.ir import AssuranceTier, SourceDocumentNode

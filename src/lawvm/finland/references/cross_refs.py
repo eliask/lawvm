@@ -37,6 +37,7 @@ from lawvm.finland.references.sections import (
     coordinated_member_paths_from_ref_surface,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.core.frozen_values import FrozenDiagnosticValue
 
 _AKN_NS = 'http://docs.oasis-open.org/legaldocml/ns/akn/3.0'
 _FX_NS  = 'http://data.finlex.fi/schema/finlex'
@@ -125,7 +126,7 @@ class CrossRefDiagnostic:
     strict_disposition: str = "record"
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
         return {
             "rule_id": self.rule_id,
             "family": self.family,

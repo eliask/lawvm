@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
-from typing import Any, Mapping
+from typing import Any, Mapping, TypedDict, cast
 
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.core.frontier_work_item import FrontierWorkItem, frontier_work_item_with_claim_template
+from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.source_pathology import SourcePathologyProjection, source_pathology_projection
 from lawvm.core.source_witness import SourceWitness
 from lawvm.finland.proof_surface_row_helpers import kind_slug, preview_digest_witness
@@ -34,7 +35,42 @@ FAILED_OPERATION_SAFE_DEFAULT = (
 )
 
 
-def pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> dict[str, Any]:
+class SourcePathologyProjectionRow(TypedDict):
+    """Stable outer shape for one source-pathology evidence projection.
+
+    This is a passive read-model row.  The ``detail`` payload remains owned by
+    the source-pathology carrier; naming the outer fields prevents the public
+    projector from leaking an untyped ``dict[str, Any]`` return across the
+    evidence/projection seam.
+    """
+
+    code: str
+    message: str
+    source_statute: str
+    target_unit_kind: str
+    target_label: str
+    detail: dict[str, FrozenDiagnosticValue]
+
+
+class FailedOperationProjectionRow(TypedDict):
+    """Stable outer shape for one failed-operation evidence projection."""
+
+    amendment_id: str
+    source_statute: str
+    description: str
+    reason: str
+    reason_code: str
+    target_unit_kind: str
+    target_section: str
+    target_chapter: str | None
+    target_part: str | None
+    target_label: str
+    target_kind: str
+
+
+def pathology_row(
+    pathology: SourcePathology | Mapping[str, Any],
+) -> SourcePathologyProjectionRow:
     if isinstance(pathology, SourcePathology):
         return {
             "code": pathology.code,
@@ -42,7 +78,7 @@ def pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> dict[str, A
             "source_statute": pathology.source_statute,
             "target_unit_kind": str(pathology.target_unit_kind or ""),
             "target_label": pathology.target_label,
-            "detail": dict(pathology.detail),
+            "detail": cast(dict[str, FrozenDiagnosticValue], dict(pathology.detail)),
         }
     detail = pathology.get("detail", {})
     return {
@@ -51,7 +87,10 @@ def pathology_row(pathology: SourcePathology | Mapping[str, Any]) -> dict[str, A
         "source_statute": str(pathology.get("source_statute") or ""),
         "target_unit_kind": str(pathology.get("target_unit_kind") or ""),
         "target_label": str(pathology.get("target_label") or ""),
-        "detail": dict(detail) if isinstance(detail, Mapping) else {},
+        "detail": cast(
+            dict[str, FrozenDiagnosticValue],
+            dict(detail) if isinstance(detail, Mapping) else {},
+        ),
     }
 
 
@@ -70,11 +109,13 @@ def pathology_work_item_id(row: Mapping[str, Any], *, statute_id: str = "") -> s
     return f"fi-source-pathology:{source}:{code}:{digest}"
 
 
-def failed_operation_row(failed_op: Mapping[str, Any]) -> dict[str, Any]:
+def failed_operation_row(
+    failed_op: Mapping[str, Any],
+) -> FailedOperationProjectionRow:
     source_statute = str(failed_op.get("source") or failed_op.get("source_statute") or failed_op.get("amendment_id") or "")
     target_section = str(failed_op.get("target_section") or "")
-    target_chapter = failed_op.get("target_chapter")
-    target_part = failed_op.get("target_part")
+    target_chapter = _optional_projection_text(failed_op.get("target_chapter"), "target_chapter")
+    target_part = _optional_projection_text(failed_op.get("target_part"), "target_part")
     target_label = failed_operation_target_label(
         target_unit_kind=str(failed_op.get("target_unit_kind") or ""),
         target_section=target_section,
@@ -94,6 +135,19 @@ def failed_operation_row(failed_op: Mapping[str, Any]) -> dict[str, Any]:
         "target_label": target_label,
         "target_kind": str(failed_op.get("target_kind") or ""),
     }
+
+
+def _optional_projection_text(value: object, field_name: str) -> str | None:
+    """Validate optional text fields before they cross the projection waist."""
+
+    if value is None:
+        return None
+    if type(value) is str:
+        return value
+    raise TypeError(
+        f"failed-operation projection {field_name} must be str or None; "
+        f"got {type(value).__name__}"
+    )
 
 
 def failed_operation_target_label(
@@ -232,13 +286,15 @@ def source_pathology_proof_surface_rows(
     pathologies: tuple[SourcePathology | Mapping[str, Any], ...],
     *,
     statute_id: str = "",
-) -> dict[str, list[dict[str, Any]]]:
+) -> dict[str, list[Mapping[str, Any]]]:
     """Return shared proof-surface rows for a sequence of pathologies."""
 
-    authorizations: list[dict[str, Any]] = []
-    frontier_items: list[dict[str, Any]] = []
+    authorizations: list[Mapping[str, Any]] = []
+    frontier_items: list[Mapping[str, Any]] = []
     for pathology in pathologies:
-        authorizations.append(source_pathology_execution_authorization(pathology).to_dict())
+        authorizations.append(
+            dict(source_pathology_execution_authorization(pathology).to_dict())
+        )
         frontier_items.append(
             source_pathology_frontier_work_item(
                 pathology,
@@ -354,13 +410,15 @@ def failed_operation_proof_surface_rows(
     failed_ops: tuple[Mapping[str, Any], ...],
     *,
     statute_id: str = "",
-) -> dict[str, list[dict[str, Any]]]:
+) -> dict[str, list[Mapping[str, Any]]]:
     """Return shared proof-surface rows for visible failed operations."""
 
-    authorizations: list[dict[str, Any]] = []
-    frontier_items: list[dict[str, Any]] = []
+    authorizations: list[Mapping[str, Any]] = []
+    frontier_items: list[Mapping[str, Any]] = []
     for index, failed_op in enumerate(failed_ops):
-        authorizations.append(failed_operation_execution_authorization(failed_op).to_dict())
+        authorizations.append(
+            dict(failed_operation_execution_authorization(failed_op).to_dict())
+        )
         frontier_items.append(
             failed_operation_frontier_work_item(
                 failed_op,

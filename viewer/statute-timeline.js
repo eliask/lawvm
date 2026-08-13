@@ -5193,10 +5193,14 @@ function nodeHeading(node) {
 // label/num — NEVER from positional position among siblings.
 function addrComponent(node, ordinal) {
   const lbl = node.label != null ? String(node.label).trim() : '';
-  if (lbl) return lbl.replace(/\s+/g, '');
   const num = nodeNum(node);
-  if (num) {
-    const cleaned = num.replace(/[§).]/g, '').trim().replace(/\s+/g, '');
+  const raw = lbl || num;
+  if (raw) {
+    // Export labels are normally canonical, but a source-shaped marker such
+    // as ``7kap`` can survive in a coarse/fallback blob.  Address identity is
+    // still label-derived; this only removes printed structural vocabulary at
+    // the presentation seam and never changes the engine's address/state.
+    const cleaned = structuralNumberForUi(raw, '').replace(/\s+/g, '');
     if (cleaned) return cleaned;
   }
   return String(ordinal);

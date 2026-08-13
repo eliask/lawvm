@@ -7,6 +7,7 @@ from typing import Any, cast
 from lxml import etree
 import pytest
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.phase_result import Finding
@@ -518,3 +519,16 @@ def test_classify_route_rejection_returns_typed_branch() -> None:
 
     assert disposition.branch is RouteRejectionBranch.CITATION_MISMATCH
     assert disposition.as_detail()["branch"] == "citation_mismatch"
+
+
+def test_route_rejection_detail_is_an_exact_wire_projection() -> None:
+    disposition = classify_route_rejection(
+        route_reason="pending_amendment_of_parent_skip",
+        johto="",
+        source_title="",
+        parent_title="",
+    )
+
+    detail = disposition.as_detail({"target_amendment_id": "2024/1"})
+
+    assert to_wire_jsonable(detail) == detail

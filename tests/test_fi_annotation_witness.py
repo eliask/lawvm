@@ -26,8 +26,11 @@ from lawvm.finland.legal_surface.lenses.annotation_witness import (
     AnnotationWitnessLens,
 )
 from lawvm.finland.references.annotation_witness_census import (
+    FamilyComparison,
+    WitnessCensus,
     WitnessCensusResidual,
     census_one_statute,
+    format_witness_census_report,
     run_annotation_witness_census,
 )
 from lawvm.finland.references.cross_refs import iter_body_annotation_refs
@@ -332,6 +335,42 @@ def test_census_one_statute_classifies_per_family() -> None:
     for fc in per_family.values():
         assert fc.matched + fc.grammar_only >= 0
         assert fc.annotation_only >= 0
+
+
+def test_witness_census_report_aggregates_typed_family_fields() -> None:
+    census = WitnessCensus(
+        statutes_scanned=2,
+        families={
+            "explicit_id": FamilyComparison(
+                family="explicit_id",
+                grammar_mentions=3,
+                annotation_witnesses=2,
+                both_same_target=1,
+                both_same_target_diff_span=1,
+                grammar_only=1,
+                cheap_signal_residual=2,
+            ),
+            "by_name": FamilyComparison(
+                family="by_name",
+                grammar_mentions=1,
+                annotation_witnesses=1,
+                annotation_only=1,
+            ),
+        },
+    )
+
+    report = format_witness_census_report(census)
+
+    assert "explicit_id" in report
+    assert "by_name" in report
+    assert "TOTAL" in report
+    assert "      4       3" in report
+
+
+def test_empty_witness_census_report_retains_zero_total() -> None:
+    report = format_witness_census_report(WitnessCensus(statutes_scanned=0))
+    assert "(statutes scanned: 0)" in report
+    assert "TOTAL" in report
 
 
 def test_corpus_census_retains_statute_failure_as_typed_residual(monkeypatch) -> None:

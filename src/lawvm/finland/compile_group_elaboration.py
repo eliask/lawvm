@@ -745,9 +745,12 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
         fctx.slot_assignment = slot_assignment
         group_ops = _filter_ops_by_constraints(group_ops, fctx, rejected_ops_out=local_rejected_ops)
         group_ops = normalize_group_ops_for_repeal_reenact(group_ops)
-        remapped_target_norm, muutos_ir, group_ops = remap_body_root_replace_group_before_terminal_voimaantulo(
+        remapped = remap_body_root_replace_group_before_terminal_voimaantulo(
             target_ctx, lookups, muutos_ir, group_ops
         )
+        remapped_target_norm = remapped.target_norm
+        muutos_ir = remapped.muutos_ir
+        group_ops = remapped.group_ops
         elaborated = build_elaborated_group(
             muutos_ir=muutos_ir,
             cross_ir=group_surface.cross_heading_ir,

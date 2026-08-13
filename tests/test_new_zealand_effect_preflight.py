@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any, cast
+
 from lawvm.core.evidence_contracts import (
     validate_corpus_finding_evidence_row,
     validate_corpus_operation_evidence_row,
@@ -64,16 +66,17 @@ def test_effect_candidate_preflight_accepts_complete_candidate_set_without_repla
     assert report.finding_evidence_rows() == ()
     evidence_rows = report.operation_evidence_rows()
     assert len(evidence_rows) == 1
-    evidence_row = evidence_rows[0].to_dict()
+    evidence_row = cast(dict[str, Any], evidence_rows[0].to_dict())
+    evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_row["evidence_status"] == "accepted"
     assert evidence_row["strict_disposition"] == "candidate_only_preflight"
-    assert evidence_row["detail"]["replay_claims"] is False
-    assert evidence_row["detail"]["operation_lowering_readiness_status"] == "ready_for_amending_act_payload_extraction"
-    assert evidence_row["detail"]["operation_target_address_status"] == "candidate"
-    assert evidence_row["detail"]["operation_dependency_status"] == "amending_work_resolved_archived"
-    assert evidence_row["detail"]["candidate_operation_missing"] is False
-    assert evidence_row["detail"]["candidate_witness_rule_id"] == "nz_repeal_candidate_from_history_note_payload_witness"
-    assert "not_replayed" in evidence_row["detail"]["candidate_provenance_tags"]
+    assert evidence_detail["replay_claims"] is False
+    assert evidence_detail["operation_lowering_readiness_status"] == "ready_for_amending_act_payload_extraction"
+    assert evidence_detail["operation_target_address_status"] == "candidate"
+    assert evidence_detail["operation_dependency_status"] == "amending_work_resolved_archived"
+    assert evidence_detail["candidate_operation_missing"] is False
+    assert evidence_detail["candidate_witness_rule_id"] == "nz_repeal_candidate_from_history_note_payload_witness"
+    assert "not_replayed" in evidence_detail["candidate_provenance_tags"]
     assert validate_corpus_operation_evidence_row(evidence_row) == ()
 
 
@@ -131,7 +134,8 @@ def test_effect_candidate_preflight_accepts_complete_text_replace_candidate_set_
 
     report = build_effect_candidate_preflight(candidate_report)
     summary = report.summary()
-    evidence_row = report.operation_evidence_rows()[0].to_dict()
+    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_detail = cast(dict[str, Any], evidence_row["detail"])
 
     assert summary["preflight_status"] == "ready_for_dry_run_replay"
     assert summary["candidate_operations"] == 1
@@ -139,9 +143,9 @@ def test_effect_candidate_preflight_accepts_complete_text_replace_candidate_set_
     assert summary["operations_to_replay"] == 1
     assert len(report.operations_for_dry_run_replay()) == 1
     assert evidence_row["canonical_family"] == "text_patch"
-    assert evidence_row["detail"]["instruction_subfamily"] == "direct_single_text_substitution"
-    assert evidence_row["detail"]["latest_oracle_text_status"] == "oracle_new_text_only"
-    assert evidence_row["detail"]["replay_claims"] is False
+    assert evidence_detail["instruction_subfamily"] == "direct_single_text_substitution"
+    assert evidence_detail["latest_oracle_text_status"] == "oracle_new_text_only"
+    assert evidence_detail["replay_claims"] is False
     assert validate_corpus_operation_evidence_row(evidence_row) == ()
 
 
@@ -217,8 +221,9 @@ def test_effect_candidate_preflight_blocks_source_change_only_text_replace_candi
     report = build_effect_candidate_preflight(candidate_report)
     summary = report.summary()
     blocked_rows = report.to_jsonable()["blocked_rows"]
-    operation_row = report.operation_evidence_rows()[0].to_dict()
-    finding_row = report.finding_evidence_rows()[0].to_dict()
+    operation_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    operation_detail = cast(dict[str, Any], operation_row["detail"])
+    finding_row = cast(dict[str, Any], report.finding_evidence_rows()[0].to_dict())
 
     assert summary["preflight_status"] == "blocked_source_change_only_candidates"
     assert summary["candidate_operations"] == 1
@@ -235,17 +240,17 @@ def test_effect_candidate_preflight_blocks_source_change_only_text_replace_candi
         "nz_effect_preflight_source_change_only_candidates_not_dry_run_replayable"
     )
     assert operation_row["evidence_status"] == "unsupported"
-    assert operation_row["detail"]["preflight_status"] == "blocked_source_change_only_candidate"
-    assert operation_row["detail"]["candidate_witness_rule_id"] == (
+    assert operation_detail["preflight_status"] == "blocked_source_change_only_candidate"
+    assert operation_detail["candidate_witness_rule_id"] == (
         "nz_text_replace_candidate_from_archived_source_change_witness"
     )
-    assert operation_row["detail"]["reason"] == (
+    assert operation_detail["reason"] == (
         "nz_effect_preflight_source_change_only_candidates_not_dry_run_replayable"
     )
-    assert operation_row["detail"]["candidate_operation_missing"] is False
+    assert operation_detail["candidate_operation_missing"] is False
     assert validate_corpus_operation_evidence_row(operation_row) == ()
     assert finding_row["rule_id"] == "nz_effect_preflight_source_change_only_candidates_not_dry_run_replayable"
-    assert finding_row["related_row_ids"] == ("nz-effect-candidate-1",)
+    assert finding_row["related_row_ids"] == ["nz-effect-candidate-1"]
     assert validate_corpus_finding_evidence_row(finding_row) == ()
 
 
@@ -308,8 +313,9 @@ def test_effect_candidate_preflight_blocks_target_recovery_text_replace_candidat
     report = build_effect_candidate_preflight(candidate_report)
     summary = report.summary()
     blocked_rows = report.to_jsonable()["blocked_rows"]
-    operation_row = report.operation_evidence_rows()[0].to_dict()
-    finding_row = report.finding_evidence_rows()[0].to_dict()
+    operation_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    operation_detail = cast(dict[str, Any], operation_row["detail"])
+    finding_row = cast(dict[str, Any], report.finding_evidence_rows()[0].to_dict())
 
     assert candidate_report.rows[0].candidate_status == "candidate_emitted"
     assert candidate_report.rows[0].latest_oracle_target_resolution_status == "via_unlabeled_source_carrier"
@@ -329,14 +335,14 @@ def test_effect_candidate_preflight_blocks_target_recovery_text_replace_candidat
         "nz_effect_preflight_target_recovery_candidates_not_dry_run_replayable"
     )
     assert operation_row["evidence_status"] == "unsupported"
-    assert operation_row["detail"]["preflight_status"] == "blocked_target_recovery_candidate"
-    assert operation_row["detail"]["reason"] == (
+    assert operation_detail["preflight_status"] == "blocked_target_recovery_candidate"
+    assert operation_detail["reason"] == (
         "nz_effect_preflight_target_recovery_candidates_not_dry_run_replayable"
     )
-    assert operation_row["detail"]["latest_oracle_target_resolution_status"] == "via_unlabeled_source_carrier"
+    assert operation_detail["latest_oracle_target_resolution_status"] == "via_unlabeled_source_carrier"
     assert validate_corpus_operation_evidence_row(operation_row) == ()
     assert finding_row["rule_id"] == "nz_effect_preflight_target_recovery_candidates_not_dry_run_replayable"
-    assert finding_row["related_row_ids"] == ("nz-effect-candidate-1",)
+    assert finding_row["related_row_ids"] == ["nz-effect-candidate-1"]
     assert validate_corpus_finding_evidence_row(finding_row) == ()
 
 
@@ -375,7 +381,7 @@ def test_effect_candidate_preflight_labels_mixed_non_replayable_candidate_set() 
 
     report = build_effect_candidate_preflight(candidate_report)
     summary = report.summary()
-    finding_row = report.finding_evidence_rows()[0].to_dict()
+    finding_row = cast(dict[str, Any], report.finding_evidence_rows()[0].to_dict())
 
     assert summary["preflight_status"] == "blocked_non_replayable_candidates"
     assert summary["candidate_operations"] == 2
@@ -391,7 +397,7 @@ def test_effect_candidate_preflight_labels_mixed_non_replayable_candidate_set() 
     }
     assert report.operations_for_dry_run_replay() == ()
     assert finding_row["rule_id"] == "nz_effect_preflight_non_replayable_candidates_not_dry_run_replayable"
-    assert finding_row["related_row_ids"] == ("nz-effect-candidate-1", "nz-effect-candidate-2")
+    assert finding_row["related_row_ids"] == ["nz-effect-candidate-1", "nz-effect-candidate-2"]
     assert validate_corpus_finding_evidence_row(finding_row) == ()
 
 
@@ -418,8 +424,9 @@ def test_effect_candidate_preflight_counts_candidate_with_two_non_replayable_tra
     report = build_effect_candidate_preflight(candidate_report)
     summary = report.summary()
     blocked_row = report.to_jsonable()["blocked_rows"][0]
-    operation_row = report.operation_evidence_rows()[0].to_dict()
-    finding_row = report.finding_evidence_rows()[0].to_dict()
+    operation_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    operation_detail = cast(dict[str, Any], operation_row["detail"])
+    finding_row = cast(dict[str, Any], report.finding_evidence_rows()[0].to_dict())
 
     assert summary["preflight_status"] == "blocked_non_replayable_candidates"
     assert summary["candidate_operations"] == 1
@@ -435,15 +442,15 @@ def test_effect_candidate_preflight_counts_candidate_with_two_non_replayable_tra
         "nz_effect_preflight_source_change_only_candidates_not_dry_run_replayable",
         "nz_effect_preflight_target_recovery_candidates_not_dry_run_replayable",
     )
-    assert operation_row["detail"]["preflight_status"] == "blocked_non_replayable_candidate"
-    assert operation_row["detail"]["reason"] == (
+    assert operation_detail["preflight_status"] == "blocked_non_replayable_candidate"
+    assert operation_detail["reason"] == (
         "nz_effect_preflight_non_replayable_candidates_not_dry_run_replayable"
     )
-    assert operation_row["detail"]["row_blocking_rule_ids"] == (
+    assert operation_detail["row_blocking_rule_ids"] == [
         "nz_effect_preflight_source_change_only_candidates_not_dry_run_replayable",
         "nz_effect_preflight_target_recovery_candidates_not_dry_run_replayable",
-    )
-    assert finding_row["related_row_ids"] == ("nz-effect-candidate-1",)
+    ]
+    assert finding_row["related_row_ids"] == ["nz-effect-candidate-1"]
     assert validate_corpus_operation_evidence_row(operation_row) == ()
     assert validate_corpus_finding_evidence_row(finding_row) == ()
 
@@ -500,11 +507,12 @@ def test_effect_candidate_preflight_blocks_mixed_candidate_set_but_preserves_row
     assert summary["blocking_rule_counts"] == {
         "nz_effect_readiness_amendment_semantics_not_extracted": 1,
     }
-    operation_rows = [row.to_dict() for row in report.operation_evidence_rows()]
+    operation_rows = [cast(dict[str, Any], row.to_dict()) for row in report.operation_evidence_rows()]
+    operation_details = [cast(dict[str, Any], row["detail"]) for row in operation_rows]
     assert [row["evidence_status"] for row in operation_rows] == ["accepted", "unsupported"]
-    assert operation_rows[0]["detail"]["batch_blocked"] is True
-    assert operation_rows[1]["detail"]["reason"] == "nz_effect_readiness_amendment_semantics_not_extracted"
-    assert operation_rows[1]["detail"]["batch_blocking_rule_id"] == (
+    assert operation_details[0]["batch_blocked"] is True
+    assert operation_details[1]["reason"] == "nz_effect_readiness_amendment_semantics_not_extracted"
+    assert operation_details[1]["batch_blocking_rule_id"] == (
         "nz_effect_preflight_refused_blocked_candidate_rows"
     )
     assert all(validate_corpus_operation_evidence_row(row) == () for row in operation_rows)
@@ -531,7 +539,7 @@ def test_effect_candidate_preflight_blocks_empty_candidate_report_with_distinct_
     finding_rows = [row.to_dict() for row in report.finding_evidence_rows()]
     assert len(finding_rows) == 1
     assert finding_rows[0]["rule_id"] == "nz_effect_preflight_no_candidate_rows"
-    assert finding_rows[0]["related_row_ids"] == ()
+    assert finding_rows[0]["related_row_ids"] == []
     assert finding_rows[0]["strict_disposition"] == "block"
     assert validate_corpus_finding_evidence_row(finding_rows[0]) == ()
 
@@ -565,18 +573,19 @@ def test_effect_candidate_preflight_blocks_emitted_candidate_without_operation()
     blocked_rows = report.to_jsonable()["blocked_rows"]
     assert blocked_rows[0]["preflight_blocking_rule_id"] == "nz_effect_preflight_candidate_operation_missing"
     assert report.operations_for_dry_run_replay() == ()
-    operation_rows = [row.to_dict() for row in report.operation_evidence_rows()]
+    operation_rows = [cast(dict[str, Any], row.to_dict()) for row in report.operation_evidence_rows()]
+    operation_details = [cast(dict[str, Any], row["detail"]) for row in operation_rows]
     assert operation_rows[0]["evidence_status"] == "unsupported"
-    assert operation_rows[0]["detail"]["preflight_status"] == "blocked_candidate_operation_missing"
-    assert operation_rows[0]["detail"]["reason"] == "nz_effect_preflight_candidate_operation_missing"
-    assert operation_rows[0]["detail"]["candidate_operation_missing"] is True
-    assert operation_rows[0]["detail"]["batch_blocking_rule_id"] == (
+    assert operation_details[0]["preflight_status"] == "blocked_candidate_operation_missing"
+    assert operation_details[0]["reason"] == "nz_effect_preflight_candidate_operation_missing"
+    assert operation_details[0]["candidate_operation_missing"] is True
+    assert operation_details[0]["batch_blocking_rule_id"] == (
         "nz_effect_preflight_candidate_operation_missing"
     )
     assert validate_corpus_operation_evidence_row(operation_rows[0]) == ()
     finding_rows = [row.to_dict() for row in report.finding_evidence_rows()]
     assert finding_rows[0]["rule_id"] == "nz_effect_preflight_candidate_operation_missing"
-    assert finding_rows[0]["related_row_ids"] == ("nz-effect-candidate-1",)
+    assert finding_rows[0]["related_row_ids"] == ["nz-effect-candidate-1"]
     assert validate_corpus_finding_evidence_row(finding_rows[0]) == ()
 
 

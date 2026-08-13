@@ -4,6 +4,7 @@ import json
 import sys
 import time
 from types import SimpleNamespace
+from typing import Any, cast
 
 from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.mutation_events import MutationEvent
@@ -78,17 +79,19 @@ def test_compile_diagnostic_frontier_work_item_uses_family_defaults() -> None:
         }
     ).to_dict()
 
-    assert work_item["candidate_operation_family"] == "table_surface_mutation"
-    assert work_item["detail"]["target_resolution_coverage"][
+    work_item_data = cast(dict[str, Any], work_item)
+    work_item_detail = cast(dict[str, Any], work_item_data["detail"])
+    target_coverage = cast(dict[str, Any], work_item_detail["target_resolution_coverage"])
+    completeness = cast(dict[str, Any], work_item_detail["packet_completeness"])
+    assert work_item_data["candidate_operation_family"] == "table_surface_mutation"
+    assert target_coverage[
         "target_resolution_status"
     ] == "resolved"
-    assert work_item["detail"]["target_resolution_coverage"]["source_target"] == (
+    assert target_coverage["source_target"] == (
         "Sch. 12 table"
     )
-    assert work_item["detail"]["packet_completeness"][
-        "has_target_resolution_coverage"
-    ] is True
-    assert work_item["required_validator_checks"] == [
+    assert completeness["has_target_resolution_coverage"] is True
+    assert work_item_data["required_validator_checks"] == [
         "source_witness_targets_table_entry_or_column_surface",
         "claim_identifies_exact_table_carrier",
         "claim_identifies_row_or_column_boundary",

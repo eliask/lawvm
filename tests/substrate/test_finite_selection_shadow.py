@@ -57,6 +57,7 @@ from lawvm.substrate.timeline_selection_account import (
     TimelineSelectionTimelineInput,
     build_timeline_selection_account,
 )
+from lawvm.substrate.roots import leaf_hash
 
 
 def _fact(
@@ -950,6 +951,122 @@ def test_population_relative_account_rejects_stale_reroot_and_candidate_row() ->
     )
     assert not forged.valid
     assert not forged.qualified
+
+
+def test_candidate_record_identity_commits_declared_content_hash() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    account = build_timeline_selection_account(population, profile, witnesses)
+    candidate = account.cells[0].candidates[0].candidate
+
+    assert candidate.candidate_id == leaf_hash(
+        "lawvm.timeline_selection.candidate.r4.v1",
+        candidate.to_identity_dict(),
+    )
+
+    forged = replace(candidate, declared_content_hash="sha256:" + "f" * 64)
+    forged_row = replace(account.cells[0].candidates[0], candidate=forged)
+    forged_cell = replace(
+        account.cells[0],
+        candidates=(forged_row, *account.cells[0].candidates[1:]),
+    )
+    forged_account = replace(account, cells=(forged_cell, *account.cells[1:]))
+    assert not forged_account.valid
+    assert not forged_account.qualified
+
+
+def test_population_relative_account_rederives_cell_disposition_and_blocked_population() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    account = build_timeline_selection_account(population, profile, witnesses)
+    first_cell = account.cells[0]
+    absent_cell = replace(
+        first_cell,
+        cell_status=TimelineSelectionCellStatus.ABSENT,
+        selected_candidate_id=None,
+        selected_state_root=None,
+    )
+    tampered = replace(account, cells=(absent_cell, *account.cells[1:]))
+    assert not tampered.valid
+    assert not tampered.qualified
+
+    missing_population = replace(
+        population,
+        timelines=(population.timelines[0],),
+    )
+    missing_population = replace(
+        missing_population,
+        population_root=missing_population.recomputed_population_root,
+    )
+    blocked = build_timeline_selection_account(
+        missing_population,
+        profile,
+        witnesses,
+    )
+    assert blocked.status is TimelineSelectionAccountStatus.BLOCKED
+    assert blocked.valid
+    assert not blocked.qualified
+    assert any(
+        residual.code is TimelineSelectionResidualCode.MISSING_TIMELINE
+        for residual in blocked.residuals
+    )
+
+    wrong_branch = replace(
+        population.timelines[0],
+        branch_id="draft",
+    )
+    wrong_branch_population = replace(
+        population,
+        timelines=(wrong_branch, population.timelines[1]),
+    )
+    wrong_branch_population = replace(
+        wrong_branch_population,
+        population_root=wrong_branch_population.recomputed_population_root,
+    )
+    wrong_branch_account = build_timeline_selection_account(
+        wrong_branch_population,
+        profile,
+        witnesses,
+    )
+    assert wrong_branch_account.status is TimelineSelectionAccountStatus.BLOCKED
+    assert wrong_branch_account.valid
+    assert any(
+        residual.code is TimelineSelectionResidualCode.TIMELINE_CONTEXT_MISMATCH
+        for residual in wrong_branch_account.residuals
+    )
+
+
+def test_population_relative_account_requires_base_nonclaim_findings() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    account = build_timeline_selection_account(population, profile, witnesses)
+    without_currentness = replace(
+        account,
+        findings=tuple(
+            finding
+            for finding in account.findings
+            if finding.code != "source_currentness_not_computed"
+        ),
+    )
+    assert not without_currentness.valid
+    assert not without_currentness.qualified
+
+
+def test_population_relative_account_rejects_tampered_base_nonclaim_detail() -> None:
+    population, profile, witnesses = _timeline_account_fixture()
+    account = build_timeline_selection_account(population, profile, witnesses)
+    tampered = replace(
+        account,
+        findings=tuple(
+            replace(
+                finding,
+                detail="attacker replaced the mandatory nonclaim explanation",
+            )
+            if finding.code == "source_currentness_not_computed"
+            else finding
+            for finding in account.findings
+        ),
+    )
+
+    assert not tampered.valid
+    assert not tampered.qualified
 
 
 def test_population_relative_account_blocks_equal_rank_frontier() -> None:

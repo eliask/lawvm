@@ -59,7 +59,40 @@ def _reject_non_canonical(obj: object, path: str = "<root>") -> None:
     True in Python; both are allowed, but the order keeps the float guard
     (``isinstance`` of ``int`` excludes ``bool`` already) unambiguous.
     """
-    if obj is None or isinstance(obj, (str, bool)):
+    # Canonical projections overwhelmingly contain exact builtin JSON values.
+    # Dispatch those without invoking ``typing``/ABC ``__instancecheck__``;
+    # the broad isinstance fallbacks below preserve the original contract for
+    # subclasses and third-party mappings.
+    obj_type = type(obj)
+    if obj is None or obj_type is str or obj_type is bool:
+        return
+    if obj_type is float:
+        raise CanonicalJsonError(
+            f"float is forbidden in a hashed object at {path} "
+            f"(value {obj!r}); §1.4 — dates are ISO strings, no floats"
+        )
+    if obj_type is int:
+        return
+    if obj_type is dict:
+        for key, value in cast(dict[object, object], obj).items():
+            if not isinstance(key, str):
+                # Render the key's TYPE, never its value: an untrusted oversized `int` key would
+                # raise a raw `ValueError` from its own `str()`/`repr()` (int-to-decimal limit)
+                # before this typed error could be constructed.
+                raise CanonicalJsonError(
+                    f"non-string mapping key of type {type(key).__name__} at {path}; "
+                    "§1.4 requires string keys"
+                )
+            _reject_non_canonical(value, f"{path}.{key}")
+        return
+    if obj_type is list or obj_type is tuple:
+        for index, value in enumerate(cast(Sequence[object], obj)):
+            _reject_non_canonical(value, f"{path}[{index}]")
+        return
+    # Preserve the original broad acceptance surface for subclasses and
+    # Mapping implementations.  These branches are cold on canonical IR
+    # projections but remain necessary for the typed substrate contract.
+    if isinstance(obj, (str, bool)):
         return
     if isinstance(obj, float):
         raise CanonicalJsonError(

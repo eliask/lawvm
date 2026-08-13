@@ -37,7 +37,11 @@ from lawvm.core.compile_views import (
     projection_rows_from_findings,
     source_pathology_rows_from_findings,
 )
-from lawvm.finland.op_provenance import ProvenanceBag, serialized_provenance_bag
+from lawvm.finland.op_provenance import (
+    ProvenanceBag,
+    _as_serialized_provenance,
+    serialized_provenance_bag,
+)
 from lawvm.finland.pathology_failed_op_projector import (
     failed_operation_proof_surface_rows,
     source_pathology_proof_surface_rows,
@@ -79,7 +83,7 @@ _SOURCE_COMPLETENESS_ISSUE_KINDS: frozenset[str] = frozenset({
 def _compiled_op_display_tag(op_dict: dict[str, Any], *, is_recovered: bool) -> str:
     """Display typed compiled-op provenance, else fall back to op class only."""
     typed_tags: list[str] = []
-    serialized_provenance = op_dict.get("provenance")
+    serialized_provenance = _as_serialized_provenance(op_dict.get("provenance"))
     for bag in (
         ProvenanceBag.EXTRACTION,
         ProvenanceBag.TARGET_GUESSING,

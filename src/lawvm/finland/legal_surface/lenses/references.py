@@ -35,6 +35,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import hashlib
+from types import ModuleType
 from typing import Optional, cast
 
 from lawvm.core.legal_surface_graph import SourceSpanRef
@@ -333,7 +334,12 @@ class ReferenceLens:
                     resolve_mentions(
                         mentions,
                         statute_registry=cast(StatuteNameRegistry, statute_registry),
-                        eu_registry=eu_registry if eu_registry is not None else _default_eu_registry(),
+                        eu_registry=cast(
+                            ModuleType,
+                            eu_registry
+                            if eu_registry is not None
+                            else _default_eu_registry(),
+                        ),
                         defined_terms=defined_terms,
                         # Resolve each by-name mention against the version of the
                         # cited act in force WHILE that mention's reference state

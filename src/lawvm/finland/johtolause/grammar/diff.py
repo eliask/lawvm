@@ -25,10 +25,12 @@ harness enforces.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from enum import Enum
 from typing import Any, Callable
 
+from lawvm.contracts import WireValue
 from lawvm.finland.johtolause.surface_model import SurfaceClause
 
 # A surface parser conforms to the contract entry point:
@@ -39,17 +41,24 @@ SurfaceParser = Callable[..., SurfaceClause]
 # ---------------------------------------------------------------------------
 # Canonicalization.
 # ---------------------------------------------------------------------------
-def _jsonify(obj: Any) -> Any:
+def _jsonify(obj: Any) -> WireValue:
     if isinstance(obj, Enum):
         return f"{type(obj).__name__}.{obj.name}"
     if isinstance(obj, dict):
+        if not all(isinstance(key, str) for key in obj):
+            raise TypeError("surface model canonical keys must be strings")
         return {k: _jsonify(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
         return [_jsonify(x) for x in obj]
-    return obj
+    if obj is None or isinstance(obj, (str, int, float, bool)):
+        return obj
+    raise TypeError(
+        "surface model canonical value is not wire-compatible: "
+        f"{type(obj).__name__}"
+    )
 
 
-def canonicalize_surface_model(model: SurfaceClause) -> dict[str, Any]:
+def canonicalize_surface_model(model: SurfaceClause) -> dict[str, WireValue]:
     """A JSON-safe, identity-free canonical form of a parsed clause.
 
     Captures the entire frozen model so a differential compares the full
@@ -57,7 +66,10 @@ def canonicalize_surface_model(model: SurfaceClause) -> dict[str, Any]:
     diverged. Enums become ``Type.NAME`` and tuples become lists, so the result
     is comparable with ``==`` and serializable for the golden.
     """
-    return _jsonify(asdict(model))
+    canonical = _jsonify(asdict(model))
+    if not isinstance(canonical, dict):
+        raise TypeError("surface model canonical form must be a mapping")
+    return canonical
 
 
 # ---------------------------------------------------------------------------
@@ -107,7 +119,10 @@ def _diff(path: str, a: Any, b: Any, out: list[str]) -> None:
         out.append(f"{path}: {a!r} != {b!r}")
 
 
-def compare_canonical(a: dict[str, Any], b: dict[str, Any]) -> ParserDeltaReport:
+def compare_canonical(
+    a: Mapping[str, WireValue],
+    b: Mapping[str, WireValue],
+) -> ParserDeltaReport:
     out: list[str] = []
     _diff("model", a, b, out)
     return ParserDeltaReport(deltas=out)

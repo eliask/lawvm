@@ -12,6 +12,7 @@ from lawvm.core.diagnostic_records import (
     validate_blocking_disposition,
     validate_diagnostic_detail,
 )
+from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 
@@ -50,6 +51,30 @@ def test_diagnostic_detail_preserves_phase_local_extra_fields() -> None:
         "target": "section:1",
         "action": "replace",
     }
+
+
+def test_diagnostic_detail_freezes_nested_values_and_rejects_unknown_objects() -> None:
+    detail = diagnostic_detail(
+        rule_id="rule",
+        phase="replay",
+        blocking=False,
+        detail={"nested": {"items": ["a", "b"]}},
+    )
+
+    nested = detail["nested"]
+    assert isinstance(nested, FrozenDict)
+    assert nested["items"] == ("a", "b")
+
+    class UnsupportedDetailValue:
+        pass
+
+    with pytest.raises(TypeError, match="frozen_values.diagnostic_value"):
+        diagnostic_detail(
+            rule_id="rule",
+            phase="replay",
+            blocking=False,
+            detail={"unsupported": UnsupportedDetailValue()},
+        )
 
 
 def test_diagnostic_detail_requires_rule_id_and_phase() -> None:

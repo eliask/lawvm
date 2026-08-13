@@ -9121,6 +9121,13 @@ class TestSameEffectiveContainerRepealShadow:
 class TestGroupPlanRomanNormalization:
     """Verify that target_group_key normalizes Roman numerals for part targets."""
 
+    def test_group_target_key_keeps_named_fields_and_tuple_protocol(self):
+        from lawvm.finland.group_plan import GroupTargetKey
+
+        key = GroupTargetKey(IRNodeKind.SECTION, "8", "2", "1")
+        assert tuple(key) == (IRNodeKind.SECTION, "8", "2", "1")
+        assert key == (IRNodeKind.SECTION, "8", "2", "1")
+
     def test_roman_iii_normalized_to_3(self):
         from lawvm.finland.group_plan import target_group_key
 
@@ -17995,7 +18002,10 @@ def test_valid_target_path_hint_prefers_rop_scope_over_legacy_op_scope() -> None
         target_chapter="7",
     )
 
-    _target_norm, _target_chapter, _target_part = rop.resolved_section_lookup_scope
+    lookup_scope = rop.resolved_section_lookup_scope_view
+    _target_norm = lookup_scope.target_norm
+    _target_chapter = lookup_scope.target_chapter
+    _target_part = lookup_scope.target_part
     assert (
         _valid_target_path_hint(
             state,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from typing import Any, cast
 
 from lawvm.core.evidence_contracts import validate_corpus_operation_evidence_row
 from lawvm.new_zealand import effect_candidates
@@ -122,19 +123,21 @@ def test_build_effect_candidate_surface_emits_repeal_legal_operation_candidate_o
     assert row.payload_match_headings == ("Repeal",)
     evidence_rows = report.operation_evidence_rows()
     assert len(evidence_rows) == 1
-    assert validate_corpus_operation_evidence_row(evidence_rows[0].to_dict()) == ()
-    assert evidence_rows[0].to_dict()["evidence_status"] == "accepted"
-    assert evidence_rows[0].to_dict()["source_locator"] == row.source_xml_path
-    assert evidence_rows[0].to_dict()["canonical_family"] == "repeal"
-    assert evidence_rows[0].to_dict()["detail"]["source_xml_path"] == row.source_xml_path
-    assert evidence_rows[0].to_dict()["detail"]["witness_text"] == row.witness_text
+    evidence_row = cast(dict[str, Any], evidence_rows[0].to_dict())
+    evidence_detail = cast(dict[str, Any], evidence_row["detail"])
+    assert validate_corpus_operation_evidence_row(evidence_row) == ()
+    assert evidence_row["evidence_status"] == "accepted"
+    assert evidence_row["source_locator"] == row.source_xml_path
+    assert evidence_row["canonical_family"] == "repeal"
+    assert evidence_detail["source_xml_path"] == row.source_xml_path
+    assert evidence_detail["witness_text"] == row.witness_text
     assert (
-        evidence_rows[0].to_dict()["detail"]["candidate_witness_rule_id"]
+        evidence_detail["candidate_witness_rule_id"]
         == "nz_repeal_candidate_from_history_note_payload_witness"
     )
-    assert "not_replayed" in evidence_rows[0].to_dict()["detail"]["candidate_provenance_tags"]
+    assert "not_replayed" in evidence_detail["candidate_provenance_tags"]
     assert (
-        evidence_rows[0].to_dict()["detail"]["repeal_payload_corroboration_status"]
+        evidence_detail["repeal_payload_corroboration_status"]
         == "not_required_non_direct_repeal_payload"
     )
 
@@ -161,11 +164,12 @@ def test_effect_candidate_summary_separates_emitted_rows_from_executable_operati
     assert summary["candidate_operation_missing_rows"] == 1
     assert summary["candidate_operations"] == 0
     assert summary["candidate_witness_rule_counts"] == {"__missing_operation__": 1}
-    evidence_row = report.operation_evidence_rows()[0].to_dict()
+    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_row["evidence_status"] == "unsupported"
     assert evidence_row["blocking"] is True
-    assert evidence_row["detail"]["reason"] == "nz_effect_candidate_emitted_operation_missing"
-    assert evidence_row["detail"]["candidate_operation_missing"] is True
+    assert evidence_detail["reason"] == "nz_effect_candidate_emitted_operation_missing"
+    assert evidence_detail["candidate_operation_missing"] is True
     assert validate_corpus_operation_evidence_row(evidence_row) == ()
 
 
@@ -293,7 +297,8 @@ def test_build_effect_candidate_surface_blocks_direct_repeal_payload_target_mism
 
     report = build_effect_candidate_surface(operation_surface, payload_surface)
     row = report.rows[0]
-    evidence_row = report.operation_evidence_rows()[0].to_dict()
+    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_detail = cast(dict[str, Any], evidence_row["detail"])
 
     assert row.candidate_status == "blocked"
     assert row.operation is None
@@ -304,7 +309,7 @@ def test_build_effect_candidate_surface_blocks_direct_repeal_payload_target_mism
     assert report.summary()["candidate_blocking_rule_counts"] == {"nz_repeal_payload_target_mismatch": 1}
     assert evidence_row["evidence_status"] == "unsupported"
     assert evidence_row["blocking"] is True
-    assert evidence_row["detail"]["repeal_payload_corroboration_rule_id"] == "nz_repeal_payload_target_mismatch"
+    assert evidence_detail["repeal_payload_corroboration_rule_id"] == "nz_repeal_payload_target_mismatch"
 
 
 def test_build_effect_candidate_surface_emits_text_replace_candidate_from_owned_instruction_workqueue() -> None:
@@ -461,14 +466,15 @@ def test_build_effect_candidate_surface_emits_text_replace_candidate_from_owned_
         },
         "replacement": "new words",
     }
-    evidence_row = report.operation_evidence_rows()[0].to_dict()
+    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_row["evidence_status"] == "accepted"
     assert evidence_row["canonical_family"] == "text_patch"
-    assert evidence_row["detail"]["instruction_subfamily"] == "direct_single_text_substitution"
-    assert evidence_row["detail"]["latest_oracle_text_status"] == "oracle_new_text_only"
-    assert evidence_row["detail"]["source_version_date_window_status"] == "source_version_date_window_available"
-    assert evidence_row["detail"]["source_version_on_or_after_version_id"] == "act_public_2020_1_en_2025-01-02"
-    assert evidence_row["detail"]["source_version_date_window"] == {
+    assert evidence_detail["instruction_subfamily"] == "direct_single_text_substitution"
+    assert evidence_detail["latest_oracle_text_status"] == "oracle_new_text_only"
+    assert evidence_detail["source_version_date_window_status"] == "source_version_date_window_available"
+    assert evidence_detail["source_version_on_or_after_version_id"] == "act_public_2020_1_en_2025-01-02"
+    assert evidence_detail["source_version_date_window"] == {
         "rule_id": "nz_archived_xml_version_date_window_source_only",
         "phase": "source_version_window",
         "blocking": False,
@@ -490,11 +496,11 @@ def test_build_effect_candidate_surface_emits_text_replace_candidate_from_owned_
             "version_date": "2025-01-02",
         },
     }
-    assert evidence_row["detail"]["source_change_text_witness_status"] == "observed_single_replacement"
-    assert evidence_row["detail"]["source_change_text_change_window_truth_claim"] == (
+    assert evidence_detail["source_change_text_witness_status"] == "observed_single_replacement"
+    assert evidence_detail["source_change_text_change_window_truth_claim"] == (
         "source_change_window_not_effective_date"
     )
-    assert evidence_row["detail"]["source_change_text_change_window"] == {
+    assert evidence_detail["source_change_text_change_window"] == {
         "rule_id": "nz_archived_xml_version_change_window_source_only",
         "phase": "source_version_window",
         "blocking": False,
@@ -516,10 +522,10 @@ def test_build_effect_candidate_surface_emits_text_replace_candidate_from_owned_
             "version_date": "",
         },
     }
-    assert evidence_row["detail"]["text_replace_witness_support_status"] == (
+    assert evidence_detail["text_replace_witness_support_status"] == (
         "latest_oracle_and_source_change_observed"
     )
-    assert evidence_row["detail"]["source_change_text_on_or_after_new_occurrences"] == 1
+    assert evidence_detail["source_change_text_on_or_after_new_occurrences"] == 1
     assert validate_corpus_operation_evidence_row(evidence_row) == ()
 
 
@@ -960,12 +966,13 @@ def test_build_effect_candidate_surface_emits_text_replace_from_archived_source_
     assert row.operation.text_patch.selector.occurrence == 1
     assert row.operation.text_patch.selector.match_text == "old words"
     assert row.operation.text_patch.replacement == "new words"
-    evidence_row = report.operation_evidence_rows()[0].to_dict()
+    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_row["evidence_status"] == "accepted"
-    assert evidence_row["detail"]["candidate_witness_rule_id"] == (
+    assert evidence_detail["candidate_witness_rule_id"] == (
         "nz_text_replace_candidate_from_archived_source_change_witness"
     )
-    assert evidence_row["detail"]["text_replace_witness_support_status"] == (
+    assert evidence_detail["text_replace_witness_support_status"] == (
         "source_change_observed_latest_oracle_unavailable"
     )
     assert validate_corpus_operation_evidence_row(evidence_row) == ()
@@ -1237,20 +1244,21 @@ def test_build_effect_candidate_surface_keeps_non_repeal_rows_blocked() -> None:
         report.rows[0].payload_structural_subfamily_rule_id
         == "nz_instruction_structural_subfamily_direct_amend_payload_blocked"
     )
-    evidence_row = report.operation_evidence_rows()[0].to_dict()
+    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_detail = cast(dict[str, Any], evidence_row["detail"])
     assert evidence_row["evidence_status"] == "unsupported"
     assert evidence_row["blocking"] is True
-    assert evidence_row["detail"]["payload_match_headings"] == ("Amend",)
-    assert evidence_row["detail"]["payload_semantics_status"] == "amending_provision_witness_not_enacted_payload"
-    assert evidence_row["detail"]["payload_instruction_shape"] == "direct_amended_by_instruction"
-    assert evidence_row["detail"]["payload_instruction_safety"] == "candidate_only_semantic_classification"
-    assert evidence_row["detail"]["instruction_semantic_candidate_status"] == "candidate_only_instruction_semantics"
-    assert evidence_row["detail"]["instruction_semantic_candidate_family"] == "amend_instruction"
-    assert evidence_row["detail"]["instruction_semantic_rule_id"] == "nz_instruction_semantics_candidate_direct_instruction"
-    assert evidence_row["detail"]["payload_match_texts"] == ("Section 1 is amended by replacing Old with New.",)
-    assert evidence_row["detail"]["payload_structural_subfamily"] == "direct_amend_payload"
+    assert evidence_detail["payload_match_headings"] == ["Amend"]
+    assert evidence_detail["payload_semantics_status"] == "amending_provision_witness_not_enacted_payload"
+    assert evidence_detail["payload_instruction_shape"] == "direct_amended_by_instruction"
+    assert evidence_detail["payload_instruction_safety"] == "candidate_only_semantic_classification"
+    assert evidence_detail["instruction_semantic_candidate_status"] == "candidate_only_instruction_semantics"
+    assert evidence_detail["instruction_semantic_candidate_family"] == "amend_instruction"
+    assert evidence_detail["instruction_semantic_rule_id"] == "nz_instruction_semantics_candidate_direct_instruction"
+    assert evidence_detail["payload_match_texts"] == ["Section 1 is amended by replacing Old with New."]
+    assert evidence_detail["payload_structural_subfamily"] == "direct_amend_payload"
     assert (
-        evidence_row["detail"]["payload_structural_subfamily_rule_id"]
+        evidence_detail["payload_structural_subfamily_rule_id"]
         == "nz_instruction_structural_subfamily_direct_amend_payload_blocked"
     )
     assert validate_corpus_operation_evidence_row(evidence_row) == ()
@@ -1293,7 +1301,8 @@ def test_build_effect_candidate_surface_preserves_upstream_target_blocker_contex
 
     report = build_effect_candidate_surface(operation_surface, payload_surface, effect_readiness)
     row = report.rows[0]
-    evidence_row = report.operation_evidence_rows()[0].to_dict()
+    evidence_row = cast(dict[str, Any], report.operation_evidence_rows()[0].to_dict())
+    evidence_detail = cast(dict[str, Any], evidence_row["detail"])
 
     assert row.candidate_status == "blocked"
     assert row.blocking_rule_id == "nz_effect_readiness_operation_not_payload_ready"
@@ -1304,9 +1313,9 @@ def test_build_effect_candidate_surface_preserves_upstream_target_blocker_contex
     assert row.operation_target_address_status == "blocked_duplicate_source_path"
     assert row.operation_target_blocking_rule_id == "nz_target_address_duplicate_source_path"
     assert row.operation_dependency_status == "amending_work_resolved_archived"
-    assert evidence_row["detail"]["operation_family"] == "amended"
-    assert evidence_row["detail"]["operation_lowering_readiness_status"] == "blocked_duplicate_source_path"
-    assert evidence_row["detail"]["operation_target_blocking_rule_id"] == "nz_target_address_duplicate_source_path"
+    assert evidence_detail["operation_family"] == "amended"
+    assert evidence_detail["operation_lowering_readiness_status"] == "blocked_duplicate_source_path"
+    assert evidence_detail["operation_target_blocking_rule_id"] == "nz_target_address_duplicate_source_path"
     assert validate_corpus_operation_evidence_row(evidence_row) == ()
 
 

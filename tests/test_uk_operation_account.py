@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import pytest
 from pathlib import Path
 from dataclasses import replace
@@ -10,19 +11,29 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKin
 from lawvm.uk_legislation.effects import UKEffectRecord
 from lawvm.uk_legislation.replay_executor import replay_uk_ops
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor
+from lawvm.uk_legislation.replay_conserved import replay_uk_ops_conserved
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
 from lawvm.uk_legislation.uk_operation_account import (
     UKApplyTerminalStatus,
     UKEffectBindingStatus,
+    UKE1WitnessQualification,
+    UKOperationAccountRowStatus,
     build_uk_apply_terminal_account,
     build_uk_effect_operation_bindings,
+    build_uk_operation_account_evidence,
+    qualify_uk_e1_two_witnesses,
 )
 from lawvm.uk_legislation.replay_target_lookup import (
     uk_body_crossheading_p1group_path_matches_target,
 )
 
 
-def _effect(effect_id: str, *, effect_type: str = "inserted") -> UKEffectRecord:
+def _effect(
+    effect_id: str,
+    *,
+    effect_type: str = "inserted",
+    section: str = "1",
+) -> UKEffectRecord:
     return UKEffectRecord(
         effect_id=effect_id,
         effect_type=effect_type,
@@ -33,12 +44,12 @@ def _effect(effect_id: str, *, effect_type: str = "inserted") -> UKEffectRecord:
         affected_class="UnitedKingdomPublicGeneralAct",
         affected_year="2000",
         affected_number="1",
-        affected_provisions="s. 1",
+        affected_provisions=f"s. {section}",
         affecting_uri="",
         affecting_class="UnitedKingdomPublicGeneralAct",
         affecting_year="2020",
         affecting_number="1",
-        affecting_provisions="s. 1",
+        affecting_provisions=f"s. {section}",
         affecting_title="Amending Act",
     )
 
@@ -99,6 +110,361 @@ def test_effect_binding_keeps_anchor_tamper_unverified() -> None:
     assert binding.reason_code.endswith("quote_mismatch")
 
 
+def test_effect_binding_accepts_feed_textual_insert_family_for_typed_patch() -> None:
+    raw = b"amend one"
+    anchor = compute_source_anchor(
+        source_artifact_id="ukpga/2020/1",
+        raw_bytes=raw,
+        clause_text="amend one",
+    )
+    assert anchor is not None
+    op = replace(
+        _text_op("op-1", "1", "old", "new"),
+        source=OperationSource(
+            statute_id="ukpga/2020/1",
+            raw_text="amend one",
+            source_anchor=anchor,
+        ),
+    )
+    effect = _effect("producer-a", effect_type="words added", section="1")
+    binding = build_uk_effect_operation_bindings(
+        effects=(effect,),
+        ops=(op,),
+        raw_by_artifact={"ukpga/2020/1": raw},
+    )[0]
+    assert binding.status is UKEffectBindingStatus.BOUND
+    assert binding.occurrence is not None
+    assert binding.occurrence.anchor_verified is True
+
+
+def test_composed_operation_account_qualifies_real_terminal_and_identity_rows() -> None:
+    raw = b"amend one\namend two"
+    ops = (
+        _insert_source_op(
+            op_id="op-1",
+            section="1",
+            clause_text="amend one",
+            raw_bytes=raw,
+        ),
+        _insert_source_op(
+            op_id="op-2",
+            section="2",
+            clause_text="amend two",
+            raw_bytes=raw,
+        ),
+    )
+    terminals: list = []
+    replay_uk_ops(_empty_statute(), ops, apply_terminals_out=terminals)
+    account = build_uk_operation_account_evidence(
+        effects=(_effect("producer-1", section="1"), _effect("producer-2", section="2")),
+        ops=ops,
+        terminals=terminals,
+        raw_by_artifact={"ukpga/2020/1": raw},
+    )
+    assert account.complete
+    assert account.qualified
+    assert account.violations == ()
+    assert [row.row_status for row in account.rows] == [
+        UKOperationAccountRowStatus.QUALIFIED,
+        UKOperationAccountRowStatus.QUALIFIED,
+    ]
+    assert all(row.operation_identity.residuals == () for row in account.rows)
+    assert account.replay_authorized is False
+    assert account.authorizes_mutation is False
+    assert account.to_projection()["schema"] == "lawvm.uk.operation_account.observation.v1"
+    assert account.evidence_digest.startswith("sha256:")
+
+
+def test_composed_operation_account_retains_anchor_and_terminal_residuals() -> None:
+    raw = b"amend one\namend two"
+    ops = (
+        _insert_source_op(
+            op_id="op-1",
+            section="1",
+            clause_text="amend one",
+            raw_bytes=raw,
+        ),
+        _insert_source_op(
+            op_id="op-2",
+            section="2",
+            clause_text="amend two",
+            raw_bytes=raw,
+        ),
+    )
+    terminals: list = []
+    replay_uk_ops(_empty_statute(), ops, apply_terminals_out=terminals)
+    bad_terminal = replace(terminals[0], op_id="foreign-op")
+    account = build_uk_operation_account_evidence(
+        effects=(_effect("producer-1", section="1"), _effect("producer-2", section="2")),
+        ops=ops,
+        terminals=(bad_terminal,),
+        raw_by_artifact={"ukpga/2020/1": b"tampered source"},
+    )
+    assert account.complete
+    assert not account.qualified
+    assert account.rows[0].row_status is UKOperationAccountRowStatus.RESIDUAL
+    assert account.rows[1].row_status is UKOperationAccountRowStatus.RESIDUAL
+    assert any("source_anchor_quote_mismatch" in code for code in account.violations)
+    assert any("terminal" in code for code in account.violations)
+    assert account.rows[0].terminal is not None
+    assert account.rows[1].terminal is None
+    assert len(account.terminal_account.terminals) == 1
+
+
+def test_composed_operation_account_does_not_use_producer_effect_ids_as_proof() -> None:
+    raw = b"amend one"
+    op = _insert_source_op(
+        op_id="op-1",
+        section="1",
+        clause_text="amend one",
+        raw_bytes=raw,
+    )
+    terminals: list = []
+    replay_uk_ops(_empty_statute(), (op,), apply_terminals_out=terminals)
+    first = build_uk_operation_account_evidence(
+        effects=(_effect("producer-a", section="1"),),
+        ops=(op,),
+        terminals=terminals,
+        raw_by_artifact={"ukpga/2020/1": raw},
+    )
+    renamed = build_uk_operation_account_evidence(
+        effects=(_effect("producer-renamed", section="1"),),
+        ops=(op,),
+        terminals=terminals,
+        raw_by_artifact={"ukpga/2020/1": raw},
+    )
+    assert first.qualified and renamed.qualified
+    assert first.rows[0].operation_identity == renamed.rows[0].operation_identity
+    assert first.rows[0].binding.effect_digest == renamed.rows[0].binding.effect_digest
+    assert first.rows[0].binding.effect_id != renamed.rows[0].binding.effect_id
+
+
+def _synthetic_e1_account():
+    raw = b"insert clause patch clause"
+    insert = _insert_source_op(
+        op_id="key-61b275bd46eec7b3bcca117ab365a3fc",
+        section="23a",
+        clause_text="insert clause",
+        raw_bytes=raw,
+    )
+    patch_anchor = compute_source_anchor(
+        source_artifact_id="ukpga/2020/1",
+        raw_bytes=raw,
+        clause_text="patch clause",
+    )
+    assert patch_anchor is not None
+    patch = replace(
+        _text_op(
+            "key-a697998400fb48632eb65388d1fd899e",
+            "1",
+            "absent",
+            "new",
+        ),
+        target=LegalAddress(path=(("schedule", "1"),), root="supplements"),
+        source=OperationSource(
+            statute_id="ukpga/2020/1",
+            effective="2020-01-01",
+            raw_text="patch clause",
+            source_anchor=patch_anchor,
+        ),
+    )
+    ops = (insert, patch)
+    effects = (
+        _effect(
+            "key-61b275bd46eec7b3bcca117ab365a3fc",
+            effect_type="added",
+            section="23a",
+        ),
+        replace(
+            _effect(
+                "key-a697998400fb48632eb65388d1fd899e",
+                effect_type="words added",
+                section="1",
+            ),
+            affected_provisions="Sch. 1",
+        ),
+    )
+    terminals = []
+    replay_uk_ops(_statute(), ops, apply_terminals_out=terminals)
+    return build_uk_operation_account_evidence(
+        effects=effects,
+        ops=ops,
+        terminals=terminals,
+        raw_by_artifact={"ukpga/2020/1": raw},
+    )
+
+
+def test_uk_e1_profile_qualifies_only_the_fixed_two_witnesses() -> None:
+    account = _synthetic_e1_account()
+    qualification = qualify_uk_e1_two_witnesses(account)
+    assert qualification.qualified
+    assert qualification.residuals == ()
+    assert qualification.input_count == 2
+    assert qualification.unselected_account_residual_count == 0
+    assert qualification.replay_authorized is False
+    assert qualification.authorizes_mutation is False
+    assert qualification.to_projection()["profile"] == "uk_r9b_two_named_witnesses_e1"
+
+
+def test_uk_e1_profile_rejects_selected_target_tamper() -> None:
+    account = _synthetic_e1_account()
+    row = account.rows[0]
+    tampered_identity = replace(
+        row.operation_identity,
+        effect_body=replace(
+            row.operation_identity.effect_body,
+            target=LegalAddress(path=(("section", "99"),)),
+        ),
+    )
+    tampered = replace(
+        account,
+        rows=(replace(row, operation_identity=tampered_identity), account.rows[1]),
+    )
+    qualification = qualify_uk_e1_two_witnesses(tampered)
+    assert not qualification.qualified
+    assert "uk_e1_witness_target_mismatch:key-61b275bd46eec7b3bcca117ab365a3fc" in qualification.residuals
+
+
+def test_uk_e1_qualification_rechecks_fixed_recipe_on_caller_carrier() -> None:
+    account = _synthetic_e1_account()
+    first, second = account.rows
+    forged_first = replace(
+        first,
+        operation_identity=replace(
+            first.operation_identity,
+            effect_body=replace(
+                first.operation_identity.effect_body,
+                action="replace",
+            ),
+        ),
+    )
+    forged = UKE1WitnessQualification(
+        account_digest=account.evidence_digest,
+        input_count=account.input_count,
+        witness_rows=(forged_first, second),
+        unselected_account_residual_count=0,
+    )
+    assert forged.qualified is False
+
+    population_forged = replace(forged, input_count=0)
+    assert population_forged.qualified is False
+
+
+def test_operation_account_qualified_rechecks_terminal_owner_and_population() -> None:
+    account = _synthetic_e1_account()
+    assert account.qualified
+    mismatched_count = replace(
+        account,
+        terminal_account=replace(account.terminal_account, input_count=1),
+    )
+    assert mismatched_count.qualified is False
+
+    first_terminal = account.terminal_account.terminals[0]
+    foreign_terminal = replace(first_terminal, op_id="foreign-terminal")
+    mismatched_terminal = replace(
+        account,
+        terminal_account=replace(
+            account.terminal_account,
+            terminals=(foreign_terminal, *account.terminal_account.terminals[1:]),
+        ),
+    )
+    assert mismatched_terminal.qualified is False
+
+
+def test_effect_binding_rejects_inconsistent_occurrence_identity() -> None:
+    account = _synthetic_e1_account()
+    binding = account.rows[0].binding
+    assert binding.occurrence is not None
+    with pytest.raises(ValueError, match="effect_id must match its occurrence"):
+        replace(binding, effect_id="foreign-effect-id")
+
+
+def _uk_archive_path() -> Path | None:
+    root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
+    if root:
+        path = Path(root) / "data" / "uk_legislation.farchive"
+        if path.exists():
+            return path
+    fallback = Path(__file__).resolve().parent.parent / "data" / "uk_legislation.farchive"
+    return fallback if fallback.exists() else None
+
+
+@pytest.mark.skipif(
+    _uk_archive_path() is None,
+    reason="uk_legislation.farchive not available (set LAWVM_CANONICAL_DATA_ROOT)",
+)
+def test_real_uk_e1_profile_qualifies_named_rows_from_full_batch() -> None:
+    from farchive import Farchive
+
+    from lawvm.uk_legislation.effect_source_selection import (
+        get_affecting_act_xml_from_archive,
+    )
+    from lawvm.uk_legislation.effects import (
+        get_affecting_act_enacted_xml_from_archive,
+        load_effects_for_statute_from_archive,
+    )
+    from lawvm.uk_legislation.enacted_base_loader import load_enacted_base
+
+    root = Path(os.environ.get("LAWVM_CANONICAL_DATA_ROOT", Path(__file__).resolve().parent.parent))
+    archive_path = _uk_archive_path()
+    assert archive_path is not None
+    pipeline = UKReplayPipeline(root)
+    with Farchive(str(archive_path), readonly=True) as archive:
+        effects = load_effects_for_statute_from_archive("ukpga/1978/30", archive)
+        ops = pipeline.compile_ops_for_statute("ukpga/1978/30", archive=archive)
+        raw_by_artifact = {}
+        for effect in effects:
+            raw = get_affecting_act_xml_from_archive(effect.affecting_act_id, archive)
+            if raw is not None:
+                raw_by_artifact[effect.affecting_act_id] = raw
+        enacted = get_affecting_act_enacted_xml_from_archive("ukpga/1978/30", archive)
+        assert enacted is not None
+        base = load_enacted_base("ukpga/1978/30", enacted, archive).base_ir
+        terminals = []
+        pipeline.apply_ops(base, ops, apply_terminals_out=terminals)
+    account = build_uk_operation_account_evidence(
+        effects=effects,
+        ops=ops,
+        terminals=terminals,
+        raw_by_artifact=raw_by_artifact,
+    )
+    qualification = qualify_uk_e1_two_witnesses(account)
+    assert qualification.qualified
+    assert qualification.residuals == ()
+    assert qualification.input_count == 111
+    assert qualification.unselected_account_residual_count > 0
+
+
+def test_conserved_replay_exposes_composed_account_only_when_requested() -> None:
+    raw = b"amend one"
+    op = _insert_source_op(
+        op_id="op-1",
+        section="1",
+        clause_text="amend one",
+        raw_bytes=raw,
+    )
+    effects = (_effect("producer-a", section="1"),)
+    off = replay_uk_ops_conserved(
+        _empty_statute(),
+        (op,),
+        effect_records=effects,
+    )
+    assert off.operation_account is None
+    accounts: list = []
+    on = replay_uk_ops_conserved(
+        _empty_statute(),
+        (op,),
+        effect_records=effects,
+        operation_account_out=accounts,
+        effect_raw_by_artifact={"ukpga/2020/1": raw},
+    )
+    assert len(accounts) == 1
+    assert on.operation_account is accounts[0]
+    assert accounts[0].qualified
+    assert on.statute == off.statute
+    assert on.filter_result == off.filter_result
+
+
 def _statute() -> IRStatute:
     return IRStatute(
         statute_id="ukpga/2000/1",
@@ -106,6 +472,42 @@ def _statute() -> IRStatute:
         body=IRNode(
             kind=IRNodeKind.BODY,
             children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+
+
+def _empty_statute() -> IRStatute:
+    return IRStatute(
+        statute_id="ukpga/2000/1",
+        title="Empty test act",
+        body=IRNode(kind=IRNodeKind.BODY),
+    )
+
+
+def _insert_source_op(
+    *,
+    op_id: str,
+    section: str,
+    clause_text: str,
+    raw_bytes: bytes,
+) -> LegalOperation:
+    anchor = compute_source_anchor(
+        source_artifact_id="ukpga/2020/1",
+        raw_bytes=raw_bytes,
+        clause_text=clause_text,
+    )
+    assert anchor is not None
+    return LegalOperation(
+        op_id=op_id,
+        sequence=0,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", section),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label=section, text="new"),
+        source=OperationSource(
+            statute_id="ukpga/2020/1",
+            effective="2020-01-01",
+            raw_text=clause_text,
+            source_anchor=anchor,
         ),
     )
 

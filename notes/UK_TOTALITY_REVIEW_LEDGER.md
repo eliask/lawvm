@@ -772,3 +772,43 @@ The frozen baseline and its source comments now carry those exact counts, and
 The predict-then-compare run was captured at ``/tmp/uk_ctsf_live_v292.json``;
 the scorer is deterministic for the frozen archive and no source operation,
 target resolver, or mutation seam was changed.
+
+### v439 UK mixed body/heading all-occurrence substitutions are source-complete (2026-08-13)
+
+The canonical UK substitution recognizer now admits the archived form
+``for “retained EU” (in each place it appears, including the heading)
+substitute “assimilated”`` through the existing typed mixed body/heading rule.
+The equivalent ``except in the heading`` wording remains an exclusion and is
+not promoted into that family.  This closes the deterministic
+``ukpga/2023/28`` Sch. 2 para. 11(4) parser residual without adding a rule
+family or replay authority.
+
+Evidence and gates:
+
+- UK NLP parser plus archive-backed source-first witness and the adjacent UK
+  operation-account packet: 307 passed;
+- targeted Ruff and Ty are clean; and
+- the source/effect account remains observation-only, with no currentness,
+  oracle, or publication claim added.
+
+### v440 UK applied-status refreshes remain source-accounted (2026-08-13)
+
+Duplicate effect ids that retain identical source/action/target identity but
+move from an unapplied row to a later, non-regressing applied row are now
+admitted only through the typed
+``uk_effect_feed_duplicate_effect_id_applied_refresh_recorded`` normalization
+receipt.  Genuine semantic conflicts, status regressions, and ambiguous
+multi-variant groups remain withheld with the existing blocking conflict
+finding.  The surviving row and superseded row indexes are retained in the
+source-pathology account; no feed order or timestamp alone selects legal
+state.
+
+Evidence and gates:
+
+- synthetic refresh, semantic-conflict, and in-force-regression witnesses;
+- archive-backed ``ukpga/2022/32`` refresh identities when the local archive is
+  available;
+- focused refresh/catalog packet: 7 passed, 1 skipped; Ruff and Ty clean.
+
+This is a source normalization/accounting closure only.  It does not qualify
+the UK crosswalk, currentness, oracle agreement, or replay authority.

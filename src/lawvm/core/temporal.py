@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal, Mapping, Optional
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.ir import LegalAddress
 from lawvm.core.provenance import OperationSource
@@ -198,16 +199,16 @@ class TriggerCoverage:
     def certifies_untriggered(self) -> bool:
         return self.certificate_status == TRIGGER_COVERAGE_COMPLETE_NO_RESOLUTION
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "certificate_id": self.certificate_id,
             "certificate_status": self.certificate_status,
             "as_of": self.as_of,
             "activation_rule_ref": self.activation_rule_ref,
-            "source_scope": self.source_scope,
-            "checked_sources": self.checked_sources,
-            "missing_sources": self.missing_sources,
-            "detail": dict(self.detail),
+            "source_scope": list(self.source_scope),
+            "checked_sources": list(self.checked_sources),
+            "missing_sources": list(self.missing_sources),
+            "detail": _wire_mapping(self.detail, path="TriggerCoverage.detail"),
         }
 
 
@@ -264,6 +265,15 @@ class ResolutionFact:
     @property
     def is_superseded(self) -> bool:
         return self.resolution_status == SUPERSEDED_STATUS
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project temporal coverage detail through the exact wire waist."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
 
 
 # ---------------------------------------------------------------------------

@@ -19,6 +19,7 @@ from lawvm.finland.effective_date_authority import (
 )
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.source_model import AmendmentSourceModel, SourceMetadataSeed
+import lawvm.finland.source_model as source_model_module
 from lawvm.finland.source_language import (
     FI_SOURCE_EXPRESSION_LANGUAGE_PATH,
     FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID,
@@ -215,6 +216,123 @@ def test_source_model_caches_body_inventory_and_coverage() -> None:
     )
 
 
+def test_source_model_inventory_keeps_section_text_but_not_container_text() -> None:
+    model = AmendmentSourceModel.from_tree(_tree(), source_ref="2000/1")
+
+    inventory = model.observed_body_inventory()
+    section = next(unit for unit in inventory if unit.kind == "section")
+    chapter = next(unit for unit in inventory if unit.kind == "chapter")
+    part = next(unit for unit in inventory if unit.kind == "part")
+
+    assert "Uusi teksti." in section.source_text
+    assert chapter.source_text == ""
+    assert part.source_text == ""
+
+
+def test_source_model_reuses_model_local_orphan_body_view_across_indexes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tree = etree.fromstring(
+        b"""
+        <akomaNtoso><act><body>
+          <section><num>5 &#xA7;</num><content>body</content></section>
+          <subsection><num>1 mom.</num><content>continuation</content></subsection>
+        </body></act></akomaNtoso>
+        """
+    )
+    original = source_model_module._body_with_orphan_subsections_attached
+    calls: list[etree._Element] = []
+
+    def counted(body: etree._Element) -> etree._Element:
+        calls.append(body)
+        return original(body)
+
+    monkeypatch.setattr(
+        source_model_module,
+        "_body_with_orphan_subsections_attached",
+        counted,
+    )
+    model = AmendmentSourceModel.from_tree(tree, source_ref="2000/orphan")
+
+    inventory = model.observed_body_inventory()
+    payload_lookup = model.lookup_payload_ir("section", "5")
+
+    assert len(calls) == 1
+    assert model._payload_body_with_orphans() is model._payload_body_with_orphans()
+    assert any(unit.unit_id == "section:5" for unit in inventory)
+    assert payload_lookup.lookup_status == "unique"
+    assert payload_lookup.payload_ir is not None
+    assert not tree.xpath(
+        './/*[local-name()="section"]/*[local-name()="subsection"]'
+    )
+
+
+def test_source_model_payload_ir_cache_reuses_only_detached_content_projection() -> None:
+    source_model_module.clear_source_model_detached_caches()
+    raw = etree.tostring(_tree())
+    first = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="same-name/payload",
+        source_bytes=raw,
+    )
+    second = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="different-name/payload",
+        source_bytes=raw,
+    )
+    third = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="third-name/payload",
+        source_bytes=raw,
+    )
+
+    first_lookup = first.lookup_payload_ir("section", "5", target_part="5")
+    second_lookup = second.lookup_payload_ir("section", "5", target_part="5")
+    third_lookup = third.lookup_payload_ir("section", "5", target_part="5")
+
+    assert first_lookup.lookup_status == "unique"
+    assert second_lookup.lookup_status == "unique"
+    assert third_lookup.lookup_status == "unique"
+    # The first model intentionally follows the incumbent lazy path.  The
+    # repeated artifact models share only the detached immutable IR result.
+    assert first_lookup.payload_ir is not second_lookup.payload_ir
+    assert second_lookup.payload_ir is third_lookup.payload_ir
+    assert all(
+        type(entry).__name__ != "_SourcePayloadIrEntry"
+        for entry in source_model_module._source_payload_ir_entry_cache.values()
+    )
+
+    cached_entries = tuple(source_model_module._source_payload_ir_entry_cache.items())
+    source_model_module.clear_source_model_detached_caches()
+    assert not source_model_module._source_payload_ir_entry_cache
+    assert cached_entries
+
+
+def test_source_model_metadata_surface_cache_is_content_addressed() -> None:
+    source_model_module.clear_source_model_detached_caches()
+    raw = etree.tostring(_tree())
+    first = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="same-name/metadata",
+        source_bytes=raw,
+    )
+    second = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="same-name/metadata",
+        source_bytes=raw,
+    )
+
+    assert first.metadata_surface() is second.metadata_surface()
+
+    different_source = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="different-name/metadata",
+        source_bytes=raw,
+    )
+    assert different_source.metadata_surface() is not first.metadata_surface()
+    source_model_module.clear_source_model_detached_caches()
+
+
 def test_source_model_detects_eid_free_body_sections() -> None:
     no_eid = AmendmentSourceModel.from_tree(
         etree.fromstring(
@@ -253,6 +371,65 @@ def test_source_model_body_scope_queries_use_observed_inventory() -> None:
     assert model.first_body_section_chapter("5") is None
     assert model.body_has_real_chapter_container("2")
     assert not model.body_has_pseudo_chapter_marker("2")
+
+
+def test_source_model_reuses_typed_body_lookup_and_scope_results() -> None:
+    tree = etree.fromstring(
+        b"""
+        <akomaNtoso><act><body>
+          <part><num>V osa</num><chapter><num>2 luku</num>
+            <section><num>5 \xc2\xa7</num></section>
+          </chapter></part>
+        </body></act></akomaNtoso>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(tree, source_ref="synthetic/cache")
+
+    unique = model.body_section_lookup("5", target_chapter="2", target_part="5")
+    assert unique is model.body_section_lookup(
+        "5",
+        target_chapter="2",
+        target_part="5",
+    )
+    missing = model.body_section_lookup("6", target_chapter="2", target_part="5")
+    assert missing is model.body_section_lookup(
+        "6",
+        target_chapter="2",
+        target_part="5",
+    )
+    assert model.body_section_scope("5") == model.body_section_scope("5")
+    assert model.body_section_wrapper_scope("5", target_chapter="2", target_part="5") == (
+        "5",
+        "2",
+    )
+    assert model.body_section_wrapper_scope("5", target_chapter="2", target_part="6") is None
+    assert len(model._body_lookup_cache) == 2
+    assert len(model._body_section_scope_cache) == 1
+    assert len(model._body_section_wrapper_scope_cache) == 2
+
+
+def test_source_model_reuses_real_chapter_section_label_results() -> None:
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(
+            b"<akomaNtoso><act><body>"
+            b"<chapter><num>2 luku</num>"
+            b"<section><num>5 \xc2\xa7</num></section>"
+            b"</chapter></body></act></akomaNtoso>"
+        ),
+        source_ref="synthetic/chapter-label-cache",
+    )
+
+    first = model.body_real_chapter_section_labels("2")
+    alias = model.body_real_chapter_section_labels("2 luku")
+    missing = model.body_real_chapter_section_labels("9")
+
+    assert first == alias == ("5",)
+    assert alias is first
+    assert missing == ()
+    assert model._body_real_chapter_section_labels_cache == {
+        "2": ("5",),
+        "9": (),
+    }
 
 
 def test_source_model_wrapper_scope_walk_keeps_nearest_malformed_wrapper() -> None:
@@ -1075,6 +1252,40 @@ def test_source_model_proves_paired_preceding_cross_heading_payload() -> None:
         "fi.payload.preceding_cross_heading.section_heading_carrier.v1"
         in lookup.payload_binding.proof_refs
     )
+
+
+def test_native_cross_heading_binding_uses_explicit_fi_expression_witness() -> None:
+    """Native FI source bindings do not require a synthetic payload language."""
+
+    operation_tree = etree.fromstring(
+        """
+        <akomaNtoso><act>
+          <meta><identification><FRBRExpression>
+            <FRBRlanguage language="fin"/>
+          </FRBRExpression></identification></meta>
+          <body>
+            <chapter><num>5 luku</num>
+              <crossHeading>FI työntekijän asema</crossHeading>
+              <section><num>72 §</num>
+                <subsection><content>FI body.</content></subsection>
+              </section>
+            </chapter>
+          </body>
+        </act></akomaNtoso>
+        """
+    )
+    model = AmendmentSourceModel.from_tree(
+        operation_tree,
+        source_ref="2013/1218",
+        source_bytes=etree.tostring(operation_tree, encoding="utf-8"),
+    )
+
+    lookup = model.lookup_preceding_cross_heading_payload("70")
+
+    assert lookup.lookup_status == "unique"
+    assert lookup.payload_binding is not None
+    assert lookup.payload_binding.payload_expression_ref.expression.language.value == "fi"
+    assert "source_preceding_cross_heading_unique" in lookup.payload_binding.proof_refs
 
 
 def test_source_model_payload_lookup_converts_only_selected_source_unit(

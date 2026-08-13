@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.projection_rows import (
     require_string_key_mapping,
@@ -126,8 +127,8 @@ class EvidenceSurfaceReport:
             ),
         )
 
-    def to_dict(self) -> dict[str, Any]:
-        payload = _plain_jsonable(self.detail)
+    def to_dict(self) -> dict[str, WireValue]:
+        payload = _wire_mapping(self.detail, path="EvidenceSurfaceReport.detail")
         payload.update(
             {
                 "jurisdiction": self.jurisdiction,
@@ -139,12 +140,21 @@ class EvidenceSurfaceReport:
                 "candidate_effect_claims": self.candidate_effect_claims,
                 "dry_run_claims": self.dry_run_claims,
                 "agreement_claims": self.agreement_claims,
-                "summary": _plain_jsonable(self.summary),
-                "filters": _plain_jsonable(self.filters),
-                "filtered_summary": _plain_jsonable(self.filtered_summary),
-                "rows": [_plain_jsonable(row) for row in self.rows],
+                "summary": _wire_mapping(self.summary, path="EvidenceSurfaceReport.summary"),
+                "filters": _wire_mapping(self.filters, path="EvidenceSurfaceReport.filters"),
+                "filtered_summary": _wire_mapping(
+                    self.filtered_summary,
+                    path="EvidenceSurfaceReport.filtered_summary",
+                ),
+                "rows": [
+                    _wire_mapping(row, path=f"EvidenceSurfaceReport.rows[{index}]")
+                    for index, row in enumerate(self.rows)
+                ],
                 "rows_truncated": self.rows_truncated,
-                "evidence_jsonl": _plain_jsonable(self.evidence_jsonl),
+                "evidence_jsonl": _wire_mapping(
+                    self.evidence_jsonl,
+                    path="EvidenceSurfaceReport.evidence_jsonl",
+                ),
                 "written_paths": list(self.written_paths),
             }
         )
@@ -165,11 +175,10 @@ def _require_bool(field_name: str, value: Any) -> None:
         raise ValueError(f"EvidenceSurfaceReport.{field_name} must be boolean")
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Project report mappings through the exact public/storage wire waist."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded

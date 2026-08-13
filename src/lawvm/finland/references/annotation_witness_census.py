@@ -210,6 +210,28 @@ class FamilyComparison:
     both_present_noncomparable: int = 0
     cheap_signal_residual: int = 0
 
+    def add_counts_from(self, other: "FamilyComparison") -> None:
+        """Accumulate another family's typed counters into this tally.
+
+        The report aggregates rows only after grouping them by family.  Keep
+        the additive fields explicit so dataclass field names do not become an
+        untyped semantic protocol at the report boundary.
+        """
+        if not isinstance(other, FamilyComparison):
+            raise TypeError("family comparison accumulator requires FamilyComparison")
+        self.grammar_mentions += other.grammar_mentions
+        self.annotation_witnesses += other.annotation_witnesses
+        self.both_same_target += other.both_same_target
+        self.both_same_span_diff_target += other.both_same_span_diff_target
+        self.both_same_target_diff_span += other.both_same_target_diff_span
+        self.both_same_statute_diff_provision += (
+            other.both_same_statute_diff_provision
+        )
+        self.grammar_only += other.grammar_only
+        self.annotation_only += other.annotation_only
+        self.both_present_noncomparable += other.both_present_noncomparable
+        self.cheap_signal_residual += other.cheap_signal_residual
+
     @property
     def matched(self) -> int:
         return (
@@ -584,19 +606,7 @@ def format_witness_census_report(census: WitnessCensus) -> str:
     tot = FamilyComparison(family="TOTAL")
     for fam in order:
         fc = census.families[fam]
-        for attr in (
-            "grammar_mentions",
-            "annotation_witnesses",
-            "both_same_target",
-            "both_same_span_diff_target",
-            "both_same_target_diff_span",
-            "both_same_statute_diff_provision",
-            "grammar_only",
-            "annotation_only",
-            "both_present_noncomparable",
-            "cheap_signal_residual",
-        ):
-            setattr(tot, attr, getattr(tot, attr) + getattr(fc, attr))
+        tot.add_counts_from(fc)
         lines.append(
             f"  {fam:<13} {fc.grammar_mentions:>7} {fc.annotation_witnesses:>7} "
             f"{fc.both_same_target:>9} {fc.both_same_target_diff_span:>10} "

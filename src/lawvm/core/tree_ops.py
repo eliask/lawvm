@@ -30,8 +30,9 @@ from dataclasses import dataclass
 from functools import lru_cache
 from itertools import pairwise
 import re
-from typing import Callable, Collection, Dict, FrozenSet, Iterator, List, Literal, Mapping, Optional, Protocol, Sequence, Tuple, TYPE_CHECKING, TypeAlias
+from typing import Callable, Collection, Dict, FrozenSet, Iterator, List, Literal, Mapping, Optional, Protocol, Sequence, Tuple, TYPE_CHECKING, TypeAlias, cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import _kind_str, structural_subtree_hash
 from lawvm.core.mutation_boundary import (
@@ -75,6 +76,81 @@ _FS_DIGIT_LABEL_RE = re.compile(r"^\d+[a-zA-Z]?$")
 _FS_ROMAN_LABEL_RE = re.compile(r"^[ivxlcdm]+$", re.IGNORECASE)
 _FS_ALPHA_LABEL_RE = re.compile(r"^[a-zA-Z]+\d*$")
 _FS_ORDINAL_DIGITS_RE = re.compile(r"(\d+)")
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class DefaultLabelSortKey:
+    """Named, immutable structural ordering key for a normalized label.
+
+    This remains a tuple-compatible value for the established tree-operation
+    ordering protocol, while naming the three semantic slots that callers
+    previously had to infer from position.
+    """
+
+    numeric_value: int
+    letter_suffix: str
+    sub_number: int
+
+    def _as_tuple(self) -> tuple[int, str, int]:
+        """Return the legacy positional view for compatibility adapters."""
+        return (self.numeric_value, self.letter_suffix, self.sub_number)
+
+    def __iter__(self) -> Iterator[int | str]:
+        return iter(self._as_tuple())
+
+    def __len__(self) -> int:
+        return 3
+
+    def __getitem__(self, index: int | slice) -> int | str | tuple[int, str, int]:
+        return cast(int | str | tuple[int, str, int], self._as_tuple()[index])
+
+    @staticmethod
+    def _coerce(other: object) -> tuple[int, str, int] | None:
+        if isinstance(other, DefaultLabelSortKey):
+            return other._as_tuple()
+        if (
+            isinstance(other, tuple)
+            and len(other) == 3
+            and isinstance(other[0], int)
+            and isinstance(other[1], str)
+            and isinstance(other[2], int)
+        ):
+            return (other[0], other[1], other[2])
+        return None
+
+    def __eq__(self, other: object) -> bool:
+        other_tuple = self._coerce(other)
+        return other_tuple is not None and self._as_tuple() == other_tuple
+
+    def __hash__(self) -> int:
+        return hash(self._as_tuple())
+
+    def __lt__(self, other: object) -> bool:
+        other_tuple = self._coerce(other)
+        if other_tuple is None:
+            # ``NotImplemented`` is the runtime comparison protocol; the
+            # cast keeps the method aligned with Python's rich-comparison
+            # typing contract while preserving that protocol exactly.
+            return cast(bool, NotImplemented)
+        return self._as_tuple() < other_tuple
+
+    def __le__(self, other: object) -> bool:
+        other_tuple = self._coerce(other)
+        if other_tuple is None:
+            return cast(bool, NotImplemented)
+        return self._as_tuple() <= other_tuple
+
+    def __gt__(self, other: object) -> bool:
+        other_tuple = self._coerce(other)
+        if other_tuple is None:
+            return cast(bool, NotImplemented)
+        return self._as_tuple() > other_tuple
+
+    def __ge__(self, other: object) -> bool:
+        other_tuple = self._coerce(other)
+        if other_tuple is None:
+            return cast(bool, NotImplemented)
+        return self._as_tuple() >= other_tuple
 
 
 def _match_label(node_label: Optional[str], target: str) -> bool:
@@ -162,13 +238,13 @@ def _default_sort_key(label: Optional[str]) -> Tuple[int, str, int]:
     return (int(digits), "", 0) if digits else (-1, s, 0)
 
 
-def default_label_sort_key(label: Optional[str]) -> Tuple[int, str, int]:
+def default_label_sort_key(label: Optional[str]) -> DefaultLabelSortKey:
     """Return the shared default structural-label sort key.
 
     This is the core default, not a jurisdiction-specific legal ordering rule.
     Jurisdiction frontends may still pass their own sort key where needed.
     """
-    return _default_sort_key(label)
+    return DefaultLabelSortKey(*_default_sort_key(label))
 
 
 _ROMAN_GLYPHS: FrozenSet[str] = frozenset("ivxlcdm")
@@ -286,7 +362,9 @@ def _run_aware_sort_key_fn(
 def _insert_child_sorted(
     parent: IRNode,
     content: IRNode,
-    sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]],
+    sort_key_fn: Callable[
+        [Optional[str]], DefaultLabelSortKey | Tuple[int, str, int]
+    ],
 ) -> IRNode:
     """Insert content among parent's children at sorted position."""
     target_key = sort_key_fn(content.label)
@@ -991,11 +1069,13 @@ def receipt_from_diff(
     fallback_rule_ids: tuple[str, ...] = (),
     source_anchor: "SourceAnchor | None" = None,
     observed_paths: TreePaths | None = None,
+    compute_hashes: bool = True,
 ) -> WriteReceipt:
     """Build a WriteReceipt from the ACTUAL before/after diff (landed reality).
 
-    The declared footprint and the pre/post structural hashes are derived from
-    the real identity-pruned tree diff, NEVER from the nominal target. This is
+    The declared footprint and (by default) the pre/post structural hashes are
+    derived from the real identity-pruned tree diff, NEVER from the nominal
+    target. This is
     the by-construction guarantee: the receipt records exactly the paths that
     landed. ``footprint_kind`` only chooses which footprint bucket
     (created/replaced/removed) the observed paths are filed under; the paths
@@ -1005,8 +1085,13 @@ def receipt_from_diff(
     kept for the bound→landed divergence check at lanes that have a real
     resolver binding. ``observed_paths`` lets a caller reuse the exact diff it
     already computed for this before/after pair; when omitted this helper owns
-    the diff computation itself.
+    the diff computation itself. compute_hashes=False is reserved for an
+    internal receipt-construction seam that immediately finalizes hashes after
+    declared-footprint refinement; the default remains True so standalone
+    callers receive a complete receipt by construction.
     """
+    if type(compute_hashes) is not bool:
+        raise TypeError("compute_hashes must be bool")
     observed = (
         observed_paths
         if observed_paths is not None
@@ -1024,10 +1109,11 @@ def receipt_from_diff(
         replaced = observed
     pre_hashes: Dict[str, str] = {}
     post_hashes: Dict[str, str] = {}
-    for path in observed:
-        addr = receipt_address_string(path)
-        pre_hashes[addr] = structural_subtree_hash(resolve(before, path))
-        post_hashes[addr] = structural_subtree_hash(resolve(after, path))
+    if compute_hashes:
+        for path in observed:
+            addr = receipt_address_string(path)
+            pre_hashes[addr] = structural_subtree_hash(resolve(before, path))
+            post_hashes[addr] = structural_subtree_hash(resolve(after, path))
     landed = landed_primary_path
     if landed is None:
         landed = observed[0] if observed else bound_target_path
@@ -1932,7 +2018,7 @@ class TreeInvariantViolation:
             return f"{self.path_text}: direct {child} alongside {container}"
         return f"{self.path_text}: unexpected {self.child_kind} inside {self.parent_kind}"
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         """Return a stable machine-readable projection for audit metadata."""
         return {
             "kind": self.kind,

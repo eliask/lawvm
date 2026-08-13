@@ -35,6 +35,7 @@ from lawvm.core.build_consumption import (
     build_record_to_dict,
     consumed_subject_root,
     consumption_edge,
+    edge_payload_to_mapping,
     persist_taintable_build_artifact,
     query_retraction_taint_for_build_refs,
     record_build_in_store,
@@ -296,6 +297,25 @@ def test_consumption_edge_payload_freezes_scope_evidence() -> None:
         cast(MutableMapping[str, object], payload.scope)["direct_mutation"] = "blocked"
     with pytest.raises(TypeError, match="FrozenDict is immutable"):
         cast(MutableMapping[str, object], payload.scope["nested"])["direct_mutation"] = "blocked"
+
+
+def test_consumption_edge_wire_projection_rejects_unsupported_scope() -> None:
+    payload = BuildConsumptionEdgePayload(
+        schema="lawvm.consumed_by_build.v0",
+        build_id="export:s:sha256:aa",
+        build_kind="export",
+        build_schema="s",
+        build_artifact_id="art",
+        build_content_hash="sha256:aa",
+        consumption_role="direct_assertion",
+        scope={"unsupported": object()},
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"BuildConsumptionEdgePayload\.scope\.unsupported",
+    ):
+        edge_payload_to_mapping(payload)
 
 
 def test_recorder_writes_node_record_and_edges(tmp_path: Path) -> None:

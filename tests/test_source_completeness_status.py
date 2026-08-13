@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any, cast
 
 import pytest
@@ -123,3 +124,26 @@ def test_source_completeness_mapping_keeps_missing_statute_id_empty() -> None:
 
     assert status is not None
     assert status.statute_id == ""
+
+
+def test_source_completeness_wire_projection_is_exact_builtin_tree() -> None:
+    status = SourceCompletenessStatus(
+        jurisdiction="fi",
+        statute_id="2001/1234",
+        chain_length=1,
+        source_available=1,
+        dates_available=1,
+        detail={"evidence": ("source", "date")},
+    )
+
+    row = status.to_dict()
+
+    assert row["detail"] == {"evidence": ["source", "date"]}
+    assert row["counts"] == {
+        "chain_length": 1,
+        "source_available": 1,
+        "dates_available": 1,
+        "missing_sources": 0,
+        "missing_dates": 0,
+    }
+    json.dumps(row, sort_keys=True)

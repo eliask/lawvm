@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Literal, Mapping, Optional
 
 import lxml.etree as etree
 
+from lawvm.contracts import WireValue
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.finland.acquisition import build_amendment_acquisition_result
@@ -47,7 +48,7 @@ class PreScanRepealDiagnostic:
     strict_disposition: str = "record"
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "reason_code": self.reason_code,

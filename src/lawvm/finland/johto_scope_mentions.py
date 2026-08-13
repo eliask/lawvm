@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import functools
 import re
+from collections.abc import Sequence
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
 
 from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.johtolause.lexicon import Token
+from lawvm.finland.johtolause.surface_model import SurfaceNode
 from lawvm.finland.references.freetext_addresses import scan_legal_addresses
 
 _DASH_CHARS = r"[-\u2013\u2014\u2015]"  # hyphen, en-dash, em-dash, horizontal bar
@@ -238,6 +241,15 @@ def collect_johto_named_subprovision_section_targets(johto_text: str) -> frozens
     from lawvm.finland.parser_facade import parse_tokens_production
 
     raw_tokens = tokenize(johto_text)
+    # The grammar recognizer below is the sole authority for named
+    # sub-provision scope.  This lexical gate only proves when that grammar
+    # cannot possibly see a content descriptor: its descriptor arm accepts a
+    # WORD/NUM/LETTER run after a section's ``§:n`` and before ``kohta``.  A
+    # numeric ``momentin N kohta`` run has no WORD token in that interval, so
+    # avoid paying for a full grammar parse while preserving every candidate
+    # that could reach ``SubRef.special``.
+    if not _named_subprovision_lexical_candidate(raw_tokens):
+        return frozenset()
     tokens, jolloin_pairs = apply_annotations_with_jolloin_pairs(raw_tokens)
     parsed = parse_tokens_production(
         tokens,
@@ -247,7 +259,7 @@ def collect_johto_named_subprovision_section_targets(johto_text: str) -> frozens
 
     labels: set[str] = set()
 
-    def visit_node(node: object) -> None:
+    def visit_node(node: SurfaceNode) -> None:
         if isinstance(node, SurfaceScopeBlock):
             for child in node.targets:
                 visit_node(child)
@@ -269,6 +281,40 @@ def collect_johto_named_subprovision_section_targets(johto_text: str) -> frozens
         for node in group.nodes:
             visit_node(node)
     return frozenset(labels)
+
+
+def _named_subprovision_lexical_candidate(tokens: Sequence[Token]) -> bool:
+    """Return a conservative prefilter for the named-subprovision parser.
+
+    This is routing evidence only; it never emits a target or authorizes a
+    recovery.  A WORD between a ``PYKALA`` token and the next ``KOHTA`` keeps
+    the canonical parser in the lane.  If no such WORD exists, the parser's
+    descriptor production (which requires ``saw_word``) cannot produce a
+    ``SubRef.special`` value.
+    """
+    for index, token in enumerate(tokens):
+        if token.cat != "PYKALA":
+            continue
+        cursor = index + 1
+        saw_word = False
+        while cursor < len(tokens):
+            following = tokens[cursor]
+            if following.cat in {"WORD", "NUM", "LETTER"}:
+                saw_word = saw_word or following.cat == "WORD"
+                cursor += 1
+                continue
+            if (
+                following.cat in {"CONJ", "COMMA", "DASH"}
+                and saw_word
+                and cursor + 1 < len(tokens)
+                and tokens[cursor + 1].cat in {"WORD", "NUM", "LETTER"}
+            ):
+                cursor += 1
+                continue
+            break
+        if saw_word and cursor < len(tokens) and tokens[cursor].cat == "KOHTA":
+            return True
+    return False
 
 
 def collect_johto_insert_subsection_section_targets(johto_text: str) -> frozenset[str]:

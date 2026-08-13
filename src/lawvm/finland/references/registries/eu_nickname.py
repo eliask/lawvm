@@ -7,7 +7,7 @@ Finnish statute prose routinely refers to EU instruments by an established
     yleisen tietosuoja-asetuksen 6 artiklan
 
 This module is the deterministic ``eu_nickname -> CELEX`` lookup table required
-by §6 of ``notes_internal/FI_REFERENCE_CATALOGUE.md`` for the
+by §6 of  for the
 ``eu.directive_article`` family (T2). It is a *pure* registry: it recognises a
 nickname surface and returns the curated CELEX candidate(s); resolution status
 (EXACT / AMBIGUOUS / STATUTE_ONLY) is left to the caller via the typed
@@ -57,6 +57,7 @@ fabricates incoherent mixed-case surfaces. See :func:`_inflected_surfaces`.
 """
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
@@ -372,7 +373,7 @@ _INFLECTED_INDEX: dict[str, str] = _build_index()
 # ---------------------------------------------------------------------------
 
 
-def lookup(nickname_surface: str, as_of: object = None) -> RegistryResult:
+def lookup(nickname_surface: str, as_of: dt.date | None = None) -> RegistryResult:
     """Resolve a (possibly inflected) nickname surface to CELEX candidate(s).
 
     Args:

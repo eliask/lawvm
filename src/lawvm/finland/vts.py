@@ -14,6 +14,7 @@ from typing import List, Literal, Optional, Set, TYPE_CHECKING
 
 import lxml.etree as etree
 
+from lawvm.contracts import WireValue
 from lawvm.core.filter_result import FilterResult
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 from lawvm.core.parse_witness import ParseWitness
@@ -98,7 +99,7 @@ class VtsSkippedTarget:
     strict_disposition: str = "record"
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "reason_code": self.reason_code,
@@ -134,7 +135,7 @@ class VtsSourceDiagnostic:
     strict_disposition: str = "record"
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "reason_code": self.reason_code,

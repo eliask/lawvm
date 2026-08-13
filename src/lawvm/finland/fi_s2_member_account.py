@@ -40,6 +40,7 @@ from lawvm.finland.promotion_apply_occurrence import (
     FiPromotionApplyOccurrence,
     FiPromotionApplyTerminalStatus,
 )
+from lawvm.finland.promotion_occupancy import FiPreApplyOccupancyUnresolvedReason
 from lawvm.finland.statute import ReplayState
 from lawvm.substrate.canonical_json import nfc
 
@@ -64,6 +65,21 @@ def _occurrence_target_path(
         return assessment.evaluated_path
     raise TypeError("occurrence assessment has an unknown exact type")
 
+
+def _s2_changed_path_projection(path: TreePath) -> TreePath:
+    """Normalize the core replay wrapper before the S2 path carrier.
+
+    Mutation events are emitted in the canonical replay-root coordinate frame,
+    which may include the anonymous ``hcontainer`` wrapper.  The S2 account's
+    exact apply-path grammar deliberately excludes that empty presentation
+    wrapper; retaining the substantive path is a projection, not a resolver
+    reinterpretation.
+    """
+
+    if path and path[0] == ("hcontainer", ""):
+        return path[1:]
+    return path
+
 FI_S2_MEMBER_ACCOUNT_RULE_ID = "fi.s2.member_slot_scope_account.2022_526.v1"
 FI_S2_MEMBER_ACCOUNT_SCHEMA = "lawvm.fi.s2_member_slot_scope_account.v1"
 FI_S2_AFFECTING_WORK_ID = "2022/526"
@@ -72,6 +88,7 @@ FI_S2_SOURCE_ARTIFACT_HASH = "sha256:f685cdd0be7b0c81faa57a475fd9595ae9cdeb99f4d
 FI_S2_SOURCE_CLAUSE_HASH = "sha256:f3da3772380cea2853e4ee108715a895a15fdff29f3a1fc2937bd5c6c363535f"
 FI_S2_UNMATCHED_SOURCE_MEMBER = "FI_S2_SOURCE_MEMBER_UNMATCHED"
 FI_S2_UNMATCHED_CANONICAL_MEMBER = "FI_S2_CANONICAL_MEMBER_UNMATCHED"
+FI_S2_RESOLVER_TARGET_DIVERGENT = "FI_S2_RESOLVER_TARGET_DIVERGENT"
 
 
 class FiS2AccountStatus(StrEnum):
@@ -426,15 +443,20 @@ _FI_S2_EXPECTED_SLOT_FACTS: tuple[_FiS2ExpectedSlotFact, ...] = (
 class FiS2Relation:
     """One source↔canonical relation, including explicit unmatched rows."""
 
-    status: FiS2RelationStatus
+    relation_status: FiS2RelationStatus
     source_member_id: str | None
     canonical_member_id: str | None
     canonical_operation_id: str | None
     reason_code: str
 
+    @property
+    def status(self) -> FiS2RelationStatus:
+        """Compatibility view; the serialized field is relation-scoped."""
+        return self.relation_status
+
     def identity_projection(self) -> dict[str, JsonValue]:
         return {
-            "status": self.status.value,
+            "relation_status": self.relation_status.value,
             "source_member_id": self.source_member_id,
             "canonical_member_id": self.canonical_member_id,
             "reason_code": self.reason_code,
@@ -467,10 +489,15 @@ class FiS2MemberSlotScopeAccount:
     parser_evidence: tuple[FiS2EvidenceRow, ...]
     canonical_evidence: tuple[FiS2EvidenceRow, ...]
     residuals: tuple[FiS2ResidualRow, ...]
-    status: FiS2AccountStatus
+    account_status: FiS2AccountStatus
     qualification_blocked: bool = True
     replay_authorized: bool = False
     mutation_authorized: bool = False
+
+    @property
+    def status(self) -> FiS2AccountStatus:
+        """Compatibility view; account status is namespaced on the wire."""
+        return self.account_status
 
     def __post_init__(self) -> None:
         if not is_content_hash(self.account_id):
@@ -518,7 +545,7 @@ class FiS2MemberSlotScopeAccount:
                     key=lambda item: (
                         item.source_member_id or "",
                         item.canonical_member_id or "",
-                        item.status.value,
+                        item.relation_status.value,
                     ),
                 )
             ],
@@ -540,7 +567,7 @@ class FiS2MemberSlotScopeAccount:
             "parser_evidence": [row.projection() for row in self.parser_evidence],
             "canonical_evidence": [row.projection() for row in self.canonical_evidence],
             "residuals": [row.projection() for row in self.residuals],
-            "status": self.status.value,
+            "account_status": self.account_status.value,
             "qualification_blocked": self.qualification_blocked,
             "replay_authorized": False,
             "mutation_authorized": False,
@@ -775,7 +802,7 @@ class FiS2ApplyMemberObservation:
         expected_changed_paths = tuple(
             sorted(
                 {
-                    path
+                    _s2_changed_path_projection(path)
                     for event in occurrence.mutation_events
                     for path in mutation_event_touched_paths(event)
                 }
@@ -829,12 +856,17 @@ class FiS2GroupApplyAccount:
     outer_residuals: tuple[FiS2ResidualRow, ...]
     unmatched_occurrences: tuple[FiPromotionApplyOccurrence, ...]
     residuals: tuple[FiS2ApplyResidualRow, ...]
-    status: FiS2ApplyAccountStatus
+    apply_status: FiS2ApplyAccountStatus
     sequential_nonatomic: bool = True
     atomicity_not_computed: bool = True
     qualification_blocked: bool = True
     replay_authorized: bool = False
     mutation_authorized: bool = False
+
+    @property
+    def status(self) -> FiS2ApplyAccountStatus:
+        """Compatibility view; apply status is namespaced on the wire."""
+        return self.apply_status
 
     def __post_init__(self) -> None:
         if not is_content_hash(self.account_id) or self.account_id != self.recompute_account_id():
@@ -867,7 +899,7 @@ class FiS2GroupApplyAccount:
             type(row) is not FiS2ApplyResidualRow for row in self.residuals
         ):
             raise TypeError("residuals must be exact apply residual rows")
-        if type(self.status) is not FiS2ApplyAccountStatus:
+        if type(self.apply_status) is not FiS2ApplyAccountStatus:
             raise TypeError("status must be exact FiS2ApplyAccountStatus")
         for field_name, value in (
             ("sequential_nonatomic", self.sequential_nonatomic),
@@ -952,7 +984,7 @@ def _s2_apply_identity_body(account: FiS2GroupApplyAccount) -> dict[str, JsonVal
                 key=lambda item: (item.kind, item.member_id, item.actual),
             )
         ],
-        "status": account.status.value,
+        "apply_status": account.apply_status.value,
         "sequential_nonatomic": True,
         "atomicity_not_computed": True,
         "qualification_blocked": True,
@@ -1011,6 +1043,15 @@ def _s2_apply_member_observation(
     )
     if pre_occupancy is None:
         residual_codes.append("FI_S2_PRE_OCCUPANCY_NOT_COMPUTED")
+    if (
+        type(occurrence.assessment) is FiPreApplyOccupancyUnresolved
+        and occurrence.assessment.reason
+        is FiPreApplyOccupancyUnresolvedReason.RESOLVER_TARGET_DIVERGENT
+    ):
+        # Keep the apply-owned resolver mismatch visible at the S2 account
+        # waist as well as inside the nested occurrence.  The account remains
+        # residual-bearing; this code never selects or repairs a target.
+        residual_codes.append(FI_S2_RESOLVER_TARGET_DIVERGENT)
     post_occupancy = None
     if occurrence.after_state is not None:
         post_occupancy = observe_fi_section_occupancy(
@@ -1027,7 +1068,7 @@ def _s2_apply_member_observation(
     changed_paths = tuple(
         sorted(
             {
-                path
+                _s2_changed_path_projection(path)
                 for event in occurrence.mutation_events
                 for path in mutation_event_touched_paths(event)
             }
@@ -1278,7 +1319,7 @@ def build_fi_s2_group_apply_account(
     for previous, current in zip(
         ordered_occurrences,
         ordered_occurrences[1:],
-        strict=True,
+        strict=False,
     ):
         if previous.after_state is None or previous.after_state.snapshot_root != current.before_state.snapshot_root:
             residuals.append(
@@ -1318,7 +1359,7 @@ def build_fi_s2_group_apply_account(
     object.__setattr__(provisional, "outer_residuals", tuple(account.residuals))
     object.__setattr__(provisional, "unmatched_occurrences", tuple(unmatched))
     object.__setattr__(provisional, "residuals", tuple(residuals))
-    object.__setattr__(provisional, "status", status)
+    object.__setattr__(provisional, "apply_status", status)
     account_id = canonical_json_hash(_s2_apply_identity_body(provisional))
     return FiS2GroupApplyAccount(
         account_id=account_id,
@@ -1332,7 +1373,7 @@ def build_fi_s2_group_apply_account(
         outer_residuals=tuple(account.residuals),
         unmatched_occurrences=tuple(unmatched),
         residuals=tuple(residuals),
-        status=status,
+        apply_status=status,
     )
 
 
@@ -1560,7 +1601,7 @@ def _canonical_member(resolved: ResolvedOp, *, amendment_id: str) -> FiS2Canonic
     scope_hash = canonical_json_hash(
         {
             "target": _address_projection(target),
-            "confidence": confidence_text,
+            "scope_resolution_confidence": confidence_text,
             "source_scope": _detail_json(resolved._source_descendant_scope_result),
         }
     )
@@ -1978,7 +2019,7 @@ def build_fi_s2_member_slot_scope_account(
             canonical_member = canonical_rows[0]
             relations.append(
                 FiS2Relation(
-                    status=FiS2RelationStatus.MATCHED,
+                    relation_status=FiS2RelationStatus.MATCHED,
                     source_member_id=source_member.member_id,
                     canonical_member_id=canonical_member.member_id,
                     canonical_operation_id=canonical_member.operation_id,
@@ -2000,7 +2041,7 @@ def build_fi_s2_member_slot_scope_account(
         for source_member in source_rows:
             relations.append(
                 FiS2Relation(
-                    status=FiS2RelationStatus.UNMATCHED_SOURCE,
+                    relation_status=FiS2RelationStatus.UNMATCHED_SOURCE,
                     source_member_id=source_member.member_id,
                     canonical_member_id=None,
                     canonical_operation_id=None,
@@ -2031,7 +2072,7 @@ def build_fi_s2_member_slot_scope_account(
         for canonical_member in canonical_rows:
             relations.append(
                 FiS2Relation(
-                    status=FiS2RelationStatus.UNMATCHED_CANONICAL,
+                    relation_status=FiS2RelationStatus.UNMATCHED_CANONICAL,
                     source_member_id=None,
                     canonical_member_id=canonical_member.member_id,
                     canonical_operation_id=canonical_member.operation_id,
@@ -2177,7 +2218,7 @@ def build_fi_s2_member_slot_scope_account(
                 key=lambda item: (
                     item.source_member_id or "",
                     item.canonical_member_id or "",
-                    item.status.value,
+                    item.relation_status.value,
                 ),
             )
         ],
@@ -2199,7 +2240,7 @@ def build_fi_s2_member_slot_scope_account(
         "parser_evidence": [row.projection() for row in parser_evidence],
         "canonical_evidence": [row.projection() for row in canonical_evidence],
         "residuals": [row.projection() for row in all_residuals],
-        "status": account_status.value,
+        "account_status": account_status.value,
         "qualification_blocked": True,
         "replay_authorized": False,
         "mutation_authorized": False,
@@ -2222,7 +2263,7 @@ def build_fi_s2_member_slot_scope_account(
         parser_evidence=parser_evidence,
         canonical_evidence=canonical_evidence,
         residuals=all_residuals,
-        status=account_status,
+        account_status=account_status,
     )
 
 
@@ -2235,6 +2276,7 @@ __all__ = [
     "FI_S2_SOURCE_CLAUSE_HASH",
     "FI_S2_APPLY_ACCOUNT_RULE_ID",
     "FI_S2_APPLY_ACCOUNT_SCHEMA",
+    "FI_S2_RESOLVER_TARGET_DIVERGENT",
     "FiS2AccountStatus",
     "FiS2ApplyAccountStatus",
     "FiS2ApplyMemberObservation",

@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 from typing import Any, cast
 
+import pytest
+
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.provenance import OperationSource
@@ -44,6 +46,77 @@ def test_clear_scope_caches_releases_replay_root_references() -> None:
     assert not scope_module._CHAPTER_SECTION_INDEX_CACHE
     assert not scope_module._CHAPTER_SECTION_INDEX_BY_PROVISION_INDEX_CACHE
     assert not scope_module._PART_SCOPED_CHAPTERS_CACHE
+
+
+def test_master_section_scope_defaults_to_cached_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    root = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.SECTION, label="5"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.SECTION, label="6"),),
+            ),
+        ),
+    )
+    master = cast(Any, SimpleNamespace(ir=root, revision=0))
+
+    monkeypatch.setattr(
+        scope_module,
+        "_iter_part_scoped_chapters",
+        lambda *_args, **_kwargs: pytest.fail(
+            "default scope lookup must use the chapter index"
+        ),
+    )
+
+    assert scope_module._master_has_section_in_chapter(master, "5", "1")
+    assert not scope_module._master_has_section_in_chapter(master, "5", "2")
+    assert not scope_module._master_has_section_in_stated_part_different_chapter(
+        master,
+        "5",
+        "1",
+    )
+
+
+def test_unique_section_scope_defaults_to_cached_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    root = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="5"),
+                    IRNode(kind=IRNodeKind.SECTION, label="5a"),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(IRNode(kind=IRNodeKind.SECTION, label="6"),),
+            ),
+        ),
+    )
+    master = cast(Any, SimpleNamespace(ir=root, revision=0))
+
+    monkeypatch.setattr(
+        scope_module,
+        "_iter_part_scoped_chapters",
+        lambda *_args, **_kwargs: pytest.fail(
+            "default unique scope lookup must use the chapter index"
+        ),
+    )
+
+    assert scope_module._unique_section_chapter(master, "5") == "1"
+    assert scope_module._unique_section_chapter(master, "6") == "2"
+    assert scope_module._unique_section_chapter(master, "5", part_label="9") is None
+    assert scope_module._unique_base_section_chapter(master, "5a") == "1"
+    assert scope_module._unique_base_section_chapter(master, "6a") == "2"
 
 
 def test_section_host_address_uses_canonical_structural_chapter_label() -> None:
@@ -286,6 +359,22 @@ def test_johtolause_explicitly_binds_range_interior_section() -> None:
     assert _johtolause_explicitly_binds_chapter_section(johto, "8", "33") is True
     # Different chapter → not bound
     assert _johtolause_explicitly_binds_chapter_section(johto, "9", "32") is False
+
+
+def test_johtolause_scope_prefilter_reuses_pure_query_result() -> None:
+    johto = "lisätään 8 lukuun uusi 31–33 §, seuraavasti:"
+    predicate = _johtolause_explicitly_binds_chapter_section
+    predicate.cache_clear()
+    try:
+        assert predicate(johto, "8", "32") is True
+        first_info = predicate.cache_info()
+        assert predicate(johto, "8", "32") is True
+        second_info = predicate.cache_info()
+    finally:
+        predicate.cache_clear()
+
+    assert first_info.misses == 1
+    assert second_info.hits == 1
 
 
 def test_johtolause_explicitly_mentions_chaptered_section_target_requires_direct_pairing() -> None:

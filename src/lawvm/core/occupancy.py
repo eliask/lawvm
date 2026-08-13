@@ -41,11 +41,9 @@ a jurisdiction-local transition is legally applicable.
 """
 
 from __future__ import annotations
-from typing_extensions import override
-
 from dataclasses import dataclass
 from enum import Enum
-from typing import FrozenSet, Optional, Tuple
+from typing import FrozenSet, Optional, Tuple, override
 
 import icontract
 

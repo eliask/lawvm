@@ -17,6 +17,8 @@ from typing import Any, Iterable, Literal, Optional, cast
 from lxml import etree
 
 from lawvm.core.ir import IRNode, LegalOperation, TextPatchSpec
+from lawvm.core.ir_helpers import kind_str
+from lawvm.core.semantic_types import structural_action_value
 from lawvm.finland.source_adjudication import build_source_adjudication
 from lawvm.finland.ops import FailedOp
 from lawvm.replay_adjudication import SourceAdjudication
@@ -102,7 +104,7 @@ def _irnode_summary(node: Optional[IRNode]) -> Optional[dict[str, Any]]:
             if child.text:
                 text += " " + child.text
     return {
-        "kind": node.kind,
+        "kind": kind_str(node.kind),
         "label": node.label,
         "text_excerpt": _excerpt(text),
         "child_count": len(node.children),
@@ -129,7 +131,10 @@ def _serialize_legal_op(op: LegalOperation) -> dict[str, Any]:
     return {
         "op_id": op.op_id,
         "sequence": op.sequence,
-        "action": op.action,
+        # ``LegalOperation`` owns the typed enum; capture is a JSON
+        # projection boundary and must emit its canonical wire value rather
+        # than leaking ``StructuralAction`` into ``json.dumps``.
+        "action": structural_action_value(op.action),
         "target": str(op.target),
         "anchor": str(op.anchor) if op.anchor else None,
         "destination": str(op.destination) if op.destination else None,

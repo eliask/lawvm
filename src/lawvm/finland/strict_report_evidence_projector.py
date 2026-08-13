@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.candidate_set_coverage import candidate_set_evidence_report
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import execution_authorization_evidence_report
@@ -33,9 +34,22 @@ from lawvm.finland.recovery_temporal_proof_projector import (
     temporal_resolution_evidence_rows_from_projection_rows,
 )
 
+
+def _wire_summary(value: object) -> dict[str, Any]:
+    """Narrow a nested wire summary for local read-model arithmetic.
+
+    The report builders expose ``WireValue`` at their public boundary.  This
+    adapter is intentionally local to the projection implementation: summary
+    fields are inspected as a compatibility read model, while the returned
+    envelope remains validated by ``EvidenceSurfaceReport.to_dict``.
+    """
+    if not isinstance(value, Mapping):
+        return {}
+    return dict(cast(Mapping[str, Any], value))
+
 def finland_strict_report_evidence_surface(
     payload: Mapping[str, Any],
-) -> dict[str, Any]:
+) -> dict[str, WireValue]:
     """Wrap Finland strict-report JSON in the shared evidence envelope."""
 
     source_pathologies = mapping_sequence(payload.get("source_pathologies"))
@@ -59,8 +73,8 @@ def finland_strict_report_evidence_surface(
         source_pathology_authorizations,
         source_pathology_authorization_report_rows,
     )
-    source_pathology_authorization_report_summary = dict(
-        source_pathology_authorization_report.get("summary") or {}
+    source_pathology_authorization_report_summary = _wire_summary(
+        source_pathology_authorization_report.get("summary")
     )
     source_pathology_frontier_items = mapping_sequence(payload.get("source_pathology_frontier_work_items"))
     failed_operation_authorizations = mapping_sequence(payload.get("failed_operation_execution_authorizations"))
@@ -76,8 +90,8 @@ def finland_strict_report_evidence_surface(
         failed_operation_authorizations,
         failed_operation_authorization_report_rows,
     )
-    failed_operation_authorization_report_summary = dict(
-        failed_operation_authorization_report.get("summary") or {}
+    failed_operation_authorization_report_summary = _wire_summary(
+        failed_operation_authorization_report.get("summary")
     )
     failed_operation_frontier_items = mapping_sequence(payload.get("failed_operation_frontier_work_items"))
     frontier_items = (*source_pathology_frontier_items, *failed_operation_frontier_items)
@@ -89,8 +103,8 @@ def finland_strict_report_evidence_surface(
     frontier_work_item_report_rows = mapping_sequence(
         frontier_work_item_report.get("rows")
     )
-    frontier_work_item_report_summary = dict(
-        frontier_work_item_report.get("summary") or {}
+    frontier_work_item_report_summary = _wire_summary(
+        frontier_work_item_report.get("summary")
     )
     source_pathology_frontier_report_rows = frontier_work_item_report_rows[
         : len(source_pathology_frontier_items)
@@ -105,7 +119,7 @@ def finland_strict_report_evidence_surface(
         report_kind="finland_strict_report_potential_operations",
     ).to_dict()
     potential_operation_rows = mapping_sequence(potential_operation_report.get("rows"))
-    potential_operation_summary = dict(potential_operation_report.get("summary") or {})
+    potential_operation_summary = _wire_summary(potential_operation_report.get("summary"))
     sparse_certificates = mapping_sequence(payload.get("sparse_slot_candidate_set_coverages"))
     source_lineage_witnesses = mapping_sequence(payload.get("source_lineage_source_witnesses"))
     source_unit_coverages = mapping_sequence(payload.get("source_unit_coverages"))
@@ -115,7 +129,7 @@ def finland_strict_report_evidence_surface(
         report_kind="finland_strict_report_source_unit_coverage",
     ).to_dict()
     source_unit_coverage_rows = mapping_sequence(source_unit_coverage_report.get("rows"))
-    source_unit_coverage_summary = dict(source_unit_coverage_report.get("summary") or {})
+    source_unit_coverage_summary = _wire_summary(source_unit_coverage_report.get("summary"))
     regex_recognition_coverages = mapping_sequence(payload.get("regex_recognition_coverage"))
     regex_recognition_coverage_report = regex_recognition_coverage_evidence_report(
         regex_recognition_coverages,
@@ -125,8 +139,8 @@ def finland_strict_report_evidence_surface(
     regex_recognition_coverage_rows = mapping_sequence(
         regex_recognition_coverage_report.get("rows")
     )
-    regex_recognition_coverage_summary = dict(
-        regex_recognition_coverage_report.get("summary") or {}
+    regex_recognition_coverage_summary = _wire_summary(
+        regex_recognition_coverage_report.get("summary")
     )
     agreement_residuals = mapping_sequence(payload.get("agreement_residuals"))
     agreement_report_rows, agreement_report_summary = strict_report_agreement_surface_rows(
@@ -160,8 +174,8 @@ def finland_strict_report_evidence_surface(
         recovery_authorization_rows,
         recovery_authorization_report_rows,
     )
-    recovery_authorization_report_summary = dict(
-        recovery_authorization_report.get("summary") or {}
+    recovery_authorization_report_summary = _wire_summary(
+        recovery_authorization_report.get("summary")
     )
     strict_report_candidate_sets = mapping_sequence(payload.get("strict_report_candidate_set_coverages"))
     strict_report_candidate_set_report = candidate_set_evidence_report(
@@ -172,8 +186,8 @@ def finland_strict_report_evidence_surface(
     strict_report_candidate_set_report_rows = mapping_sequence(
         strict_report_candidate_set_report.get("rows")
     )
-    strict_report_candidate_set_report_summary = dict(
-        strict_report_candidate_set_report.get("summary") or {}
+    strict_report_candidate_set_report_summary = _wire_summary(
+        strict_report_candidate_set_report.get("summary")
     )
     strict_report_candidate_set_authorizations = mapping_sequence(
         payload.get("strict_report_candidate_set_execution_authorizations")
@@ -192,8 +206,8 @@ def finland_strict_report_evidence_surface(
         strict_report_candidate_set_authorizations,
         strict_report_candidate_set_authorization_report_rows,
     )
-    strict_report_candidate_set_authorization_report_summary = dict(
-        strict_report_candidate_set_authorization_report.get("summary") or {}
+    strict_report_candidate_set_authorization_report_summary = _wire_summary(
+        strict_report_candidate_set_authorization_report.get("summary")
     )
     strict_report_candidate_set_frontier_items = mapping_sequence(
         payload.get("strict_report_candidate_set_frontier_work_items")
@@ -201,9 +215,10 @@ def finland_strict_report_evidence_surface(
     ownership_closure = mapping_or_empty(payload.get("ownership_closure_coverage"))
     ownership_closure_report = mapping_or_empty(payload.get("ownership_closure_report"))
     ownership_closure_rows = mapping_sequence(ownership_closure_report.get("rows"))
-    ownership_closure_summary = dict(ownership_closure_report.get("summary") or {})
+    ownership_closure_summary = _wire_summary(ownership_closure_report.get("summary"))
     ops = payload.get("ops")
     ops_summary = dict(ops) if isinstance(ops, Mapping) else {}
+    source_pathology_summary = _wire_summary(source_pathology_report.get("summary"))
     rows = tuple(
         (
             *(
@@ -276,10 +291,10 @@ def finland_strict_report_evidence_surface(
         "total_op_count": int(ops_summary.get("total") or 0),
         "source_pathology_count": len(source_pathology_rows),
         "source_pathology_kind_counts": dict(
-            source_pathology_report.get("summary", {}).get("pathology_kind_counts", {})
+            source_pathology_summary.get("pathology_kind_counts", {})
         ),
         "source_pathology_affected_phase_counts": dict(
-            source_pathology_report.get("summary", {}).get("affected_phase_counts", {})
+            source_pathology_summary.get("affected_phase_counts", {})
         ),
         "source_pathology_execution_authorization_count": len(source_pathology_authorizations),
         "source_pathology_execution_authorization_status_counts": dict(

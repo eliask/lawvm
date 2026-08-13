@@ -89,9 +89,24 @@ def test_source_lane_selection_normalizes_attempts_and_detail() -> None:
     assert evidence.attempts == (attempt,)
     assert isinstance(attempt.detail, FrozenDict)
     assert attempt.detail["nested"]["key"] == ("value",)
-    assert evidence.to_diagnostic_detail()["source_lane_attempts"][0]["nested"]["key"] == (
+    diagnostic_detail = cast(dict[str, Any], evidence.to_diagnostic_detail())
+    attempts_detail = cast(
+        tuple[dict[str, Any], ...], diagnostic_detail["source_lane_attempts"]
+    )
+    assert attempts_detail[0]["nested"]["key"] == (
         "value",
     )
+
+
+def test_source_lane_attempt_wire_projection_rejects_unsupported_detail_values() -> None:
+    attempt = SourceLaneAttempt(
+        lane="legacy",
+        lane_attempt_status="selected",
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(TypeError, match=r"SourceLaneAttempt\.detail\.unsupported"):
+        attempt.to_dict()
 
 
 def test_source_lane_selection_rejects_unowned_selection_shape() -> None:
@@ -181,7 +196,10 @@ def test_source_lane_selection_requires_selected_lane_to_be_attempted_or_explici
         },
     )
     routed_detail = routed.to_diagnostic_detail()
-    assert routed_detail["source_lane_attempts"][0]["lane_attempt_status"] == "selected"
+    routed_attempts = cast(
+        tuple[dict[str, Any], ...], routed_detail["source_lane_attempts"]
+    )
+    assert routed_attempts[0]["lane_attempt_status"] == "selected"
     assert routed_detail["selected_lane_route_from"] == "sec1_fallback"
 
     with pytest.raises(ValueError, match="selected_lane_route_from"):

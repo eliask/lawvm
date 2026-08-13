@@ -362,6 +362,7 @@ class TimelineSelectionCandidate:
     operation_sequence: int
     source_id: str
     content_root: str
+    declared_content_hash: str
     structure_root: str
     source_projection_root: str
     timeline_context_root: str
@@ -380,6 +381,7 @@ class TimelineSelectionCandidate:
             "variant_kind",
             "source_id",
             "content_root",
+            "declared_content_hash",
             "structure_root",
             "source_projection_root",
             "timeline_context_root",
@@ -400,21 +402,34 @@ class TimelineSelectionCandidate:
         return {
             "rule_id": TIMELINE_SELECTION_CANDIDATE_RULE_ID,
             "candidate_id": self.candidate_id,
-            "address": _address_projection(self.address),
-            "branch_id": self.branch_id,
-            "language_id": self.language_id,
-            "effective": self.effective,
-            "enacted": self.enacted,
-            "expires": self.expires,
-            "variant_kind": self.variant_kind,
-            "operation_sequence": self.operation_sequence,
-            "source_id": self.source_id,
-            "content_root": self.content_root,
-            "structure_root": self.structure_root,
-            "source_projection_root": self.source_projection_root,
-            "timeline_context_root": self.timeline_context_root,
-            "applicability": [_scope_projection(item) for item in self.applicability],
+            **self.to_identity_dict(),
         }
+
+    def to_identity_dict(self) -> dict[str, JsonValue]:
+        """Return the candidate fields committed by ``candidate_id``.
+
+        The canonical record also carries the rule and the derived ID.  Those
+        framing fields are deliberately excluded from the identity body so a
+        verifier can rederive the ID from the record without circularity.
+        """
+
+        return _candidate_identity_projection(
+            address=self.address,
+            branch_id=self.branch_id,
+            language_id=self.language_id,
+            effective=self.effective,
+            enacted=self.enacted,
+            expires=self.expires,
+            variant_kind=self.variant_kind,
+            operation_sequence=self.operation_sequence,
+            source_id=self.source_id,
+            content_root=self.content_root,
+            declared_content_hash=self.declared_content_hash,
+            structure_root=self.structure_root,
+            source_projection_root=self.source_projection_root,
+            timeline_context_root=self.timeline_context_root,
+            applicability=self.applicability,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -455,20 +470,25 @@ class TimelineSelectionCellAccount:
     profile_id: str
     population_root: str
     candidates: tuple[TimelineSelectionCandidateRow, ...]
-    status: TimelineSelectionCellStatus
+    cell_status: TimelineSelectionCellStatus
     selected_candidate_id: str | None = None
     selected_state_root: str | None = None
     required_scope_dimensions: tuple[str, ...] = ()
     residuals: tuple[TimelineSelectionResidual, ...] = ()
 
+    @property
+    def status(self) -> TimelineSelectionCellStatus:
+        """Compatibility view; the serialized field is cell-scoped."""
+        return self.cell_status
+
     def __post_init__(self) -> None:
-        if type(self.address) is not LegalAddress or type(self.status) is not TimelineSelectionCellStatus:
+        if type(self.address) is not LegalAddress or type(self.cell_status) is not TimelineSelectionCellStatus:
             raise TypeError("cell address/status carriers are malformed")
         if type(self.candidates) is not tuple or any(
             type(item) is not TimelineSelectionCandidateRow for item in self.candidates
         ):
             raise TypeError("cell candidates need exact rows")
-        if self.status is TimelineSelectionCellStatus.SELECTED:
+        if self.cell_status is TimelineSelectionCellStatus.SELECTED:
             if not self.selected_candidate_id or not self.selected_state_root:
                 raise TimelineSelectionQualificationError("selected cell needs selected state")
         elif self.selected_candidate_id is not None or self.selected_state_root is not None:
@@ -495,7 +515,7 @@ class TimelineSelectionCellAccount:
             "as_of": self.as_of,
             "population_root": self.population_root,
             "candidates": [item.to_canonical_dict() for item in self.candidates],
-            "status": self.status.value,
+            "cell_status": self.cell_status.value,
             "selected_candidate_id": self.selected_candidate_id,
             "selected_state_root": self.selected_state_root,
             "required_scope_dimensions": list(self.required_scope_dimensions),
@@ -513,9 +533,14 @@ class TimelineSelectionAccount:
     population: TimelineSelectionPopulation
     boundary_witnesses: tuple[TimelineSelectionBoundaryWitness, ...]
     cells: tuple[TimelineSelectionCellAccount, ...]
-    status: TimelineSelectionAccountStatus
+    account_status: TimelineSelectionAccountStatus
     residuals: tuple[TimelineSelectionResidual, ...] = ()
     findings: tuple[TimelineSelectionFinding, ...] = ()
+
+    @property
+    def status(self) -> TimelineSelectionAccountStatus:
+        """Compatibility view; the serialized field is account-scoped."""
+        return self.account_status
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -531,7 +556,7 @@ class TimelineSelectionAccount:
             raise TypeError("account boundaries need exact carriers")
         if type(self.cells) is not tuple or any(type(item) is not TimelineSelectionCellAccount for item in self.cells):
             raise TypeError("account cells need exact carriers")
-        if type(self.status) is not TimelineSelectionAccountStatus:
+        if type(self.account_status) is not TimelineSelectionAccountStatus:
             raise TypeError("account status is not closed")
         if any(type(item) is not TimelineSelectionResidual for item in self.residuals):
             raise TypeError("account residuals need exact carriers")
@@ -544,7 +569,7 @@ class TimelineSelectionAccount:
 
     @property
     def qualified(self) -> bool:
-        return self.status is TimelineSelectionAccountStatus.QUALIFIED and not self.residuals and self.valid
+        return self.account_status is TimelineSelectionAccountStatus.QUALIFIED and not self.residuals and self.valid
 
     @property
     def valid(self) -> bool:
@@ -559,6 +584,22 @@ class TimelineSelectionAccount:
         """
 
         try:
+            expected_population_residuals = _population_residuals(
+                self.population,
+                self.profile,
+                self.boundary_witnesses,
+            )
+            if self.residuals != expected_population_residuals:
+                return False
+            required_finding_codes = tuple(
+                sorted(item.code for item in self.findings)
+            )
+            expected_base_findings = _base_selection_findings()
+            for expected_finding in expected_base_findings:
+                if required_finding_codes.count(expected_finding.code) != 1:
+                    return False
+                if expected_finding not in self.findings:
+                    return False
             if self.population.work_id != self.profile.work_id:
                 return False
             if self.population.source_policy_id != self.profile.source_policy_id:
@@ -593,62 +634,36 @@ class TimelineSelectionAccount:
             if len(self.cells) != len(expected_cells):
                 return False
             population_by_address = self.population.by_address
+            expected_statuses: list[TimelineSelectionCellStatus] = []
             for cell in self.cells:
-                if cell.population_root != self.population.population_root:
-                    return False
                 entry = population_by_address.get(cell.address)
-                if entry is None:
-                    return False
-                if entry.branch_id != self.profile.branch_id or entry.language_id != self.profile.language_id:
-                    return False
-                expected_rows, _expected_residuals, _expected_winner = _candidate_rows(
+                expected_cell = _cell(
                     entry,
+                    cell.address,
                     self.profile,
                     cell.as_of,
-                    timeline_context_root=self.population.timeline_context_root,
+                    self.population,
+                    expected_population_residuals,
                 )
-                expected_rows = tuple(
-                    sorted(expected_rows, key=lambda item: item.candidate.candidate_id)
+                if expected_cell != cell:
+                    return False
+                expected_statuses.append(expected_cell.cell_status)
+            expected_status = (
+                TimelineSelectionAccountStatus.BLOCKED
+                if expected_population_residuals
+                or any(
+                    status
+                    in {
+                        TimelineSelectionCellStatus.BLOCKED,
+                        TimelineSelectionCellStatus.AMBIGUOUS_SCOPE,
+                        TimelineSelectionCellStatus.AMBIGUOUS_PRECEDENCE,
+                    }
+                    for status in expected_statuses
                 )
-                if expected_rows != cell.candidates:
-                    return False
-                expected_candidate_ids = sorted(
-                    row.candidate.candidate_id for row in expected_rows
-                )
-                actual_candidate_ids = sorted(
-                    row.candidate.candidate_id for row in cell.candidates
-                )
-                if expected_candidate_ids != actual_candidate_ids:
-                    return False
-                for row in cell.candidates:
-                    expected_candidate = _project_candidate(
-                        entry,
-                        next(
-                            version
-                            for version in entry.timeline.versions
-                            if _candidate_identity_matches_version(row.candidate, version, entry)
-                        ),
-                        timeline_context_root=self.population.timeline_context_root,
-                    )
-                    if row.candidate != expected_candidate:
-                        return False
-                if cell.status is TimelineSelectionCellStatus.SELECTED:
-                    selected = next(
-                        (
-                            row.candidate
-                            for row in cell.candidates
-                            if row.candidate.candidate_id == cell.selected_candidate_id
-                        ),
-                        None,
-                    )
-                    if selected is None or cell.selected_state_root != _selected_state_root(
-                        self.profile, cell.address, cell.as_of, selected, self.population.population_root, self.population.timeline_context_root
-                    ):
-                        return False
-                elif cell.selected_candidate_id is not None or cell.selected_state_root is not None:
-                    return False
-                if self.status is TimelineSelectionAccountStatus.QUALIFIED and cell.residuals:
-                    return False
+                else TimelineSelectionAccountStatus.QUALIFIED
+            )
+            if self.account_status is not expected_status:
+                return False
             return True
         except (StopIteration, TypeError, ValueError):
             return False
@@ -667,7 +682,7 @@ class TimelineSelectionAccount:
             "migration_context_root": self.population.migration_context_root,
             "boundary_witnesses": [item.to_canonical_dict() for item in self.boundary_witnesses],
             "cells": [item.to_canonical_dict() for item in self.cells],
-            "status": self.status.value,
+            "account_status": self.account_status.value,
             "residuals": [item.to_canonical_dict() for item in self.residuals],
             "findings": [item.to_canonical_dict() for item in self.findings],
             "source_currentness_not_computed": True,
@@ -691,6 +706,129 @@ def _address_projection(address: LegalAddress) -> dict[str, JsonValue]:
 
 def _scope_projection(predicate: ScopePredicate) -> dict[str, JsonValue]:
     return {"dimension": predicate.dimension, "includes": sorted(predicate.includes)}
+
+
+def _candidate_identity_projection(
+    *,
+    address: LegalAddress,
+    branch_id: str,
+    language_id: str,
+    effective: str,
+    enacted: str,
+    expires: str,
+    variant_kind: str,
+    operation_sequence: int,
+    source_id: str,
+    content_root: str,
+    declared_content_hash: str,
+    structure_root: str,
+    source_projection_root: str,
+    timeline_context_root: str,
+    applicability: tuple[ScopePredicate, ...],
+) -> dict[str, JsonValue]:
+    return {
+        "address": _address_projection(address),
+        "branch_id": branch_id,
+        "language_id": language_id,
+        "effective": effective,
+        "enacted": enacted,
+        "expires": expires,
+        "variant_kind": variant_kind,
+        "operation_sequence": operation_sequence,
+        "source_id": source_id,
+        "content_root": content_root,
+        "declared_content_hash": declared_content_hash,
+        "structure_root": structure_root,
+        "source_projection_root": source_projection_root,
+        "timeline_context_root": timeline_context_root,
+        "applicability": [_scope_projection(item) for item in applicability],
+    }
+
+
+def _population_residuals(
+    population: TimelineSelectionPopulation,
+    profile: TimelineSelectionProfile,
+    boundary_witnesses: tuple[TimelineSelectionBoundaryWitness, ...],
+) -> tuple[TimelineSelectionResidual, ...]:
+    """Recompute the population/boundary residual ledger for account validation."""
+
+    residuals: list[TimelineSelectionResidual] = []
+    if population.work_id != profile.work_id or population.source_policy_id != profile.source_policy_id:
+        residuals.append(
+            TimelineSelectionResidual(
+                TimelineSelectionResidualCode.POPULATION_ROOT_MISMATCH,
+                profile.profile_id,
+                "population/profile binding differs",
+            )
+        )
+    if population.population_root != population.recomputed_population_root:
+        residuals.append(
+            TimelineSelectionResidual(
+                TimelineSelectionResidualCode.POPULATION_ROOT_MISMATCH,
+                population.work_id,
+                "declared population root does not match all pre-selection timelines",
+            )
+        )
+    actual = set(item.address for item in population.timelines)
+    expected = set(profile.addresses)
+    for address in sorted(expected - actual, key=_address_key):
+        residuals.append(
+            TimelineSelectionResidual(
+                TimelineSelectionResidualCode.MISSING_TIMELINE,
+                str(address),
+                "profile address absent from population",
+            )
+        )
+    for address in sorted(actual - expected, key=_address_key):
+        residuals.append(
+            TimelineSelectionResidual(
+                TimelineSelectionResidualCode.SURPLUS_TIMELINE,
+                str(address),
+                "population address outside profile",
+            )
+        )
+    if any(item.timeline_context_root != population.timeline_context_root for item in population.timelines):
+        residuals.append(
+            TimelineSelectionResidual(
+                TimelineSelectionResidualCode.TIMELINE_CONTEXT_MISMATCH,
+                population.work_id,
+                "timeline context differs from population context",
+            )
+        )
+    if any(
+        item.branch_id != profile.branch_id or item.language_id != profile.language_id
+        for item in population.timelines
+    ):
+        residuals.append(
+            TimelineSelectionResidual(
+                TimelineSelectionResidualCode.TIMELINE_CONTEXT_MISMATCH,
+                population.work_id,
+                "timeline branch/language differs from the registered selection profile",
+            )
+        )
+    if {item.as_of for item in boundary_witnesses} != set(profile.as_of_dates):
+        residuals.append(
+            TimelineSelectionResidual(
+                TimelineSelectionResidualCode.BOUNDARY_NOT_QUALIFIED,
+                profile.profile_id,
+                "boundary witnesses do not cover exactly the profile dates",
+            )
+        )
+    for witness in boundary_witnesses:
+        if (
+            not witness.typed_fixed_date
+            or witness.timeline_context_root != population.timeline_context_root
+            or {item.target_address for item in witness.owners} != expected
+            or any(item.effective_date != witness.as_of for item in witness.owners)
+        ):
+            residuals.append(
+                TimelineSelectionResidual(
+                    TimelineSelectionResidualCode.BOUNDARY_NOT_QUALIFIED,
+                    witness.witness_id,
+                    "boundary owner/date/context proof is incomplete",
+                )
+            )
+    return tuple(sorted(residuals, key=lambda item: item.residual_id))
 
 
 def _source_projection(source: OperationSource | None) -> dict[str, JsonValue] | None:
@@ -763,23 +901,23 @@ def _project_candidate(
 ) -> TimelineSelectionCandidate:
     source_id = version.source.statute_id if version.source is not None else ""
     source_root = leaf_hash("timeline_selection_source_projection", _source_projection(version.source))
-    body = {
-        "address": _address_projection(entry.address),
-        "branch_id": entry.branch_id,
-        "language_id": entry.language_id,
-        "effective": version.effective,
-        "enacted": version.enacted,
-        "expires": version.expires,
-        "variant_kind": version.variant_kind,
-        "operation_sequence": version.operation_sequence,
-        "source_id": source_id,
-        "content_root": irnode_content_hash(version.content),
-        "structure_root": structural_subtree_hash(version.content),
-        "declared_content_hash": version.content_hash,
-        "source_projection_root": source_root,
-        "timeline_context_root": timeline_context_root,
-        "applicability": [_scope_projection(item) for item in version.applicability],
-    }
+    body = _candidate_identity_projection(
+        address=entry.address,
+        branch_id=entry.branch_id,
+        language_id=entry.language_id,
+        effective=version.effective,
+        enacted=version.enacted,
+        expires=version.expires,
+        variant_kind=version.variant_kind,
+        operation_sequence=version.operation_sequence,
+        source_id=source_id,
+        content_root=irnode_content_hash(version.content),
+        declared_content_hash=version.content_hash,
+        structure_root=structural_subtree_hash(version.content),
+        source_projection_root=source_root,
+        timeline_context_root=timeline_context_root,
+        applicability=tuple(version.applicability),
+    )
     return TimelineSelectionCandidate(
         address=entry.address,
         branch_id=entry.branch_id,
@@ -791,6 +929,7 @@ def _project_candidate(
         operation_sequence=version.operation_sequence,
         source_id=source_id,
         content_root=irnode_content_hash(version.content),
+        declared_content_hash=version.content_hash,
         structure_root=structural_subtree_hash(version.content),
         source_projection_root=source_root,
         timeline_context_root=timeline_context_root,
@@ -920,7 +1059,22 @@ def _cell(
     inherited: tuple[TimelineSelectionResidual, ...],
 ) -> TimelineSelectionCellAccount:
     if entry is None:
-        return TimelineSelectionCellAccount(address, as_of, profile.profile_id, population.population_root, (), TimelineSelectionCellStatus.BLOCKED, residuals=(*inherited, TimelineSelectionResidual(TimelineSelectionResidualCode.MISSING_TIMELINE, str(address), "declared cell has no timeline")))
+        return TimelineSelectionCellAccount(
+            address=address,
+            as_of=as_of,
+            profile_id=profile.profile_id,
+            population_root=population.population_root,
+            candidates=(),
+            cell_status=TimelineSelectionCellStatus.BLOCKED,
+            residuals=(
+                *inherited,
+                TimelineSelectionResidual(
+                    TimelineSelectionResidualCode.MISSING_TIMELINE,
+                    str(address),
+                    "declared cell has no timeline",
+                ),
+            ),
+        )
     rows, residuals, winner_id = _candidate_rows(
         entry,
         profile,
@@ -946,7 +1100,18 @@ def _cell(
             population.timeline_context_root,
         )
         status = TimelineSelectionCellStatus.SELECTED
-    return TimelineSelectionCellAccount(entry.address, as_of, profile.profile_id, population.population_root, rows, status, selected_id, selected_root, missing, (*inherited, *residuals))
+    return TimelineSelectionCellAccount(
+        address=entry.address,
+        as_of=as_of,
+        profile_id=profile.profile_id,
+        population_root=population.population_root,
+        candidates=rows,
+        cell_status=status,
+        selected_candidate_id=selected_id,
+        selected_state_root=selected_root,
+        required_scope_dimensions=missing,
+        residuals=(*inherited, *residuals),
+    )
 
 
 def build_timeline_selection_account(population: TimelineSelectionPopulation, profile: TimelineSelectionProfile, boundary_witnesses: tuple[TimelineSelectionBoundaryWitness, ...]) -> TimelineSelectionAccount:
@@ -955,24 +1120,9 @@ def build_timeline_selection_account(population: TimelineSelectionPopulation, pr
         raise TypeError("selection account requires exact population and profile carriers")
     if type(boundary_witnesses) is not tuple or any(type(item) is not TimelineSelectionBoundaryWitness for item in boundary_witnesses):
         raise TypeError("boundary_witnesses must contain exact carriers")
-    residuals: list[TimelineSelectionResidual] = []
-    if population.work_id != profile.work_id or population.source_policy_id != profile.source_policy_id:
-        residuals.append(TimelineSelectionResidual(TimelineSelectionResidualCode.POPULATION_ROOT_MISMATCH, profile.profile_id, "population/profile binding differs"))
-    if population.population_root != population.recomputed_population_root:
-        residuals.append(TimelineSelectionResidual(TimelineSelectionResidualCode.POPULATION_ROOT_MISMATCH, population.work_id, "declared population root does not match all pre-selection timelines"))
-    actual = set(item.address for item in population.timelines)
-    expected = set(profile.addresses)
-    for address in sorted(expected - actual, key=_address_key):
-        residuals.append(TimelineSelectionResidual(TimelineSelectionResidualCode.MISSING_TIMELINE, str(address), "profile address absent from population"))
-    for address in sorted(actual - expected, key=_address_key):
-        residuals.append(TimelineSelectionResidual(TimelineSelectionResidualCode.SURPLUS_TIMELINE, str(address), "population address outside profile"))
-    if any(item.timeline_context_root != population.timeline_context_root for item in population.timelines):
-        residuals.append(TimelineSelectionResidual(TimelineSelectionResidualCode.TIMELINE_CONTEXT_MISMATCH, population.work_id, "timeline context differs from population context"))
-    if {item.as_of for item in boundary_witnesses} != set(profile.as_of_dates):
-        residuals.append(TimelineSelectionResidual(TimelineSelectionResidualCode.BOUNDARY_NOT_QUALIFIED, profile.profile_id, "boundary witnesses do not cover exactly the profile dates"))
-    for witness in boundary_witnesses:
-        if (not witness.typed_fixed_date or witness.timeline_context_root != population.timeline_context_root or {item.target_address for item in witness.owners} != expected or any(item.effective_date != witness.as_of for item in witness.owners)):
-            residuals.append(TimelineSelectionResidual(TimelineSelectionResidualCode.BOUNDARY_NOT_QUALIFIED, witness.witness_id, "boundary owner/date/context proof is incomplete"))
+    residuals = list(
+        _population_residuals(population, profile, boundary_witnesses)
+    )
     by_address = population.by_address
     cells = tuple(
         _cell(
@@ -986,12 +1136,38 @@ def build_timeline_selection_account(population: TimelineSelectionPopulation, pr
         for as_of in sorted(profile.as_of_dates)
         for address in sorted(profile.addresses, key=_address_key)
     )
-    findings = (
-        TimelineSelectionFinding("source_currentness_not_computed", "selection is relative to the supplied population; keeper currentness is outside this waist"),
-        TimelineSelectionFinding("portable_version_identity_not_computed", "candidate IDs are account-local projections, not durable provision entity IDs"),
+    findings = _base_selection_findings()
+    account_status = TimelineSelectionAccountStatus.BLOCKED if residuals or any(cell.cell_status in {TimelineSelectionCellStatus.BLOCKED, TimelineSelectionCellStatus.AMBIGUOUS_SCOPE, TimelineSelectionCellStatus.AMBIGUOUS_PRECEDENCE} for cell in cells) else TimelineSelectionAccountStatus.QUALIFIED
+    return TimelineSelectionAccount(
+        profile=profile,
+        population=population,
+        boundary_witnesses=boundary_witnesses,
+        cells=cells,
+        account_status=account_status,
+        residuals=tuple(residuals),
+        findings=findings,
     )
-    status = TimelineSelectionAccountStatus.BLOCKED if residuals or any(cell.status in {TimelineSelectionCellStatus.BLOCKED, TimelineSelectionCellStatus.AMBIGUOUS_SCOPE, TimelineSelectionCellStatus.AMBIGUOUS_PRECEDENCE} for cell in cells) else TimelineSelectionAccountStatus.QUALIFIED
-    return TimelineSelectionAccount(profile, population, boundary_witnesses, cells, status, tuple(residuals), findings)
+
+
+def _base_selection_findings() -> tuple[TimelineSelectionFinding, ...]:
+    """Return the mandatory nonclaim findings for every selection account.
+
+    These are part of the account's typed evidence contract, not decorative
+    labels. Keeping one canonical projection lets ``valid`` reject a
+    coherently rebuilt account whose nonclaim text was altered or removed.
+    Profile-specific findings may still be appended by an owning frontend.
+    """
+
+    return (
+        TimelineSelectionFinding(
+            "source_currentness_not_computed",
+            "selection is relative to the supplied population; keeper currentness is outside this waist",
+        ),
+        TimelineSelectionFinding(
+            "portable_version_identity_not_computed",
+            "candidate IDs are account-local projections, not durable provision entity IDs",
+        ),
+    )
 
 
 __all__ = [

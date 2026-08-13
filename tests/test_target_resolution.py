@@ -284,9 +284,23 @@ def test_target_resolution_coverage_normalizes_candidates_and_detail() -> None:
     assert certificate.candidates == (candidate,)
     assert isinstance(candidate.detail, FrozenDict)
     assert candidate.detail["nested"]["labels"] == ("5",)
-    assert certificate.to_diagnostic_detail()["target_candidates"][0]["nested"]["labels"] == (
+    diagnostic_detail = cast(dict[str, Any], certificate.to_diagnostic_detail())
+    candidates_detail = cast(
+        tuple[dict[str, Any], ...], diagnostic_detail["target_candidates"]
+    )
+    assert candidates_detail[0]["nested"]["labels"] == (
         "5",
     )
+
+
+def test_target_resolution_wire_projection_rejects_unsupported_detail_values() -> None:
+    candidate = TargetResolutionCandidate(
+        target="section:5",
+        detail={"unsupported": object()},
+    )
+    with pytest.raises(TypeError, match=r"TargetResolutionCandidate\.unsupported"):
+        candidate.to_dict()
+
 
 
 def test_target_resolution_coverage_rejects_malformed_detail_lanes() -> None:

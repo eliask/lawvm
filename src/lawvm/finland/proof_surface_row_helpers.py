@@ -123,7 +123,7 @@ def bounded_bytes_preview(data: bytes, *, limit: int = 512) -> str:
     return data[:limit].decode("utf-8", errors="replace")
 
 
-def field(record: Any, name: str, default: Any = None) -> Any:
+def _field(record: Any, name: str, default: Any = None) -> Any:
     if isinstance(record, Mapping):
         return record.get(name, default)
     return getattr(record, name, default)
@@ -158,7 +158,6 @@ __all__ = [
     "bounded_bytes_preview",
     "count_by_field",
     "count_values",
-    "field",
     "frontier_claim_template_kind_counts",
     "frontier_claim_template_status_counts",
     "kind_slug",

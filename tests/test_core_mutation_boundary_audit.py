@@ -19,12 +19,18 @@ concrete out-of-boundary path (never an opaque "boundary violated").
 """
 from __future__ import annotations
 
+from typing import Any, cast
+
+import pytest
+
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.mutation_boundary_proof import (
     MUTATION_BOUNDARY_FINDING_AT_OP_CODE,
     MUTATION_BOUNDARY_VIOLATION_AT_OP_CODE,
+    MutationBoundaryFindingDetail,
     PerOpMutationBoundaryAudit,
     audit_op_mutation_boundary,
+    mutation_boundary_finding_detail,
     mutation_boundary_audit_enabled,
 )
 from lawvm.core.mutation_boundary import (
@@ -143,6 +149,41 @@ def test_out_of_boundary_quirks_emits_non_blocking_observation() -> None:
     assert any(
         "section:2" in p for p in finding.detail["out_of_boundary_paths"]
     ), finding.detail["out_of_boundary_paths"]
+
+
+def test_mutation_boundary_detail_is_typed_before_finding_projection() -> None:
+    """The APPLY detail producer owns a frozen typed carrier, not a raw dict."""
+    before, after = _escaping_pair()
+    op = _text_replace_op_targeting_section_1()
+    audit = audit_op_mutation_boundary(
+        before, after, op, op_id=op.op_id, source_statute="core/typed", is_strict=False
+    )
+    detail = mutation_boundary_finding_detail(
+        audit.verdict,
+        source_statute="core/typed",
+        operation=op,
+    )
+    assert type(detail) is MutationBoundaryFindingDetail
+    projected = detail.to_jsonable()
+    assert projected["op_id"] == op.op_id
+    assert projected["target"] == "chapter:1/section:1"
+    assert projected["out_of_boundary_paths"]
+
+
+def test_mutation_boundary_detail_rejects_arbitrary_extra_values() -> None:
+    """The typed APPLY detail cannot smuggle an object through an extra field."""
+    before, after = _escaping_pair()
+    op = _text_replace_op_targeting_section_1()
+    audit = audit_op_mutation_boundary(
+        before, after, op, op_id=op.op_id, source_statute="core/typed", is_strict=False
+    )
+    with pytest.raises(TypeError, match="not canonical JSON"):
+        mutation_boundary_finding_detail(
+            audit.verdict,
+            source_statute="core/typed",
+            operation=op,
+            extra=cast(Any, {"attacker": object()}),
+        )
 
 
 def test_out_of_boundary_strict_emits_blocking_violation() -> None:

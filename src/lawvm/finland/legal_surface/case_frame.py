@@ -49,6 +49,7 @@ from enum import Enum
 
 from lawvm.finland.johtolause.lexer import tokenize
 from lawvm.finland.johtolause.lexicon import Token
+from lawvm.finland.johtolause.surface_model import SurfaceClause, SurfaceVerbGroup
 from lawvm.finland.morphology.analyze import analyze_open
 from lawvm.finland.morphology.api import MorphCase
 
@@ -771,7 +772,7 @@ def _verb_code(verb: object) -> str:
 
 def _group_char_windows(
     source_text: str,
-    verb_groups: tuple[object, ...],
+    verb_groups: tuple[SurfaceVerbGroup, ...],
 ) -> list[tuple[int, int]]:
     """Char windows (one per verb group) over the verbatim source text.
 
@@ -851,7 +852,7 @@ def _group_char_windows(
 
 
 def bind_roles_for_clause(
-    surface_clause: object,
+    surface_clause: SurfaceClause,
     *,
     source_text: str | None = None,
 ) -> tuple[GroupRoleBinding | GroupRoleResidue, ...]:
@@ -883,11 +884,11 @@ def bind_roles_for_clause(
     Returns:
         One outcome per structural verb group, in source order.
     """
-    verb_groups = tuple(getattr(surface_clause, "verb_groups", ()) or ())
+    verb_groups = surface_clause.verb_groups
     text = (
         source_text
         if source_text is not None
-        else getattr(surface_clause, "source_text", "")
+        else surface_clause.source_text
     )
     if not verb_groups:
         return ()
@@ -896,7 +897,7 @@ def bind_roles_for_clause(
 
     outcomes: list[GroupRoleBinding | GroupRoleResidue] = []
     for index, vg in enumerate(verb_groups):
-        code = _verb_code(getattr(vg, "verb", ""))
+        code = _verb_code(vg.verb)
         frame = _VERB_CODE_TO_FRAME.get(code)
         if frame is None:
             # META (or any non-structural verb): nothing to bind, skip silently.

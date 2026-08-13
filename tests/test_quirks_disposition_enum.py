@@ -22,12 +22,14 @@ from __future__ import annotations
 import ast
 import re
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from lawvm.core.adjudication_evidence import adjudication_record_diagnostic_detail
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.quirks_disposition import (
+    InvalidQuirksDispositionType,
     QuirksDisposition,
     UnregisteredQuirksDisposition,
     coerce_quirks_disposition,
@@ -168,6 +170,11 @@ def test_coerce_quirks_disposition_fails_loud_on_unregistered_member() -> None:
     # A registered string round-trips to the singleton member.
     member = coerce_quirks_disposition("record_residual_without_repairing_to_oracle")
     assert member is QuirksDisposition.RECORD_RESIDUAL_WITHOUT_REPAIRING_TO_ORACLE
+
+
+def test_coerce_quirks_disposition_rejects_non_string_wire_values() -> None:
+    with pytest.raises(InvalidQuirksDispositionType, match="must be a string"):
+        coerce_quirks_disposition(cast(Any, 1))
 
 
 def test_unknown_quirks_disposition_raises_through_production_deserialize_path() -> None:

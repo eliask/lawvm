@@ -1,7 +1,7 @@
 """CompileMetadata — reproducibility fingerprints for persisted compile artifacts.
 
 Step 5 of the v3 provenance graph transition
-(notes_internal/UNIFIED_PROVENANCE_GRAPH_DESIGN_v3.md §6 + §13 + §14).
+.
 
 Every artifact persisted by a Step-5-aware emitter carries these fields so
 consumers can verify the full (S, P, I, E, R, G_in) → (T, Q, G_out, C, K)
@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Mapping, Optional
 
@@ -186,11 +186,7 @@ def compute_strict_profile_fingerprint(profile: "StrictProfile") -> str:
     Deterministic field ordering: sorted by field name. Same profile object
     on any process → identical fingerprint.
     """
-    fields_dict = {
-        f.name: getattr(profile, f.name)
-        for f in fields(profile)
-    }
-    return _sha256(_canonical_json(fields_dict))
+    return _sha256(_canonical_json(profile.fingerprint_payload()))
 
 
 # ---------------------------------------------------------------------------

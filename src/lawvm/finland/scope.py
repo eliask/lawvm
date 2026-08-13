@@ -695,25 +695,13 @@ def _master_has_section_in_chapter(
     part_label: str | None = None,
     chapter_section_index: _ChapterSectionIndex | None = None,
 ) -> bool:
-    if chapter_section_index is not None:
-        return chapter_section_index.has_section_in_chapter(
-            section_label,
-            chapter_label,
-            part_label=part_label,
-        )
-    section_norm = _norm_num_token(section_label)
-    chapter_norm = _norm_num_token(chapter_label)
-    for node in _iter_part_scoped_chapters(master, part_label=part_label):
-        if _norm_num_token(node.label or "") != chapter_norm:
-            continue
-        if any(
-            child.kind is IRNodeKind.SECTION
-            and child.label
-            and _norm_num_token(child.label) == section_norm
-            for child in node.children
-        ):
-            return True
-    return False
+    if chapter_section_index is None:
+        chapter_section_index = _chapter_section_index(master)
+    return chapter_section_index.has_section_in_chapter(
+        section_label,
+        chapter_label,
+        part_label=part_label,
+    )
 
 
 def _master_has_section_in_stated_part_different_chapter(
@@ -738,25 +726,13 @@ def _master_has_section_in_stated_part_different_chapter(
     which is the signal that the explicit_chunk scope might be a legitimate
     stale-but-needed scope for the retarget mechanism.
     """
-    if chapter_section_index is not None:
-        return chapter_section_index.has_section_in_different_chapter(
-            section_label,
-            chapter_label,
-            part_label=part_label,
-        )
-    section_norm = _norm_num_token(section_label)
-    chapter_norm = _norm_num_token(chapter_label)
-    for node in _iter_part_scoped_chapters(master, part_label=part_label):
-        if _norm_num_token(node.label or "") == chapter_norm:
-            continue  # Skip the stated chapter itself
-        if any(
-            child.kind is IRNodeKind.SECTION
-            and child.label
-            and _norm_num_token(child.label) == section_norm
-            for child in node.children
-        ):
-            return True
-    return False
+    if chapter_section_index is None:
+        chapter_section_index = _chapter_section_index(master)
+    return chapter_section_index.has_section_in_different_chapter(
+        section_label,
+        chapter_label,
+        part_label=part_label,
+    )
 
 
 def _unique_section_chapter(
@@ -766,18 +742,12 @@ def _unique_section_chapter(
     part_label: str | None = None,
     chapter_section_index: _ChapterSectionIndex | None = None,
 ) -> str | None:
-    if chapter_section_index is not None:
-        chapters = chapter_section_index.section_chapters(section_label, part_label=part_label)
-        if len(chapters) != 1:
-            return None
-        return next(iter(chapters))
-    section_norm = _norm_num_token(section_label)
-    chapters: set[str] = set()
-    for node in _iter_part_scoped_chapters(master, part_label=part_label):
-        for child in node.children:
-            if child.kind is IRNodeKind.SECTION and child.label and _norm_num_token(child.label) == section_norm:
-                chapters.add(_norm_num_token(node.label))
-                break
+    if chapter_section_index is None:
+        chapter_section_index = _chapter_section_index(master)
+    chapters = chapter_section_index.section_chapters(
+        section_label,
+        part_label=part_label,
+    )
     if len(chapters) != 1:
         return None
     return next(iter(chapters))
@@ -796,8 +766,7 @@ def infer_letter_suffix_section_chapter_from_stem_host(
         if chapter_section_index.section_chapters(section_norm, part_label=part_label):
             return None
     else:
-        find_section_path = getattr(master, "find_section_path", None)
-        if callable(find_section_path) and find_section_path(section_norm, None, part_label) is not None:
+        if master.find_section_path(section_norm, None, part_label) is not None:
             return None
     stem_match = re.fullmatch(r"(\d+)([a-z])", section_norm, flags=re.I)
     if stem_match is None:
@@ -899,17 +868,12 @@ def _unique_base_section_chapter(
     if match is None:
         return None
     base_norm = match.group(1)
-    if chapter_section_index is not None:
-        chapters = chapter_section_index.section_chapters(base_norm, part_label=part_label)
-        if len(chapters) != 1:
-            return None
-        return next(iter(chapters))
-    chapters: set[str] = set()
-    for node in _iter_part_scoped_chapters(master, part_label=part_label):
-        for child in node.children:
-            if child.kind is IRNodeKind.SECTION and child.label and _norm_num_token(child.label) == base_norm:
-                chapters.add(_norm_num_token(node.label))
-                break
+    if chapter_section_index is None:
+        chapter_section_index = _chapter_section_index(master)
+    chapters = chapter_section_index.section_chapters(
+        base_norm,
+        part_label=part_label,
+    )
     if len(chapters) != 1:
         return None
     return next(iter(chapters))
@@ -1926,7 +1890,20 @@ def source_targets_plain_subsection_moment(text: str, target_paragraph: int) -> 
     return re.search(_SUBSECTION_PLAIN_MOMENT_TPL.format(target=target), normalized) is not None
 
 
-def _johtolause_explicitly_binds_chapter_section(johto: str, chapter: str, section: str) -> bool:
+@lru_cache(maxsize=512)
+def _johtolause_explicitly_binds_chapter_section(
+    johto: str,
+    chapter: str,
+    section: str,
+) -> bool:
+    """Return a pure prefilter result for one source/query triple.
+
+    Scope recovery asks the same normalized clause and labels repeatedly while
+    elaborating one amendment group.  This bounded cache avoids rebuilding the
+    same parametrized regexes and rescanning the same text.  The result remains
+    a prefilter only; typed scope carriers and replay validation own the legal
+    decision.
+    """
     def _chapter_pat(label: str) -> str:
         norm = _norm_num_token(str(label))
         m = re.fullmatch(r"(\d+)([a-z])?", norm, flags=re.I)
@@ -2396,11 +2373,8 @@ def assign_chapter_scope_from_johtolause(
                         or pd.get("paragraph")
                         or facet in {"intro", "heading"}
                     ):
-                        find_section_path = getattr(master, "find_section_path", None)
-                        live_path = (
-                            find_section_path(section_norm, None, part_label)
-                            if callable(find_section_path)
-                            else None
+                        live_path = master.find_section_path(
+                            section_norm, None, part_label
                         )
                         live_chapter = (
                             next((label for kind, label in live_path if kind == "chapter"), None)

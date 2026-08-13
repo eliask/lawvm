@@ -56,6 +56,7 @@ from lawvm.core.provenance_graph import (
 )
 from lawvm.core.provenance_graph_storage import GraphStore
 from lawvm.core.quirks_disposition import QuirksDisposition
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 
 if TYPE_CHECKING:
     # ``ClaimAssertion`` is the typed-Protocol waist for ``assertion`` at the
@@ -123,7 +124,7 @@ def submit_assertion(
     """
     graph_store.write_assertion(assertion)
 
-    attest_payload: dict[str, object] = {
+    attest_payload: dict[str, JsonValue] = {
         "action": "claim_submitted",
         "assertion_kind": assertion.kind,
         "jurisdiction": assertion.jurisdiction,
@@ -146,7 +147,7 @@ def attest(
     graph_store: GraphStore,
     subject_id: str,
     attestation_kind: str,
-    payload: dict[str, object],
+    payload: Mapping[str, JsonValue],
     producer: Producer,
 ) -> str:
     """Emit an attestation of ``attestation_kind`` against ``subject_id``.
@@ -173,8 +174,9 @@ def _build_attestation(
     kind: str,
     subject_ref: ArtifactRef,
     producer: Producer,
-    payload: dict[str, object],
+    payload: Mapping[str, JsonValue],
 ) -> ProvenanceAttestation:
+    canonical_json_bytes(payload)
     now = datetime.now(tz=timezone.utc)
     temp = ProvenanceAttestation(
         attestation_id="__placeholder__",

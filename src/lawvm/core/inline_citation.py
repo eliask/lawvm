@@ -35,6 +35,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Optional
 
+from lawvm.contracts import WireValue
+
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -253,7 +255,7 @@ class InlineCitationPatternMatch:
 # ---------------------------------------------------------------------------
 
 
-def inline_citation_to_row(citation: InlineCitation) -> dict[str, object]:
+def inline_citation_to_row(citation: InlineCitation) -> dict[str, WireValue]:
     """Serialize an InlineCitation to a flat dict for Parquet/JSONL output.
 
     Column names are stable per the feature brief's schema spec

@@ -42,6 +42,7 @@ from lawvm.core.legal_surface_graph import (
     SurfaceNode,
 )
 from lawvm.core.legal_surface_lints import SurfaceLint
+from lawvm.core.legal_surface_lints import SurfaceLintPassRegistry
 
 JURISDICTION = "fi"
 
@@ -357,20 +358,16 @@ class AmbiguousTermUseLintPass:
         return tuple(lints)
 
 
-def definition_lint_passes() -> tuple[
-    UnboundTermLintPass,
-    DeadDefinitionLintPass,
-    DuplicateDefinitionLintPass,
-    UsedBeforeDefinitionLintPass,
-    AmbiguousTermUseLintPass,
-]:
+def definition_lint_passes() -> SurfaceLintPassRegistry:
     """The full ordered set of definition lint passes."""
-    return (
-        UnboundTermLintPass(),
-        DeadDefinitionLintPass(),
-        DuplicateDefinitionLintPass(),
-        UsedBeforeDefinitionLintPass(),
-        AmbiguousTermUseLintPass(),
+    return SurfaceLintPassRegistry(
+        passes=(
+            UnboundTermLintPass(),
+            DeadDefinitionLintPass(),
+            DuplicateDefinitionLintPass(),
+            UsedBeforeDefinitionLintPass(),
+            AmbiguousTermUseLintPass(),
+        )
     )
 
 

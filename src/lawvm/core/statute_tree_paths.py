@@ -156,8 +156,12 @@ def diff_ir_statute_paths_identity_pruned(
         )
     )
     field_paths: list[TreePath] = []
-    for field_name in ("statute_id", "title", "metadata"):
-        if getattr(before, field_name) != getattr(after, field_name):
+    for field_name, before_value, after_value in (
+        ("statute_id", before.statute_id, after.statute_id),
+        ("title", before.title, after.title),
+        ("metadata", before.metadata, after.metadata),
+    ):
+        if before_value != after_value:
             field_paths.append(((STATUTE_FIELD_PATH_KIND, field_name),))
     return dedupe_tree_paths((*body_paths, *supplement_paths, *field_paths))
 

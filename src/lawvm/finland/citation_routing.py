@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from lawvm.contracts import WireValue
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.johtolause.affected_statute import (
     instrument_from_text,
@@ -82,7 +83,7 @@ class ExpressionCitationWitness:
             ):
                 raise TypeError(f"{field_name} must be a tuple of SourceCitationToken")
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "operation_citations": [

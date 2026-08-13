@@ -10,8 +10,9 @@ residual collection.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, TypedDict
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.phase_result import Finding
@@ -38,6 +39,52 @@ FRONTEND_DIAGNOSTIC_DETAIL_RULE_ID = "frontend_phase_surface.diagnostic_detail_m
 FRONTEND_PHASE_ROW_DETAIL_RULE_ID = "frontend_phase_surface.phase_row_detail_mapping"
 FRONTEND_SURFACE_DETAIL_RULE_ID = "frontend_phase_surface.surface_detail_mapping"
 FRONTEND_PHASE_STRING_SEQUENCE_RULE_ID = "frontend_phase_surface.string_sequence"
+
+
+class FrontendDiagnosticWire(TypedDict):
+    diagnostic_id: str
+    jurisdiction: str
+    frontend: str
+    phase: str
+    severity: str
+    rule_id: str
+    message: str
+    blocking: bool
+    strict_disposition: str
+    quirks_disposition: str
+    safe_default: str
+    forbidden_shortcuts: list[str]
+    detail: dict[str, WireValue]
+
+
+class FrontendPhaseRowWire(TypedDict):
+    phase: str
+    phase_status: str
+    artifact_kind: str
+    authority_role: str
+    produced: bool
+    input_artifacts: list[str]
+    output_artifacts: list[str]
+    diagnostic_ids: list[str]
+    detail: dict[str, WireValue]
+
+
+class FrontendPhaseSurfaceWire(TypedDict):
+    jurisdiction: str
+    frontend: str
+    schema: str
+    truth_claim: str
+    source_hash: str
+    source_length: int
+    authority_path: list[str]
+    compatibility_outputs: list[str]
+    phase_rows: list[FrontendPhaseRowWire]
+    diagnostics: list[FrontendDiagnosticWire]
+    replay_claims: bool
+    canonical_effect_claims: bool
+    dry_run_claims: bool
+    agreement_claims: bool
+    detail: dict[str, WireValue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,7 +159,7 @@ class FrontendDiagnostic:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> FrontendDiagnosticWire:
         return {
             "diagnostic_id": self.diagnostic_id,
             "jurisdiction": self.jurisdiction,
@@ -126,7 +173,7 @@ class FrontendDiagnostic:
             "quirks_disposition": self.quirks_disposition,
             "safe_default": self.safe_default,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="FrontendDiagnostic.detail"),
         }
 
 
@@ -182,7 +229,7 @@ class FrontendPhaseRow:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> FrontendPhaseRowWire:
         return {
             "phase": self.phase,
             "phase_status": self.phase_status,
@@ -192,7 +239,7 @@ class FrontendPhaseRow:
             "input_artifacts": list(self.input_artifacts),
             "output_artifacts": list(self.output_artifacts),
             "diagnostic_ids": list(self.diagnostic_ids),
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="FrontendPhaseRow.detail"),
         }
 
 
@@ -282,7 +329,7 @@ class FrontendPhaseSurface:
         )
         object.__setattr__(self, "detail", freeze_mapping(detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> FrontendPhaseSurfaceWire:
         return {
             "jurisdiction": self.jurisdiction,
             "frontend": self.frontend,
@@ -298,7 +345,7 @@ class FrontendPhaseSurface:
             "canonical_effect_claims": self.canonical_effect_claims,
             "dry_run_claims": self.dry_run_claims,
             "agreement_claims": self.agreement_claims,
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="FrontendPhaseSurface.detail"),
         }
 
 
@@ -553,7 +600,7 @@ def _phase_subject_id(frontend: str, source_hash: str, phase: str) -> str:
     return f"{frontend}:{source_hash}:{phase_slug}"
 
 
-def _surface_mapping(surface: FrontendPhaseSurface | Mapping[str, Any]) -> dict[str, Any]:
+def _surface_mapping(surface: FrontendPhaseSurface | Mapping[str, Any]) -> Mapping[str, Any]:
     if isinstance(surface, FrontendPhaseSurface):
         return surface.to_dict()
     if not isinstance(surface, Mapping):
@@ -771,11 +818,8 @@ def _string_tuple(field_name: str, values: Any) -> tuple[str, ...]:
     )
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded

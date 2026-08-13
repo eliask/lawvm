@@ -37,12 +37,14 @@ from __future__ import annotations
 
 import os
 import datetime as dt
+from collections.abc import Mapping
 from collections import Counter
 from dataclasses import replace
 from typing import Any, cast
 
 import pytest
 
+from lawvm.contracts import WireValue
 from lawvm.core.legal_surface_assembler import SurfaceAssemblyError
 from lawvm.core.statute_family import (
     FamilyTransitionEffect,
@@ -193,12 +195,12 @@ _ALL_ROW_FIELDS = tuple(
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
 
-def _key(row: dict[str, object]) -> tuple[object, ...]:
+def _key(row: Mapping[str, WireValue]) -> tuple[object, ...]:
     """The FULL-row parity key for one fi_refs row (all 14 fields)."""
     return tuple(row.get(f) for f in _ALL_ROW_FIELDS)
 
 
-def _extractor_rows(statute_id: str, xml_bytes: bytes) -> list[dict[str, object]]:
+def _extractor_rows(statute_id: str, xml_bytes: bytes) -> list[dict[str, WireValue]]:
     return [
         reference_mention_to_row(m)
         for m in _pipeline_mentions(xml_bytes, statute_id)

@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Final
+from typing import TYPE_CHECKING, ClassVar, Final
 
 from lawvm.core.claim_surface_manifest import (
     ClaimSpec,
@@ -25,6 +25,11 @@ from lawvm.core.claim_surface_manifest import (
 )
 from lawvm.substrate.canonical_json import JsonValue, nfc
 from lawvm.substrate.roots import leaf_hash, seq_root
+
+if TYPE_CHECKING:
+    from lawvm.core.authority_verifier import IndependentVerificationReport
+    from lawvm.core.cnf_checker import CNFIndependentCheckResult
+    from lawvm.core.cnf_replay_dossier import CNFReplayDossierQualification
 
 
 _SCHEMA_CONTEXT = "lawvm.public_claim_context.internal.v0"
@@ -1506,7 +1511,7 @@ def evaluate_artifact_integrity_fact(
 def evaluate_cnf_projection_fact(
     context: ClaimContext,
     evaluator: EvaluatorPolicyBinding,
-    observation: object,
+    observation: CNFIndependentCheckResult,
     *,
     evidence_roots: tuple[str, ...] = (),
 ) -> AtomicClaimResult:
@@ -1587,7 +1592,7 @@ def evaluate_cnf_projection_fact(
 def evaluate_cnf_replay_dossier_fact(
     context: ClaimContext,
     evaluator: EvaluatorPolicyBinding,
-    observation: object,
+    observation: CNFReplayDossierQualification,
     *,
     evidence_roots: tuple[str, ...] = (),
 ) -> AtomicClaimResult:
@@ -1710,7 +1715,7 @@ def evaluate_cnf_replay_dossier_fact(
 def evaluate_authority_verification_fact(
     context: ClaimContext,
     evaluator: EvaluatorPolicyBinding,
-    observation: object,
+    observation: IndependentVerificationReport,
     *,
     evidence_roots: tuple[str, ...] = (),
 ) -> AtomicClaimResult:

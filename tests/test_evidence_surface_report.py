@@ -108,3 +108,16 @@ def test_report_rejects_explicit_null_mapping_fields() -> None:
 
     with pytest.raises(TypeError, match=r"evidence_surface_report\.detail_mapping"):
         replace(report, detail=cast(Any, None))
+
+
+def test_report_rejects_unsupported_wire_values() -> None:
+    report = replace(
+        _report(),
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"wire value rejected at EvidenceSurfaceReport\.detail\.unsupported",
+    ):
+        report.to_dict()

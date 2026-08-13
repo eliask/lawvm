@@ -1,4 +1,6 @@
 from unittest.mock import patch
+from typing import Any, cast
+
 import pytest
 
 from lawvm.core.frontend_contract import (
@@ -258,7 +260,9 @@ def test_parse_clause_exports_typed_phase_surface_authority_boundary() -> None:
 
     phase_surface = result.phase_surface
     assert phase_surface is not None
-    data = phase_surface.to_dict()
+    data = cast(dict[str, Any], phase_surface.to_dict())
+    phase_rows = cast(list[dict[str, Any]], data["phase_rows"])
+    data_detail = cast(dict[str, Any], data["detail"])
 
     assert data["jurisdiction"] == "fi"
     assert data["frontend"] == "finland.johtolause.parse_clause"
@@ -276,7 +280,7 @@ def test_parse_clause_exports_typed_phase_surface_authority_boundary() -> None:
     assert data["dry_run_claims"] is False
     assert data["agreement_claims"] is False
 
-    rows = {row["phase"]: row for row in data["phase_rows"]}
+    rows = {row["phase"]: row for row in phase_rows}
     assert rows["clause_ast_lowering"]["authority_role"] == "primary_semantic_authority"
     assert rows["parsed_ops_compat"]["authority_role"] == "compatibility_projection_not_authority"
     assert rows["parsed_ops_compat"]["detail"]["parsed_op_count"] == len(result.parsed_ops)
@@ -288,13 +292,15 @@ def test_parse_clause_exports_typed_phase_surface_authority_boundary() -> None:
     assert artifact["semantic_authority"] is False
     assert artifact["effect_execution_authorization"] is False
     assert "compatibility_artifact_as_semantic_authority" in artifact["forbidden_shortcuts"]
-    compat_artifacts = rows["parsed_ops_compat"]["detail"]["compatibility_artifacts"]
+    compat_artifacts = cast(
+        list[dict[str, Any]], rows["parsed_ops_compat"]["detail"]["compatibility_artifacts"]
+    )
     assert compat_artifacts[0]["artifact_id"] == artifact["artifact_id"]
     assert rows["tokenize"]["detail"]["token_tape_schema"] == "lawvm.token_tape.v1"
     assert rows["tokenize"]["detail"]["token_tape_lexeme_count"] == rows["tokenize"]["detail"]["raw_token_count"]
     assert rows["tokenize"]["detail"]["token_tape_source_hash"] == data["source_hash"]
-    assert data["detail"]["parsed_ops_are_compatibility_output"] is True
-    assert data["detail"]["frontend_capability_id"] == FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY.frontend_id
+    assert data_detail["parsed_ops_are_compatibility_output"] is True
+    assert data_detail["frontend_capability_id"] == FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY.frontend_id
     assert result.typed_diagnostics == phase_surface.diagnostics
     assert result.findings == ()
 
@@ -307,8 +313,12 @@ def test_parse_clause_phase_surface_projects_to_shared_report_read_model() -> No
         result.phase_surface,
         report_kind="finland_johtolause_phase_surface",
     )
-    data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    data = cast(dict[str, Any], report.to_dict())
+    data_filters = cast(dict[str, Any], data["filters"])
+    data_summary = cast(dict[str, Any], data["summary"])
+    data_rows = cast(list[dict[str, Any]], data["rows"])
+    proof_surface = cast(dict[str, Any], proof_surface_from_evidence_report(report).to_dict())
+    proof_rows = cast(list[dict[str, Any]], proof_surface["rows"])
 
     assert data["report_kind"] == "finland_johtolause_phase_surface"
     assert data["replay_claims"] is False
@@ -316,16 +326,16 @@ def test_parse_clause_phase_surface_projects_to_shared_report_read_model() -> No
     assert data["candidate_effect_claims"] is False
     assert data["dry_run_claims"] is False
     assert data["agreement_claims"] is False
-    assert data["filters"]["frontend"] == "finland.johtolause.parse_clause"
-    assert data["summary"]["phase_row_count"] >= 7
-    assert "ParsedOp" in data["summary"]["compatibility_outputs"]
-    rows = {(row["surface"], row["phase"]): row for row in data["rows"]}
+    assert data_filters["frontend"] == "finland.johtolause.parse_clause"
+    assert data_summary["phase_row_count"] >= 7
+    assert "ParsedOp" in data_summary["compatibility_outputs"]
+    rows = {(row["surface"], row["phase"]): row for row in data_rows}
     compat = rows[("frontend_phase_row", "parsed_ops_compat")]
     assert compat["authority_role"] == "compatibility_projection_not_authority"
     assert compat["effect_execution_authorization"] is False
     assert compat["detail"]["compatibility_artifacts"][0]["semantic_authority"] is False
     assert proof_surface["surface_kind"] == "finland_johtolause_phase_surface"
-    assert proof_surface["rows"][0]["row_kind"] == "frontend_phase_row"
+    assert proof_rows[0]["row_kind"] == "frontend_phase_row"
 
 
 def test_parse_clause_exports_surface_parse_result_for_clean_structural_clause() -> None:
@@ -333,7 +343,8 @@ def test_parse_clause_exports_surface_parse_result_for_clean_structural_clause()
 
     surface_result = result.surface_result
     assert surface_result is not None
-    data = surface_result.to_dict()
+    data = cast(dict[str, Any], surface_result.to_dict())
+    data_detail = cast(dict[str, Any], data["detail"])
 
     assert data["frontend_id"] == "finland.johtolause.parse_clause"
     assert data["parse_status"] == "resolved"
@@ -344,7 +355,7 @@ def test_parse_clause_exports_surface_parse_result_for_clean_structural_clause()
     assert data["resolved_produced"] is True
     assert data["enrichment_rule_ids"] == []
     assert data["supplementary_surface_kinds"] == []
-    assert data["detail"]["original_surface_preserved"] is True
+    assert data_detail["original_surface_preserved"] is True
     assert result.phase_surface is not None
     assert data["source_hash"] == result.phase_surface.source_hash
 
@@ -354,19 +365,20 @@ def test_parse_clause_surface_parse_result_records_supplementary_enrichment() ->
 
     surface_result = result.surface_result
     assert surface_result is not None
-    data = surface_result.to_dict()
+    data = cast(dict[str, Any], surface_result.to_dict())
+    data_detail = cast(dict[str, Any], data["detail"])
 
     assert data["parse_status"] == "enriched_resolved"
     assert data["enriched"] is True
     assert data["enriched_surface_kind"] == "SurfaceClause"
     assert "fi.surface_enrichment.meta_clauses.v1" in data["enrichment_rule_ids"]
     assert "SurfaceMetaClause" in data["supplementary_surface_kinds"]
-    assert data["detail"]["meta_clause_count"] >= 1
-    assert data["detail"]["resolver_consumed_enriched_surface"] is True
+    assert data_detail["meta_clause_count"] >= 1
+    assert data_detail["resolver_consumed_enriched_surface"] is True
 
 
 def test_finland_johtolause_frontend_capability_is_clause_scoped() -> None:
-    data = FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY.to_dict()
+    data = cast(dict[str, Any], FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY.to_dict())
 
     assert data["frontend_id"] == "finland.johtolause.parse_clause"
     assert data["scope"] == "clause_compiler_spine"
@@ -383,15 +395,18 @@ def test_finland_johtolause_frontend_capability_is_clause_scoped() -> None:
     assert "capability_declaration_does_not_authorize_replay" in data["caveats"]
 
     report = frontend_capability_evidence_report(FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY)
-    report_data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    report_data = cast(dict[str, Any], report.to_dict())
+    report_summary = cast(dict[str, Any], report_data["summary"])
+    report_rows = cast(list[dict[str, Any]], report_data["rows"])
+    proof_surface = cast(dict[str, Any], proof_surface_from_evidence_report(report).to_dict())
+    proof_rows = cast(list[dict[str, Any]], proof_surface["rows"])
 
     assert report_data["replay_claims"] is False
-    assert report_data["summary"]["frontend_id"] == "finland.johtolause.parse_clause"
-    assert report_data["summary"]["supported_waist_count"] == 6
-    assert "has_resolved_surface" in report_data["rows"][0]["supported_waists"]
-    assert report_data["rows"][0]["has_payload_elaboration"] is False
-    assert proof_surface["rows"][0]["row_kind"] == "frontend_capability"
+    assert report_summary["frontend_id"] == "finland.johtolause.parse_clause"
+    assert report_summary["supported_waist_count"] == 6
+    assert "has_resolved_surface" in report_rows[0]["supported_waists"]
+    assert report_rows[0]["has_payload_elaboration"] is False
+    assert proof_rows[0]["row_kind"] == "frontend_capability"
 
 
 def test_finland_johtolause_frontend_capability_projects_to_matrix() -> None:
@@ -399,22 +414,25 @@ def test_finland_johtolause_frontend_capability_projects_to_matrix() -> None:
         (FINLAND_JOHTOLAUSE_FRONTEND_CAPABILITY,),
         jurisdiction="fi",
     )
-    data = report.to_dict()
-    proof_surface = proof_surface_from_evidence_report(report).to_dict()
+    data = cast(dict[str, Any], report.to_dict())
+    data_summary = cast(dict[str, Any], data["summary"])
+    data_rows = cast(list[dict[str, Any]], data["rows"])
+    proof_surface = cast(dict[str, Any], proof_surface_from_evidence_report(report).to_dict())
+    proof_rows = cast(list[dict[str, Any]], proof_surface["rows"])
 
     assert data["report_kind"] == "frontend_capability_matrix"
     assert data["replay_claims"] is False
     assert data["canonical_effect_claims"] is False
     assert data["agreement_claims"] is False
-    assert data["summary"]["frontend_capability_count"] == 1
-    assert data["summary"]["frontend_ids"] == ["finland.johtolause.parse_clause"]
-    assert data["summary"]["supported_waist_counts"] == {
+    assert data_summary["frontend_capability_count"] == 1
+    assert data_summary["frontend_ids"] == ["finland.johtolause.parse_clause"]
+    assert data_summary["supported_waist_counts"] == {
         "finland.johtolause.parse_clause": 6
     }
-    assert data["rows"][0]["has_replay_apply"] is False
-    assert data["rows"][0]["has_agreement_surface"] is False
+    assert data_rows[0]["has_replay_apply"] is False
+    assert data_rows[0]["has_agreement_surface"] is False
     assert proof_surface["surface_kind"] == "frontend_capability_matrix"
-    assert proof_surface["rows"][0]["row_kind"] == "frontend_capability"
+    assert proof_rows[0]["row_kind"] == "frontend_capability"
 
 
 def test_parse_clause_phase_surface_records_resolver_internal_error() -> None:
@@ -425,11 +443,15 @@ def test_parse_clause_phase_surface_records_resolver_internal_error() -> None:
         result = parse_clause("muutetaan 5 §")
 
     assert result.phase_surface is not None
-    data = result.phase_surface.to_dict()
+    data = cast(dict[str, Any], result.phase_surface.to_dict())
+    diagnostics = {
+        row["diagnostic_id"]: row
+        for row in cast(list[dict[str, Any]], data["diagnostics"])
+    }
+    phase_rows = cast(list[dict[str, Any]], data["phase_rows"])
     assert result.findings
     assert result.findings[0].kind == "PARSE.FRONTEND_INTERNAL_ERROR"
     assert result.findings[0].role == "violation"
-    diagnostics = {row["diagnostic_id"]: row for row in data["diagnostics"]}
     diagnostic = diagnostics["fi-johtolause-surface_resolve-internal-error"]
 
     assert diagnostic["phase"] == "surface_resolve"
@@ -438,7 +460,7 @@ def test_parse_clause_phase_surface_records_resolver_internal_error() -> None:
     assert diagnostic["strict_disposition"] == "block"
     assert "derive_replay_from_failed_phase" in diagnostic["forbidden_shortcuts"]
 
-    rows = {row["phase"]: row for row in data["phase_rows"]}
+    rows = {row["phase"]: row for row in phase_rows}
     assert rows["surface_resolve"]["phase_status"] == "failed"
     assert diagnostic["diagnostic_id"] in rows["surface_resolve"]["diagnostic_ids"]
 

@@ -12,6 +12,7 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Protocol, cast
 
@@ -492,6 +493,7 @@ def _parse_act_citation(text: str) -> tuple[str, str, str] | None:
     return parse_public_act_citation(text)
 
 
+@lru_cache(maxsize=131072)
 def parse_public_act_citation(text: str) -> tuple[str, str, str] | None:
     """Parse a NZ public Act citation into ``(title, year, number)``."""
     # The typed regex remains authoritative.  These required literals are only

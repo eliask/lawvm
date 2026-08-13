@@ -111,7 +111,7 @@ from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core import tree_ops as _tops
-from lawvm.core.tree_ops import default_label_sort_key
+from lawvm.core.tree_ops import DefaultLabelSortKey, default_label_sort_key
 from lawvm.core.semantic_types import (
     IRNodeKind,
     SourceNormalizationBasis,
@@ -4121,7 +4121,7 @@ def _reparent_trailing_chapters_into_preceding_part(
     rewritten: List[IRNode] = []
     current_part: IRNode | None = None
     current_part_index = -1
-    last_chapter_key: tuple[int, str, int] | None = None
+    last_chapter_key: DefaultLabelSortKey | None = None
 
     for child in children:
         if child.kind == IRNodeKind.PART:
@@ -6019,29 +6019,151 @@ def strip_native_source_positional_witnesses(node: IRNode) -> IRNode:
     identity or replay-history payload.
     """
 
-    stripped_children = tuple(
-        strip_native_source_positional_witnesses(child)
-        for child in node.children
+    projected, _changed = _strip_native_source_positional_witnesses(node)
+    return projected
+
+
+def _strip_native_source_positional_witnesses(
+    node: IRNode,
+) -> tuple[IRNode, bool]:
+    """Return a projected node plus whether its subtree changed."""
+
+    strips_local_marker = (
+        (
+            "lawvm_source_positional_label" in node.attrs
+            and node.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+            is not True
+        )
+        or FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR in node.attrs
     )
-    attrs = dict(node.attrs)
-    if (
-        "lawvm_source_positional_label" in attrs
-        and attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
-        is not True
-    ):
-        attrs.pop("lawvm_source_positional_label", None)
-    attrs.pop(FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR, None)
-    if attrs == dict(node.attrs) and all(
-        child is original
-        for child, original in zip(stripped_children, node.children, strict=True)
-    ):
-        return node
-    return IRNode(
-        kind=node.kind,
-        label=node.label,
-        text=node.text,
-        attrs=attrs,
-        children=stripped_children,
+    projected_children: list[IRNode] | None = None
+    for index, child in enumerate(node.children):
+        projected_child, child_changed = _strip_native_source_positional_witnesses(
+            child
+        )
+        if child_changed:
+            if projected_children is None:
+                projected_children = list(node.children)
+            projected_children[index] = projected_child
+
+    if not strips_local_marker and projected_children is None:
+        return node, False
+
+    if strips_local_marker:
+        attrs = dict(node.attrs)
+        if (
+            "lawvm_source_positional_label" in attrs
+            and attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+            is not True
+        ):
+            attrs.pop("lawvm_source_positional_label", None)
+        attrs.pop(FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR, None)
+    else:
+        attrs = node.attrs
+    children = (
+        tuple(projected_children)
+        if projected_children is not None
+        else node.children
+    )
+    return (
+        IRNode(
+            kind=node.kind,
+            label=node.label,
+            text=node.text,
+            attrs=attrs,
+            children=children,
+        ),
+        True,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class FIProjectionMarkerStripResult:
+    """One publication projection plus the marker classes it removed."""
+
+    node: IRNode
+    native_changed: bool
+    expression_changed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _FIProjectionMarkerChange:
+    """Private changed-subtree carrier for the fused marker walk."""
+
+    node: IRNode
+    flags: int
+
+
+def strip_fi_projection_markers(node: IRNode) -> FIProjectionMarkerStripResult:
+    """Strip both non-legal publication marker classes in one tree walk."""
+
+    from lawvm.finland.source_model import (
+        EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR,
+    )
+
+    def walk(current: IRNode) -> _FIProjectionMarkerChange | None:
+        native_local = (
+            "lawvm_source_positional_label" in current.attrs
+            and current.attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+            is not True
+        )
+        expression_local = (
+            EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR in current.attrs
+        )
+
+        projected_children: list[IRNode] | None = None
+        flags = (1 if native_local else 0) | (2 if expression_local else 0)
+        for index, child in enumerate(current.children):
+            child_change = walk(child)
+            if child_change is not None:
+                flags |= child_change.flags
+            if child_change is not None and child_change.node is not child:
+                if projected_children is None:
+                    projected_children = list(current.children)
+                projected_children[index] = child_change.node
+
+        if flags == 0:
+            return None
+
+        attrs = current.attrs
+        if (flags & 1) or expression_local:
+            attrs = dict(current.attrs)
+            if flags & 1:
+                if (
+                    attrs.get(EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR)
+                    is not True
+                ):
+                    attrs.pop("lawvm_source_positional_label", None)
+                attrs.pop(FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR, None)
+            if expression_local:
+                attrs.pop(EXPRESSION_PAYLOAD_OPERATION_STRUCTURE_PROJECTION_ATTR, None)
+        children = (
+            tuple(projected_children)
+            if projected_children is not None
+            else current.children
+        )
+        return _FIProjectionMarkerChange(
+            node=IRNode(
+                kind=current.kind,
+                label=current.label,
+                text=current.text,
+                attrs=attrs,
+                children=children,
+            ),
+            flags=flags,
+        )
+
+    changed = walk(node)
+    if changed is None:
+        return FIProjectionMarkerStripResult(
+            node=node,
+            native_changed=False,
+            expression_changed=False,
+        )
+    return FIProjectionMarkerStripResult(
+        node=changed.node,
+        native_changed=bool(changed.flags & 1),
+        expression_changed=bool(changed.flags & 2),
     )
 
 
@@ -6787,5 +6909,7 @@ __all__ = [
     "strip_native_source_positional_witnesses",
     "project_source_semantic_operation",
     "project_source_semantic_resolved_op",
+    "FIProjectionMarkerStripResult",
+    "strip_fi_projection_markers",
     "source_normalization_fact_finding_kind",
 ]

@@ -16,6 +16,7 @@ These run entirely in-memory via :func:`classify_body` / :func:`union_over_sente
 from __future__ import annotations
 
 from lawvm.finland.legal_surface.union_ownership_census import (
+    BodyUnionAnalysis,
     FAMILY_PARSERS,
     REFERENCE_RECOGNIZERS,
     CensusSkip,
@@ -28,18 +29,21 @@ from lawvm.finland.legal_surface.union_ownership_census import (
 
 
 def _buckets(text: str) -> dict[str, int]:
-    bc, _fc, _usc, _ex, _sc = classify_body("test/1", text)
-    return dict(bc)
+    return dict(classify_body("test/1", text).bucket_counts)
 
 
 def _shapes(text: str) -> dict[str, int]:
-    _bc, _fc, usc, _ex, _sc = classify_body("test/1", text)
-    return dict(usc)
+    return dict(classify_body("test/1", text).unowned_shape_counts)
 
 
 def _examples(text: str) -> list[UnownedSignalSpan]:
-    _bc, _fc, _usc, ex, _sc = classify_body("test/1", text)
-    return ex
+    return list(classify_body("test/1", text).unowned_examples)
+
+
+def test_classify_body_returns_named_analysis_carrier() -> None:
+    result = classify_body("test/1", "Tämä laki tulee voimaan 1.1.2020.")
+    assert type(result) is BodyUnionAnalysis
+    assert result.sentence_count == len(result.sentence_unions)
 
 
 def test_roster_has_all_six_families() -> None:
@@ -252,7 +256,14 @@ def test_classify_failure_is_counted_not_silently_dropped(monkeypatch) -> None:
             raise RuntimeError("synthetic classify failure")
         from collections import Counter
 
-        return Counter({"benign": 1}), Counter(), Counter(), [], 1
+        return BodyUnionAnalysis(
+            bucket_counts=Counter({"benign": 1}),
+            family_counts=Counter(),
+            unowned_shape_counts=Counter(),
+            unowned_examples=(),
+            sentence_count=1,
+            sentence_unions=(),
+        )
 
     monkeypatch.setattr(census, "_iter_corpus_ids", _fake_corpus)
     monkeypatch.setattr(census, "classify_body", _fake_classify)

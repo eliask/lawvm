@@ -13,6 +13,17 @@ from lawvm.core.frontend_phase_surface import (
     FrontendPhaseSurface,
     frontend_phase_surface_evidence_report,
 )
+from lawvm.core.frontend_contract import (
+    CapabilityAuthorityStatus,
+    CapabilityCheckerLevel,
+    CapabilityCurrentnessStatus,
+    CapabilityProfile,
+    CapabilityProfileRegistry,
+    CapabilityRegistryError,
+    CapabilityStateOrigin,
+    CapabilitySurfaceAvailability,
+)
+from lawvm.substrate.canonical_json import canonical_json_bytes
 
 
 def _diagnostic(
@@ -84,6 +95,19 @@ def test_frontend_phase_row_rejects_untyped_sequences() -> None:
         replace(_phase_row(), detail=cast(Any, {1: "malformed witness"}))
 
 
+def test_frontend_phase_wire_projection_rejects_unsupported_detail_values() -> None:
+    diagnostic = replace(_diagnostic(), detail={"unsupported": object()})
+    row = replace(_phase_row(), detail={"unsupported": object()})
+    surface = replace(_surface(), detail={"unsupported": object()})
+
+    with pytest.raises(TypeError, match=r"FrontendDiagnostic\.detail\.unsupported"):
+        diagnostic.to_dict()
+    with pytest.raises(TypeError, match=r"FrontendPhaseRow\.detail\.unsupported"):
+        row.to_dict()
+    with pytest.raises(TypeError, match=r"FrontendPhaseSurface\.detail\.unsupported"):
+        surface.to_dict()
+
+
 def test_frontend_phase_surface_rejects_blank_native_sequence_entries() -> None:
     with pytest.raises(ValueError, match=r"frontend_phase_surface\.string_sequence"):
         _phase_row(input_artifacts=("  ",))
@@ -133,10 +157,13 @@ def test_frontend_phase_surface_mapping_projection_keeps_wire_lists() -> None:
                 }
             ],
         }
-    ).to_dict()
+    )
+    report_data = cast(dict[str, Any], report.to_dict())
 
-    assert report["summary"]["authority_path"] == ["source_text", "ClauseAST"]
-    assert report["rows"][0]["input_artifacts"] == ["source_text"]
+    summary = cast(dict[str, Any], report_data["summary"])
+    rows = cast(list[dict[str, Any]], report_data["rows"])
+    assert summary["authority_path"] == ["source_text", "ClauseAST"]
+    assert rows[0]["input_artifacts"] == ["source_text"]
 
 
 def test_frontend_phase_surface_projection_rejects_malformed_rows() -> None:
@@ -254,6 +281,93 @@ def test_frontend_phase_surface_mapping_projection_rejects_untyped_fields() -> N
                 ],
             }
         )
+
+
+def _capability_profile(
+    *,
+    profile_id: str = "fi.historical-replay.v1",
+    checked: bool = True,
+) -> CapabilityProfile:
+    return CapabilityProfile(
+        jurisdiction="fi",
+        capability_profile_id=profile_id,
+        source_requirements=("canonical_farchive", "source_anchor"),
+        source_languages=("fin", "swe"),
+        expression_kinds=("native_fin", "native_swe"),
+        deepest_qualified_waist="operation_account",
+        supported_operation_families=("replace_node", "insert_node"),
+        support_manifest_root="sha256:" + "a" * 64,
+        state_origin=CapabilityStateOrigin.REPLAYED,
+        availability=CapabilitySurfaceAvailability(
+            analysis=True,
+            dry_run=True,
+            replay=True,
+            checked=checked,
+            pit=True,
+            api=False,
+            cli=True,
+            viewer=True,
+            export=True,
+        ),
+        coverage_denominator="two replay-owned historical operations",
+        residual_policy="retain every unsupported or unqualified operation as a typed residual",
+        qualification_artifact_id=("fi-r4b-2026-08-13" if checked else None),
+        qualification_date=("2026-08-13" if checked else None),
+        checker_level=cast(CapabilityCheckerLevel, "L2" if checked else "not_computed"),
+        currentness_status=CapabilityCurrentnessStatus.HISTORICAL_ONLY,
+        authority_status=CapabilityAuthorityStatus.CHECKED_NON_AUTHORITY,
+        nonclaims=(
+            "not_keeper_current",
+            "not_publicly_authoritative",
+            "not_entity_identity_complete",
+        ),
+    )
+
+
+def test_capability_profile_registry_is_passive_and_permutation_stable() -> None:
+    profile = _capability_profile()
+    registry = CapabilityProfileRegistry((profile,))
+    assert profile.replay_authorized is False
+    assert profile.authorizes_mutation is False
+    assert registry.replay_authorized is False
+    assert registry.authorizes_mutation is False
+    assert registry.profile_for("fi", profile.capability_profile_id) == profile
+    assert registry.recompute_registry_root() == registry.registry_root
+    assert profile.recompute_profile_root() == profile.profile_root
+    assert canonical_json_bytes(registry.to_canonical_dict())
+
+    second = replace(profile, capability_profile_id="uk.effect-account.v1")
+    forward = CapabilityProfileRegistry((profile, second))
+    reverse = CapabilityProfileRegistry((second, profile))
+    assert forward.registry_root == reverse.registry_root
+    assert forward.to_canonical_dict() == reverse.to_canonical_dict()
+    object.__setattr__(profile, "profile_root", "sha256:" + "b" * 64)
+    with pytest.raises(CapabilityRegistryError, match="profile root"):
+        profile.validate()
+
+
+def test_capability_profile_registry_rejects_ambiguous_or_authorizing_shapes() -> None:
+    profile = _capability_profile()
+    with pytest.raises(CapabilityRegistryError, match="duplicate capability profile key"):
+        CapabilityProfileRegistry((profile, profile))
+    with pytest.raises(CapabilityRegistryError, match="support_manifest_root"):
+        replace(profile, support_manifest_root=None)
+    with pytest.raises(CapabilityRegistryError, match="qualification artifact"):
+        replace(profile, qualification_artifact_id=None, qualification_date=None, availability=CapabilitySurfaceAvailability(checked=True))
+    with pytest.raises(CapabilityRegistryError, match="nonclaims"):
+        replace(profile, nonclaims=())
+    with pytest.raises(CapabilityRegistryError, match="duplicates"):
+        replace(profile, source_languages=("fin", "fin"))
+    with pytest.raises(CapabilityRegistryError, match="at least one profile"):
+        CapabilityProfileRegistry((), registry_scope="complete")
+
+
+def test_capability_profile_registry_keeps_unchecked_profile_explicit() -> None:
+    profile = _capability_profile(checked=False)
+    assert profile.availability.checked is False
+    assert profile.checker_level == "not_computed"
+    assert profile.qualification_artifact_id is None
+    assert profile.currentness_status is CapabilityCurrentnessStatus.HISTORICAL_ONLY
 
 
 def test_frontend_phase_surface_keeps_valid_typed_metadata() -> None:
