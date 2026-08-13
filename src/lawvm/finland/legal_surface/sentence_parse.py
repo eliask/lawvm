@@ -988,7 +988,10 @@ def _collapse_redundant_statute_only(keys: set[str]) -> set[str]:
     return keys - redundant
 
 
-def full_oracle_reference_keys(unit_text: str, ctx: object) -> set[str]:
+def full_oracle_reference_keys(
+    unit_text: str,
+    ctx: _FullOracleContext | None,
+) -> set[str]:
     """Oracle plug-point: the full-extractor cross-statute key set for a segment.
 
     Looks the unit's segment text up in the per-statute :class:`_FullOracleContext`
