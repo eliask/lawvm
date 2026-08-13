@@ -4030,3 +4030,19 @@ Evidence and gates:
 - negative page-size, list-lane, and count-drift production-carrier witnesses;
 - focused acquisition-frontier suite: 22 passed;
 - targeted Ruff and Ty checks: green.
+
+### v415 UK target-placement witness validation (2026-08-13)
+
+The observation-only insertion-placement probe derived witnesses from typed
+mutation events, but its public witness carrier still accepted list-shaped or
+malformed tree paths and empty source-target identity.  ``UKInsertionPlacementWitness``
+now validates exact text fields, non-root canonical/placed paths, canonical
+string path steps, and an optional root parent path before the lineage-gap
+observation is emitted.  It remains a projection-only witness: it cannot alias
+timeline identity or authorize a replay write.
+
+Evidence and gates:
+
+- negative list-path, root-target, and non-string path-step witnesses;
+- focused target-placement probe suite: 6 passed;
+- targeted Ruff and Ty checks: green.
