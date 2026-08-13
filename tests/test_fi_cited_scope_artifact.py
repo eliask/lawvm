@@ -1011,6 +1011,48 @@ def test_cited_scope_topology_residual_rejects_mixed_dependence_envelope(
     assert result is None
 
 
+def test_complete_cited_scope_artifact_declines_missing_exact_subject(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A complete artifact cannot answer a section it does not contain."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "2"), ("section", "9"))),
+    )
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(legal_op,),
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_scope_source_artifact",
+        lambda **_kwargs: artifact,
+    )
+
+    result = frontend_compile._cited_scope_artifact_projection(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        parse_result=cast(ClauseParseResult, parse_result),
+        master=_master(),
+        legal_ops=(legal_op,),
+        parent_id="1968/360",
+        parse_totality_policy_key="off",
+        required_sections=("10",),
+    )
+
+    assert result is None
+
+
 def test_detached_cited_scope_artifact_reused_across_live_state_snapshots(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

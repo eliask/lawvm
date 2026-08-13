@@ -3476,10 +3476,32 @@ def _cited_scope_artifact_projection(
         artifact,
         provision_index=master.provision_index,
     )
-    if projection.status == "complete":
-        return projection.scope_map
-    if projection.status != "partial":
+    if projection.status == "declined":
         return None
+    # Rule id: perf.fi.cited_scope.complete_query_receipt.v1.  A complete
+    # source artifact is not automatically a proof for every subject a
+    # caller asks about: a complete artifact may simply have no fact for one
+    # requested section.  Build the typed coverage receipt for exact-query
+    # callers before admitting either complete or partial projections.  Any
+    # missing/blocked subject stays on the incumbent recursive compiler.
+    if projection.status == "complete":
+        if required_sections is None:
+            complete_batch = CitedScopeQueryBatch.from_projection(
+                artifact,
+                projection,
+                tuple(sorted(projection.scope_map)),
+            )
+            if not complete_batch.all_resolved:
+                return None
+            return projection.scope_map
+        complete_query_batch = CitedScopeQueryBatch.from_projection(
+            artifact,
+            projection,
+            required_sections,
+        )
+        if not complete_query_batch.all_resolved:
+            return None
+        return projection.scope_map
     # A partial artifact is useful only when every exact subject requested by
     # the caller is proven and none is in the residual lane.  Callers that do
     # not identify their subjects remain on the incumbent recursive compiler;
