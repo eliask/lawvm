@@ -4735,6 +4735,24 @@ def test_replay_contracts_reject_untyped_detail_keys() -> None:
         )
 
 
+def test_replay_contracts_reject_unsupported_wire_detail_values() -> None:
+    step = ReplayAmendmentStep(
+        source_id="source",
+        detail=cast(Any, {"unsupported": object()}),
+    )
+    summary = ReplaySummary(
+        jurisdiction="no",
+        base_id="base",
+        as_of="2026-01-01",
+        detail=cast(Any, {"unsupported": object()}),
+    )
+
+    with pytest.raises(TypeError, match=r"ReplayAmendmentStep\.detail\.unsupported"):
+        step.to_dict()
+    with pytest.raises(TypeError, match=r"ReplaySummary\.detail\.unsupported"):
+        summary.to_dict()
+
+
 def test_replay_checkpoint_requires_typed_ir_snapshot() -> None:
     root = IRNode(kind=IRNodeKind.BODY)
     checkpoint = ReplayCheckpoint(
