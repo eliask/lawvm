@@ -78,6 +78,12 @@ FI_DESCENDANT_TARGET_VERSION_PROVENANCE_ONLY_RULE_ID = (
 FI_HEADING_TARGET_VERSION_PROVENANCE_ONLY_RULE_ID = (
     "fi.target_version_selector.heading_provenance_only.v1"
 )
+# The late target-version passes may use this proof to avoid re-running a
+# binder whose typed output is already present on every affected operation.
+# This names the optimisation boundary; it does not grant replay authority.
+FI_TARGET_VERSION_BINDING_STABLE_PASS_RULE_ID = (
+    "fi.target_version_binding.stable_pass.v1"
+)
 
 if TYPE_CHECKING:
     from lawvm.core.provenance import SourceAnchor
@@ -1587,6 +1593,99 @@ def _is_exact_body_heading_address(
     )
 
 
+def _target_version_dependency_for_binding(
+    operation: LegalOperation,
+    *,
+    target_norm: str,
+    binding: _TargetVersionBindingEvidence,
+    language_admission_proof: TargetVersionLanguageAdmissionProof | None = None,
+) -> TargetVersionDependency:
+    """Build the canonical dependency used by the selector binder.
+
+    Keeping this small typed constructor shared by the incumbent binder and
+    its stable-pass proof prevents the optimisation from re-implementing a
+    subtly different dependency path or rule-id choice.
+    """
+
+    rule_id = (
+        language_admission_proof.rule_id
+        if language_admission_proof is not None
+        else (
+            FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID
+            if binding.construction is TargetVersionConstruction.ITEM_SCOPED
+            else binding.rule_id
+        )
+    )
+    if language_admission_proof is not None:
+        dependency_path = operation.target.path
+    else:
+        dependency_path: tuple[tuple[str, str], ...] = (
+            ("section", target_norm),
+        )
+        scoped_path: list[tuple[str, str]] = []
+        for kind, label in operation.target.path:
+            scoped_path.append((kind, label))
+            if kind == "section":
+                break
+        if scoped_path and scoped_path[-1][0] == "section":
+            dependency_path = tuple(scoped_path)
+    return TargetVersionDependency(
+        source_statute_id=binding.cited_statute_id,
+        target=LegalAddress(path=dependency_path),
+        rule_id=rule_id,
+        source_span=binding.source_span,
+    )
+
+
+def _target_version_binding_pass_is_stable(
+    ops: Sequence[AmendmentOp],
+    binding_product: _TargetVersionBindingProduct,
+) -> bool:
+    """Prove that the incumbent selector pass would be an observational no-op.
+
+    This is deliberately a proof, not a speculative fast path.  Any product
+    finding/rejection, rejected target, ambiguous evidence, missing carrier,
+    stale dependency, or stale provenance falls back to the incumbent binder
+    so its receipts and strict-mode behaviour remain authoritative.
+    """
+
+    if binding_product.findings or binding_product.reject_all:
+        return False
+    # This is the incumbent binder's own immediate no-op branch.  Preserve it
+    # as an O(1) proof instead of walking every op when the product is empty.
+    if not binding_product.evidence_by_label:
+        return True
+    rejected_target_labels = binding_product.rejected_target_labels
+    for op in ops:
+        if (
+            op.target_cols.target_unit_kind != "section"
+            or not op.target_cols.target_section
+        ):
+            continue
+        target_norm = _norm_num_token(op.target_cols.target_section)
+        if target_norm in rejected_target_labels:
+            return False
+        binding_evidence = binding_product.evidence_for(target_norm)
+        if not binding_evidence:
+            continue
+        if len(binding_evidence) != 1 or op.lo is None:
+            return False
+        binding = binding_evidence[0]
+        if op.target_version_statute_id != binding.cited_statute_id:
+            return False
+        dependency = _target_version_dependency_for_binding(
+            op.lo,
+            target_norm=target_norm,
+            binding=binding,
+        )
+        if (
+            op.lo.target_version_dependency != dependency
+            or op.provenance != op._derive_provenance_from_markers()
+        ):
+            return False
+    return True
+
+
 def _attach_target_version_selectors(
     ops: List[AmendmentOp],
     *,
@@ -1986,17 +2085,6 @@ def _attach_target_version_selectors(
             continue
         binding = selected_evidence[0]
         cited_id = binding.cited_statute_id
-        rule_id = (
-            language_admission_proof.rule_id
-            if language_admission_proof is not None
-            else (
-                FI_ITEM_SCOPED_TARGET_VERSION_DEPENDENCY_RULE_ID
-                if binding.construction
-                is TargetVersionConstruction.ITEM_SCOPED
-                else binding.rule_id
-            )
-        )
-        source_span = binding.source_span
         if op.lo is None:
             findings.append(
                 Finding(
@@ -2021,25 +2109,11 @@ def _attach_target_version_selectors(
                 )
             )
             continue
-        dependency_path: tuple[tuple[str, str], ...] = (
-            (("section", target_norm),)
-        )
-        if language_admission_proof is not None:
-            dependency_path = op.lo.target.path
-        elif op.lo is not None:
-            scoped_path: list[tuple[str, str]] = []
-            for kind, label in op.lo.target.path:
-                scoped_path.append((kind, label))
-                if kind == "section":
-                    break
-            if scoped_path and scoped_path[-1][0] == "section":
-                dependency_path = tuple(scoped_path)
-        dependency_target = LegalAddress(path=dependency_path)
-        dependency = TargetVersionDependency(
-            source_statute_id=cited_id,
-            target=dependency_target,
-            rule_id=rule_id,
-            source_span=source_span,
+        dependency = _target_version_dependency_for_binding(
+            op.lo,
+            target_norm=target_norm,
+            binding=binding,
+            language_admission_proof=language_admission_proof,
         )
         if language_admission_proof is not None:
             findings.append(
@@ -8651,13 +8725,19 @@ def normalize_and_compile_ops(
         amendment_id=amendment_id,
     )
     frontend_findings_out.extend(historical_kohta_findings)
-    ops, final_target_version_findings = _attach_target_version_selectors(
+    if _target_version_binding_pass_is_stable(
         ops,
-        parse_result=parse_result_local,
-        amendment_id=amendment_id,
-        source_language_witness=tree_metadata.source_language_witness,
-        binding_product=target_version_binding_product,
-    )
+        target_version_binding_product,
+    ):
+        final_target_version_findings: list[Finding] = []
+    else:
+        ops, final_target_version_findings = _attach_target_version_selectors(
+            ops,
+            parse_result=parse_result_local,
+            amendment_id=amendment_id,
+            source_language_witness=tree_metadata.source_language_witness,
+            binding_product=target_version_binding_product,
+        )
     extend_target_version_findings(final_target_version_findings)
     ops = _retime_ops_from_cited_version_effective_dates(
         ops,
@@ -9316,13 +9396,19 @@ def normalize_and_compile_ops(
                 )
             )
         ops = reinstated_scope_ops
-    ops, final_target_version_findings = _attach_target_version_selectors(
+    if _target_version_binding_pass_is_stable(
         ops,
-        parse_result=parse_result_local,
-        amendment_id=amendment_id,
-        source_language_witness=tree_metadata.source_language_witness,
-        binding_product=target_version_binding_product,
-    )
+        target_version_binding_product,
+    ):
+        final_target_version_findings = []
+    else:
+        ops, final_target_version_findings = _attach_target_version_selectors(
+            ops,
+            parse_result=parse_result_local,
+            amendment_id=amendment_id,
+            source_language_witness=tree_metadata.source_language_witness,
+            binding_product=target_version_binding_product,
+        )
     extend_target_version_findings(final_target_version_findings)
     ops = _retime_ops_from_cited_version_effective_dates(
         ops,
