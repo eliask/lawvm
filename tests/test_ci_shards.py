@@ -1088,6 +1088,14 @@ def test_test_shard_maps_shared_non_core_modules_to_bounded_shards() -> None:
         "tools_cli_debug",
     ]
     assert module.affected_shards(["src/lawvm/us_federal/bootstrap.py"]) == ["us_federal"]
+
+
+def test_test_shard_maps_vocab02_baseline_to_its_gate() -> None:
+    module = _load_test_shard_module()
+
+    assert module.affected_shards(
+        ["tests/data/vocab02_bare_confidence_baseline.json"]
+    ) == ["core_discipline_gates"]
     assert set(module.affected_shards(["src/lawvm/us_federal/us_ordering.py"])).isdisjoint({
         "eu",
         "sweden_fetch",
