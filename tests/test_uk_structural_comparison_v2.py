@@ -2,11 +2,16 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonDisposition,
+    UKComparisonCollision,
+    UKComparisonNodeKey,
     UKComparisonProfile,
+    UKComparisonRow,
     compare_snapshots,
     compare_snapshots_at_coordinate,
     comparison_address_text,
@@ -44,6 +49,39 @@ def _transparent_p1group(section: IRNode) -> IRNode:
     """Build the unlabeled wrapper shape emitted by UK source XML."""
 
     return IRNode(kind=IRNodeKind.P1GROUP, children=(section,))
+
+
+def test_comparison_row_rejects_surface_selection_for_collision() -> None:
+    statute = _statute(body_children=(_section("1", "text"),))
+    snapshot = snapshot_from_ir(statute)
+    surface = next(node for node in snapshot.nodes if node.key.address.path == (("section", "1"),))
+    with pytest.raises(ValueError, match="collision rows must not select a surface"):
+        UKComparisonRow(
+            key=surface.key,
+            disposition=UKComparisonDisposition.COLLISION,
+            replay=surface,
+            oracle=None,
+            collision=UKComparisonCollision(
+                key=surface.key,
+                raw_eids=("one", "two"),
+                node_count=2,
+            ),
+            replay_collision_count=2,
+        )
+
+
+def test_comparison_row_requires_surfaces_matching_disposition() -> None:
+    key = UKComparisonNodeKey(
+        statute_id="ukpga/test/1",
+        address=LegalAddress(path=(("section", "1"),), root="body"),
+    )
+    with pytest.raises(ValueError, match="surfaces do not match disposition"):
+        UKComparisonRow(
+            key=key,
+            disposition=UKComparisonDisposition.ONLY_REPLAY,
+            replay=None,
+            oracle=None,
+        )
 
 
 def _coordinate(*, extent_status: UKCoordinateDimensionStatus) -> UKLegalStateCoordinate:

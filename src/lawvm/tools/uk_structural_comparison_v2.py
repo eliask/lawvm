@@ -213,15 +213,68 @@ class UKComparisonRow:
     oracle_collision_count: int = 0
 
     def __post_init__(self) -> None:
+        if type(self.key) is not UKComparisonNodeKey:
+            raise TypeError(f"{UK_COMPARISON_RULE_ID}: row key must be UKComparisonNodeKey")
+        if type(self.disposition) is not UKComparisonDisposition:
+            raise TypeError(
+                f"{UK_COMPARISON_RULE_ID}: row disposition must be UKComparisonDisposition"
+            )
+        if type(self.profile) is not UKComparisonProfile:
+            raise TypeError(
+                f"{UK_COMPARISON_RULE_ID}: row profile must be UKComparisonProfile"
+            )
+        for field_name in ("replay", "oracle"):
+            surface = getattr(self, field_name)
+            if surface is not None and type(surface) is not UKNodeSurface:
+                raise TypeError(
+                    f"{UK_COMPARISON_RULE_ID}: row {field_name} must be UKNodeSurface"
+                )
+            if surface is not None and surface.key.statute_id != self.key.statute_id:
+                raise ValueError(
+                    f"{UK_COMPARISON_RULE_ID}: row {field_name} has a different statute"
+                )
         if type(self.replay_collision_count) is not int or self.replay_collision_count < 0:
             raise ValueError("replay_collision_count must be a non-negative integer")
         if type(self.oracle_collision_count) is not int or self.oracle_collision_count < 0:
             raise ValueError("oracle_collision_count must be a non-negative integer")
-        if self.disposition is not UKComparisonDisposition.COLLISION and (
-            self.replay_collision_count or self.oracle_collision_count
-        ):
+        if self.disposition is UKComparisonDisposition.COLLISION:
+            if type(self.collision) is not UKComparisonCollision:
+                raise TypeError(
+                    f"{UK_COMPARISON_RULE_ID}: collision rows require a collision witness"
+                )
+            if self.collision.key != self.key:
+                raise ValueError(
+                    f"{UK_COMPARISON_RULE_ID}: collision witness key must equal row key"
+                )
+            if self.replay is not None or self.oracle is not None:
+                raise ValueError(
+                    f"{UK_COMPARISON_RULE_ID}: collision rows must not select a surface"
+                )
+            if (
+                self.replay_collision_count + self.oracle_collision_count
+                != self.collision.node_count
+            ):
+                raise ValueError(
+                    f"{UK_COMPARISON_RULE_ID}: collision cardinalities must conserve members"
+                )
+            return
+        if self.collision is not None:
+            raise ValueError(
+                f"{UK_COMPARISON_RULE_ID}: non-collision rows cannot carry a collision witness"
+            )
+        if self.replay_collision_count or self.oracle_collision_count:
             raise ValueError(
                 "collision cardinalities are only valid on collision rows"
+            )
+        expected_presence = {
+            UKComparisonDisposition.ONLY_REPLAY: (True, False),
+            UKComparisonDisposition.ONLY_ORACLE: (False, True),
+            UKComparisonDisposition.SAME: (True, True),
+            UKComparisonDisposition.TEXT_DIFF: (True, True),
+        }[self.disposition]
+        if (self.replay is not None, self.oracle is not None) != expected_presence:
+            raise ValueError(
+                f"{UK_COMPARISON_RULE_ID}: row surfaces do not match disposition"
             )
 
 

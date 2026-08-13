@@ -3703,3 +3703,21 @@ Evidence and gates:
 - dependent coordinate/temporal/divergence/structural-review/manifest suite:
   87 passed, 4 skipped;
 - targeted Ruff and Ty checks: green.
+
+### v397 UK comparison-row surface/cardinality validation (2026-08-13)
+
+The rooted comparison projection had typed node keys and collision counts, but
+``UKComparisonRow`` still allowed a caller to construct an impossible row:
+serialized enum values, a collision with a selected replay/oracle surface, a
+missing collision witness, or an ``ONLY_REPLAY``/``ONLY_ORACLE`` disposition
+without the corresponding side.  The row carrier now validates its key,
+disposition, profile, side subjects, collision witness/key, side cardinality
+conservation, and disposition-to-surface presence.  Collision rows remain
+evidence-only and cannot select a legal surface.
+
+Evidence and gates:
+
+- negative collision-surface and disposition-presence guard-liveness witnesses;
+- focused rooted comparison/divergence/structural-review suite: 61 passed,
+  4 skipped;
+- targeted Ruff and Ty checks: green.
