@@ -508,6 +508,48 @@ class UKEffectCoordinateDisposition:
     dimension_evidence: tuple[UKEffectDimensionEvidence, ...] = ()
     finding_rule_ids: tuple[str, ...] = ()
 
+    def __post_init__(self) -> None:
+        if type(self.effect_id) is not str or not self.effect_id.strip():
+            raise ValueError("effect coordinate disposition requires effect_id")
+        dimensions = (
+            self.temporal,
+            self.extent,
+            self.application,
+            self.purpose,
+            self.savings,
+            self.expiry,
+            self.prospective,
+        )
+        if any(type(value) is not UKEffectTerminal for value in dimensions):
+            raise TypeError("effect coordinate dimensions must be UKEffectTerminal")
+        for field_name in ("source_refs", "reasons", "finding_rule_ids"):
+            values = tuple(getattr(self, field_name))
+            if any(type(value) is not str or not value.strip() for value in values):
+                raise ValueError(f"{field_name} must contain non-empty text")
+            object.__setattr__(self, field_name, values)
+        evidence = tuple(self.dimension_evidence)
+        if any(type(item) is not UKEffectDimensionEvidence for item in evidence):
+            raise TypeError(
+                "dimension_evidence must contain UKEffectDimensionEvidence values"
+            )
+        object.__setattr__(self, "dimension_evidence", evidence)
+        blocked = any(
+            value
+            in {
+                UKEffectTerminal.UNKNOWN,
+                UKEffectTerminal.CONFLICT,
+                UKEffectTerminal.SOURCE_MISSING,
+                UKEffectTerminal.MANUAL_FRONTIER,
+            }
+            for value in dimensions
+        )
+        if blocked and not self.reasons:
+            raise ValueError("blocked effect coordinate requires reasons")
+        if UKEffectTerminal.SOURCE_MISSING in dimensions and not self.finding_rule_ids:
+            raise ValueError(
+                "source-missing effect coordinate requires finding_rule_ids"
+            )
+
     @property
     def terminal(self) -> bool:
         return all(
@@ -733,6 +775,12 @@ def derive_uk_effect_coordinate_dispositions(
             )
             if terminal is UKEffectTerminal.SOURCE_MISSING
         )
+        if source_missing_dimensions:
+            reasons.extend(
+                f"{dimension}_dimension_source_missing"
+                for dimension in source_missing_dimensions
+                if f"{dimension}_dimension_source_missing" not in reasons
+            )
         source_refs = tuple(
             dict.fromkeys(
                 (

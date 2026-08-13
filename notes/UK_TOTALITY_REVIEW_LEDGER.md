@@ -3623,3 +3623,20 @@ Evidence and gates:
 
 The extent/application/purpose/expiry/savings frontiers remain explicitly
 blocked where no typed owner exists.
+
+### v393 UK effect-coordinate blocked-carrier validation (2026-08-13)
+
+``UKEffectCoordinateDisposition`` now validates its dimension enum values and
+requires every blocked terminal to carry a non-empty reason.  A
+``SOURCE_MISSING`` dimension additionally requires a typed coordinate finding;
+the join emits an explicit extent source-missing reason for malformed or
+affected-only extent witnesses.  This prevents a caller or persisted fixture
+from manufacturing an unexplained blocked coordinate that looks structurally
+complete.
+
+Evidence and gates:
+
+- negative constructor witnesses for unexplained ``CONFLICT`` and
+  ``SOURCE_MISSING`` carriers;
+- focused state-coordinate and dependent temporal/divergence tests;
+- no replay-authority or comparison behavior change.

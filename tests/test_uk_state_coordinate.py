@@ -12,6 +12,7 @@ from lawvm.uk_legislation.state_coordinate import (
     UKCoordinateDimensionStatus,
     UKEffectCheckpoint,
     UKEffectCheckpointKind,
+    UKEffectCoordinateDisposition,
     UKEffectDimensionEvidence,
     UKEffectTerminal,
     UKKeeperManifestation,
@@ -342,11 +343,38 @@ def test_effect_coordinate_marks_unusable_extent_witness_as_source_missing(
 
     assert source_disposition.extent_status == expected_status
     assert joined[0].extent is UKEffectTerminal.SOURCE_MISSING
-    assert "extent_dimension_source_missing" not in joined[0].reasons
+    assert "extent_dimension_source_missing" in joined[0].reasons
     assert joined[0].finding_rule_ids == (
         "uk_state_coordinate.effect_dimension_source_missing",
     )
     assert joined[0].terminal is False
+
+
+def test_effect_coordinate_rejects_unexplained_blocked_carrier() -> None:
+    with pytest.raises(ValueError, match="blocked effect coordinate requires reasons"):
+        UKEffectCoordinateDisposition(
+            effect_id="effect-invalid-blocked",
+            temporal=UKEffectTerminal.CONFLICT,
+            extent=UKEffectTerminal.RESOLVED,
+            application=UKEffectTerminal.RESOLVED,
+            purpose=UKEffectTerminal.RESOLVED,
+            savings=UKEffectTerminal.NOT_APPLICABLE,
+            expiry=UKEffectTerminal.RESOLVED,
+            prospective=UKEffectTerminal.NOT_APPLICABLE,
+        )
+
+    with pytest.raises(ValueError, match="source-missing effect coordinate"):
+        UKEffectCoordinateDisposition(
+            effect_id="effect-invalid-source-missing",
+            temporal=UKEffectTerminal.SOURCE_MISSING,
+            extent=UKEffectTerminal.RESOLVED,
+            application=UKEffectTerminal.RESOLVED,
+            purpose=UKEffectTerminal.RESOLVED,
+            savings=UKEffectTerminal.NOT_APPLICABLE,
+            expiry=UKEffectTerminal.RESOLVED,
+            prospective=UKEffectTerminal.NOT_APPLICABLE,
+            reasons=("temporal_dimension_source_missing",),
+        )
 
 
 def test_effect_coordinate_not_applicable_requires_typed_dimension_owner() -> None:
