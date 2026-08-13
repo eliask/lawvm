@@ -110,6 +110,9 @@ EXPRESSION_PAYLOAD_POSITIONAL_WRAP_UP_PROJECTION_RULE_ID = (
 EXPRESSION_PAYLOAD_WHOLE_SECTION_POSITIONAL_PROJECTION_RULE_ID = (
     "fi.expression_payload.whole_section_positional_structure_projection.v1"
 )
+EXPRESSION_PAYLOAD_TERMINAL_OMISSION_BOUNDARY_RECONCILIATION_PROOF_REF = (
+    "fi_sv_terminal_omission_boundary_reconciled"
+)
 EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID = (
     "fi.expression_payload.exact_structure_projection.v1"
 )
@@ -4066,8 +4069,41 @@ class AmendmentSourceModel:
         )
         operation_children = tuple(operation_subsection.children)
         payload_children = tuple(payload_subsection.children)
+        operation_section_omissions = tuple(
+            child
+            for child in operation_ir.children
+            if child.kind is IRNodeKind.OMISSION
+        )
+        payload_section_omissions = tuple(
+            child
+            for child in payload_ir.children
+            if child.kind is IRNodeKind.OMISSION
+        )
+        operation_subsection_omissions = tuple(
+            child
+            for child in operation_children
+            if child.kind is IRNodeKind.OMISSION
+        )
+        payload_subsection_omissions = tuple(
+            child
+            for child in payload_children
+            if child.kind is IRNodeKind.OMISSION
+        )
+        terminal_omission_relocated = (
+            len(operation_section_omissions) == 1
+            and operation_ir.children[-1] is operation_section_omissions[0]
+            and not payload_section_omissions
+            and not operation_subsection_omissions
+            and len(payload_subsection_omissions) == 1
+            and payload_children[-1] is payload_subsection_omissions[0]
+        )
+        payload_children_for_projection = (
+            payload_children[:-1]
+            if terminal_omission_relocated
+            else payload_children
+        )
         if tuple(child.kind for child in operation_children) != tuple(
-            child.kind for child in payload_children
+            child.kind for child in payload_children_for_projection
         ):
             return result(
                 "unresolved",
@@ -4078,31 +4114,35 @@ class AmendmentSourceModel:
             child for child in operation_children if child.kind is IRNodeKind.PARAGRAPH
         )
         payload_paragraphs = tuple(
-            child for child in payload_children if child.kind is IRNodeKind.PARAGRAPH
+            child
+            for child in payload_children_for_projection
+            if child.kind is IRNodeKind.PARAGRAPH
         )
         operation_intros = tuple(
             child for child in operation_children if child.kind is IRNodeKind.INTRO
         )
         payload_intros = tuple(
-            child for child in payload_children if child.kind is IRNodeKind.INTRO
+            child
+            for child in payload_children_for_projection
+            if child.kind is IRNodeKind.INTRO
         )
         direct_content_shape = (
             not operation_intros
             and not payload_intros
-            and len(operation_children) == len(payload_children) == 1
+            and len(operation_children) == len(payload_children_for_projection) == 1
             and operation_children[0].kind is IRNodeKind.CONTENT
-            and payload_children[0].kind is IRNodeKind.CONTENT
+            and payload_children_for_projection[0].kind is IRNodeKind.CONTENT
         )
         if direct_content_shape:
             projected_subsection_children = [
                 IRNode(
                     kind=IRNodeKind.CONTENT,
                     label=operation_children[0].label,
-                    text=payload_children[0].text,
+                    text=payload_children_for_projection[0].text,
                     attrs=_expression_payload_projection_attrs(
-                        payload_children[0].attrs
+                        payload_children_for_projection[0].attrs
                     ),
-                    children=payload_children[0].children,
+                    children=payload_children_for_projection[0].children,
                 )
             ]
         elif (
@@ -4171,7 +4211,7 @@ class AmendmentSourceModel:
             projected_subsection_children = []
             for operation_child, payload_child in zip(
                 operation_children,
-                payload_children,
+                payload_children_for_projection,
                 strict=True,
             ):
                 if operation_child.kind is IRNodeKind.INTRO:
@@ -4236,6 +4276,12 @@ class AmendmentSourceModel:
                 "unresolved",
                 residual="payload subsection was not inserted into the projected section",
             )
+        if terminal_omission_relocated:
+            # The two exports carry the same typed terminal omission at
+            # different XML depths.  FI's section-level marker is the
+            # structural carrier; the Swedish marker is consumed only as a
+            # source-shape witness and is not allowed to create a new child.
+            projected_section_children.append(operation_section_omissions[0])
 
         binding = self._proved_expression_payload_binding(
             target_norm,
@@ -4255,6 +4301,13 @@ class AmendmentSourceModel:
                     EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID,
                     "fi_operation_unlabelled_subsection_target_unique",
                     "sv_payload_positional_subsection_witness",
+                    *(
+                        (
+                            EXPRESSION_PAYLOAD_TERMINAL_OMISSION_BOUNDARY_RECONCILIATION_PROOF_REF,
+                        )
+                        if terminal_omission_relocated
+                        else ()
+                    ),
                     *(
                         ("fi_operation_subsection_scope_reconciled",)
                         if (
