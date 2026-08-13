@@ -1039,7 +1039,7 @@ Evidence and gates:
   or mutation events;
 - the unique-chain witness still orders the earlier preimage before its
   dependent replacement;
-- the full UK replay-adjudication suite passes (416), source-adjudication
+- the full UK replay-adjudication suite passes (417), source-adjudication
   classification passes (366), the replay action/recursive/root slices pass
   (24), the UK rule-catalog gate passes (5), and Ruff/Ty are green.
 
