@@ -4486,13 +4486,15 @@ def _compiled_cited_section_scopes(
 
     # Direct and detached-artifact projections above either own the answer or
     # decline without consulting the live topology cache.  Only the recursive
-    # fallback needs the exact topology key; defer this state walk until then.
+    # fallback needs the exact topology key; deferring this construction avoids
+    # walking every cited query that exits through those cheaper typed lanes.
     if topology_cache is not None:
         topology_key = _CitedScopeTopologyCacheKey(
             parent_id=parent_id,
             cited_id=cited_id,
             topology=topology_cache.topology_for(master),
             parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+            required_sections=required_sections_key,
         )
         cached = topology_cache.get(topology_key)
         if cached is not None:
