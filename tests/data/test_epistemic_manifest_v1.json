@@ -4061,6 +4061,166 @@
       "proposition": "receipt construction copies caller-owned mappings so later source mutation cannot rewrite the stored witness",
       "independence": "the anti-aliasing result follows typed value ownership without replay or oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestSingleTargetRef::test_muuttaa_to_replace",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic MUUTTAA verb with a section target enters lower_to_clause_ast",
+      "source_or_reviewer": "E1 FI lowering-AST review inspected by complexity-reduction/test-evidence",
+      "proposition": "MUUTTAA lowers to one RefAmend with StructuralAction.REPLACE and the explicit section address",
+      "independence": "the action mapping follows the typed lowering contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestSingleTargetRef::test_kumota_to_repeal",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic KUMOTA verb with a section target enters lower_to_clause_ast",
+      "source_or_reviewer": "E1 FI lowering-AST review inspected by complexity-reduction/test-evidence",
+      "proposition": "KUMOTA lowers to one RefAmend with StructuralAction.REPEAL and the explicit section address",
+      "independence": "the action mapping follows the typed lowering contract without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestSingleTargetRef::test_lisata_to_insert",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic LISATA verb with a section target enters lower_to_clause_ast",
+      "source_or_reviewer": "E1 FI lowering-AST review inspected by complexity-reduction/test-evidence",
+      "proposition": "LISATA lowers to one RefAmend with StructuralAction.INSERT",
+      "independence": "the action mapping follows the typed lowering contract without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestSingleTargetRef::test_siirtaa_to_renumber",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic SIIRTAA verb with a section target enters lower_to_clause_ast",
+      "source_or_reviewer": "E1 FI lowering-AST review inspected by complexity-reduction/test-evidence",
+      "proposition": "SIIRTAA lowers to one LabelAmend with LabelAction.RENUMBER and an explicit destination",
+      "independence": "the move/action carrier follows the typed lowering contract without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestSingleTargetRef::test_chapter_renumber_labels_are_canonical",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter SIIRTAA target uses source-shaped labels 3kap and 5kap",
+      "source_or_reviewer": "E1 FI lowering-AST review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter renumber lowering canonicalizes both source and destination labels while retaining LabelAmend semantics",
+      "independence": "the label normalization follows the typed address waist without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestSingleTargetRef::test_source_text_preserved",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a clause AST is lowered with an explicit source_text witness",
+      "source_or_reviewer": "E1 FI lowering-AST review inspected by complexity-reduction/test-evidence",
+      "proposition": "lowering carries the source text witness unchanged alongside typed clause nodes",
+      "independence": "the witness-carrier result follows the typed surface-to-lowering contract without replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestAddressConstruction::test_section_without_chapter",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a section target has no chapter or part context",
+      "source_or_reviewer": "E1 FI lowering-AST address review inspected by complexity-reduction/test-evidence",
+      "proposition": "lowering constructs an explicit section-only LegalAddress",
+      "independence": "the address path follows typed construction without implicit level defaults or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestAddressConstruction::test_section_with_chapter",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a section target carries explicit chapter context",
+      "source_or_reviewer": "E1 FI lowering-AST address review inspected by complexity-reduction/test-evidence",
+      "proposition": "lowering constructs a chapter-then-section LegalAddress",
+      "independence": "the nested address follows typed scope fields without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestAddressConstruction::test_section_with_source_shaped_chapter_is_canonical",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a section target carries source-shaped chapter label 7kap",
+      "source_or_reviewer": "E1 FI lowering-AST address review inspected by complexity-reduction/test-evidence",
+      "proposition": "lowering canonicalizes source-shaped chapter context to chapter 7 in the LegalAddress",
+      "independence": "the normalization follows the typed address contract without raw-text replay fallback",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestAddressConstruction::test_section_with_part",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a section target carries explicit part II context",
+      "source_or_reviewer": "E1 FI lowering-AST address review inspected by complexity-reduction/test-evidence",
+      "proposition": "lowering constructs a part-then-section LegalAddress and preserves the explicit part scope",
+      "independence": "the path follows typed address fields without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestAddressConstruction::test_chapter_ref",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a chapter target enters lowering under a repeal verb",
+      "source_or_reviewer": "E1 FI lowering-AST address review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter references lower to a chapter-only LegalAddress",
+      "independence": "the target-kind/address mapping follows typed lowering without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestAddressConstruction::test_appendix_ref",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "an appendix target enters lowering under a repeal verb",
+      "source_or_reviewer": "E1 FI lowering-AST address review inspected by complexity-reduction/test-evidence",
+      "proposition": "appendix references lower to an appendix-only LegalAddress",
+      "independence": "the target-kind/address mapping follows typed lowering without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestAddressConstruction::test_section_with_momentti_sub_ref",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a section target carries one typed momentti sub-reference",
+      "source_or_reviewer": "E1 FI lowering-AST address review inspected by complexity-reduction/test-evidence",
+      "proposition": "lowering extends the section address with the addressed subsection level",
+      "independence": "the descendant path follows typed sub-reference expansion without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestAddressConstruction::test_section_with_momentti_and_item",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a section target carries typed momentti and item sub-reference fields",
+      "source_or_reviewer": "E1 FI lowering-AST address review inspected by complexity-reduction/test-evidence",
+      "proposition": "lowering constructs section, subsection, and item path levels in order",
+      "independence": "the descendant address follows explicit typed levels without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestSubRefExpansion::test_two_momentti_sub_refs",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "one verb carries two typed momentti sub-references",
+      "source_or_reviewer": "E1 FI lowering-AST expansion review inspected by complexity-reduction/test-evidence",
+      "proposition": "lowering expands the two sub-references into two independently addressed RefAmend nodes",
+      "independence": "the expansion count and paths follow typed coordination semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_clause_ast.py::TestSubRefExpansion::test_heading_sub_ref_produces_label_amend",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a section target carries a typed heading facet sub-reference",
+      "source_or_reviewer": "E1 FI lowering-AST expansion review inspected by complexity-reduction/test-evidence",
+      "proposition": "heading facet lowering produces a LabelAmend with HEADING_REPLACE and a special heading address",
+      "independence": "the facet/action mapping follows typed lowering semantics without oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
