@@ -259,6 +259,7 @@ class TestEvictSourceRootCachesPerf:
         )
         from lawvm.uk_legislation.table_selectors import (
             _NORMALIZED_ELEMENT_TEXT_CACHE,
+            _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE,
             _normalized_element_text,
         )
         from lawvm.uk_legislation.table_sources import (
@@ -324,6 +325,7 @@ class TestEvictSourceRootCachesPerf:
             _UK_FEE_TABLE_INDEX_CACHE,
             _UK_TABLE_ROWSPAN_ROWS_CACHE,
             _NORMALIZED_ELEMENT_TEXT_CACHE,
+            _SOURCE_TABLE_CONTEXT_BOUNDARY_DETAIL_CACHE,
             _TEXT_CONTENT_CACHE,
             _DIRECT_STRUCTURAL_NUM_CACHE,
         )

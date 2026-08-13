@@ -24,6 +24,7 @@ from lawvm.uk_legislation.source_context import (
 )
 from lawvm.uk_legislation.table_selectors import _uk_column_entry_list_row_payload
 from lawvm.uk_legislation.table_selectors import _uk_table_entry_row_insert_selector
+from lawvm.uk_legislation.table_selectors import source_table_context_boundary_detail
 from lawvm.uk_legislation.target_parser import _parse_affected_target
 from lawvm.uk_legislation.replay_table_geometry import resolve_uk_table_entry_row_insert_index
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
@@ -175,6 +176,17 @@ def test_non_table_provision_blocks_outer_part_table_context() -> None:
         and row.get("blocking") is False
         for row in records
     )
+    first_detail = source_table_context_boundary_detail(
+        extracted_el=extracted,
+        source_root=root,
+    )
+    second_detail = source_table_context_boundary_detail(
+        extracted_el=extracted,
+        source_root=root,
+    )
+    assert first_detail is not None
+    assert second_detail == first_detail
+    assert second_detail is not first_detail
 
 
 def test_parent_table_column_end_insert_requires_exact_table_sentence() -> None:
