@@ -250,6 +250,43 @@ def test_duplicate_same_label_is_collision_not_traversal_order_winner() -> None:
     assert collision_row.replay is None and collision_row.oracle is None
 
 
+def test_one_sided_collision_conserves_the_noncollision_counterpart() -> None:
+    """A collision on one side must not select or drop the other-side node."""
+    replay = snapshot_from_ir(
+        _statute(
+            body_children=(),
+            supplements=(
+                IRNode(kind=IRNodeKind.SCHEDULE, label="1", attrs={"eId": "schedule-a"}),
+                IRNode(kind=IRNodeKind.SCHEDULE, label="1", attrs={"eId": "schedule-b"}),
+            ),
+        )
+    )
+    oracle = snapshot_from_ir(
+        _statute(
+            body_children=(),
+            supplements=(
+                IRNode(kind=IRNodeKind.SCHEDULE, label="1", attrs={"eId": "schedule-current"}),
+            ),
+        )
+    )
+
+    rows = compare_snapshots(replay, oracle)
+    collision_row = next(
+        row for row in rows if row.disposition is UKComparisonDisposition.COLLISION
+    )
+
+    assert collision_row.replay is None and collision_row.oracle is None
+    assert collision_row.replay_collision_count == 2
+    assert collision_row.oracle_collision_count == 1
+    assert collision_row.collision is not None
+    assert collision_row.collision.node_count == 3
+    assert collision_row.collision.raw_eids == (
+        "schedule-a",
+        "schedule-b",
+        "schedule-current",
+    )
+
+
 def test_comparison_address_display_keeps_sparse_duplicate_ordinal() -> None:
     snapshot = snapshot_from_ir(
         _statute(

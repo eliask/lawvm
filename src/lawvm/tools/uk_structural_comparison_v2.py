@@ -866,34 +866,59 @@ def compare_snapshots(
     ):
         replay_collision = replay_collisions.get(key)
         oracle_collision = oracle_collisions.get(key)
-        collision = replay_collision or oracle_collision
-        if replay_collision is not None and oracle_collision is not None:
-            # Keep the legacy single witness field useful for callers while
-            # retaining exact per-side cardinalities on the row.  The two
-            # snapshots may have different collision members; concatenating
-            # the raw witnesses makes that disagreement visible without
-            # selecting a winner.
-            collision = UKComparisonCollision(
-                key=key,
-                raw_eids=(*replay_collision.raw_eids, *oracle_collision.raw_eids),
-                node_count=(
-                    replay_collision.node_count + oracle_collision.node_count
-                ),
-            )
+        # A key may be ambiguous on only one side while the other snapshot
+        # contains one ordinary surface at that coordinate.  That counterpart
+        # is still part of the compared node universe, but it must not be
+        # selected into a collision row: doing so violates the row carrier's
+        # collision invariant and, in production, raised before the account
+        # could conserve the statute.  Count one counterpart on a non-collision
+        # side and aggregate all raw-EID witnesses into one collision record.
+        replay_surface = replay_map.get(key)
+        oracle_surface = oracle_map.get(key)
+        replay_collision_count = (
+            replay_collision.node_count
+            if replay_collision is not None
+            else 1
+            if replay_surface is not None
+            else 0
+        )
+        oracle_collision_count = (
+            oracle_collision.node_count
+            if oracle_collision is not None
+            else 1
+            if oracle_surface is not None
+            else 0
+        )
+        replay_witnesses = (
+            replay_collision.raw_eids
+            if replay_collision is not None
+            else (replay_surface.raw_eid,)
+            if replay_surface is not None
+            else ()
+        )
+        oracle_witnesses = (
+            oracle_collision.raw_eids
+            if oracle_collision is not None
+            else (oracle_surface.raw_eid,)
+            if oracle_surface is not None
+            else ()
+        )
+        raw_eids = (*replay_witnesses, *oracle_witnesses)
+        collision = UKComparisonCollision(
+            key=key,
+            raw_eids=raw_eids,
+            node_count=replay_collision_count + oracle_collision_count,
+        )
         rows.append(
             UKComparisonRow(
                 key=key,
                 disposition=UKComparisonDisposition.COLLISION,
-                replay=replay_map.get(key),
-                oracle=oracle_map.get(key),
+                replay=None,
+                oracle=None,
                 collision=collision,
                 profile=profile,
-                replay_collision_count=(
-                    replay_collision.node_count if replay_collision is not None else 0
-                ),
-                oracle_collision_count=(
-                    oracle_collision.node_count if oracle_collision is not None else 0
-                ),
+                replay_collision_count=replay_collision_count,
+                oracle_collision_count=oracle_collision_count,
             )
         )
 
@@ -903,6 +928,7 @@ def compare_snapshots(
         return {
             node.identity_token or _address_identity_token(node.key.address): node
             for node in snapshot.nodes
+            if node.key not in collision_keys
         }
 
     replay_identity = _identity_map(replay)

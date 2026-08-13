@@ -4452,3 +4452,25 @@ The appropriate-place table-entry witness in ``ukpga/2020/17`` remains a
 typed manual-compilation frontier: source text supplies rows but no ordering
 anchor or authored claim, so replay correctly remains blocked rather than
 inferring a live table position.
+
+### v438 UK one-sided comparison collisions remain total (2026-08-13)
+
+The rooted comparison engine previously treated a key colliding on only one
+side as if the other side's ordinary surface could be selected into the
+collision row.  That violated the typed collision carrier and crashed the
+production source-first baseline when a replay collision met one keeper node.
+Collision rows now select no surface on either side, aggregate the ambiguous
+members plus the one non-collision counterpart, and exclude that key from the
+subsequent identity join so it cannot be counted twice.
+
+Evidence and gates:
+
+- synthetic one-sided collision witness: replay cardinality 2, oracle
+  counterpart cardinality 1, no selected surfaces, stable raw-EID witnesses;
+- refreshed source-first modern baseline for ``ukpga/2020/17``, ``ukpga/2021/11``,
+  ``ukpga/2022/32``, ``ukpga/2023/28``, and ``ukpga/2023/41`` completed without
+  comparison exceptions;
+- all five accounts report exact source/replay partitioning, no conservation
+  violations, and zero collision rows with selected structural surfaces;
+- the comparison owner remains projection-only: no replay target, operation,
+  or oracle authority changed.
