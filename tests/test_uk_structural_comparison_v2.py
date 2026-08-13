@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any, cast
 
 import pytest
 
@@ -12,6 +13,7 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     UKComparisonNodeKey,
     UKComparisonProfile,
     UKComparisonRow,
+    UKComparisonSnapshot,
     compare_snapshots,
     compare_snapshots_at_coordinate,
     comparison_address_text,
@@ -81,6 +83,40 @@ def test_comparison_row_requires_surfaces_matching_disposition() -> None:
             disposition=UKComparisonDisposition.ONLY_REPLAY,
             replay=None,
             oracle=None,
+        )
+
+
+def test_comparison_key_rejects_untyped_statute_identity() -> None:
+    with pytest.raises(TypeError, match="statute_id must be text"):
+        UKComparisonNodeKey(
+            statute_id=cast(Any, 17),
+            address=LegalAddress(path=(("section", "1"),), root="body"),
+        )
+
+
+def test_snapshot_rejects_cross_statute_and_duplicate_collision_members() -> None:
+    statute = _statute(body_children=(_section("1", "text"),))
+    surface = next(node for node in snapshot_from_ir(statute).nodes if node.key.address.path == (("section", "1"),))
+    foreign_key = UKComparisonNodeKey(
+        statute_id="ukpga/other/1",
+        address=surface.key.address,
+    )
+    with pytest.raises(ValueError, match="different statute"):
+        UKComparisonSnapshot(
+            statute_id=statute.statute_id,
+            nodes=(replace(surface, key=foreign_key),),
+            collisions=(),
+        )
+    collision = UKComparisonCollision(
+        key=surface.key,
+        raw_eids=("one", "two"),
+        node_count=2,
+    )
+    with pytest.raises(ValueError, match="collision keys must be unique"):
+        UKComparisonSnapshot(
+            statute_id=statute.statute_id,
+            nodes=(),
+            collisions=(collision, collision),
         )
 
 

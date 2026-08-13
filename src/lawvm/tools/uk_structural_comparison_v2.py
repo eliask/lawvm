@@ -85,9 +85,11 @@ class UKComparisonNodeKey:
     address: LegalAddress
 
     def __post_init__(self) -> None:
-        if not self.statute_id:
+        if type(self.statute_id) is not str:
+            raise TypeError(f"{UK_COMPARISON_RULE_ID}: statute_id must be text")
+        if not self.statute_id.strip():
             raise ValueError(f"{UK_COMPARISON_RULE_ID}: statute_id is required")
-        if not isinstance(self.address, LegalAddress):
+        if type(self.address) is not LegalAddress:
             raise TypeError(f"{UK_COMPARISON_RULE_ID}: address must be LegalAddress")
 
     @property
@@ -172,12 +174,43 @@ class UKComparisonSnapshot:
     collisions: tuple[UKComparisonCollision, ...]
 
     def __post_init__(self) -> None:
-        if not self.statute_id:
+        if type(self.statute_id) is not str:
+            raise TypeError(f"{UK_COMPARISON_RULE_ID}: snapshot statute_id must be text")
+        if not self.statute_id.strip():
             raise ValueError(f"{UK_COMPARISON_RULE_ID}: snapshot statute_id is required")
+        nodes = tuple(self.nodes)
+        collisions = tuple(self.collisions)
+        if any(type(node) is not UKNodeSurface for node in nodes):
+            raise TypeError(
+                f"{UK_COMPARISON_RULE_ID}: snapshot nodes must be UKNodeSurface values"
+            )
+        if any(type(collision) is not UKComparisonCollision for collision in collisions):
+            raise TypeError(
+                f"{UK_COMPARISON_RULE_ID}: snapshot collisions must be UKComparisonCollision values"
+            )
+        object.__setattr__(self, "nodes", nodes)
+        object.__setattr__(self, "collisions", collisions)
         node_keys = tuple(node.key for node in self.nodes)
+        if any(key.statute_id != self.statute_id for key in node_keys):
+            raise ValueError(
+                f"{UK_COMPARISON_RULE_ID}: snapshot node belongs to a different statute"
+            )
         if len(set(node_keys)) != len(node_keys):
             raise ValueError(
                 f"{UK_COMPARISON_RULE_ID}: snapshot nodes must be collision-free"
+            )
+        collision_keys = tuple(collision.key for collision in self.collisions)
+        if any(key.statute_id != self.statute_id for key in collision_keys):
+            raise ValueError(
+                f"{UK_COMPARISON_RULE_ID}: snapshot collision belongs to a different statute"
+            )
+        if len(set(collision_keys)) != len(collision_keys):
+            raise ValueError(
+                f"{UK_COMPARISON_RULE_ID}: snapshot collision keys must be unique"
+            )
+        if set(node_keys) & set(collision_keys):
+            raise ValueError(
+                f"{UK_COMPARISON_RULE_ID}: a collision key cannot also be a snapshot node"
             )
         identity_tokens = tuple(
             node.identity_token for node in self.nodes if node.identity_token

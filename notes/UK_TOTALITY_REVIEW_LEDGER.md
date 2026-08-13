@@ -3737,3 +3737,22 @@ Evidence and gates:
 - negative direct-constructor and lookup guard-liveness witnesses;
 - focused manifest/state/rooted-comparison suite: 49 passed;
 - targeted Ruff and Ty checks: green.
+
+### v399 UK comparison snapshot identity validation (2026-08-13)
+
+The rooted comparison snapshot constructor previously checked only duplicate
+node keys and identity tokens.  It could still receive an untyped statute ID,
+foreign-statute node/collision members, duplicate collision keys, or a key
+present in both the node and collision lanes.  ``UKComparisonNodeKey`` and
+``UKComparisonSnapshot`` now validate exact typed identity, canonicalize the
+tuple carriers, and reject those cross-statute/duplicate states before any
+comparison map is built.  Collision evidence remains non-authorizing and
+collision-total.
+
+Evidence and gates:
+
+- negative key, cross-statute, and duplicate-collision production-constructor
+  witnesses;
+- focused rooted comparison/divergence/structural-review suite: 63 passed,
+  4 skipped;
+- targeted Ruff and Ty checks: green.
