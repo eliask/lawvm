@@ -4366,3 +4366,22 @@ Evidence and gates:
 No source/action/target semantics were widened.  Coordinate, effect-account,
 and manual-compilation frontiers remain typed and blocking where their owners
 are absent.
+
+### v434 UK table-row probe prefilter (2026-08-13)
+
+The table-row lowering hot path previously invoked the full source-tree row
+selector for every `INSERT`, including ordinary word-level insertions that
+cannot carry table geometry.  A bounded surface prefilter now routes only
+table/entry/column/row construction markers or typed `BlockAmendment` /
+`InlineAmendment` payloads to that optional probe.  The existing typed selector
+still owns every admission, target, payload, source witness, and geometry
+decision; a false prefilter result only skips the probe and leaves the generic
+lowering lanes unchanged.
+
+Evidence and gates:
+
+- synthetic production-shaped prefilter positive/negative witnesses: 18 passed
+  in `tests/test_uk_table_sources_perf.py`;
+- targeted Ruff and Ty: green;
+- source/action semantics and replay authority are unchanged; the table
+  selector remains the sole authorizer.
