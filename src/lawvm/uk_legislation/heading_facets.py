@@ -48,7 +48,11 @@ _HEADING_FACET_SUBSTITUTE_RE = re.compile(
     r"(?:\s+to\s+(?:the\s+)?"
     r"(?:section|part|chapter|schedule|article|rule|regulation)\s+[0-9A-Za-z]+)?"
     r"(?:\s+to\s+(?:the|that)\s+section)?"
-    r"\s+substitute\s*[—–-]?\s*(?P<replacement>.{0,2000})$",
+    # Official CLML sometimes retains the comma after the deictic heading
+    # phrase (``For the heading to that section, substitute``).  It is
+    # punctuation around the same typed production, not a new target/action
+    # family; keep the acceptance bounded to this exact slot.
+    r"\s*,?\s+substitute\s*[—–-]?\s*(?P<replacement>.{0,2000})$",
     flags=re.I | re.S,
 )
 _HEADING_FACET_INSERT_RE = re.compile(

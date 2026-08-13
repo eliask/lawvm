@@ -973,3 +973,21 @@ The instruction-context suite passes (5), the table omission/source-entry
 regression slice passes (25), the focused child/prefix omission slice passes
 (11), and Ruff is green.  This is a fail-closed ownership tightening, not a
 new semantic omission family.
+
+### v450 UK comma-preserving deictic heading substitutions (2026-08-14)
+
+The heading-facet recognizer now accepts the punctuation-preserving CLML form
+``For the heading to that section, substitute …``.  The optional comma is
+bounded to the existing named heading-container production; it does not alter
+the target, action, or replacement grammar.
+
+Evidence and gates:
+
+- the synthetic ``that section, substitute`` fragment witness lowers to one
+  ``TEXT_ALL`` heading-facet patch;
+- archive witness ``key-7bea8f382e147b299a208912598794f8`` for UKPGA 2006/52
+  section 332 lowers to the expected heading patch with no blocking record;
+- the heading-facet suite passes (22), and Ruff/Ty are green.
+
+This closes punctuation around one existing heading-facet family only.  It
+does not widen heading scope or grant replay authority to surface text.
