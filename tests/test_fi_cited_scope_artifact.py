@@ -17,11 +17,6 @@ from lawvm.finland.cited_scope_artifact import (
     CitedScopeDependencyCertificate,
     CitedScopeFact,
     CitedScopeQueryBatch,
-    CitedScopeQueryProduct,
-    CitedScopeQueryProductCodec,
-    CitedScopeSourceAccount,
-    CitedScopeSourceAccountResidual,
-    CitedScopeTopologyDigest,
     CitedVersionScopeArtifact,
     cited_scope_topology_digest,
     project_cited_scope_artifact,
@@ -270,6 +265,132 @@ def test_cited_scope_projection_accepts_cached_exact_topology_digest() -> None:
                 provision_index_identity=id(_master(chapter="3").provision_index),
             ),
         )
+
+
+def test_cited_scope_query_batch_preserves_partial_residual_ownership() -> None:
+    artifact = CitedVersionScopeArtifact.from_legal_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(
+            LegalOperation(
+                op_id="replace-9",
+                sequence=1,
+                action=StructuralAction.REPLACE,
+                target=LegalAddress(path=(("section", "9"),)),
+            ),
+            LegalOperation(
+                op_id="insert-10",
+                sequence=2,
+                action=StructuralAction.INSERT,
+                target=LegalAddress(path=(("section", "10"),)),
+            ),
+        ),
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="2",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="9", children=()),
+                        IRNode(kind=IRNodeKind.SECTION, label="10", children=()),
+                    ),
+                ),
+            ),
+        )
+    )
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=master.provision_index,
+    )
+
+    batch = CitedScopeQueryBatch.from_projection(
+        artifact,
+        projection,
+        ("9", "10"),
+    )
+
+    assert [row.status for row in batch.rows] == ["resolved", "blocked"]
+    assert batch.rows[1].reason == artifact.declined_reason
+    assert batch.scope_map == {"9": (None, "2")}
+
+
+def test_cited_scope_query_batch_distinguishes_topology_ambiguity_and_conflict() -> None:
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(chapter="2"),),
+    )
+    ambiguous_master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="1",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="9", children=()),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="2",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="9", children=()),),
+                ),
+            ),
+        )
+    )
+    ambiguous = CitedScopeQueryBatch.from_projection(
+        artifact,
+        project_cited_scope_artifact(
+            artifact,
+            provision_index=ambiguous_master.provision_index,
+        ),
+        ("9",),
+    )
+    conflict = CitedScopeQueryBatch.from_projection(
+        artifact,
+        project_cited_scope_artifact(
+            artifact,
+            provision_index=_master(chapter="3").provision_index,
+        ),
+        ("9",),
+    )
+
+    assert ambiguous.rows[0].status == "ambiguous"
+    assert conflict.rows[0].status == "conflicting"
+
+
+def test_cited_scope_query_batch_accounts_for_resolved_and_missing_subjects() -> None:
+    artifact = CitedVersionScopeArtifact.from_operations(
+        cited_id="2018/575",
+        source_bytes=b"source",
+        operations=(_op(),),
+    )
+    projection = project_cited_scope_artifact(
+        artifact,
+        provision_index=_master().provision_index,
+    )
+
+    batch = CitedScopeQueryBatch.from_projection(
+        artifact,
+        projection,
+        ("9", "10"),
+    )
+
+    assert batch.all_resolved is False
+    assert [row.status for row in batch.rows] == ["resolved", "missing"]
+    assert batch.rows[0].dependence == "state_bound_live_unique"
+    assert batch.scope_map == {"9": (None, "2")}
+    assert batch.rows[1].reason
+
+    duplicate_batch = CitedScopeQueryBatch.from_projection(
+        artifact,
+        projection,
+        ("9", "9"),
+    )
+    assert [row.section for row in duplicate_batch.rows] == ["9", "9"]
+    assert duplicate_batch.all_resolved
 
 
 def test_cited_scope_query_batch_preserves_partial_residual_ownership() -> None:
