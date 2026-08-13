@@ -382,7 +382,9 @@ def test_ownership_closure_coverage_closes_only_zero_unowned_slice() -> None:
 
     assert data["schema"] == "lawvm.ownership_closure_coverage.v1"
     assert data["closure_status"] == "closed"
-    assert data["phase_report_ids"]["execution_authorization"] == "report-auth"
+    phase_report_ids = data["phase_report_ids"]
+    assert isinstance(phase_report_ids, dict)
+    assert phase_report_ids["execution_authorization"] == "report-auth"
     assert report["replay_claims"] is False
     assert report["candidate_effect_claims"] is False
     assert report["summary"]["closed_count"] == 1
@@ -469,6 +471,26 @@ def test_ownership_closure_coverage_rejects_untyped_metadata_instead_of_stringif
         OwnershipClosureCoverage(
             **cast(Any, {**base, "unowned_counts": {cast(Any, 1): 0}})
         )
+
+
+def test_ownership_closure_coverage_rejects_unsupported_wire_detail() -> None:
+    certificate = OwnershipClosureCoverage(
+        certificate_id="closure-fi-wire",
+        corpus_slice_id="fi-demo-slice",
+        source_bundle_hash="sha256:source",
+        profile_id="strict",
+        interpretation_policy_id="fi-policy",
+        graph_snapshot_hash="sha256:graph",
+        phase_report_ids={"source": "report-source"},
+        closed=False,
+        detail={"unsupported": object()},
+    )
+
+    with pytest.raises(
+        TypeError,
+        match=r"wire value rejected at OwnershipClosureCoverage\.detail\.unsupported",
+    ):
+        certificate.to_dict()
 
 
 def test_ownership_closure_report_summarizes_open_slices_without_replay_claims() -> None:
