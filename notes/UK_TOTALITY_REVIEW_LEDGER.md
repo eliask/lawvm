@@ -3301,6 +3301,38 @@ Evidence and gates:
 This closes the deterministic classification for the remaining canary residual;
 it does not invent an Act-wide mutation from an unrelated definitions article.
 
+### v440 UK duplicate effect applied-status refreshes are conserved (2026-08-13)
+
+The source-first ``ukpga/2022/32`` account exposed three duplicate effect ids
+whose archived page history carried the same action, target, affecting source,
+and payload identity twice: an earlier ``Applied=false`` row and a later
+``Applied=true`` row with the concrete in-force status.  Treating every
+fingerprint difference as an unresolved conflict withheld already-effective
+source-backed amendments and left three blocking acquisition receipts.
+
+The feed normalizer now has one narrow, typed refresh lane.  It admits exactly
+two rows when the source/action/target fingerprint is identical, the status
+advances false→true, the feed timestamp does not regress, and every prior
+in-force date/prospectivity row is preserved without an applied-status
+regression.  The earlier row is retained as a supersession witness, the applied
+row survives into the ordinary compile path, and a nonblocking
+``uk_effect_feed_duplicate_effect_id_applied_refresh_recorded`` receipt carries
+both physical row indexes.  Different action/target/payload variants,
+in-force regressions, and multi-way groups remain the existing blocking
+conflict lane.
+
+Evidence and gates:
+
+- synthetic refresh, target-conflict, and in-force-status-regression witnesses;
+- real archive-backed ``ukpga/2022/32`` feed regression: all three motivating
+  ids retain their applied variants and no longer produce conflict receipts;
+- source-first canary: effect rows 813→816, operations 18→21, three expected
+  source-backed amendments admitted, and the 46 feed observations are now
+  43 semantic deduplications plus 3 typed refresh receipts; replay remains
+  99.9% commenced EID with zero blocking lowering residuals;
+- focused feed + UK schedule suite: 1,517 passed; targeted Ruff and Ty green;
+  the new rule is cataloged and no oracle or live-text authority was used.
+
 ### v382 UK case-only source-parent target normalization (2026-08-13)
 
 Seven archived `ukpga/1970/9` paragraph-insert rows were blocked by a
