@@ -110,7 +110,7 @@ from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core import tree_ops as _tops
-from lawvm.core.tree_ops import default_label_sort_key
+from lawvm.core.tree_ops import DefaultLabelSortKey, default_label_sort_key
 from lawvm.core.semantic_types import (
     IRNodeKind,
     SourceNormalizationBasis,
@@ -4116,7 +4116,7 @@ def _reparent_trailing_chapters_into_preceding_part(
     rewritten: List[IRNode] = []
     current_part: IRNode | None = None
     current_part_index = -1
-    last_chapter_key: tuple[int, str, int] | None = None
+    last_chapter_key: DefaultLabelSortKey | None = None
 
     for child in children:
         if child.kind == IRNodeKind.PART:
