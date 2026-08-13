@@ -4,9 +4,49 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, TypedDict
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.frozen_values import freeze_mapping
+
+
+class TokenLexemeWire(TypedDict):
+    text: str
+    lemma: str
+    category: str
+    gram_case: str
+    semantic_code: str
+    char_start: int
+    char_end: int
+    detail: dict[str, WireValue]
+
+
+class TokenTapeWire(TypedDict):
+    source_hash: str
+    source_length: int
+    tape_schema: str
+    lexeme_count: int
+    lexemes: list[TokenLexemeWire]
+
+
+class TokenAnnotationWire(TypedDict):
+    annotation_id: str
+    kind: str
+    start: int
+    end: int
+    sentinel_kind: str
+    detail: dict[str, WireValue]
+
+
+class AnnotatedTokenViewWire(TypedDict):
+    view_schema: str
+    source_hash: str
+    visible_count: int
+    structural_count: int
+    annotation_count: int
+    visible_indices: list[int]
+    structural_view_to_raw: list[list[int]]
+    annotations: list[TokenAnnotationWire]
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,7 +76,7 @@ class TokenLexeme:
             raise ValueError("TokenLexeme.detail must be a mapping")
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> TokenLexemeWire:
         return {
             "text": self.text,
             "lemma": self.lemma,
@@ -45,7 +85,7 @@ class TokenLexeme:
             "semantic_code": self.semantic_code,
             "char_start": self.char_start,
             "char_end": self.char_end,
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="TokenLexeme.detail"),
         }
 
 
@@ -72,7 +112,7 @@ class TokenTape:
     def __len__(self) -> int:
         return len(self.lexemes)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> TokenTapeWire:
         return {
             "source_hash": self.source_hash,
             "source_length": len(self.source_text),
@@ -111,14 +151,14 @@ class TokenAnnotation:
             raise ValueError("TokenAnnotation.detail must be a mapping")
         object.__setattr__(self, "detail", freeze_mapping(self.detail))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> TokenAnnotationWire:
         return {
             "annotation_id": self.annotation_id,
             "kind": self.kind,
             "start": self.start,
             "end": self.end,
             "sentinel_kind": self.sentinel_kind,
-            "detail": _plain_jsonable(self.detail),
+            "detail": _wire_mapping(self.detail, path="TokenAnnotation.detail"),
         }
 
 
@@ -204,7 +244,7 @@ class AnnotatedTokenView:
                     covered[index] = annotation
         return tuple(covered)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> AnnotatedTokenViewWire:
         structural, view_to_raw = self.structural_view_with_map()
         return {
             "view_schema": self.view_schema,
@@ -244,11 +284,8 @@ def _require_int(field_name: str, value: Any) -> None:
         raise ValueError(f"{field_name} must be an integer")
 
 
-def _plain_jsonable(value: Any) -> Any:
-    if isinstance(value, Mapping):
-        return {str(key): _plain_jsonable(inner) for key, inner in value.items()}
-    if isinstance(value, list | tuple):
-        return [_plain_jsonable(inner) for inner in value]
-    if isinstance(value, set | frozenset):
-        return sorted((_plain_jsonable(inner) for inner in value), key=repr)
-    return value
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{path} must encode as a mapping")
+    return encoded
