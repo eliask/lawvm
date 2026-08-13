@@ -546,8 +546,10 @@ class _SourcePayloadIrEntry:
     expression_payload: bool = False
     # Optional content-addressed identity for the detached payload cache.
     # The key contains no XML object; it is assigned by the deterministic
-    # source walk from the artifact digest, expression lane, and entry ordinal.
-    detached_cache_key: "_SourcePayloadIrEntryCacheKey | None" = None
+    # source walk from the artifact digest, expression lane, and stable entry
+    # ordinal.  ``None`` keeps callers without source bytes on the incumbent
+    # root-local lazy path.
+    detached_cache_key: _SourcePayloadIrEntryCacheKey | None = None
     _payload: tuple[IRNode | None, IRNode | None] | None = None
 
     def resolve(self) -> tuple[IRNode | None, IRNode | None]:
@@ -856,6 +858,20 @@ class _SourceMetadataSurfaceCacheKey:
     source_sha256: str
 
 
+@dataclass(frozen=True, slots=True)
+class _SourcePayloadIrEntryCacheKey:
+    """Content identity for one detached payload IR entry.
+
+    The ordinal is the deterministic source-walk position within one exact
+    artifact/language lane.  Keeping it in a named carrier makes the cache
+    identity explicit without treating field order as semantic authority.
+    """
+
+    source_sha256: str
+    expression_payload: bool
+    entry_ordinal: int
+
+
 # The wrapper index is a detached source-stage projection: its values contain
 # only normalized labels and immutable sets, never an XML element or parsed
 # root.  A replay can construct several source models for the same corrected
@@ -873,13 +889,38 @@ _source_metadata_surface_cache: OrderedDict[
     _SourceMetadataSurfaceCacheKey,
     "SourceMetadataSurface",
 ] = OrderedDict()
+# Resolved payload IR is immutable and detached from lxml roots, so repeated
+# source models for the same exact artifact can share it safely.  The cache is
+# still replay-local (cleared below) and bounded because a single large replay
+# may touch many distinct source artifacts.
+_SOURCE_PAYLOAD_IR_ENTRY_CACHE_MAX = 4096
+_source_payload_ir_entry_cache: OrderedDict[
+    _SourcePayloadIrEntryCacheKey,
+    tuple[IRNode | None, IRNode | None],
+] = OrderedDict()
+_SOURCE_PAYLOAD_IR_DIGEST_SEEN_MAX = 4096
+_source_payload_ir_digest_seen: OrderedDict[tuple[str, bool], int] = OrderedDict()
 
 
 def clear_source_model_caches() -> None:
     """Release detached source projections at the replay lifecycle boundary."""
 
+    clear_source_model_root_caches()
+    clear_source_model_detached_caches()
+
+
+def clear_source_model_root_caches() -> None:
+    """Release projections whose values or keys belong to one source root."""
+
     _source_body_wrapper_index_cache.clear()
     _source_metadata_surface_cache.clear()
+
+
+def clear_source_model_detached_caches() -> None:
+    """Release bounded root-free payload projections at the replay boundary."""
+
+    _source_payload_ir_entry_cache.clear()
+    _source_payload_ir_digest_seen.clear()
 
 
 def _wrapper_index_from_facts(
@@ -1190,7 +1231,6 @@ def _source_payload_ir_index(
     *,
     expression_payload: bool = False,
     detached_cache_prefix: tuple[str, bool] | None = None,
-    body_view: etree._Element | None = None,
 ) -> SourcePayloadIrIndex:
     """Return converted payload IR keyed by observed and coverage unit ids."""
     if body_view is not None:
@@ -2195,15 +2235,16 @@ class AmendmentSourceModel:
                 _source_payload_ir_digest_seen.move_to_end(digest_key)
                 while len(_source_payload_ir_digest_seen) > _SOURCE_PAYLOAD_IR_DIGEST_SEEN_MAX:
                     _source_payload_ir_digest_seen.popitem(last=False)
-                # Keep the first exact artifact model on the incumbent lazy
-                # path; only repeated models pay the detached-cache lookup.
+                # Do not put a per-entry OrderedDict lookup on a source that
+                # has only appeared once.  On the second exact artifact model
+                # the detached cache becomes worthwhile; the first model's
+                # root-local lazy path remains byte-for-byte incumbent work.
                 if prior_models > 0:
                     detached_cache_prefix = digest_key
             self._source_payload_ir_index_cache = _source_payload_ir_index(
                 self._payload_muutos_tree,
                 expression_payload=expression_payload,
                 detached_cache_prefix=detached_cache_prefix,
-                body_view=self._payload_body_with_orphans(),
             )
         return self._source_payload_ir_index_cache
 

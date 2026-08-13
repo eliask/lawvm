@@ -257,6 +257,56 @@ def test_source_model_wrapper_projection_cache_is_content_addressed() -> None:
     source_model_module.clear_source_model_caches()
 
 
+def test_source_model_payload_ir_cache_reuses_only_detached_content_projection() -> None:
+    source_model_module.clear_source_model_caches()
+    raw = etree.tostring(_tree())
+    first = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="same-name/payload",
+        source_bytes=raw,
+    )
+    second = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="different-name/payload",
+        source_bytes=raw,
+    )
+    third = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="third-name/payload",
+        source_bytes=raw,
+    )
+
+    first_lookup = first.lookup_payload_ir("section", "5", target_part="5")
+    second_lookup = second.lookup_payload_ir("section", "5", target_part="5")
+    third_lookup = third.lookup_payload_ir("section", "5", target_part="5")
+
+    assert first_lookup.lookup_status == "unique"
+    assert second_lookup.lookup_status == "unique"
+    assert third_lookup.lookup_status == "unique"
+    assert first_lookup.payload_ir is not second_lookup.payload_ir
+    assert second_lookup.payload_ir is third_lookup.payload_ir
+    assert second_lookup.cross_heading_ir is third_lookup.cross_heading_ir
+    assert all(
+        type(entry).__name__ != "_SourcePayloadIrEntry"
+        for entry in source_model_module._source_payload_ir_entry_cache.values()
+    )
+
+    cached_entries = tuple(source_model_module._source_payload_ir_entry_cache.items())
+    source_model_module.clear_source_model_root_caches()
+    assert tuple(source_model_module._source_payload_ir_entry_cache.items()) == cached_entries
+    source_model_module.clear_source_model_detached_caches()
+    assert not source_model_module._source_payload_ir_entry_cache
+
+    fourth = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="same-name/payload",
+        source_bytes=raw,
+    )
+    fourth_lookup = fourth.lookup_payload_ir("section", "5", target_part="5")
+    assert fourth_lookup.payload_ir is not second_lookup.payload_ir
+    source_model_module.clear_source_model_caches()
+
+
 def test_source_model_metadata_surface_cache_is_content_addressed() -> None:
     source_model_module.clear_source_model_caches()
     raw = etree.tostring(_tree())
