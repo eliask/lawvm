@@ -65,6 +65,30 @@ ExtentStatus = Literal[
     "extent_witness_missing",
 ]
 
+_TEMPORAL_STATUS_VALUES = frozenset(
+    {
+        "effective_date_owned",
+        "prospective_date_owned",
+        "prospective_without_date",
+        "never_in_force_source_witness",
+        "source_date_ambiguous",
+        "source_date_missing",
+        "source_date_unparseable",
+    }
+)
+_EXTENT_STATUS_VALUES = frozenset(
+    {
+        "effect_extent_owned",
+        "extent_witness_same_as_affected",
+        "territorial_application_owned",
+        "extent_variant_manual_frontier",
+        "devolved_whole_act_extent_limited",
+        "extent_witness_only_on_affected_act",
+        "extent_witness_unparsed",
+        "extent_witness_missing",
+    }
+)
+
 _PROBE_SPEC = ProbeSpec(
     env_flag="LAWVM_UK_TEMPORAL_EXTENT_TOTALITY_PROBE",
     kind=UK_TEMPORAL_EXTENT_TOTALITY_KIND,
@@ -124,6 +148,40 @@ class _UKDateDisposition:
     source_date_locator: str = ""
     in_force_date_witnesses: tuple[str, ...] = ()
 
+    def __post_init__(self) -> None:
+        if type(self.temporal_status) is not str:
+            raise TypeError("temporal disposition status must be text")
+        if self.temporal_status not in _TEMPORAL_STATUS_VALUES:
+            raise ValueError(
+                f"unknown temporal disposition status: {self.temporal_status!r}"
+            )
+        for field_name, value in (
+            ("effective_date", self.effective_date),
+            ("source_date_status", self.source_date_status),
+            ("source_date_locator", self.source_date_locator),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"temporal disposition {field_name} must be text")
+        if type(self.date_witness_count) is not int:
+            raise TypeError("temporal disposition date_witness_count must be an integer")
+        if self.date_witness_count < 0:
+            raise ValueError("temporal disposition date_witness_count must be non-negative")
+        for field_name, values in (
+            ("source_date_witnesses", self.source_date_witnesses),
+            ("in_force_date_witnesses", self.in_force_date_witnesses),
+        ):
+            if type(values) is not tuple:
+                raise TypeError(f"temporal disposition {field_name} must be a tuple")
+            if any(type(value) is not str or not value.strip() for value in values):
+                raise ValueError(
+                    f"temporal disposition {field_name} must contain non-empty text"
+                )
+        if self.temporal_status in {"effective_date_owned", "prospective_date_owned"}:
+            if not self.effective_date.strip():
+                raise ValueError(
+                    "date-owned temporal dispositions require effective_date"
+                )
+
 
 @dataclass(frozen=True, slots=True)
 class UKTemporalExtentDisposition:
@@ -147,6 +205,59 @@ class UKTemporalExtentDisposition:
     in_force_date_witnesses: tuple[str, ...] = ()
     source_extent_witness: str = ""
     source_extent_locator: str = ""
+
+    def __post_init__(self) -> None:
+        if type(self.effect_id) is not str:
+            raise TypeError("temporal/extent disposition effect_id must be text")
+        for field_name, value in (
+            ("effective_date", self.effective_date),
+            ("effect_type", self.effect_type),
+            ("affected_provisions", self.affected_provisions),
+            ("affected_extent", self.affected_extent),
+            ("affecting_effects_extent", self.affecting_effects_extent),
+            ("affecting_territorial_application", self.affecting_territorial_application),
+            ("source_witness", self.source_witness),
+            ("refinement_rule_id", self.refinement_rule_id),
+            ("source_date_status", self.source_date_status),
+            ("source_date_locator", self.source_date_locator),
+            ("source_extent_witness", self.source_extent_witness),
+            ("source_extent_locator", self.source_extent_locator),
+        ):
+            if type(value) is not str:
+                raise TypeError(f"temporal/extent disposition {field_name} must be text")
+        if type(self.temporal_status) is not str:
+            raise TypeError("temporal/extent temporal_status must be text")
+        if self.temporal_status not in _TEMPORAL_STATUS_VALUES:
+            raise ValueError(
+                f"unknown temporal/extent temporal_status: {self.temporal_status!r}"
+            )
+        if type(self.extent_status) is not str:
+            raise TypeError("temporal/extent extent_status must be text")
+        if self.extent_status not in _EXTENT_STATUS_VALUES:
+            raise ValueError(
+                f"unknown temporal/extent extent_status: {self.extent_status!r}"
+            )
+        if type(self.date_witness_count) is not int:
+            raise TypeError("temporal/extent date_witness_count must be an integer")
+        if self.date_witness_count < 0:
+            raise ValueError(
+                "temporal/extent date_witness_count must be non-negative"
+            )
+        for field_name, values in (
+            ("source_date_witnesses", self.source_date_witnesses),
+            ("in_force_date_witnesses", self.in_force_date_witnesses),
+        ):
+            if type(values) is not tuple:
+                raise TypeError(f"temporal/extent {field_name} must be a tuple")
+            if any(type(value) is not str or not value.strip() for value in values):
+                raise ValueError(
+                    f"temporal/extent {field_name} must contain non-empty text"
+                )
+        if self.temporal_status in {"effective_date_owned", "prospective_date_owned"}:
+            if not self.effective_date.strip():
+                raise ValueError(
+                    "date-owned temporal/extent dispositions require effective_date"
+                )
 
     @property
     def requires_manual_resolution(self) -> bool:

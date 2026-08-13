@@ -3994,3 +3994,22 @@ Evidence and gates:
   production-constructor witnesses;
 - focused oracle-suspect suite: 30 passed;
 - targeted Ruff and Ty checks: green.
+
+### v413 UK temporal/extent disposition carrier validation (2026-08-13)
+
+The observation-only temporal/extent probe already preserved date and extent
+residuals, but its internal date disposition and public effect disposition
+could still be constructed with unknown status strings, boolean/negative
+witness counts, or list-shaped date-witness lanes.  Those values could cross
+the source-effect/coordinate join without a typed terminal.  Both carriers now
+validate the closed temporal/extent status sets, exact text/scalar fields, and
+tuple witness members; date-owned statuses require an owned date.  The probe
+remains observation-only and still preserves source-missing/manual frontiers.
+
+Evidence and gates:
+
+- negative list-lane, unknown-status, and boolean-count production-carrier
+  witnesses;
+- typed residual construction witness with no replay authority;
+- focused temporal/extent suite: 18 passed;
+- targeted Ruff and Ty checks: green.

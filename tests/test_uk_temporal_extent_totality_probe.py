@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, cast
+
+import pytest
 
 from lawvm.uk_legislation.effects import UKEffectRecord, parse_effects_from_bytes
 from lawvm.uk_legislation.temporal_extent_totality_probe import (
+    UKTemporalExtentDisposition,
     derive_uk_temporal_extent_dispositions,
     probe_uk_temporal_extent_totality,
 )
@@ -76,6 +80,39 @@ def test_disposition_is_date_and_effect_extent_owned() -> None:
     assert row.temporal_status == "effective_date_owned"
     assert row.extent_status == "effect_extent_owned"
     assert row.requires_manual_resolution is False
+
+
+def test_disposition_carrier_rejects_list_witness_lanes() -> None:
+    row = derive_uk_temporal_extent_dispositions([_effect()])[0]
+    with pytest.raises(TypeError, match="source_date_witnesses must be a tuple"):
+        replace(row, source_date_witnesses=["2020-01-01"])
+    with pytest.raises(TypeError, match="in_force_date_witnesses must be a tuple"):
+        replace(row, in_force_date_witnesses=["2020-01-01"])
+
+
+def test_disposition_carrier_rejects_unknown_status_and_bool_count() -> None:
+    row = derive_uk_temporal_extent_dispositions([_effect()])[0]
+    with pytest.raises(ValueError, match="unknown temporal/extent temporal_status"):
+        replace(row, temporal_status="guessed_current")
+    with pytest.raises(TypeError, match="date_witness_count must be an integer"):
+        replace(row, date_witness_count=True)
+
+
+def test_disposition_carrier_accepts_typed_residual_without_replay_authority() -> None:
+    residual = UKTemporalExtentDisposition(
+        effect_id="residual",
+        temporal_status="source_date_missing",
+        extent_status="extent_witness_missing",
+        effective_date="",
+        date_witness_count=0,
+        effect_type="words inserted",
+        affected_provisions="s. 1",
+        affected_extent="",
+        affecting_effects_extent="",
+        affecting_territorial_application="",
+        source_witness="effect_type=words inserted; affected_provisions=s. 1",
+    )
+    assert residual.requires_manual_resolution is True
 
 
 def test_real_date_owns_mixed_feed_rows_independent_of_input_order() -> None:
