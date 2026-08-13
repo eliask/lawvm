@@ -153,6 +153,20 @@ class UKSourceRootCounts:
     other_structural: int = 0
     other_live: int = 0
 
+    def __post_init__(self) -> None:
+        values = (
+            self.body_structural,
+            self.body_live,
+            self.supplements_structural,
+            self.supplements_live,
+            self.other_structural,
+            self.other_live,
+        )
+        if any(type(value) is not int for value in values):
+            raise TypeError("UK source root counts must be integers")
+        if any(value < 0 for value in values):
+            raise ValueError("UK source root counts must be non-negative")
+
     @property
     def structural(self) -> int:
         return (
@@ -185,6 +199,10 @@ class UKSourceManifestationFinding:
     witness: str = ""
 
     def __post_init__(self) -> None:
+        if type(self.rule_id) is not str or type(self.witness) is not str:
+            raise TypeError("source manifestation finding fields must be text")
+        if type(self.blocking) is not bool:
+            raise TypeError("source manifestation finding blocking must be bool")
         if not self.rule_id.strip():
             raise ValueError("source manifestation finding requires rule_id")
 
@@ -213,13 +231,41 @@ class UKSourceManifestationAssessment:
     findings: tuple[UKSourceManifestationFinding, ...] = ()
 
     def __post_init__(self) -> None:
-        for field_name in (
-            "work_id",
-            "requested_manifestation",
-            "source_locator",
-            "media_type",
+        text_fields = (
+            ("work_id", self.work_id),
+            ("requested_manifestation", self.requested_manifestation),
+            ("source_locator", self.source_locator),
+            ("retrieved_at", self.retrieved_at),
+            ("body_sha256", self.body_sha256),
+            ("media_type", self.media_type),
+            ("schema_identity", self.schema_identity),
+        )
+        for field_name, value in text_fields:
+            if type(value) is not str:
+                raise TypeError(f"source manifestation {field_name} must be text")
+        enum_fields = (
+            ("byte_status", self.byte_status, UKStatuteXmlAcquisitionStatus),
+            ("content_status", self.content_status, UKStatuteXmlContentStatus),
+            ("legal_tree_status", self.legal_tree_status, UKStatuteLegalTreeStatus),
+            ("source_quality_tier", self.source_quality_tier, UKSourceQualityTier),
+        )
+        for field_name, value, enum_type in enum_fields:
+            if type(value) is not enum_type:
+                raise TypeError(f"source manifestation {field_name} must be {enum_type.__name__}")
+        if type(self.root_counts) is not UKSourceRootCounts:
+            raise TypeError("source manifestation root_counts must be UKSourceRootCounts")
+        if type(self.findings) is not tuple or any(
+            type(finding) is not UKSourceManifestationFinding for finding in self.findings
         ):
-            if not getattr(self, field_name).strip():
+            raise TypeError("source manifestation findings must be typed tuple")
+        required_text_fields = (
+            ("work_id", self.work_id),
+            ("requested_manifestation", self.requested_manifestation),
+            ("source_locator", self.source_locator),
+            ("media_type", self.media_type),
+        )
+        for field_name, value in required_text_fields:
+            if not value.strip():
                 raise ValueError(
                     f"source manifestation assessment requires {field_name}"
                 )

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
+
+import pytest
 
 from lawvm.uk_legislation.source_state import (
     UKStatuteXmlAcquisitionStatus,
@@ -49,6 +53,20 @@ def test_uk_source_state_classifies_absent_too_small_and_available() -> None:
     assert available.size == 100
     assert available.available is True
     assert available.missing is False
+
+
+def test_source_root_counts_reject_untyped_or_negative_values() -> None:
+    with pytest.raises(TypeError, match="must be integers"):
+        UKSourceRootCounts(body_structural=cast(Any, "1"))
+    with pytest.raises(ValueError, match="non-negative"):
+        UKSourceRootCounts(body_live=-1)
+
+
+def test_source_manifestation_finding_rejects_untyped_blocking_flag() -> None:
+    from lawvm.uk_legislation.source_state import UKSourceManifestationFinding
+
+    with pytest.raises(TypeError, match="blocking must be bool"):
+        UKSourceManifestationFinding(rule_id="finding", blocking=cast(Any, "true"))
 
 
 def test_uk_source_state_legacy_tuple_preserves_cli_wire_values() -> None:
@@ -188,6 +206,22 @@ def test_source_manifestation_assessment_is_complete_and_non_authoritative() -> 
         "oracle_manifestation_not_legal_tree:metadata_only"
     )
     assert assessment.to_dict()["source_locator"].endswith("data.xml")
+
+
+def test_source_manifestation_assessment_rejects_untyped_findings() -> None:
+    assessment = assess_uk_source_manifestation(
+        work_id="ukpga/1907/51",
+        requested_manifestation="enacted",
+        source_locator="https://example.test/1907/51/enacted/data.xml",
+        blob=b"<Legislation xmlns='http://www.legislation.gov.uk/namespaces/legislation'><Body><P1 id='section-1'/></Body></Legislation>",
+    )
+    with pytest.raises(TypeError, match="findings must be typed tuple"):
+        from lawvm.uk_legislation.source_state import UKSourceManifestationFinding
+
+        replace(
+            assessment,
+            findings=cast(Any, [UKSourceManifestationFinding(rule_id="finding", blocking=False)]),
+        )
 
 
 def test_source_manifestation_assessment_preserves_typed_empty_state() -> None:

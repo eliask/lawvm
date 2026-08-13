@@ -3828,3 +3828,22 @@ Evidence and gates:
   production-constructor witnesses;
 - focused amendment-program and shared ordering-parity suite: 19 passed;
 - targeted Ruff and Ty checks: green.
+
+### v404 UK source-manifestation carrier validation (2026-08-13)
+
+The source-plane manifestation assessment carried root-partition counts and
+typed findings, but direct construction could still accept negative or
+serialized counts, untyped finding flags, untyped enum/identity fields, or a
+list in the finding lane.  ``UKSourceRootCounts``,
+``UKSourceManifestationFinding``, and ``UKSourceManifestationAssessment`` now
+validate exact scalar, enum, nested-carrier, and tuple shapes before source
+quality or replay-base decisions are consumed.  These checks strengthen the
+source/evidence waist only: a manifestation assessment remains non-authorizing
+and a typed empty legal tree is still distinct from a replayable non-empty base.
+
+Evidence and gates:
+
+- negative root-count, finding-flag, and manifestation-finding production-
+  constructor witnesses;
+- focused source-state/divergence/amendment-program suite: 75 passed;
+- targeted Ruff and Ty checks: green.
