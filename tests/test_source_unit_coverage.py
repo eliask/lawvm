@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from typing import Any, cast
 
@@ -182,3 +183,22 @@ def test_source_unit_coverage_keeps_valid_metadata_typed() -> None:
     assert coverage.refs == ("2020/1",)
     assert coverage.required_proofs == ("source_artifact_unit_inventory",)
     assert coverage.safe_default == "accounting_only"
+
+
+def test_source_unit_coverage_to_dict_is_an_exact_wire_projection() -> None:
+    coverage = replace(
+        _coverage(),
+        detail={"witnesses": ("2020/1",), "ratio": 1.5},
+    )
+
+    payload = coverage.to_dict()
+
+    assert payload["detail"] == {"witnesses": ["2020/1"], "ratio": 1.5}
+    assert json.dumps(payload, sort_keys=True)
+
+
+def test_source_unit_coverage_to_dict_rejects_unsupported_detail() -> None:
+    coverage = replace(_coverage(), detail={"unsupported": object()})
+
+    with pytest.raises(TypeError, match="SourceUnitCoverage.detail.unsupported"):
+        coverage.to_dict()
