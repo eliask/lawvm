@@ -191,6 +191,7 @@ def test_test_shard_named_groups_expand_to_stable_shards() -> None:
         "eu",
         *FINLAND_EXECUTION_SHARDS,
         "korea_sources",
+        "japan_sources",
         "new_zealand_sources",
         "new_zealand_effects",
         "new_zealand_reports",
@@ -205,6 +206,7 @@ def test_test_shard_named_groups_expand_to_stable_shards() -> None:
         "eu",
         *FINLAND_EXECUTION_SHARDS,
         "korea_sources",
+        "japan_sources",
         "new_zealand_sources",
         "new_zealand_effects",
         "new_zealand_reports",
@@ -892,6 +894,9 @@ def test_test_shard_maps_uk_living_notes_to_documentation_noop() -> None:
         "new_zealand_effects",
         "new_zealand_reports",
         "new_zealand_sources",
+    ]
+    assert module.affected_shards(["src/lawvm/japan/acquisition.py"]) == [
+        "japan_sources"
     ]
     assert module.affected_shards(["src/lawvm/tools/sweden.py"]) == [
         *SWEDEN_EXECUTION_SHARDS,

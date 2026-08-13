@@ -591,6 +591,572 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     kr_replay_bench_p.add_argument("--store-manifest", action="store_true")
     kr_replay_bench_p.add_argument("--run-id", default="", metavar="ID")
     kr_replay_bench_p.add_argument("--json", action="store_true", help="emit JSON metrics")
+    # --- japan frontend ---
+    japan_p = sub.add_parser(
+        "japan",
+        help="acquire and inspect the Japanese e-Gov law corpus",
+        description=(
+            "Acquire Japanese law catalog pages, complete revision histories, "
+            "and revision-specific XML checkpoints into data/japan.farchive. "
+            "Acquisition is resumable; e-Gov XML is a checkpoint, not replay authority."
+        ),
+    )
+    japan_sub = japan_p.add_subparsers(
+        dest="japan_command", metavar="<japan-command>", required=True
+    )
+    japan_acquire_p = japan_sub.add_parser(
+        "acquire",
+        help="resume full e-Gov catalog/history/XML acquisition (use a RAM-capped systemd service)",
+    )
+    japan_acquire_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_acquire_p.add_argument("--workers", type=int, default=8)
+    japan_acquire_p.add_argument("--page-size", type=int, default=100)
+    japan_acquire_p.add_argument(
+        "--current-only",
+        action="store_true",
+        help="smoke mode: fetch only each law's newest revision",
+    )
+    japan_acquire_p.add_argument("--max-laws", type=int, default=None)
+    japan_acquire_p.add_argument("--max-revisions", type=int, default=None)
+    japan_acquire_p.add_argument("--strict", action="store_true")
+    japan_acquire_p.add_argument("--min-interval", type=float, default=0.05)
+    japan_acquire_p.add_argument("--progress-every", type=int, default=100)
+    japan_acquire_p.add_argument("--history-circuit-breaker", type=int, default=64)
+    japan_acquire_p.add_argument(
+        "--retry-only",
+        action="store_true",
+        help="retry only source locators in the latest persisted retry queue",
+    )
+
+    japan_bulk_p = japan_sub.add_parser(
+        "bulk",
+        help="download and ingest the official e-Gov all-XML ZIP",
+        description=(
+            "Download the disk-backed e-Gov all-XML ZIP and ingest members one at "
+            "a time. Run this heavy command under systemd-run with a RAM cap."
+        ),
+    )
+    japan_bulk_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_bulk_p.add_argument(
+        "--zip",
+        type=str,
+        default=".tmp/japan_all_xml.zip",
+        help="local ZIP path; its .part file is resumed",
+    )
+    japan_bulk_p.add_argument("--url", type=str, default=None)
+    japan_bulk_p.add_argument("--no-download", action="store_true")
+    japan_bulk_p.add_argument("--timeout", type=int, default=7200)
+    japan_bulk_p.add_argument("--retries", type=int, default=8)
+    japan_bulk_p.add_argument("--max-members", type=int, default=None)
+    japan_bulk_p.add_argument("--max-member-bytes", type=int, default=64 * 1024 * 1024)
+    japan_bulk_p.add_argument("--progress-every", type=int, default=250)
+
+    japan_attachments_p = japan_sub.add_parser(
+        "attachments",
+        help="acquire revision-specific e-Gov JPG/PDF attachment ZIPs",
+        description=(
+            "Fetch revision attachments serially by default. Run this heavy "
+            "command under systemd-run with a RAM cap and a polite interval."
+        ),
+    )
+    japan_attachments_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_attachments_p.add_argument("--min-interval", type=float, default=0.5)
+    japan_attachments_p.add_argument("--max-revisions", type=int, default=None)
+    japan_attachments_p.add_argument("--max-zip-bytes", type=int, default=64 * 1024 * 1024)
+    japan_attachments_p.add_argument("--max-members", type=int, default=10_000)
+    japan_attachments_p.add_argument(
+        "--max-total-uncompressed-bytes", type=int, default=512 * 1024 * 1024
+    )
+    japan_attachments_p.add_argument("--max-member-bytes", type=int, default=128 * 1024 * 1024)
+    japan_attachments_p.add_argument("--progress-every", type=int, default=25)
+    japan_attachments_p.add_argument(
+        "--retry-only",
+        action="store_true",
+        help="retry only attachment locators in the persisted retry queue",
+    )
+
+    japan_law_data_p = japan_sub.add_parser(
+        "law-data",
+        help="acquire official law_data attachment metadata for archived revisions",
+        description=(
+            "Fetch and archive e-Gov law_data response envelopes and their "
+            "publisher-declared attached_files metadata. Run this heavy command "
+            "under systemd-run with a RAM cap."
+        ),
+    )
+    japan_law_data_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_law_data_p.add_argument("--min-interval", type=float, default=0.5)
+    japan_law_data_p.add_argument("--max-revisions", type=int, default=None)
+    japan_law_data_p.add_argument("--progress-every", type=int, default=100)
+    japan_law_data_p.add_argument("--strict", action="store_true")
+    japan_law_data_p.add_argument(
+        "--retry-only",
+        action="store_true",
+        help="retry only law_data locators in the latest law-data retry queue",
+    )
+
+    japan_house_p = japan_sub.add_parser(
+        "house",
+        help="acquire House enacted-Act indexes and target texts",
+        description=(
+            "Acquire official House of Representatives 制定法律 session indexes "
+            "and, by default, enacted texts whose law numbers appear in e-Gov "
+            "revision histories. Use a polite serial interval."
+        ),
+    )
+    japan_house_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_house_p.add_argument("--min-interval", type=float, default=2.0)
+    japan_house_p.add_argument("--max-sessions", type=int, default=None)
+    japan_house_p.add_argument(
+        "--law-number",
+        action="append",
+        default=[],
+        help="target one enacted Act law number; repeatable",
+    )
+    japan_house_p.add_argument(
+        "--no-egov-targets",
+        action="store_true",
+        help="do not derive target law numbers from archived e-Gov histories",
+    )
+    japan_house_p.add_argument(
+        "--index-only",
+        action="store_true",
+        help="acquire session indexes without enacted-text pages",
+    )
+    japan_house_p.add_argument("--progress-every", type=int, default=10)
+
+    japan_inventory_p = japan_sub.add_parser(
+        "inventory",
+        help="count Japan archive histories, revisions, runs, and failures",
+    )
+    japan_inventory_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_inventory_p.add_argument("--json", action="store_true")
+
+    japan_audit_p = japan_sub.add_parser(
+        "acquisition-audit",
+        help="audit one persisted Japan acquisition report and its source receipts",
+        description=(
+            "Read-only conservation audit for report, manifest, failure and "
+            "retry-queue receipts. It never writes the farchive."
+        ),
+    )
+    japan_audit_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_audit_p.add_argument(
+        "--run-id",
+        type=str,
+        default=None,
+        help="audit this run; default selects the newest readable run report",
+    )
+
+    japan_show_p = japan_sub.add_parser(
+        "show",
+        help="parse and summarize one archived PIT revision XML",
+    )
+    japan_show_p.add_argument("revision_id")
+    japan_show_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_show_p.add_argument("--json", action="store_true")
+
+    japan_xml_amendment_p = japan_sub.add_parser(
+        "parse-xml-amendment",
+        help="extract observation-only AmendProvision/NewProvision XML candidates",
+    )
+    japan_xml_amendment_p.add_argument("revision_id")
+    japan_xml_amendment_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+
+    japan_census_p = japan_sub.add_parser(
+        "census",
+        help="classify archived revision edges by source/checkpoint availability",
+    )
+    japan_census_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_census_p.add_argument("--max-rows", type=int, default=None)
+    japan_census_p.add_argument("--out", type=str, default=None)
+    japan_census_p.add_argument("--json", action="store_true")
+
+    japan_edge_census_p = japan_sub.add_parser(
+        "edge-census",
+        help="build conserved pre/post transition edges with source-lane receipts",
+    )
+    japan_edge_census_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_edge_census_p.add_argument("--max-edges", type=int, default=None)
+    japan_edge_census_p.add_argument("--out", type=str, default=None)
+    japan_edge_census_p.add_argument("--json", action="store_true")
+
+    japan_matrix_p = japan_sub.add_parser(
+        "qualification-matrix",
+        help="write a deterministic, stratum-balanced edge qualification matrix",
+    )
+    japan_matrix_p.add_argument(
+        "--dest",
+        type=str,
+        default=None,
+        help="farchive destination (default: data/japan.farchive)",
+    )
+    japan_matrix_p.add_argument(
+        "--limit", type=int, default=200, help="maximum retained review rows"
+    )
+    japan_matrix_p.add_argument("--max-edges", type=int, default=None)
+    japan_matrix_p.add_argument(
+        "--out", type=str, default=None, help="optional JSON output path"
+    )
+
+    japan_review_pack_p = japan_sub.add_parser(
+        "qualification-review-pack",
+        help="write a deterministic non-authorizing qualification review pack",
+        description=(
+            "Read-only edge census plus a stable matrix/review-pack projection. "
+            "Readers may coexist with the sole leased farchive writer."
+        ),
+    )
+    japan_review_pack_p.add_argument("--dest", type=str, default=None)
+    japan_review_pack_p.add_argument(
+        "--limit", type=int, default=200, help="maximum retained review rows"
+    )
+    japan_review_pack_p.add_argument("--max-edges", type=int, default=None)
+    japan_review_pack_p.add_argument(
+        "--out", type=str, default=None, help="optional canonical JSON output path"
+    )
+
+    japan_review_p = japan_sub.add_parser(
+        "qualification-review",
+        help="bind typed reviewer dispositions to an exact qualification matrix",
+        description=(
+            "Read-only edge census plus an explicit decision JSON. Every retained "
+            "matrix row must be decided exactly once; the resulting projection "
+            "never authorizes replay."
+        ),
+    )
+    japan_review_p.add_argument("--dest", type=str, default=None)
+    japan_review_p.add_argument(
+        "--decisions",
+        required=True,
+        type=str,
+        help="JSON file containing a list of typed review decision objects",
+    )
+    japan_review_p.add_argument(
+        "--limit", type=int, default=200, help="maximum retained review rows"
+    )
+    japan_review_p.add_argument("--max-edges", type=int, default=None)
+    japan_review_p.add_argument(
+        "--out", type=str, default=None, help="optional canonical JSON output path"
+    )
+
+    japan_xml_role_p = japan_sub.add_parser(
+        "xml-role-census",
+        help="census archived XML tags against the published Japanese Law XSD role map",
+        description=(
+            "Read-only observed XML role accounting. A scope cap reports omitted "
+            "documents explicitly; run a full census under systemd-run with a RAM cap."
+        ),
+    )
+    japan_xml_role_p.add_argument("--dest", type=str, default=None)
+    japan_xml_role_p.add_argument("--max-documents", type=int, default=None)
+    japan_xml_role_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="apply the japan.strict.v1 completeness/exit gate",
+    )
+    japan_xml_role_p.add_argument("--out", type=str, default=None)
+
+    japan_house_partition_p = japan_sub.add_parser(
+        "house-partition-census",
+        help="prove byte/character partition accounting over archived House HTML",
+        description=(
+            "Read-only M3 source-partition accounting for House text manifests. "
+            "A scope cap remains explicitly incomplete; run the full census "
+            "under systemd-run with a RAM cap. Readers may coexist with the "
+            "sole leased farchive writer."
+        ),
+    )
+    japan_house_partition_p.add_argument("--dest", type=str, default=None)
+    japan_house_partition_p.add_argument("--max-manifests", type=int, default=None)
+    japan_house_partition_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="apply the japan.strict.v1 completeness/exit gate",
+    )
+    japan_house_partition_p.add_argument("--out", type=str, default=None)
+
+    japan_attachment_role_p = japan_sub.add_parser(
+        "attachment-role-census",
+        help="classify archived attachment members without OCR or replay authority",
+        description=(
+            "Read-only role census for PDF/JPG/table/form members. A scope cap "
+            "reports omitted members explicitly; raw bytes remain source-bearing."
+        ),
+    )
+    japan_attachment_role_p.add_argument("--dest", type=str, default=None)
+    japan_attachment_role_p.add_argument("--max-members", type=int, default=None)
+    japan_attachment_role_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="apply the japan.strict.v1 completeness/exit gate",
+    )
+    japan_attachment_role_p.add_argument("--out", type=str, default=None)
+
+    japan_attachment_observe_p = japan_sub.add_parser(
+        "observe-attachment",
+        help="extract a bounded, non-authorizing PDF/image observation from one member",
+        description=(
+            "Read one archived PDF/JPG/PNG attachment member through the optional "
+            "text/image adapter. The raw member remains the source; extracted "
+            "text and OCR-free image observations never authorize replay."
+        ),
+    )
+    japan_attachment_observe_p.add_argument("locator")
+    japan_attachment_observe_p.add_argument("--dest", type=str, default=None)
+    japan_attachment_observe_p.add_argument("--media-type", type=str, default=None)
+    japan_attachment_observe_p.add_argument("--max-pages", type=int, default=5_000)
+    japan_attachment_observe_p.add_argument(
+        "--max-text-chars", type=int, default=1_000_000
+    )
+
+    for command_name, help_text in (
+        ("source-inspect", "inspect exact House bytes, encoding, and source units"),
+        ("parse-amendment", "parse supported exact-quote amendment clauses"),
+        ("parse-supplementary", "classify supplementary source effects without replay authority"),
+        ("parse-comparison-table", "parse observation-only 新旧対照表 rows"),
+    ):
+        parser_for_source = japan_sub.add_parser(command_name, help=help_text)
+        parser_for_source.add_argument(
+            "--dest", type=str, default=None,
+            help="farchive destination (default: data/japan.farchive)",
+        )
+        parser_for_source.add_argument("--house-locator", required=True)
+        parser_for_source.add_argument("--old-text", default=None)
+        parser_for_source.add_argument(
+            "--strict",
+            action="store_true",
+            help="mark any typed residual as blocking and exit non-zero",
+        )
+
+    japan_lower_p = japan_sub.add_parser(
+        "lower", help="lower one exact-quote House clause to a typed core operation"
+    )
+    japan_lower_p.add_argument("--dest", type=str, default=None)
+    japan_lower_p.add_argument("--house-locator", required=True)
+    japan_lower_p.add_argument("--revision-id", required=True)
+    japan_lower_p.add_argument("--old-text", default=None)
+    japan_lower_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="mark any typed residual as blocking and exit non-zero",
+    )
+
+    japan_replay_p = japan_sub.add_parser(
+        "replay", help="dry-run or phase-admit one typed Japanese operation"
+    )
+    japan_replay_p.add_argument("--dest", type=str, default=None)
+    japan_replay_p.add_argument("--house-locator", required=True)
+    japan_replay_p.add_argument("--revision-id", required=True)
+    japan_replay_p.add_argument("--old-text", default=None)
+    japan_replay_p.add_argument(
+        "--authorize", action="store_true",
+        help="use the exact-state admission assessment (requires no blocking residual)",
+    )
+    japan_replay_p.add_argument("--strict", action="store_true")
+
+    japan_pit_p = japan_sub.add_parser(
+        "pit", help="select an observed e-Gov checkpoint without replaying amendments"
+    )
+    japan_pit_p.add_argument("law_id")
+    japan_pit_p.add_argument("--as-of", required=True, metavar="YYYY-MM-DD")
+    japan_pit_p.add_argument("--dest", type=str, default=None)
+    japan_pit_p.add_argument(
+        "--precedence-witness",
+        type=str,
+        default=None,
+        help=(
+            "optional JSON source witness for an exact same-date checkpoint "
+            "ordering; remains observation-only"
+        ),
+    )
+    japan_pit_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="mark any typed residual as blocking and exit non-zero",
+    )
+
+    japan_dossier_p = japan_sub.add_parser(
+        "dossier", help="emit the current source/lowering dossier projection"
+    )
+    japan_dossier_p.add_argument("--dest", type=str, default=None)
+    japan_dossier_p.add_argument("--house-locator", required=True)
+    japan_dossier_p.add_argument("--revision-id", required=True)
+    japan_dossier_p.add_argument("--old-text", default=None)
+    japan_dossier_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="mark any typed residual as blocking and exit non-zero",
+    )
+    japan_dossier_p.add_argument(
+        "--out",
+        type=str,
+        default=None,
+        help="optional JSON path for the re-projectable dossier/certificate export",
+    )
+
+    japan_profile_p = japan_sub.add_parser(
+        "profile",
+        help="cProfile one Japan dossier/replay path without changing the archive",
+        description=(
+            "Profile the synchronous Japan source-inspect → parse → resolve → "
+            "lower → replay/dossier path. The farchive is opened read-only; "
+            "the optional --out file is a pstats measurement, not legal state. "
+            "Run representative paths before optimizing (AGENTS.md §2.7)."
+        ),
+    )
+    japan_profile_p.add_argument("--dest", type=str, default=None)
+    japan_profile_p.add_argument("--house-locator", required=True)
+    japan_profile_p.add_argument("--revision-id", required=True)
+    japan_profile_p.add_argument("--old-text", default=None)
+    japan_profile_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="apply the frontend-wide japan.strict.v1 residual/exit profile",
+    )
+    japan_profile_p.add_argument(
+        "--out",
+        type=str,
+        default=None,
+        help="optional pstats output path (the dossier remains printed as JSON)",
+    )
+    japan_profile_p.add_argument(
+        "--top",
+        type=int,
+        default=25,
+        metavar="N",
+        help="number of cumulative-time rows to print (default: 25)",
+    )
+
+    japan_replay_corpus_p = japan_sub.add_parser(
+        "replay-corpus",
+        help="run the production dossier path over an explicit Japan case manifest",
+        description=(
+            "Read-only, non-authorizing corpus replay qualification. The manifest "
+            "must name each House source, pre-checkpoint revision and exact quote; "
+            "every case is retained as a clean, partial, blocked, mismatch or "
+            "error receipt. Run under systemd-run with a RAM cap; readers may "
+            "coexist with the sole leased farchive writer."
+        ),
+    )
+    japan_replay_corpus_p.add_argument(
+        "--manifest",
+        required=True,
+        type=str,
+        help="JSON list (or {cases: [...]}) of explicit replay cases",
+    )
+    japan_replay_corpus_p.add_argument("--dest", type=str, default=None)
+    japan_replay_corpus_p.add_argument("--max-cases", type=int, default=None)
+    japan_replay_corpus_p.add_argument(
+        "--shard-index",
+        type=int,
+        default=None,
+        metavar="I",
+        help=(
+            "optional zero-based manifest-case shard index; use with "
+            "--shard-count for concurrent read-only qualification"
+        ),
+    )
+    japan_replay_corpus_p.add_argument(
+        "--shard-count",
+        type=int,
+        default=None,
+        metavar="N",
+        help="total deterministic manifest-case shards (must be positive)",
+    )
+    japan_replay_corpus_p.add_argument(
+        "--shard-partition",
+        choices=("ordinal", "house_locator"),
+        default=None,
+        help=(
+            "deterministic shard partition; house_locator keeps all cases from "
+            "one House source on one reader"
+        ),
+    )
+    japan_replay_corpus_p.add_argument(
+        "--scope-label", type=str, default="explicit_manifest"
+    )
+    japan_replay_corpus_p.add_argument("--out", type=str, default=None)
+    japan_replay_corpus_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="exit non-zero unless the retained, uncapped case set is all clean",
+    )
+
+    japan_replay_manifest_p = japan_sub.add_parser(
+        "build-replay-manifest",
+        help="build a conserved exact-quote replay-case manifest from edge sources",
+        description=(
+            "Read-only source census and parser projection. Every scanned edge is "
+            "either expanded into one or more exact-quote cases or retained as a "
+            "typed residual. This never authorizes replay; run under systemd-run "
+            "RAM limits. Readers may coexist with the sole leased farchive writer."
+        ),
+    )
+    japan_replay_manifest_p.add_argument("--dest", type=str, default=None)
+    japan_replay_manifest_p.add_argument("--max-edges", type=int, default=None)
+    japan_replay_manifest_p.add_argument("--max-cases", type=int, default=None)
+    japan_replay_manifest_p.add_argument("--out", type=str, default=None)
+    japan_replay_manifest_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="exit non-zero unless the uncapped edge profile has no residuals",
+    )
 
     # --- bisect ---
     bisect_p = sub.add_parser(
@@ -17503,6 +18069,11 @@ def _main_impl() -> None:
 
         us_evidence_pack_main(args)
     # --- END us_federal jurisdiction dispatch ---
+
+    elif args.command == "japan":
+        from lawvm.japan.cli import main as japan_main
+
+        japan_main(args)
 
     elif args.command is None:
         parser.print_help()

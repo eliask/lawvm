@@ -33,8 +33,12 @@ import re
 from typing import Callable, Collection, Dict, FrozenSet, Iterator, List, Literal, Mapping, Optional, Protocol, Sequence, Tuple, TYPE_CHECKING, TypeAlias, cast
 
 from lawvm.contracts import WireValue
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import _kind_str, structural_subtree_hash
+from lawvm.core.range_migration import (
+    RangeMigrationApplyResult,
+    RangeMigrationSpec,
+)
 from lawvm.core.mutation_boundary import (
     TreePath,
     TreePaths,
@@ -805,6 +809,172 @@ def resolve_with_ordinals(
     return _resolve_from_path_ordinal(tree, normalized_path, dict(ordinals), 0, len(normalized_path))
 
 
+def resolve_address(tree: IRNode, address: LegalAddress) -> Optional[IRNode]:
+    """Resolve a typed address, including its sparse duplicate-label ordinals."""
+
+    if type(address) is not LegalAddress:
+        raise TypeError("address must be exactly LegalAddress")
+    return resolve_with_ordinals(tree, address.path, dict(address.ordinals))
+
+
+def _relative_ordinals(
+    ordinals: Mapping[int, int], depth: int
+) -> dict[int, int]:
+    return {
+        index - depth: ordinal
+        for index, ordinal in ordinals.items()
+        if index >= depth
+    }
+
+
+def _rewrite_address(
+    tree: IRNode,
+    address: LegalAddress,
+    *,
+    replacement: IRNode | None,
+    remove: bool,
+) -> IRNode:
+    """Copy-on-write rewrite for one exact ordinal-aware address."""
+
+    path = _as_path(address.path)
+    ordinals = dict(address.ordinals)
+    if not path:
+        if remove:
+            raise MissingPathError("cannot remove the tree root")
+        if replacement is None:
+            raise ValueError("replacement is required for an address rewrite")
+        return replacement
+
+    def descend(node: IRNode, depth: int) -> IRNode:
+        if depth == len(path):
+            if remove:
+                raise AssertionError("remove must be handled at the parent")
+            if replacement is None:
+                raise ValueError("replacement is required for an address rewrite")
+            return replacement
+        kind, label = path[depth]
+        relative = _relative_ordinals(ordinals, depth + 1)
+        wanted_ordinal = ordinals.get(depth)
+        matching_indices = [
+            index
+            for index, child in enumerate(node.children)
+            if _kind_matches(child.kind, kind) and _match_label(child.label, label)
+        ]
+        if wanted_ordinal is not None:
+            if wanted_ordinal > len(matching_indices):
+                raise MissingPathError(f"Missing ordinal address path: {address!r}")
+            matching_indices = [matching_indices[wanted_ordinal - 1]]
+        chosen: int | None = None
+        updated_child: IRNode | None = None
+        for index in matching_indices:
+            child = node.children[index]
+            try:
+                if depth + 1 == len(path):
+                    if remove:
+                        updated_children = node.children[:index] + node.children[index + 1 :]
+                        return with_children(node, updated_children)
+                    updated_child = descend(child, depth + 1)
+                elif resolve_with_ordinals(child, path[depth + 1 :], relative) is not None:
+                    updated_child = descend(child, depth + 1)
+                else:
+                    continue
+            except MissingPathError:
+                continue
+            chosen = index
+            break
+        if chosen is None or updated_child is None:
+            raise MissingPathError(f"Missing address path: {address!r}")
+        updated_children = list(node.children)
+        updated_children[chosen] = updated_child
+        return with_children(node, updated_children)
+
+    return descend(tree, 0)
+
+
+def replace_at_address_required(
+    tree: IRNode, address: LegalAddress, content: IRNode
+) -> IRNode:
+    """Replace one exact :class:`LegalAddress`, honouring duplicate ordinals."""
+
+    if type(content) is not IRNode:
+        raise TypeError("content must be exactly IRNode")
+    if resolve_address(tree, address) is None:
+        raise MissingPathError(f"Missing address path: {address!r}")
+    return _rewrite_address(tree, address, replacement=content, remove=False)
+
+
+def remove_at_address_required(tree: IRNode, address: LegalAddress) -> IRNode:
+    """Remove one exact :class:`LegalAddress`, honouring duplicate ordinals."""
+
+    if resolve_address(tree, address) is None:
+        raise MissingPathError(f"Missing address path: {address!r}")
+    return _rewrite_address(tree, address, replacement=None, remove=True)
+
+
+def insert_sorted_address_required(
+    tree: IRNode,
+    parent: LegalAddress,
+    content: IRNode,
+    sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]] = _default_sort_key,
+) -> IRNode:
+    """Insert below one exact ordinal-aware parent address."""
+
+    parent_node = resolve_address(tree, parent)
+    if parent_node is None:
+        raise MissingPathError(f"Missing parent address: {parent!r}")
+    updated_parent = _insert_child_sorted(parent_node, content, sort_key_fn)
+    return replace_at_address_required(tree, parent, updated_parent)
+
+
+def insert_after_address_once(
+    tree: IRNode, anchor: LegalAddress, content: IRNode
+) -> IRNode | None:
+    """Insert after one exact ordinal-aware sibling anchor, or return ``None``."""
+
+    anchor_node = resolve_address(tree, anchor)
+    parent_address = anchor.parent()
+    if anchor_node is None or parent_address is None:
+        parent = tree if parent_address is None else resolve_address(tree, parent_address)
+    else:
+        parent = resolve_address(tree, parent_address)
+    if parent is None:
+        return None
+    matches = [index for index, child in enumerate(parent.children) if child is anchor_node]
+    if len(matches) != 1:
+        return None
+    index = matches[0]
+    updated_parent = with_children(
+        parent,
+        parent.children[: index + 1] + (content,) + parent.children[index + 1 :],
+    )
+    if parent_address is None:
+        return updated_parent
+    return replace_at_address_required(tree, parent_address, updated_parent)
+
+
+def insert_before_address_once(
+    tree: IRNode, anchor: LegalAddress, content: IRNode
+) -> IRNode | None:
+    """Insert before one exact ordinal-aware sibling anchor, or return ``None``."""
+
+    anchor_node = resolve_address(tree, anchor)
+    parent_address = anchor.parent()
+    parent = tree if parent_address is None else resolve_address(tree, parent_address)
+    if anchor_node is None or parent is None:
+        return None
+    matches = [index for index, child in enumerate(parent.children) if child is anchor_node]
+    if len(matches) != 1:
+        return None
+    index = matches[0]
+    updated_parent = with_children(
+        parent,
+        parent.children[:index] + (content,) + parent.children[index:],
+    )
+    if parent_address is None:
+        return updated_parent
+    return replace_at_address_required(tree, parent_address, updated_parent)
+
+
 def find_provisions_parent(tree: IRNode) -> Path:
     """Find the path to the deepest hcontainer wrapper that contains sections.
 
@@ -932,6 +1102,188 @@ def replace_at_required(tree: IRNode, path: Sequence[PathStep], content: IRNode)
     normalized_path = _as_path(path)
     resolve_required(tree, normalized_path)
     return replace_at(tree, normalized_path, content)
+
+
+def relabel_range_atomic(
+    tree: IRNode,
+    spec: RangeMigrationSpec,
+) -> RangeMigrationApplyResult:
+    """Apply a validated same-parent relabel set in one copy-on-write step.
+
+    Every source is resolved against the original tree, every destination is
+    checked before any write, and only then is the common parent rebuilt.  A
+    destination may overlap another source (the usual ``8..10 → 9..11``
+    shift), but a destination outside the source set must be vacant.  Any
+    missing/duplicate/occupied coordinate returns a typed blocked result and
+    the input tree is returned untouched.
+    """
+
+    if type(tree) is not IRNode:
+        raise TypeError("tree must be exactly IRNode")
+    if type(spec) is not RangeMigrationSpec:
+        raise TypeError("spec must be exactly RangeMigrationSpec")
+
+    def collect(
+        node: IRNode,
+        path: tuple[PathStep, ...],
+        depth: int = 0,
+    ) -> list[IRNode]:
+        if depth == len(path):
+            return [node]
+        kind, label = path[depth]
+        values: list[IRNode] = []
+        for child in node.children:
+            if _kind_matches(child.kind, kind) and _match_label(child.label, label):
+                values.extend(collect(child, path, depth + 1))
+        return values
+
+    def parent_address(address: LegalAddress) -> LegalAddress | None:
+        if len(address.path) <= 1:
+            return None
+        parent_depth = len(address.path) - 1
+        return LegalAddress(
+            path=address.path[:-1],
+            ordinals=tuple(
+                (index, ordinal)
+                for index, ordinal in address.ordinals
+                if index < parent_depth
+            ),
+            root=address.root,
+        )
+
+    first_parent = parent_address(spec.steps[0].source)
+    if first_parent is None:
+        parent_values = [tree]
+    elif first_parent.ordinals:
+        resolved_parent = resolve_with_ordinals(
+            tree,
+            first_parent.path,
+            dict(first_parent.ordinals),
+        )
+        parent_values = [resolved_parent] if resolved_parent is not None else []
+    else:
+        parent_values = collect(tree, first_parent.path)
+    if len(parent_values) != 1:
+        return RangeMigrationApplyResult(
+            status="blocked",
+            reason_code="core_range_migration_parent_unresolved",
+            detail="range migration parent is missing or duplicated",
+        )
+    parent = parent_values[0]
+
+    def child_index(address: LegalAddress) -> int | None:
+        if not address.path:
+            return None
+        kind, label = address.path[-1]
+        matches = [
+            index
+            for index, child in enumerate(parent.children)
+            if _kind_matches(child.kind, kind) and _match_label(child.label, label)
+        ]
+        ordinal = address.ordinal_at(len(address.path) - 1)
+        if ordinal is None:
+            return matches[0] if len(matches) == 1 else None
+        if ordinal > len(matches):
+            return None
+        return matches[ordinal - 1]
+
+    source_nodes: dict[LegalAddress, IRNode] = {}
+    source_indexes: dict[LegalAddress, int] = {}
+    source_addresses = frozenset(step.source for step in spec.steps)
+    for step in spec.steps:
+        index = child_index(step.source)
+        if index is None:
+            return RangeMigrationApplyResult(
+                status="blocked",
+                reason_code="core_range_migration_source_unresolved",
+                detail=(
+                    "range migration source is missing or duplicated: "
+                    f"{step.source!s}"
+                ),
+            )
+        source_indexes[step.source] = index
+        source_nodes[step.source] = parent.children[index]
+
+    for step in spec.steps:
+        destination_index = child_index(step.destination)
+        if step.destination in source_addresses:
+            if destination_index is None:
+                return RangeMigrationApplyResult(
+                    status="blocked",
+                    reason_code="core_range_migration_destination_source_unresolved",
+                    detail=(
+                        "an overlapping destination is not one unique source: "
+                        f"{step.destination!s}"
+                    ),
+                )
+        elif destination_index is not None:
+            return RangeMigrationApplyResult(
+                status="blocked",
+                reason_code="core_range_migration_destination_occupied",
+                detail=(
+                    "range migration destination is already occupied: "
+                    f"{step.destination!s}"
+                ),
+            )
+
+    replacement_by_index: dict[int, IRNode] = {}
+    for step in spec.steps:
+        source = source_nodes[step.source]
+        destination_kind, destination_label = step.destination.path[-1]
+        if str(source.kind) != str(destination_kind):
+            return RangeMigrationApplyResult(
+                status="blocked",
+                reason_code="core_range_migration_kind_mismatch",
+                detail="range migration destination kind differs from source kind",
+            )
+        replacement_by_index[source_indexes[step.source]] = IRNode(
+            kind=source.kind,
+            label=destination_label,
+            text=source.text,
+            attrs=dict(source.attrs),
+            children=source.children,
+        )
+
+    new_children: list[IRNode] = []
+    for index, child in enumerate(parent.children):
+        new_children.append(replacement_by_index.get(index, child))
+    new_parent = with_children(parent, new_children)
+    if first_parent is None:
+        new_tree = new_parent
+    else:
+        def replace_exact(
+            node: IRNode,
+            address: LegalAddress,
+            depth: int = 0,
+        ) -> IRNode | None:
+            if depth == len(address.path):
+                return new_parent
+            kind, label = address.path[depth]
+            desired = address.ordinal_at(depth)
+            seen = 0
+            replaced = False
+            children: list[IRNode] = []
+            for child in node.children:
+                if _kind_matches(child.kind, kind) and _match_label(child.label, label):
+                    seen += 1
+                    if desired is None or seen == desired:
+                        child_replacement = replace_exact(child, address, depth + 1)
+                        if child_replacement is None:
+                            return None
+                        children.append(child_replacement)
+                        replaced = True
+                        continue
+                children.append(child)
+            return with_children(node, children) if replaced else None
+
+        new_tree = replace_exact(tree, first_parent)
+        if new_tree is None:
+            return RangeMigrationApplyResult(
+                status="blocked",
+                reason_code="core_range_migration_parent_unresolved",
+                detail="range migration parent could not be rebuilt at its exact address",
+            )
+    return RangeMigrationApplyResult(status="applied", node=new_tree)
 
 
 def remove_at(tree: IRNode, path: Sequence[PathStep]) -> IRNode:

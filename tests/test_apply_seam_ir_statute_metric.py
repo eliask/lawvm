@@ -183,6 +183,10 @@ def test_schedule_replace_lands_with_rooted_receipt() -> None:
     assert result.write_receipt is not None
     assert result.write_receipt.bound_target_path == expected
     assert result.write_receipt.pre_hashes["lawvm_root:supplements/schedule:1/section:1"]
+    assert result.transition_account is not None
+    assert result.transition_account.footprint_comparison.status.value == "proved"
+    assert result.transition_account.footprint_comparison.unexplained_paths == ()
+    assert result.transition_account.footprint_comparison.unobserved_paths == ()
 
 
 def test_body_write_from_schedule_target_is_observed_in_full_root_frame() -> None:

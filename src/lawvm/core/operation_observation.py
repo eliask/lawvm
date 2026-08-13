@@ -208,7 +208,20 @@ def _state_paths(
     raise TypeError("operation observation capture requires IRNode or IRStatute states")
 
 
-def _state_head(state: IRNode | IRStatute) -> str:
+def _state_head(
+    state: IRNode | IRStatute,
+    *,
+    cache: StateHeadCache | StateHeadMemo | dict[int, tuple[IRNode | IRStatute, str]] | None = None,
+) -> str:
+    if isinstance(cache, StateHeadCache) or isinstance(cache, StateHeadMemo):
+        return cache.head(state)
+    if type(cache) is dict:
+        cached = cache.get(id(state))
+        if cached is not None and cached[0] is state:
+            return cached[1]
+        head = canonical_state_head(state)
+        cache[id(state)] = (state, head)
+        return head
     return canonical_state_head(state)
 
 
@@ -334,16 +347,8 @@ def capture_operation_observation(
         if binding.effective_paths == observed_paths
         else "violation"
     )
-    before_head = (
-        state_head_cache.head(before_state)
-        if state_head_cache is not None
-        else _state_head(before_state)
-    )
-    after_head = (
-        state_head_cache.head(after_state)
-        if state_head_cache is not None
-        else _state_head(after_state)
-    )
+    before_head = _state_head(before_state, cache=state_head_cache)
+    after_head = _state_head(after_state, cache=state_head_cache)
     snapshot = OperationObservationSnapshot(
         observed_paths=observed_paths,
         before_state_head=before_head,

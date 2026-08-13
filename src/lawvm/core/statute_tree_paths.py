@@ -29,6 +29,7 @@ from lawvm.core.mutation_boundary import (
     dedupe_tree_paths,
     diff_ir_paths_identity_pruned,
 )
+from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
 from lawvm.core.semantic_types import IRNodeKind
 
 STATUTE_ROOT_PATH_KIND = "lawvm_root"
@@ -100,6 +101,19 @@ def rooted_legal_address(address: LegalAddress) -> LegalAddress:
 def rooted_operation_for_statute_audit(op: LegalOperation) -> LegalOperation:
     """Project the address fields used by core storage-boundary accounting."""
 
+    rooted_range_migration = (
+        RangeMigrationSpec(
+            steps=tuple(
+                RangeMigrationStep(
+                    source=rooted_legal_address(step.source),
+                    destination=rooted_legal_address(step.destination),
+                )
+                for step in op.range_migration.steps
+            )
+        )
+        if op.range_migration is not None
+        else None
+    )
     return dc_replace(
         op,
         target=rooted_legal_address(op.target),
@@ -108,6 +122,7 @@ def rooted_operation_for_statute_audit(op: LegalOperation) -> LegalOperation:
             if op.destination is not None
             else None
         ),
+        range_migration=rooted_range_migration,
     )
 
 

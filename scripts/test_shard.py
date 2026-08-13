@@ -164,6 +164,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ee_structural_op_witness_tagging.py",
         "test_ee_witness_attribution.py",
     ),
+    "japan_sources": (
+        "test_japan_*.py",
+    ),
     "norway": (
         "test_no_*.py",
         "test_norway_*.py",
@@ -1255,6 +1258,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Rooted IRStatute compartment accounting exercises the core apply seam
         # and its mutation-boundary metric, including supplement roots.
         "test_apply_seam_ir_statute_metric.py",
+        # Core all-or-none operation-group admission/rollback and conserved
+        # member receipts, including explicit ordering independent of transport.
+        "test_operation_group.py",
         "test_fi_annotations_views.py",
         "test_fi_apply_ir_ops.py",
         "test_fi_apply_unscoped_section_insert_nesting.py",
@@ -1921,6 +1927,7 @@ SHARD_GROUPS: dict[str, tuple[str, ...]] = {
         "eu",
         "finland",
         "korea_sources",
+        "japan",
         "new_zealand",
         "norway",
         "starter",
@@ -1960,6 +1967,7 @@ SHARD_GROUPS: dict[str, tuple[str, ...]] = {
         "finland_replay_products_support",
         "finland_replay_rules",
     ),
+    "japan": ("japan_sources",),
     "new_zealand": ("new_zealand_sources", "new_zealand_effects", "new_zealand_reports"),
     "sweden": ("sweden_fetch", "sweden_misc"),
     # FAST VALIDATION PATH for ingest-local edits (src/lawvm/ingest/**, its
@@ -2037,6 +2045,7 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     # explicit so an affected run cannot silently ignore fixture-only changes.
     ("tests/fi_conformance_corpus/", ("finland_sources",)),
     ("src/lawvm/finland/", ("finland",)),
+    ("src/lawvm/japan/", ("japan",)),
     # Neutral two-level PDF→IR ingest machinery (Track A move). Its tests did NOT
     # move (the finland compat shim keeps their imports working), so a change to
     # ingest source must trigger those tests — which live in BOTH the finland

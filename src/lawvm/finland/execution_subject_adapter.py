@@ -147,6 +147,13 @@ _STRUCTURAL_ACTION_TO_OPTYPE: dict[StructuralAction, OpType] = {
 # without teaching core how to serialize the frontend-private rider.  The
 # unscoped compatibility lane intentionally retains the detached core hash.
 # v7 (was v6): the adapter commits the neutral LegalOperation projection and
+# frontend read-set recipe.
+# v9 (was v8): core's typed ``insert_order`` lane is committed in the neutral
+# LegalOperation projection and therefore in this FI boundary read set.
+# v10 (was v9): core's typed ``range_migration`` lane is included in the
+# mutation-boundary read-set manifest; ordinary FI operations carry the exact
+# null value while Japan may populate the rider.
+# v8 (was v7): the adapter commits the neutral LegalOperation projection and
 # canonical FI materialization-wrapper recipe used by independent mutation-
 # boundary validation.  The read set grows because every core-owned
 # LegalOperation projection lane now participates in this binding.
@@ -1327,6 +1334,7 @@ _LEGAL_OPERATION_BOUNDARY_READ_SET = frozenset(
         "target",
         "payload",
         "anchor",
+        "insert_order",
         "destination",
         "source",
         "applicability",
@@ -1342,6 +1350,7 @@ _LEGAL_OPERATION_BOUNDARY_READ_SET = frozenset(
         "target_version_dependency",
         "text_split",
         "parameter_update",
+        "range_migration",
     }
 )
 
@@ -2062,8 +2071,12 @@ def _project_mutation_boundary_binding(
 ) -> dict[str, JsonValue]:
     try:
         composite = fi_composite_operation_projection(operation)
-        projection = composite.core_projection
-        operation_projection_hash = composite.selected_hash
+        # The boundary read set is a fixed carrier shape.  Optional core
+        # riders are therefore represented explicitly as ``None`` in this
+        # binding even when the detached core projection omits them.
+        projection = dict(composite.core_projection)
+        projection.setdefault("range_migration", None)
+        operation_projection_hash = canonical_json_hash(projection)
     except (AttributeError, RecursionError, TypeError, ValueError) as error:
         raise _block(
             "LegalOperation cannot be projected into the closed mutation-boundary "

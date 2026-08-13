@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import dataclasses as dc
 import json
+from typing import cast
 
 import pytest
 
@@ -30,6 +31,7 @@ from lawvm.core.ir import (
     TextSplitSpec,
     TargetVersionDependency,
 )
+from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.promotion_chain_carriers import (
@@ -53,6 +55,7 @@ from lawvm.core.promotion_chain_carriers import (
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     execution_subject_root_from_canonical_projection,
 )
+from lawvm.substrate.canonical_json import JsonValue
 
 _UNREPRESENTABLE = ExecutionSubjectRejectionCode.EXECUTION_SUBJECT_UNREPRESENTABLE_PROJECTION
 _UNREPR_ADDR = ExecutionSubjectRejectionCode.CANDIDATE_TARGET_ADDRESS_UNREPRESENTABLE
@@ -292,7 +295,13 @@ def test_closed_legal_operation_projection_binds_every_core_owned_lane():
         ),
     )
     projection = closed_legal_operation_projection(operation)
-    assert set(projection) == {field.name for field in dc.fields(LegalOperation)}
+    # ``range_migration`` is an additive optional projection lane: ordinary
+    # operations intentionally omit it so their v1 identity bytes remain
+    # stable, while populated range riders are committed and validated.
+    assert set(projection) | {"range_migration"} == {
+        field.name for field in dc.fields(LegalOperation)
+    }
+    assert projection.get("range_migration") is None
     assert projection["op_id"] == "op:1"
     assert projection["sequence"] == 7
     assert projection["payload"] == payload.to_jsonable_dict()
@@ -353,6 +362,33 @@ def test_closed_legal_operation_projection_binds_populated_renumber_text_split()
     assert with_split["text_split"] is not None
     assert without["text_split"] is None
     assert canonical_json_hash(with_split) != canonical_json_hash(without)
+
+
+def test_closed_legal_operation_projection_commits_non_authorizing_range_rider():
+    source = LegalAddress(
+        path=(("chapter", "1"), ("section", "8")),
+        ordinals=((1, 2),),
+    )
+    destination = LegalAddress(
+        path=(("chapter", "1"), ("section", "9")),
+    )
+    operation = LegalOperation(
+        op_id="op:range",
+        sequence=0,
+        action=StructuralAction.RENUMBER,
+        target=source,
+        destination=destination,
+        range_migration=RangeMigrationSpec(
+            steps=(RangeMigrationStep(source=source, destination=destination),)
+        ),
+    )
+    projection = closed_legal_operation_projection(operation)
+    rider = cast("dict[str, JsonValue]", projection["range_migration"])
+    assert rider["replay_authorized"] is False
+    steps = cast("list[JsonValue]", rider["steps"])
+    first_step = cast("dict[str, JsonValue]", steps[0])
+    source = cast("dict[str, JsonValue]", first_step["source"])
+    assert source["ordinals"] == [[1, 2]]
 
 
 def test_closed_legal_operation_projection_rejects_frontend_private_scope():
