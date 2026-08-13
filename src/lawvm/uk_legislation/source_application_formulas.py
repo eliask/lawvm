@@ -47,6 +47,13 @@ _APPLICATION_FORMULA_RELATION_RE = compile_classifier_regex(
     flags=re.I,
     classifier_id="uk.application_formula.in_relation_to",
 )
+_APPLICATION_FORMULA_AS_IF_REPEAL_RE = compile_classifier_regex(
+    rf"\b{_APPLICATION_FORMULA_SUBJECT_RE}\b[^.;]{{0,220}}"
+    r"\b(?:shall\s+apply|applies)\b[^.;]{0,220}"
+    r"\bas\s+if\s+it\s+were\s+(?:a )?repeal\b",
+    flags=re.I,
+    classifier_id="uk.application_formula.as_if_repeal",
+)
 _APPLICATION_FORMULA_TEXTUAL_ACTION_RE = compile_classifier_regex(
     r"\b(?:insert\w*|substitut\w*|replac\w*|repeal\w*|omit\w*|"
     r"renumber\w*)\b",
@@ -68,6 +75,28 @@ def application_formula_source_evidence(
     normalized = " ".join((source_text or "").split()).strip()
     if not normalized:
         return None
+    # A counterfactual application formula may contain the word ``repeal``
+    # without directing any printed-text repeal.  Keep this production
+    # bounded to a typed subject followed by ``apply`` and the exact
+    # ``as if it were a repeal`` relation; it must be recognized before the
+    # generic textual-action guard below so the surface word cannot turn into
+    # replay authority.
+    match = _APPLICATION_FORMULA_AS_IF_REPEAL_RE.search(normalized)
+    if match is not None:
+        # Do not let a later ``section ... shall apply`` fragment hide an
+        # earlier explicit amendment instruction in the same source clause.
+        # Such a mixed clause remains on the typed action/residual lane; the
+        # counterfactual production is admitted only when no textual-action
+        # token precedes the matched application subject.
+        if _APPLICATION_FORMULA_TEXTUAL_ACTION_RE.search(
+            normalized[: match.start()]
+        ) is not None:
+            return None
+        return UKApplicationFormulaEvidence(
+            production="uk_application_formula:as_if_repeal",
+            relation="as_if_repeal",
+            source_text=normalized[:400],
+        )
     if _APPLICATION_FORMULA_TEXTUAL_ACTION_RE.search(normalized) is not None:
         return None
     match = _APPLICATION_FORMULA_INSTEAD_RE.search(normalized)

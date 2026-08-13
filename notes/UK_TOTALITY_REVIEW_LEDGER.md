@@ -3164,3 +3164,37 @@ Evidence and gates:
 
 This closes the bounded `etc.` source-action/definition-entry spelling; it does
 not claim that a missing chronological preimage can be reconstructed in replay.
+
+### v378 UK counterfactual ``as if it were a repeal`` application formula (2026-08-13)
+
+Three archived typeless rows for `ukpga/1978/30` used the application-language
+production ``Section 16(1) shall apply to a disapplication ... as if it were a
+repeal, by an Act, of an enactment.``.  The surface-action prefilter saw the
+word ``repeal`` and emitted a blocking unresolved-action residual even though
+the clause changes no printed text.  The canonical application-formula
+recognizer now owns this bounded counterfactual production and routes it to the
+existing non-textual application observation.  It never emits a replay action
+or promotes the formula to overlay authority.  A mixed clause with an explicit
+amendment token before the application subject remains rejected by the typed
+formula recognizer and stays on the action/residual lane.
+
+The archive-backed production compile proves effect ids
+`key-da0ea1f80cccce36b701949a5fdb26f2`,
+`key-11644cc90a879e48c653abd23ded1124`, and
+`key-181b504a326beb9c16d24b37018a7da1` emit no operations, carry
+`uk_application_formula:as_if_repeal`, and no longer emit
+`uk_effect_source_action_inference_unresolved_rejected`.  Synthetic positive,
+mixed-clause negative, compiler, source-adjudication, and regex-safety tests
+cover the production path.
+
+Evidence and gates:
+
+- focused synthetic/source-action/real replay suite: 30 passed;
+- targeted application-formula/source-adjudication suite: 3 passed;
+- regex safety/performance gate: 66 passed, 1 expected xfail;
+- targeted Ruff, Ty, and byte-compile checks clean under bounded 8 GiB
+  systemd scopes.
+
+This closes the deterministic counterfactual application-formula classification
+family; it does not make application/extent overlays replay mutations or infer
+an extent-scoped text state.

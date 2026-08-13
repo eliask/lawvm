@@ -196,9 +196,25 @@ class TestApplicationFormulaRecognizer:
             assert evidence is not None
             assert evidence.relation == relation
 
+    def test_recognizes_counterfactual_repeal_application_formula(self) -> None:
+        evidence = application_formula_source_evidence(
+            "Section 16(1) shall apply to a disapplication under paragraph "
+            "(1) above as if it were a repeal, by an Act, of an enactment."
+        )
+        assert evidence is not None
+        assert evidence.production == "uk_application_formula:as_if_repeal"
+        assert evidence.relation == "as_if_repeal"
+
     def test_textual_amendment_quote_is_not_application_formula(self) -> None:
         source = (
             'In section 1, for "old" substitute "has effect instead of".'
+        )
+        assert application_formula_source_evidence(source) is None
+
+    def test_repeal_instruction_is_not_counterfactual_application_formula(self) -> None:
+        source = (
+            "In section 16(1), repeal subsection (2); the section shall apply "
+            "as if it were a repeal only after the amendment."
         )
         assert application_formula_source_evidence(source) is None
 
@@ -273,5 +289,30 @@ class TestCompileEndToEnd:
         assert not any(
             row["rule_id"] == "uk_effect_lowering_no_supported_action_rejected"
             and is_blocking_compile_record(row)
+            for row in rejections
+        )
+
+    def test_counterfactual_repeal_formula_compiles_to_no_ops_nonblocking(self) -> None:
+        el = ET.fromstring(
+            f'<P2 xmlns="{_LEG_NS}"><Text>Section 16(1) shall apply to a '
+            f"disapplication under paragraph (1) above as if it were a repeal, "
+            f"by an Act, of an enactment.</Text></P2>"
+        )
+        rejections: list[dict] = []
+        ops = compile_effect_to_ir_ops(
+            _overlay_effect(""),
+            el,
+            lowering_rejections_out=rejections,
+        )
+        assert ops == []
+        assert any(
+            row["rule_id"] == "uk_effect_application_overlay_no_textual_action_observed"
+            and row["reason_code"] == "application_formula_no_textual_action"
+            and row["source_formula_production"] == "uk_application_formula:as_if_repeal"
+            and is_blocking_compile_record(row) is False
+            for row in rejections
+        )
+        assert not any(
+            row["rule_id"] == "uk_effect_source_action_inference_unresolved_rejected"
             for row in rejections
         )

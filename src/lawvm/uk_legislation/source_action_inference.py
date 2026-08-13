@@ -671,6 +671,15 @@ def infer_uk_effect_action_from_source(
         )
         return UKActionInference(action=None, blocked=True)
 
+    # A typeless ``shall apply ... as if it were a repeal`` clause is an
+    # application relation, not a printed-text repeal.  The canonical formula
+    # recognizer owns this production; returning an unblocked empty action lets
+    # the terminal lowering lane emit its non-blocking typed observation.  Do
+    # this before the action-like surface prefilter, whose word-level ``repeal``
+    # candidate would otherwise create a blocking unresolved-action finding.
+    if application_formula_source_evidence(extracted_text or "") is not None:
+        return UKActionInference(action=None)
+
     text_insertions = _empty_effect_type_text_insertions(
         text=extracted_text or "",
         affected_provisions=effect.affected_provisions,

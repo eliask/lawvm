@@ -21,6 +21,13 @@ _FILING_DATE_EFFECT_ID = "key-c746a1ad127e31a1514fccca47fbf7e5"
 _BEFORE_EXIT_DAY_EFFECT_ID = "key-b0e2c8db4156fc2ec22843c5e97938cd"
 _REGISTERED_SOURCE_EFFECT_ID = "key-241796a3657c3e0cff9d674a0a38fa66"
 _REGISTERED_2018_EFFECT_ID = "key-8f952bf941c926410ddefb094c7ed051"
+_AS_IF_REPEAL_APPLICATION_EFFECT_IDS = frozenset(
+    {
+        "key-da0ea1f80cccce36b701949a5fdb26f2",
+        "key-11644cc90a879e48c653abd23ded1124",
+        "key-181b504a326beb9c16d24b37018a7da1",
+    }
+)
 _SECTION_93_REPEAL_IDS = frozenset(
     {
         "key-8cab944abf284aca4898a5ca1260c949",
@@ -241,4 +248,57 @@ def test_real_definition_substitutions_target_named_schedule_entries() -> None:
             }
             and row.get("blocking") is False
             for row in lowering_records
+        )
+
+
+@pytest.mark.skipif(not _DB_PATH.exists(), reason="UK farchive is not available")
+def test_real_typeless_as_if_repeal_clauses_stay_non_textual() -> None:
+    """Counterfactual ``as if it were a repeal`` rows never acquire a repeal op."""
+
+    from farchive import Farchive
+
+    with Farchive(_DB_PATH, readonly=True) as archive:
+        effects = [
+            effect
+            for effect in load_effects_for_statute_from_archive(
+                _WITHDRAWAL_STATUTE_ID,
+                archive,
+            )
+            if effect.effect_id in _AS_IF_REPEAL_APPLICATION_EFFECT_IDS
+        ]
+        assert {
+            effect.effect_id for effect in effects
+        } == _AS_IF_REPEAL_APPLICATION_EFFECT_IDS
+        lowering_records: list[dict[str, object]] = []
+        operations = UKReplayPipeline(Path(".")).compile_ops_for_statute(
+            _WITHDRAWAL_STATUTE_ID,
+            archive=archive,
+            allow_metadata_backfill=False,
+            applicability_mode="effective_date_plus_feed_applied",
+            authority_mode="source_text_only",
+            allow_metadata_only_effects=False,
+            lowering_rejections_out=lowering_records,
+            preloaded_effects=effects,
+        )
+
+    assert not operations
+    for effect_id in _AS_IF_REPEAL_APPLICATION_EFFECT_IDS:
+        rows = [
+            row
+            for row in lowering_records
+            if row.get("effect_id") == effect_id
+        ]
+        assert any(
+            row.get("rule_id")
+            == "uk_effect_application_overlay_no_textual_action_observed"
+            and row.get("reason_code") == "application_formula_no_textual_action"
+            and row.get("source_formula_production")
+            == "uk_application_formula:as_if_repeal"
+            and row.get("blocking") is False
+            for row in rows
+        )
+        assert not any(
+            row.get("rule_id")
+            == "uk_effect_source_action_inference_unresolved_rejected"
+            for row in rows
         )
