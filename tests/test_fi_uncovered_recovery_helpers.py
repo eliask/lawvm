@@ -15,7 +15,7 @@ import lxml.etree as etree
 import pytest
 
 from lawvm.core.compile_result import SourcePathology
-from lawvm.core.coverage import CoverageClaim, CoverageGap, CoverageReport, CoverageUnit
+from lawvm.core.coverage import CoverageGap, CoverageReport, CoverageUnit
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.finland.uncovered_recovery_runner import _UncoveredRecoveryRun
@@ -787,8 +787,8 @@ def test_prepare_skips_preamble_context_when_no_recovery_candidates(
     model = AmendmentSourceModel.from_tree(tree, source_ref="2000/8")
 
     def no_gaps(
-        units: Iterable[CoverageUnit],
-        claims: Iterable[CoverageClaim],
+        units: object,
+        claims: object,
         **_: object,
     ) -> CoverageReport:
         return CoverageReport(units=tuple(units), claims=tuple(claims), gaps=())

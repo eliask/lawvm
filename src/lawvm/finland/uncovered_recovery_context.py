@@ -42,12 +42,13 @@ class UncoveredRecoveryContext:
 
     @classmethod
     def empty(cls) -> "UncoveredRecoveryContext":
-        """Return the typed context for a preparation with no candidates.
+        """Return a typed context for a preparation with no candidates.
 
-        Coverage owns the decision that no supplemental candidate enters the
-        recovery runner.  In that lane no preamble-derived field can affect a
-        candidate, guard, or finding; keep the carrier explicit rather than
-        using a ``None`` sentinel that could widen a later stage.
+        Coverage owns the decision that no candidate can enter the recovery
+        runner.  In that case no preamble-derived field can affect a mutation,
+        guard, or finding, so constructing the raw-text context would only do
+        dead work.  Keep the carrier explicit rather than using a ``None``
+        sentinel that could silently widen a later lane.
         """
 
         return cls(
