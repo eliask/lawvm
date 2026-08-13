@@ -8073,10 +8073,19 @@ def normalize_and_compile_ops(
         parse_result=parse_result,
         requested_policy=parse_totality_policy,
     )
-    tree_metadata = amendment_metadata or _amendment_tree_metadata(
-        amendment_id=amendment_id,
-        muutos_tree=muutos_tree,
-    )
+    if amendment_metadata is not None:
+        tree_metadata = amendment_metadata
+    elif source_model is not None:
+        # The source model owns the detached metadata surface and its
+        # amendment-id-specific expiry overrides.  Rebuilding the same
+        # metadata from the XML root here defeats that cache on every cited
+        # recursive normalization while risking a second source projection.
+        tree_metadata = source_model.amendment_tree_metadata(amendment_id)
+    else:
+        tree_metadata = _amendment_tree_metadata(
+            amendment_id=amendment_id,
+            muutos_tree=muutos_tree,
+        )
     # A paired expression has two source planes: the FI operation/metadata
     # witness above and the exact payload-language body carried by
     # ``source_model``.  Body-only recovery may inspect the latter for

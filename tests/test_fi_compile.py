@@ -286,6 +286,59 @@ def test_normalize_and_compile_ops_promotes_payload_fixed_term_section_to_tempor
     assert {event.scope.target_statute for event in phase.temporal_events} == {"2014/834"}
 
 
+def test_normalize_and_compile_ops_uses_source_model_metadata_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Production normalization must consume the typed source metadata cache."""
+    from lawvm.finland import frontend_compile
+    from lawvm.finland.source_model import AmendmentSourceModel
+
+    tree = etree.fromstring(
+        b"""
+        <akomaNtoso>
+          <act>
+            <body>
+              <section><num>5 \xc2\xa7</num><content>Uusi teksti.</content></section>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+    source_model = AmendmentSourceModel.from_tree(
+        tree,
+        source_ref="2000/8",
+        source_bytes=etree.tostring(tree),
+    )
+    master = ReplayState(
+        ir=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="5", children=()),),
+        )
+    )
+
+    def _metadata_must_not_be_rebuilt(**_kwargs: object) -> object:
+        raise AssertionError("normalization bypassed the source-model metadata owner")
+
+    monkeypatch.setattr(
+        frontend_compile,
+        "_amendment_tree_metadata",
+        _metadata_must_not_be_rebuilt,
+    )
+    phase = frontend_compile.normalize_and_compile_ops(
+        "muutetaan 5 § seuraavasti:",
+        tree,
+        master=master,
+        amendment_id="2000/8",
+        source_title="Testilaki",
+        used_preamble_body_fallback=False,
+        parent_id="1999/1",
+        source_model=source_model,
+    )
+
+    assert phase.output
+    assert all(op.lo is not None and op.lo.source is not None for op in phase.output)
+
+
 def test_temporary_expiry_stamps_the_operation_without_capping_background() -> None:
     from lawvm.finland.frontend_compile import _temporary_events_for_op
 
