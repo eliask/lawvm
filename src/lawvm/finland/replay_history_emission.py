@@ -136,6 +136,7 @@ FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID = (
 FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON = (
     "source_complete_chapter_omission_child_account_duplicate_member"
 )
+_FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_PROVED = "proved"
 FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID = (
     "fi.body.chapter_declared_move_replace.v1"
 )
@@ -469,7 +470,7 @@ def _source_complete_chapter_member_inventory_result(
         parent != container_path for parent in parents
     ):
         return None
-    return "proved"
+    return _FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_PROVED
 
 
 @dataclass(frozen=True, slots=True)
@@ -7302,7 +7303,7 @@ def _source_complete_chapter_omission_proof(
     )
     if member_inventory_result == FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON:
         return None, member_inventory_result
-    if member_inventory_result == "proved":
+    if member_inventory_result == _FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_PROVED:
         return (
             _SourceCompleteChapterOmissionProof(
                 container_path=container_path,
