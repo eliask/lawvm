@@ -1,0 +1,35 @@
+{
+  "catalog_id": "lawvm.api_viewer_minimal.v1",
+  "entries": [
+    {
+      "byte_length": 1592,
+      "fixture_id": "fi.timeline_adjudications",
+      "purpose": "fi_timeline_identity",
+      "relative_path": "tests/data/fi_timeline_adjudications_2026-08-12.json",
+      "sha256": "6d13f1b90de21ff56dfb303e743d506e81582d559968b70718afc7b1a12debe4"
+    },
+    {
+      "byte_length": 239,
+      "fixture_id": "api.synthetic_release",
+      "purpose": "api_wire_fixture",
+      "relative_path": "tests/data/api_fixture_release_v1.json",
+      "sha256": "3201dc36d371d2a22e6d1261478514549cf14fd4bd5a86bbce7c99317c5bfa2d"
+    },
+    {
+      "byte_length": 670,
+      "fixture_id": "viewer.law_graph_manifest",
+      "purpose": "viewer_manifest",
+      "relative_path": "viewer/law-graph-manifest.json",
+      "sha256": "389aa21234ebe05b951a0ad91e43a90a19c8ec941968343ba90892b065119a09"
+    },
+    {
+      "byte_length": 25910,
+      "fixture_id": "viewer.statute_timeline_manifest",
+      "purpose": "viewer_manifest",
+      "relative_path": "viewer/statute-timeline-manifest.json",
+      "sha256": "42eb6b7b4fbeeeed0690212deac55e3bda6ada323d08d01326f5186ca8b117cf"
+    }
+  ],
+  "entry_manifest_root": "d7b7d62608a7996e3124b32f90a22159143f1c11b44b4eb9fc0ec29f04e1ed49",
+  "schema": "lawvm.test_fixture_catalog.v1"
+}

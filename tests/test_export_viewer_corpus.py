@@ -15,7 +15,88 @@ from lawvm.tools import export_viewer_corpus as exporter
 from lawvm.tools.export_transition_graph import ExportStats
 from lawvm.tools.transition_graph_jurisdictions import transition_graph_task_scope
 from lawvm.finland import title_metadata
-from tests.api_support import make_synthetic_family_db, make_synthetic_transition_db
+from tests.api_support import (
+    FixtureCatalog,
+    FixtureCatalogError,
+    FixtureResolutionStatus,
+    FixtureSpec,
+    make_synthetic_family_db,
+    make_synthetic_transition_db,
+)
+
+
+def _api_viewer_fixture_catalog() -> FixtureCatalog:
+    root = Path(__file__).resolve().parents[1]
+    return FixtureCatalog.from_file(
+        root / "tests" / "data" / "api_viewer_fixture_catalog_v1.json",
+        root=root,
+    )
+
+
+def test_api_viewer_fixture_catalog_is_explicit_and_content_bound() -> None:
+    catalog = _api_viewer_fixture_catalog()
+    assert catalog.catalog_id == "lawvm.api_viewer_minimal.v1"
+    assert catalog.entry_manifest_root == "d7b7d62608a7996e3124b32f90a22159143f1c11b44b4eb9fc0ec29f04e1ed49"
+
+    resolutions = tuple(catalog.resolve(entry.fixture_id) for entry in catalog.entries)
+    assert all(result.status is FixtureResolutionStatus.AVAILABLE for result in resolutions)
+    assert {entry.purpose for entry in catalog.entries} == {
+        "api_wire_fixture",
+        "fi_timeline_identity",
+        "viewer_manifest",
+    }
+    api_fixture = catalog.resolve("api.synthetic_release")
+    assert api_fixture.path is not None
+    payload = json.loads(api_fixture.path.read_text(encoding="utf-8"))
+    assert payload["schema"] == "lawvm.api.fixture.v1"
+    assert payload["work_id"] == "9/2023"
+
+
+def test_fixture_catalog_reports_missing_and_tampered_content_without_scanning(tmp_path: Path) -> None:
+    good = tmp_path / "good.json"
+    good.write_bytes(b"good")
+    expected = hashlib.sha256(b"good").hexdigest()
+    catalog = FixtureCatalog.from_entries(
+        tmp_path,
+        catalog_id="test.fixture_catalog",
+        entries=(
+            FixtureSpec(
+                fixture_id="tampered",
+                purpose="negative",
+                relative_path="good.json",
+                sha256=expected,
+                byte_length=4,
+            ),
+        ),
+    )
+    good.write_bytes(b"bad!")
+    tampered = catalog.resolve("tampered")
+    assert tampered.status is FixtureResolutionStatus.MISMATCH
+    assert tampered.reason == "FIXTURE_CONTENT_MISMATCH"
+    missing = catalog.resolve("not-declared")
+    assert missing.status is FixtureResolutionStatus.UNAVAILABLE
+    assert missing.reason == "FIXTURE_ID_NOT_DECLARED"
+
+
+def test_fixture_catalog_rejects_duplicate_ids_and_accepts_entry_permutation(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    source = root / "tests" / "data" / "api_viewer_fixture_catalog_v1.json"
+    raw = json.loads(source.read_text(encoding="utf-8"))
+    raw["entries"] = list(reversed(raw["entries"]))
+    permuted = tmp_path / "permuted.json"
+    permuted.write_text(json.dumps(raw), encoding="utf-8")
+    catalog = FixtureCatalog.from_file(permuted, root=root)
+    assert tuple(entry.fixture_id for entry in catalog.entries) == tuple(
+        sorted(entry.fixture_id for entry in catalog.entries)
+    )
+
+    entry = catalog.entries[0]
+    with pytest.raises(FixtureCatalogError, match="duplicate fixture_id"):
+        FixtureCatalog.from_entries(
+            tmp_path,
+            catalog_id="test.duplicate",
+            entries=(entry, entry),
+        )
 
 
 def _stats(path: Path, work_id: str) -> ExportStats:

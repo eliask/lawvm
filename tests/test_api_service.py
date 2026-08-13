@@ -4,6 +4,7 @@ provision-state seam (corpus-backed, local — no network)."""
 from __future__ import annotations
 
 from collections.abc import Mapping
+import json
 from pathlib import Path
 from typing import Any, cast
 
@@ -32,7 +33,7 @@ from lawvm.api.domain import (
     to_jsonable,
 )
 
-from tests.api_support import make_synthetic_transition_db, make_transition_dir
+from tests.api_support import FixtureCatalog, make_synthetic_transition_db, make_transition_dir
 
 
 def test_resolve_work_statute_id() -> None:
@@ -103,6 +104,24 @@ def test_transition_catalog_uses_metadata_not_filename(tmp_path: Path) -> None:
     assert summary.statute_id == "9/2023"
     assert summary.jurisdiction == "fi"
     assert service.export_file("tg-9-2023") == database.resolve()
+
+
+def test_api_fixture_catalog_binds_explicit_wire_fixture_to_api_seam(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    catalog = FixtureCatalog.from_file(
+        root / "tests" / "data" / "api_viewer_fixture_catalog_v1.json",
+        root=root,
+    )
+    resolution = catalog.resolve("api.synthetic_release")
+    assert resolution.available is True
+    assert resolution.path is not None
+    fixture = json.loads(resolution.path.read_text(encoding="utf-8"))
+
+    service = LocalService(LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)))
+    summary = service.work(fixture["work_id"], fixture["jurisdiction"])
+    assert summary is not None
+    assert summary.statute_id == fixture["work_id"]
+    assert summary.jurisdiction == fixture["jurisdiction"]
 
 
 def test_transition_query_cannot_resolve_database_outside_catalog(tmp_path: Path) -> None:
