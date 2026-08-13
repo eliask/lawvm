@@ -46,6 +46,9 @@ ScopeQueryStatus = Literal[
     "blocked",
 ]
 
+CITED_SCOPE_DEPENDENCY_CERTIFICATE_SCHEMA = "lawvm.fi.cited_scope_dependency.v1"
+_CITED_SCOPE_DEPENDENCY_LANE = "detached_scope_artifact"
+
 _SOURCE_EXPLICIT_RULE_ID = "fi_cited_scope_source_explicit"
 _LIVE_UNIQUE_RULE_ID = "fi_cited_scope_live_unique"
 _SOURCE_BODY_UNIQUE_RULE_ID = "fi_body_chapter_scope_from_source_body"
@@ -166,30 +169,6 @@ def cited_scope_topology_digest(provision_index: ProvisionIndex) -> str:
             paths.append(tuple(path))
         entries.append((raw_key, tuple(sorted(paths))))
     entries.sort()
-    return cited_scope_topology_digest_from_entries(tuple(entries))
-
-
-def cited_scope_topology_digest_from_entries(
-    entries: Iterable[
-        tuple[
-            tuple[str, str],
-            tuple[tuple[tuple[str, str], ...], ...],
-        ]
-    ],
-) -> str:
-    """Hash an already canonicalized topology entry sequence.
-
-    ``ReplayState`` keeps this exact entry sequence in its replay-local
-    cited-scope topology cache.  Reusing it avoids rebuilding and sorting the
-    same live index for every detached projection.  The helper accepts only
-    the canonical typed tuple, never an XML root or runtime node handle; the
-    caller remains responsible for establishing that the entries came from
-    the exact live index being projected.
-    """
-
-    canonical_entries = tuple(entries)
-    if canonical_entries != tuple(sorted(canonical_entries)):
-        raise ValueError("cited scope topology entries must be sorted")
     return hashlib.sha256(
         _canonical_json(
             {
@@ -199,48 +178,11 @@ def cited_scope_topology_digest_from_entries(
                         "key": list(key),
                         "paths": [[list(segment) for segment in path] for path in paths],
                     }
-                    for key, paths in canonical_entries
+                    for key, paths in entries
                 ],
             }
         )
     ).hexdigest()
-
-
-@dataclass(frozen=True, slots=True)
-class CitedScopeTopologyDigest:
-    """Replay-local proof that a topology digest belongs to one live index.
-
-    ``provision_index_identity`` is a process-local lifetime guard only.  It
-    never becomes a persisted legal identity or a cache key.  The digest itself
-    is derived from the exact canonical entries used by the replay-local
-    topology cache; projection still resolves every fact through the supplied
-    live index.
-    """
-
-    digest: str
-    provision_index_identity: int
-
-    def __post_init__(self) -> None:
-        _require_sha256_hex("cited scope topology digest", self.digest)
-        if type(self.provision_index_identity) is not int or self.provision_index_identity <= 0:
-            raise ValueError("cited scope topology digest index identity must be positive")
-
-    @classmethod
-    def from_entries(
-        cls,
-        entries: Iterable[
-            tuple[
-                tuple[str, str],
-                tuple[tuple[tuple[str, str], ...], ...],
-            ]
-        ],
-        *,
-        provision_index: ProvisionIndex,
-    ) -> "CitedScopeTopologyDigest":
-        return cls(
-            digest=cited_scope_topology_digest_from_entries(entries),
-            provision_index_identity=id(provision_index),
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1263,6 +1205,7 @@ class CitedScopeQueryBatch:
     cited_id: str
     artifact_digest: str
     rows: tuple[CitedScopeQueryRow, ...]
+    dependency_certificate: CitedScopeDependencyCertificate | None = None
 
     def __post_init__(self) -> None:
         if type(self.cited_id) is not str or not self.cited_id:
@@ -1273,6 +1216,20 @@ class CitedScopeQueryBatch:
             raise ValueError("cited scope query batch requires at least one row")
         if not all(isinstance(row, CitedScopeQueryRow) for row in self.rows):
             raise TypeError("cited scope query batch rows must be typed query rows")
+        if self.dependency_certificate is not None:
+            if not isinstance(self.dependency_certificate, CitedScopeDependencyCertificate):
+                raise TypeError("cited scope dependency certificate has the wrong type")
+            if self.dependency_certificate.artifact_digest != self.artifact_digest:
+                raise ValueError("cited scope query certificate artifact digest disagrees")
+            requested = tuple(row.section for row in self.rows)
+            if self.dependency_certificate.requested_sections != requested:
+                raise ValueError("cited scope query certificate subjects disagree")
+            resolved = tuple(row.section for row in self.rows if row.status == "resolved")
+            unresolved = tuple(row.section for row in self.rows if row.status != "resolved")
+            if self.dependency_certificate.resolved_sections != resolved:
+                raise ValueError("cited scope query certificate resolved subjects disagree")
+            if self.dependency_certificate.unresolved_sections != unresolved:
+                raise ValueError("cited scope query certificate residual subjects disagree")
 
     @property
     def all_resolved(self) -> bool:
@@ -1395,6 +1352,31 @@ class CitedScopeQueryBatch:
             cited_id=artifact.cited_id,
             artifact_digest=artifact.digest,
             rows=tuple(rows),
+            dependency_certificate=(
+                CitedScopeDependencyCertificate(
+                    artifact_digest=artifact.digest,
+                    topology_digest=projection.topology_digest,
+                    requested_sections=tuple(row.section for row in rows),
+                    resolved_sections=tuple(
+                        row.section for row in rows if row.status == "resolved"
+                    ),
+                    unresolved_sections=tuple(
+                        row.section for row in rows if row.status != "resolved"
+                    ),
+                    dependence_classes=tuple(
+                        sorted(
+                            {
+                                row.dependence
+                                for row in rows
+                                if row.dependence is not None
+                            }
+                        )
+                    ),
+                    projection_status=projection.status,
+                )
+                if projection.topology_digest is not None
+                else None
+            ),
         )
 
 
@@ -1414,29 +1396,13 @@ def project_cited_scope_artifact(
 
     if not isinstance(artifact, CitedVersionScopeArtifact):
         raise TypeError("project_cited_scope_artifact expects CitedVersionScopeArtifact")
-    if topology_digest is None:
-        resolved_topology_digest = cited_scope_topology_digest(provision_index)
-    else:
-        # The replay-local topology cache supplies this only after deriving it
-        # from the exact ``provision_index`` for the current immutable state.
-        # Validate the detached identity here; the digest is evidence only and
-        # never chooses a path or authorizes replay.
-        if type(topology_digest) is not CitedScopeTopologyDigest:
-            raise TypeError(
-                "cited scope topology_digest must be an exact "
-                "CitedScopeTopologyDigest or None"
-            )
-        if id(provision_index) != topology_digest.provision_index_identity:
-            raise ValueError(
-                "cited scope topology_digest belongs to a different live index"
-            )
-        resolved_topology_digest = topology_digest.digest
+    topology_digest = cited_scope_topology_digest(provision_index)
     if not artifact.complete and not artifact.partial:
         return CitedScopeProjection(
             "declined",
             reason=artifact.declined_reason or "incomplete artifact",
             unresolved_sections=artifact.blocked_sections,
-            topology_digest=resolved_topology_digest,
+            topology_digest=topology_digest,
         )
 
     scopes: dict[str, tuple[str | None, str]] = {}
@@ -1523,7 +1489,7 @@ def project_cited_scope_artifact(
                 or "cited scope artifact has no resolved scopes"
             ),
             unresolved_sections=tuple(sorted(unresolved_sections)),
-            topology_digest=resolved_topology_digest,
+            topology_digest=topology_digest,
         )
     if unresolved_sections:
         return CitedScopeProjection(
@@ -1535,19 +1501,17 @@ def project_cited_scope_artifact(
                 or "cited scope projection has unresolved sections"
             ),
             unresolved_sections=tuple(sorted(unresolved_sections)),
-            topology_digest=resolved_topology_digest,
+            topology_digest=topology_digest,
         )
     return CitedScopeProjection(
         "complete",
         scopes=tuple(sorted(scopes.items())),
-        topology_digest=resolved_topology_digest,
+        topology_digest=topology_digest,
     )
 
 
 __all__ = [
     "CITED_SCOPE_ARTIFACT_SCHEMA",
-    "CITED_SCOPE_COMPILED_LAYER_ID",
-    "CITED_SCOPE_SOURCE_ACCOUNT_SCHEMA",
     "CITED_SCOPE_DEPENDENCY_CERTIFICATE_SCHEMA",
     "CitedScopeArtifactCodec",
     "CitedScopeDependencyCertificate",
@@ -1557,6 +1521,5 @@ __all__ = [
     "CitedScopeQueryRow",
     "CitedVersionScopeArtifact",
     "cited_scope_topology_digest",
-    "cited_scope_topology_digest_from_entries",
     "project_cited_scope_artifact",
 ]
