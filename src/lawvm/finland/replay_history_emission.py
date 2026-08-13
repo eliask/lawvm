@@ -4162,6 +4162,8 @@ def _part_rebound_heading_projection_proof(
         or state.after_node is None
         or state.before_node.kind is not IRNodeKind.HEADING
         or state.after_node.kind is not IRNodeKind.HEADING
+        or evidence.full_tree_before is None
+        or evidence.full_tree_after is None
         or _canonical_exact_heading_payload(rop) != state.after_node
         or not _proves_exact_full_tree_transition(
             evidence.full_tree_before,

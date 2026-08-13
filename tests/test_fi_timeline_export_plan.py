@@ -2059,6 +2059,26 @@ def test_part_rebound_heading_projection_consumes_typed_heading_write() -> None:
     assert rows[0].payload == after_heading
     assert rows[0].witness_rule_id == FI_PART_REBOUND_HEADING_PROJECTION_RULE_ID
 
+    missing_tree_rows: list[LegalOperation] = []
+    missing_tree_pathologies: list[SourcePathology] = []
+    missing_tree_owned = emit_landed_recovery_timeline_ops(
+        [rop],
+        (dc_replace(evidence, full_tree_before=None),),
+        missing_tree_rows,
+        source.statute_id,
+        "Heading rebind",
+        None,
+        dt.date(2099, 1, 1),
+        missing_tree_pathologies,
+    )
+    assert missing_tree_owned == frozenset({op.op_id})
+    assert missing_tree_rows == []
+    assert len(missing_tree_pathologies) == 1
+    assert (
+        missing_tree_pathologies[0].detail.get("reason_code")
+        == "landed_recovery_rule_not_projectable"
+    )
+
     hostile_heading = IRNode(
         kind=IRNodeKind.HEADING,
         text="unproved heading",
