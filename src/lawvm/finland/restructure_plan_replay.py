@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import logging
+from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Optional
@@ -90,6 +91,21 @@ class ChapterPartMoveTimelineRequest:
 class ChapterPartMoveTimelineOps:
     repeal: LegalOperation
     insert: LegalOperation
+
+
+@dataclass(frozen=True, slots=True)
+class _ExecutedRelabelSignature:
+    """Parsed relabel coordinates reused by the migration emitter.
+
+    The old emitter parsed every executed relabel once per migration event.
+    Keeping the parsed coordinates beside the original execution preserves the
+    suffix-match proof while making the operation-to-event join linear in the
+    number of events and relabels.
+    """
+
+    executed: ExecutedOp
+    target_path: tuple[tuple[str, str], ...]
+    destination_path: tuple[tuple[str, str], ...]
 
 
 def build_chapter_part_move_timeline_ops(
@@ -353,10 +369,40 @@ def emit_restructure_plan_renumber_legal_operations(
         amendment_effective_date=amendment_effective_date,
     )
     executed_relabels = tuple(
-        executed
+        _ExecutedRelabelSignature(
+            executed=executed,
+            target_path=tuple(_parse_address(executed.op.target)),
+            destination_path=tuple(
+                _parse_address(executed.op.destination or "")
+            ),
+        )
         for executed in executed_ops
         if executed.op.kind is TransformOpKind.RELABEL
     )
+
+    # A migration event names the complete legal path, while a transform plan
+    # may intentionally omit enclosing wrappers (for example ``section:73``
+    # matching ``chapter:7/section:73``).  Index every non-empty suffix of the
+    # parsed coordinates so the old suffix predicate remains exact without
+    # scanning every relabel for every event.
+    def _build_suffix_index(
+        *, destination: bool,
+    ) -> dict[tuple[tuple[str, str], ...], tuple[int, ...]]:
+        buckets: defaultdict[
+            tuple[tuple[str, str], ...], list[int]
+        ] = defaultdict(list)
+        for candidate_index, candidate in enumerate(executed_relabels):
+            path = (
+                candidate.destination_path
+                if destination
+                else candidate.target_path
+            )
+            if path:
+                buckets[path].append(candidate_index)
+        return {path: tuple(indices) for path, indices in buckets.items()}
+
+    target_suffix_index = _build_suffix_index(destination=False)
+    destination_suffix_index = _build_suffix_index(destination=True)
 
     def _has_suffix(
         path: tuple[tuple[str, str], ...],
@@ -367,6 +413,15 @@ def emit_restructure_plan_renumber_legal_operations(
             and len(path) >= len(suffix)
             and path[-len(suffix) :] == suffix
         )
+
+    def _matching_suffix_indices(
+        path: tuple[tuple[str, str], ...],
+        index: dict[tuple[tuple[str, str], ...], tuple[int, ...]],
+    ) -> set[int]:
+        matches: set[int] = set()
+        for start in range(len(path)):
+            matches.update(index.get(path[start:], ()))
+        return matches
 
     emitted = 0
     for index, event in enumerate(migration_events, start=1):
@@ -381,30 +436,37 @@ def emit_restructure_plan_renumber_legal_operations(
             effective=event.effective or source_effective,
             raw_text="",
         )
+        matching_indices = _matching_suffix_indices(
+            event.from_address.path,
+            target_suffix_index,
+        ) & _matching_suffix_indices(
+            event.to_address.path,
+            destination_suffix_index,
+        )
         source_candidates = tuple(
-            executed
-            for executed in executed_relabels
+            executed_relabels[candidate_index]
+            for candidate_index in sorted(matching_indices)
             if _has_suffix(
                 event.from_address.path,
-                tuple(_parse_address(executed.op.target)),
+                executed_relabels[candidate_index].target_path,
             )
             and _has_suffix(
                 event.to_address.path,
-                tuple(_parse_address(executed.op.destination or "")),
+                executed_relabels[candidate_index].destination_path,
             )
         )
         source_execution = (
             source_candidates[0] if len(source_candidates) == 1 else None
         )
         source_op = (
-            source_execution.op if source_execution is not None else None
+            source_execution.executed.op if source_execution is not None else None
         )
         destination_payload: IRNode | None = None
         if (
             source_execution is not None
-            and source_execution.success
-            and source_execution.applied_path is not None
-            and _strip_hcontainer_from_path(source_execution.applied_path)
+            and source_execution.executed.success
+            and source_execution.executed.applied_path is not None
+            and _strip_hcontainer_from_path(source_execution.executed.applied_path)
             == event.to_address.path
         ):
             exact_payload = source_destination_relabel_snapshot_payload(
