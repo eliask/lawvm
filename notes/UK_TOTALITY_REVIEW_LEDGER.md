@@ -4144,3 +4144,21 @@ Evidence and gates:
 - negative untyped scalar, empty URL, event-lane, and count witnesses;
 - focused acquisition suite: 35 passed;
 - targeted Ruff and Ty checks: green.
+
+### v422 UK PDF acquisition carrier validation (2026-08-13)
+
+The historical PDF-only source lane already retained embedded PDF locators and
+bounded crawl summaries, but its alternative, per-statute, sample, worklist,
+and crawl carriers could still be constructed with empty identities,
+boolean/negative byte counts, list-shaped report lanes, or foreign nested
+values.  These carriers now validate exact source/evidence shapes before
+serialization.  The PDF lane remains lower-authority acquisition evidence and
+cannot promote a blob to parsed legal state or replay authority.
+
+Evidence and gates:
+
+- negative untyped URL/date/size, report scalar, sample/worklist, and crawl
+  lane witnesses;
+- focused PDF grammar/acquisition suite: 20 passed;
+- related PDF source-gap/marginal-note suite: 14 passed, 1 skipped;
+- targeted Ruff and Ty checks: green.
