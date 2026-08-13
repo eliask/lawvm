@@ -421,6 +421,76 @@
       "proposition": "strict evidence projection does not silently admit an arbitrary row object into the persisted report surface",
       "independence": "the typed projection-boundary diagnostic is asserted directly and is independent of replay output",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_target_scope.py::test_scope_resolution_witness_from_tags_prefers_rewrite_over_carry",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic competing scope-provenance tags exercise the explicit rewrite rail against a carry-forward candidate",
+      "source_or_reviewer": "E1 FI scope-resolution rail review inspected by complexity-reduction/test-evidence",
+      "proposition": "an explicit scope rewrite outranks carry-forward evidence and retains rewritten confidence without falling back to live uniqueness",
+      "independence": "the expected source/confidence pair follows the typed scope-confidence contract, not a parser, oracle, or rendered target",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_target_scope.py::test_matching_sections_for_chapter_scope_does_not_expand_from_target_section_surrogate",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic container scope carrying only a section surrogate is passed through the matching resolver",
+      "source_or_reviewer": "E1 FI scope-resolution rail review inspected by complexity-reduction/test-evidence",
+      "proposition": "chapter scope does not broaden from an unrelated target-section field and therefore cannot select a sibling by label coincidence",
+      "independence": "the empty match is required by the typed address-scope contract and is not derived from a live tree or official text",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_normalize.py::test_expand_numeric_section_list_mixed",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic section list combines singleton labels and an inclusive numeric range",
+      "source_or_reviewer": "E1 FI normalization rail review inspected by complexity-reduction/test-evidence",
+      "proposition": "mixed numeric section lists expand inclusively and deterministically while preserving source order",
+      "independence": "the expected labels are stated directly by the normalization contract, without a parser, oracle, or replay comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_lower_surface.py::TestUnsupportedNodeResiduals::test_text_amend_and_valio_ref_emit_residuals",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "two unsupported surface node kinds are lowered through the production residual output seam",
+      "source_or_reviewer": "E1 FI lowering-residual review inspected by complexity-reduction/test-evidence",
+      "proposition": "unsupported text-amend and heading-reference nodes remain typed residuals and emit no guessed parsed operation",
+      "independence": "the residual kinds and empty operation lane follow the lowering contract, not a rival recognizer or oracle projection",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestJohtolauseCitedTargetIds::test_nojalla_comma_sellaisena_prefix_does_not_hide_later_target_citation",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "a crafted Finnish routing surface contains an authority-prefix citation followed by a distinct operative target citation",
+      "source_or_reviewer": "E1 FI citation-routing review inspected by complexity-reduction/test-evidence",
+      "proposition": "the authority-prefix statute remains outside the target zone while the later cited statute is retained as the operative target",
+      "independence": "the expected citation partition follows the routing contract and does not compare against an official rendering or second implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_timeline_export_plan.py::test_timeline_export_plan_wire_projection_preserves_typed_fields",
+      "phase": "timeline",
+      "categories": ["public_contract"],
+      "basis": "the public timeline-export plan is constructed with a typed mode, reason, and exact descendant target and projected to its wire row",
+      "source_or_reviewer": "E1 FI timeline-projection review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline export preserves the declared mode, reasons, and exact target fields without deriving authority from the projection",
+      "independence": "the expected row is the explicit public projection contract, not a replay result, oracle text, or positional field order",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_timeline_export_plan.py::test_real_1994_674_part_rebound_section_repeals_reach_timeline",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the pinned real 1994/674 replay witness exercises part-rebound section repeals and checks their timeline-facing targets",
+      "source_or_reviewer": "E1 FI historical timeline witness reviewed against the pinned archive by complexity-reduction/test-evidence",
+      "proposition": "the real part-rebound repeal population reaches the expected chapter/section targets without an unresolved timeline-export pathology",
+      "independence": "target identities are reviewed against the historical witness and the production replay path; this is not a second compiler or oracle-overlap score",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
