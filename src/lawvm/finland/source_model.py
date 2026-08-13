@@ -107,6 +107,9 @@ EXPRESSION_PAYLOAD_UNLABELLED_SUBSECTION_PROJECTION_RULE_ID = (
 EXPRESSION_PAYLOAD_POSITIONAL_WRAP_UP_PROJECTION_RULE_ID = (
     "fi.expression_payload.positional_wrap_up_projection.v1"
 )
+EXPRESSION_PAYLOAD_WHOLE_SECTION_POSITIONAL_PROJECTION_RULE_ID = (
+    "fi.expression_payload.whole_section_positional_structure_projection.v1"
+)
 EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID = (
     "fi.expression_payload.exact_structure_projection.v1"
 )
@@ -5025,6 +5028,8 @@ class AmendmentSourceModel:
         left to the narrower source-shape families below.
         """
 
+        projection_rule_id = EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID
+
         def result(
             projection_status: Literal["not_applicable", "proved", "unresolved"],
             *,
@@ -5037,7 +5042,7 @@ class AmendmentSourceModel:
         ) -> ExpressionPayloadStructureProjection:
             return ExpressionPayloadStructureProjection(
                 projection_status=projection_status,
-                projection_rule_id=EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID,
+                projection_rule_id=projection_rule_id,
                 payload_ir=projected,
                 operation_source_address=operation_address,
                 payload_source_address=payload_address,
@@ -5096,6 +5101,7 @@ class AmendmentSourceModel:
         )
         positional_relabel_label: str | None = None
         positional_relabel_from_explicit_target = False
+        whole_section_positional_projection = False
 
         def contains_nested_shape(root: IRNode) -> bool:
             pending = [root]
@@ -5176,12 +5182,34 @@ class AmendmentSourceModel:
                         == ("section", _norm_num_token(target_norm))
                         and target.path[-1][0] == "subsection"
                     )
+                if (
+                    not target_matches
+                    and not target_subsection
+                    and operation_address.path
+                    and operation_address.path[-1][0] == "section"
+                    and fi_target_proof.target_proof_status == "exact"
+                ):
+                    # A section-level FI replacement owns the entire typed
+                    # operation body.  When both expressions carry exactly
+                    # one positional subsection witness and no descendant
+                    # target exists, the FI operation tree is the structural
+                    # authority for that body.  This does not invent a
+                    # subsection target: the operation remains section-wide;
+                    # the parser-assigned label is retained as source
+                    # evidence and is projected only with this named rule.
+                    target_matches = (operation_address,)
+                    whole_section_positional_projection = True
             if len(target_matches) != 1:
                 return result("not_applicable")
-            target_kind, target_label = target_matches[0].path[-1]
-            if target_kind != "subsection":
-                return result("not_applicable")
-            positional_relabel_label = _norm_num_token(target_label)
+            if whole_section_positional_projection:
+                projection_rule_id = (
+                    EXPRESSION_PAYLOAD_WHOLE_SECTION_POSITIONAL_PROJECTION_RULE_ID
+                )
+            else:
+                target_kind, target_label = target_matches[0].path[-1]
+                if target_kind != "subsection":
+                    return result("not_applicable")
+                positional_relabel_label = _norm_num_token(target_label)
 
         def carries_specialized_shape_witness(node: IRNode) -> bool:
             """Leave source-normalized shapes to their named projection rule."""
@@ -5306,6 +5334,14 @@ class AmendmentSourceModel:
                     *(
                         ("fi_operation_positional_nested_structure_target_unique",)
                         if positional_relabel_from_explicit_target
+                        else ()
+                    ),
+                    *(
+                        (
+                            "fi_operation_whole_section_positional_structure_unique",
+                            "sv_payload_whole_section_positional_witness",
+                        )
+                        if whole_section_positional_projection
                         else ()
                     ),
                     *(
