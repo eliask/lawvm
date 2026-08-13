@@ -67,6 +67,27 @@ FI_PARSE_WITNESS_CONTEXT_ANCHOR_RULE_ID = (
     "fi.source_anchor.parse_witness_preceding_citation.v1"
 )
 
+# Source-anchor projection is a pure evidence computation.  Cited-version
+# scope compilation can revisit one immutable amendment source under many live
+# master snapshots, so re-scanning the same raw bytes for the same typed parser
+# span is avoidable.  The key is content-addressed and carries no XML root;
+# retaining the bounded result across amendment boundaries is therefore safe.
+_SOURCE_ANCHOR_CACHE_MAX = 16_384
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceAnchorCacheKey:
+    source_artifact_id: str
+    source_sha256: str
+    parser_text_sha256: str
+    source_span: tuple[int, int]
+
+
+_source_anchor_cache: OrderedDict[
+    _SourceAnchorCacheKey,
+    SourceAnchor | None,
+] = OrderedDict()
+
 # A cited-version sidecar can mention both language manifestations of one
 # section while the operative source expression owns one exact descendant.
 # In that shape the sidecar is provenance evidence, not a reason to discard
@@ -6138,7 +6159,7 @@ def _amendment_tree_metadata(
     )
 
 
-def _source_anchor_from_parse_witness(
+def _source_anchor_from_parse_witness_uncached(
     *,
     source_artifact_id: str,
     source_bytes: bytes | None,
@@ -6248,6 +6269,61 @@ def _source_anchor_from_parse_witness(
     )
 
 
+def _source_anchor_from_parse_witness(
+    *,
+    source_artifact_id: str,
+    source_bytes: bytes | None,
+    parse_witness: ParseWitness | None,
+    parser_evidence: ClauseParserEvidenceTape | None,
+    source_sha256: str | None = None,
+    parser_text_sha256: str | None = None,
+) -> SourceAnchor | None:
+    """Reuse one exact typed-span→raw-byte evidence projection.
+
+    The cache is entered only when both content digests are supplied by the
+    owning enrichment call.  Callers that do not have those detached
+    identities retain the fail-closed uncached path.  A cached ``None`` is a
+    real negative proof (ambiguous/missing source anchor), not a permission to
+    retry with a raw-text fallback.
+    """
+
+    source_span = parse_witness.source_span if parse_witness is not None else None
+    cacheable = (
+        type(source_sha256) is str
+        and bool(source_sha256)
+        and type(parser_text_sha256) is str
+        and bool(parser_text_sha256)
+        and source_span is not None
+    )
+    if not cacheable:
+        return _source_anchor_from_parse_witness_uncached(
+            source_artifact_id=source_artifact_id,
+            source_bytes=source_bytes,
+            parse_witness=parse_witness,
+            parser_evidence=parser_evidence,
+        )
+    key = _SourceAnchorCacheKey(
+        source_artifact_id=source_artifact_id,
+        source_sha256=cast(str, source_sha256),
+        parser_text_sha256=cast(str, parser_text_sha256),
+        source_span=source_span,
+    )
+    if key in _source_anchor_cache:
+        _source_anchor_cache.move_to_end(key)
+        return _source_anchor_cache[key]
+    result = _source_anchor_from_parse_witness_uncached(
+        source_artifact_id=source_artifact_id,
+        source_bytes=source_bytes,
+        parse_witness=parse_witness,
+        parser_evidence=parser_evidence,
+    )
+    _source_anchor_cache[key] = result
+    _source_anchor_cache.move_to_end(key)
+    while len(_source_anchor_cache) > _SOURCE_ANCHOR_CACHE_MAX:
+        _source_anchor_cache.popitem(last=False)
+    return result
+
+
 def _enrich_ops_from_amendment_tree(
     ops: List[AmendmentOp],
     amendment_id: str,
@@ -6300,10 +6376,21 @@ def _enrich_ops_from_amendment_tree(
         ),
     )
     source_bytes = source_model.source_bytes if source_model is not None else None
+    source_sha256 = (
+        source_model.source_digest.digest
+        if source_model is not None
+        and source_model.source_digest is not None
+        else None
+    )
     parser_evidence_ready = parser_evidence is not None
+    parser_text_sha256 = (
+        hashlib.sha256(parser_evidence.parser_text.encode("utf-8")).hexdigest()
+        if parser_evidence is not None
+        else None
+    )
 
     def _source_for_scoped_op(scoped_op: AmendmentOp) -> OperationSource:
-        nonlocal parser_evidence, parser_evidence_ready
+        nonlocal parser_evidence, parser_evidence_ready, parser_text_sha256
         if (
             source_bytes is None
             or not johto
@@ -6314,11 +6401,16 @@ def _enrich_ops_from_amendment_tree(
         if not parser_evidence_ready:
             parser_evidence_ready = True
             parser_evidence = prepare_clause_parser_evidence(johto)
+            parser_text_sha256 = hashlib.sha256(
+                parser_evidence.parser_text.encode("utf-8")
+            ).hexdigest()
         anchor = _source_anchor_from_parse_witness(
             source_artifact_id=amendment_id,
             source_bytes=source_bytes,
             parse_witness=scoped_op.lo.parse_witness,
             parser_evidence=parser_evidence,
+            source_sha256=source_sha256,
+            parser_text_sha256=parser_text_sha256,
         )
         if anchor is None:
             return op_source

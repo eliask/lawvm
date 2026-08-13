@@ -44,6 +44,7 @@ from lawvm.finland.apply_resolved_op import (
     _collect_op_write_receipt,
 )
 from lawvm.finland.corpus import get_corpus
+import lawvm.finland.frontend_compile as frontend_compile
 from lawvm.finland.frontend_compile import (
     _source_anchor_from_parse_witness,
 )
@@ -126,6 +127,64 @@ def test_parse_witness_span_projects_to_unique_raw_source_anchor() -> None:
     assert raw[anchor.byte_offset : anchor.byte_offset + anchor.byte_len] == (
         "18 §:n 1 momentti"
     ).encode("utf-8")
+
+
+def test_parse_witness_anchor_cache_reuses_typed_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Repeated cited compilation reuses only the exact evidence projection."""
+
+    clause = "muutetaan 18 §:n 1 momentti seuraavasti:"
+    evidence = prepare_clause_parser_evidence(clause)
+    start = next(
+        index for index, token in enumerate(evidence.parser_tokens) if token.text == "18"
+    )
+    end = next(
+        index
+        for index, token in enumerate(evidence.parser_tokens[start:], start)
+        if token.text == "momentti"
+    ) + 1
+    raw = f"<muutos>{clause}</muutos>".encode("utf-8")
+    witness = ParseWitness(rule_id="fi.section_ref", source_span=(start, end))
+    source_digest = hashlib.sha256(raw).hexdigest()
+    parser_digest = hashlib.sha256(evidence.parser_text.encode("utf-8")).hexdigest()
+
+    calls = 0
+    uncached = frontend_compile._source_anchor_from_parse_witness_uncached
+
+    def counted_uncached(**kwargs: Any) -> SourceAnchor | None:
+        nonlocal calls
+        calls += 1
+        return uncached(**kwargs)
+
+    monkeypatch.setattr(
+        frontend_compile,
+        "_source_anchor_from_parse_witness_uncached",
+        counted_uncached,
+    )
+    frontend_compile._source_anchor_cache.clear()
+    try:
+        first = _source_anchor_from_parse_witness(
+            source_artifact_id="2020/1",
+            source_bytes=raw,
+            parse_witness=witness,
+            parser_evidence=evidence,
+            source_sha256=source_digest,
+            parser_text_sha256=parser_digest,
+        )
+        second = _source_anchor_from_parse_witness(
+            source_artifact_id="2020/1",
+            source_bytes=raw,
+            parse_witness=witness,
+            parser_evidence=evidence,
+            source_sha256=source_digest,
+            parser_text_sha256=parser_digest,
+        )
+        assert first is not None
+        assert second == first
+        assert calls == 1
+    finally:
+        frontend_compile._source_anchor_cache.clear()
 
 
 def test_parse_witness_repeated_clause_uses_preceding_citation_context() -> None:
