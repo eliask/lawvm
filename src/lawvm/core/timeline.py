@@ -448,8 +448,13 @@ def compile_timelines(
         """Normalize labels in address using label_norm callback."""
         if label_norm is None:
             return addr
+        normalized_path = tuple(
+            (kind, label_norm(label)) for kind, label in addr.path
+        )
+        if normalized_path == addr.path:
+            return addr
         return LegalAddress(
-            path=tuple((k, label_norm(v)) for k, v in addr.path),
+            path=normalized_path,
             special=addr.special,
             ordinals=addr.ordinals,
             root=addr.root,
