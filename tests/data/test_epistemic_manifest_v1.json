@@ -741,6 +741,156 @@
       "proposition": "the shared body-tail recognizer enumerates every explicitly named section and inclusive range member",
       "independence": "expected labels are written directly from the structural-tail contract and do not come from replay, an oracle, or a rival parser",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_scoped_match_is_existing",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic state exposes an exact chapter-scoped section path to the pure uncovered-target resolver",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an exact scoped section match yields an EXISTING verdict without cross-chapter recovery",
+      "independence": "the expected verdict and reason follow the resolver contract directly and do not use replay, an oracle, or a rival resolver",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_no_live_section_is_new",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "an empty synthetic state exercises the missing-live-section branch",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "when neither scoped nor safe unique lookup finds a live section, the resolver returns a NEW verdict with no existing path",
+      "independence": "the expected insert verdict is stated from the pure resolution contract without replay or oracle output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_unscoped_fallback_only_for_unique_label",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic unique bare label exercises the explicitly gated unscoped fallback",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a unique bare match may be considered only after scoped miss and is marked cross-chapter when its live chapter differs",
+      "independence": "expected fallback use and provenance reason are derived from the named resolver rules, not a second implementation or oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_duplicate_label_blocks_unscoped_fallback",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic duplicated section label exercises the chapter-restart safety guard",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate labels block unscoped fallback and leave the chapter-qualified target NEW rather than guessing another chapter",
+      "independence": "the expected fail-closed verdict follows the target-resolution contract without replay or oracle comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_no_chapter_context_duplicate_label_is_ambiguous",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic duplicate label with no chapter context exercises the ambiguity branch",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a duplicate bare label without chapter context produces AMBIGUOUS evidence instead of an arbitrary replacement target",
+      "independence": "the ambiguity status and reason are asserted from the pure resolver contract, not from replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_newly_owned_chapter_blocks_unscoped_fallback",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic newly owned chapter exercises the same-wave insertion guard",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a newly owned chapter prevents a bare same-label section in another chapter from hijacking the insert target",
+      "independence": "the expected NEW verdict follows the declared ownership rule and does not depend on replay or a second resolver",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_invariant_rejects_malformed_existing",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a deliberately malformed resolved-target carrier omits the path required by an EXISTING verdict",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed resolution carrier rejects an EXISTING result without an existing path instead of carrying malformed authority",
+      "independence": "the expected ValueError follows the carrier invariant and is independent of replay, an oracle, or a rival resolver",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_no_chapter_context_keeps_declared",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic section insert without chapter context exercises the insert-chapter resolver's no-context branch",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "without chapter context the insert resolver preserves the declared chapter/part values and records no_chapter_context",
+      "independence": "the expected effective placement is stated from the pure insert-resolution contract without replay or oracle output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_chapter_not_new_keeps_declared",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic already-owned chapter exercises the non-new chapter branch",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an insert under a chapter that is not new keeps its declared chapter and records declared_chapter_not_new",
+      "independence": "the expected placement and reason follow the named resolver rules, not replay or an independent implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_no_family_base_keeps_declared",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic new chapter with no family-base match exercises the no-family-base branch",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "when no family base exists the insert resolver preserves the declared new chapter",
+      "independence": "the expected result is stated from the pure placement contract and does not use replay, oracle text, or a rival resolver",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_family_in_other_chapter_overrides",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic family-base path in another chapter exercises the named family-base override",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a non-repealed family base in another existing chapter redirects the new suffixed insert to that family chapter",
+      "independence": "the expected override and reason are derived from the resolver contract, not replay or an oracle comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_source_owned_new_chapter_beats_family_base_override",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic source-owned new chapter competes with a family-base path in another chapter",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "source-owned chapter evidence retains the declared new chapter instead of allowing a family-base redirect",
+      "independence": "the expected precedence follows the explicit source-ownership rule and does not rely on replay or a second resolver",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_source_owned_new_part_beats_family_base_override",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic source-owned new part competes with a family-base path in another part/chapter",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "source-owned part evidence preserves both declared chapter and part against a family-base override",
+      "independence": "the expected precedence is stated by the typed placement contract without replay or oracle output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_family_base_repealed_keeps_declared",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic REPEAL operation removes the family base before a suffixed insert is resolved",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a repealed family base cannot justify redirecting the new insert, so the declared chapter remains authoritative",
+      "independence": "the expected placement and family_base_repealed reason follow the pure resolver contract, not replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_sub_chapter_keeps_declared",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic sub-chapter declaration exercises the family-chapter containment exception",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a declared sub-chapter of the family chapter remains in its declared sub-chapter rather than being collapsed to the base chapter",
+      "independence": "the expected placement follows the named sub-chapter rule and does not use replay, an oracle, or a rival resolver",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
