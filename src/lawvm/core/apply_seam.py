@@ -363,8 +363,8 @@ OccupancyResolver = Callable[
 
 def no_op_occupancy(
     _op: LegalOperation,
-    _before: object,
-    _after: object,
+    _before: State,
+    _after: State,
 ) -> Optional[OccupancyClass]:
     """The honest default resolver: the kernel models NO slot occupancy.
 
