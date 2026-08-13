@@ -2095,6 +2095,10 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # Non-test support module shared by the LawVM API test suite (not collected
     # as a test file itself); an edit must exercise the API shard.
     "tests/api_support.py": ("api",),
+    # Switzerland frontend test support is imported by the starter-owned
+    # multilingual/replay tests; keep edits to the shared helper on that same
+    # bounded shard so an affected run cannot silently skip its consumers.
+    "tests/_switzerland_test_support.py": ("starter",),
     # A1 envelope helper is a test-plane adapter over the existing FI guard
     # drills; it must stay on the same bounded replay-rules shard.
     "tests/fi_apply_guard_envelope.py": ("finland_replay_rules",),
