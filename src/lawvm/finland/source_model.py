@@ -885,6 +885,9 @@ _source_body_wrapper_index_cache: OrderedDict[
     SourceBodySectionWrapperIndex,
 ] = OrderedDict()
 _SOURCE_METADATA_SURFACE_CACHE_MAX = 256
+# Metadata surfaces are immutable, root-free carriers.  Their cache therefore
+# follows the detached projection lifetime rather than the per-amendment XML
+# root lifetime below; the replay boundary still clears it explicitly.
 _source_metadata_surface_cache: OrderedDict[
     _SourceMetadataSurfaceCacheKey,
     "SourceMetadataSurface",
@@ -913,12 +916,12 @@ def clear_source_model_root_caches() -> None:
     """Release projections whose values or keys belong to one source root."""
 
     _source_body_wrapper_index_cache.clear()
-    _source_metadata_surface_cache.clear()
 
 
 def clear_source_model_detached_caches() -> None:
     """Release bounded root-free payload projections at the replay boundary."""
 
+    _source_metadata_surface_cache.clear()
     _source_payload_ir_entry_cache.clear()
     _source_payload_ir_digest_seen.clear()
 

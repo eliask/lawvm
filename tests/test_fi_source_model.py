@@ -371,6 +371,34 @@ def test_source_model_metadata_surface_cache_is_content_addressed() -> None:
     source_model_module.clear_source_model_caches()
 
 
+def test_source_model_metadata_surface_cache_is_detached_from_root_lifetime() -> None:
+    source_model_module.clear_source_model_caches()
+    raw = etree.tostring(_tree())
+    first = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="detached/metadata",
+        source_bytes=raw,
+    )
+    first_surface = first.metadata_surface()
+
+    source_model_module.clear_source_model_root_caches()
+    second = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="detached/metadata",
+        source_bytes=raw,
+    )
+    assert second.metadata_surface() is first_surface
+
+    source_model_module.clear_source_model_detached_caches()
+    third = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="detached/metadata",
+        source_bytes=raw,
+    )
+    assert third.metadata_surface() is not first_surface
+    source_model_module.clear_source_model_caches()
+
+
 def test_expression_projection_marker_strip_preserves_unmarked_subtrees() -> None:
     unmarked_leaf = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="same")
     unmarked_root = IRNode(
