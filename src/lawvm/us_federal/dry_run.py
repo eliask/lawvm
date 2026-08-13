@@ -7423,6 +7423,22 @@ def _renumber_destination_used_later(
                     and _address_path_prefix(destination_path, address.path)
                 ):
                     return True
+                # A later ancestor-scoped each-place patch also owns the complete
+                # live subtree.  Retain every typed descendant rekeyed by this
+                # redesignation so the patch can visit moved paragraphs without
+                # reaching back to their stale pre-renumber labels.  The
+                # occurrence/mode witness is deliberately narrow: terminal
+                # ``occurrence=-1, mode=Last`` edits remain node-local and do not
+                # need a subtree-wide identity rekey.
+                if (
+                    address is later.target
+                    and later.action is StructuralAction.TEXT_PATCH
+                    and later.text_patch is not None
+                    and later.text_patch.selector.occurrence == -1
+                    and later.text_patch.selector.occurrence_mode == "Auto"
+                    and _address_path_prefix(destination_path, address.path)
+                ):
+                    return True
                 # A later source-owned append/insert anchored at that ancestor
                 # also needs the rekeyed destination in its live subtree.  Without
                 # this witness, a compound ``strike ... and redesignate ...``

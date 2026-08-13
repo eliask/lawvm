@@ -6875,6 +6875,67 @@ def test_real_title10_115_explicit_roman_scope_replays_in_named_paragraph() -> N
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
+)
+def test_real_title10_2194_each_place_patch_consumes_renumbered_descendants() -> None:
+    """PL 114-92 §213's ``both places`` patch follows paragraph redesignations."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={
+                "PL 114-92": plaw_locator(114, 92),
+                "PL 114-95": plaw_locator(114, 95),
+            },
+        )
+        plaw = read_plaw_locator(archive, plaw_locator(114, 92))
+    finally:
+        archive.close()
+
+    assert plaw is not None
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 114-92",
+        enacted="2015-11-25",
+        proof_title="10",
+    )
+    instruction = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s213/2/C")
+    )
+    assert instruction.operation is not None
+    assert instruction.operation.target == LegalAddress(
+        path=(("title", "10"), ("section", "2194"), ("subsection", "b"))
+    )
+    assert instruction.operation.text_patch is not None
+    assert instruction.operation.text_patch.selector.occurrence == -1
+
+    row = {item.section_key: item for item in report.rows}["10:2194"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text == row.oracle_text
+    assert row.materialized_text.count(
+        "projects, including research and technology transfer or transition projects"
+    ) == 2
+    assert "research projects" not in row.materialized_text
+    assert "/us/pl/114/92/dA/tII/stB/s213/2/C" in row.op_id
+    assert not any(
+        "/us/pl/114/92/dA/tII/stB/s213/2/C" in refusal.op_id
+        for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2012, 2014), 10),
     reason="USC 2012/2014 Title 10 editions not present in the canonical archive",
 )
@@ -10597,6 +10658,138 @@ def test_renumbered_child_is_consumed_by_later_ancestor_replace() -> None:
 
     assert running == "(a) Rewritten parent. (b) Untouched."
     assert "Legacy tail" not in running
+
+
+def test_ancestor_each_place_patch_consumes_renumbered_descendants() -> None:
+    """A parent each-place patch retains children moved by a prior redesignation.
+
+    The source-owned RENUMBER chain (4)->(5), (5)->(6), (6)->(7) is followed by
+    an insertion at (4) and a subsection-scoped ``both places`` patch.  The
+    patch must see the three moved descendants through their typed destination
+    paths; dropping those rekeys would turn the valid patch into a false absent-
+    anchor refusal.
+    """
+    section = synthetic_usc_section(
+        title=10,
+        section="2194-synthetic-each-place",
+        text=(
+            "(b) Duties. (1) first. (2) second. (3) third. "
+            "(4) fourth research projects. (5) fifth research projects. "
+            "(6) sixth research projects. (c) Untouched."
+        ),
+    )
+    section_path = section.address.path
+
+    def address(*segments: tuple[str, str]) -> LegalAddress:
+        return LegalAddress(path=section_path + segments)
+
+    renumberings = tuple(
+        LegalOperation(
+            op_id=f"renumber-{source}-to-{destination}",
+            sequence=1,
+            action=StructuralAction.RENUMBER,
+            target=address(("subsection", "b"), ("paragraph", source)),
+            destination=address(("subsection", "b"), ("paragraph", destination)),
+        )
+        for source, destination in (("4", "5"), ("5", "6"), ("6", "7"))
+    )
+    insert = LegalOperation(
+        op_id="insert-paragraph-4",
+        sequence=2,
+        action=StructuralAction.INSERT,
+        target=address(("subsection", "b"), ("paragraph", "4")),
+        anchor=address(("subsection", "b"), ("paragraph", "3")),
+        payload=IRNode(
+            kind=IRNodeKind.PARAGRAPH,
+            label="4",
+            text="(4) inserted paragraph.",
+        ),
+        witness_rule_id=RULE_INSERT_NODE_AFTER,
+    )
+    each_place = LegalOperation(
+        op_id="patch-subsection-b-each-place",
+        sequence=3,
+        action=StructuralAction.TEXT_PATCH,
+        target=address(("subsection", "b")),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(match_text="research projects", occurrence=-1),
+            replacement="projects, including technology projects",
+        ),
+    )
+    operations = (*renumberings, insert, each_place)
+    node_overrides = {
+        _subsection_segments(node.address): node.text
+        for node in split_statutory_subsections(section)[0]
+    }
+    running = section.statutory_text
+    pending_rekeys = []
+    observations = []
+    for index, operation in enumerate(operations):
+        outcome = _materialize_one(
+            operation,
+            running,
+            before_section=section,
+            node_overrides=node_overrides,
+            pending_rekeys=pending_rekeys,
+            migration_observations=observations,
+            rekey_destination=_renumber_destination_used_later(
+                operation,
+                operations[index + 1 :],
+                section,
+                operations[:index],
+            ),
+        )
+        assert not isinstance(outcome, USDryRunRefusal), outcome
+        running, signal_rule_id, disposition = outcome
+        assert signal_rule_id == ""
+        assert disposition == ""
+
+    assert running.count("projects, including technology projects") == 3
+    assert "research projects" not in running
+    assert "(4) inserted paragraph." in running
+    assert all(
+        (("subsection", "b"), ("paragraph", label)) in node_overrides
+        for label in ("4", "5", "6", "7")
+    )
+    assert observations
+
+
+def test_ancestor_terminal_last_patch_does_not_force_subtree_rekey() -> None:
+    """The terminal-punctuation ``Last`` family remains node-local."""
+    section = synthetic_usc_section(
+        title=10,
+        section="2194-synthetic-last",
+        text="(b) Duties. (4) fourth. (5) fifth.",
+    )
+    path = section.address.path
+    renumber = LegalOperation(
+        op_id="renumber-4-to-5",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(path=path + (("subsection", "b"), ("paragraph", "4"))),
+        destination=LegalAddress(path=path + (("subsection", "b"), ("paragraph", "6"))),
+    )
+    terminal_last = LegalOperation(
+        op_id="terminal-last-patch",
+        sequence=2,
+        action=StructuralAction.TEXT_PATCH,
+        target=LegalAddress(path=path + (("subsection", "b"),)),
+        text_patch=TextPatchSpec(
+            kind=TextPatchKindEnum.REPLACE,
+            selector=TextSelector(
+                match_text=".",
+                occurrence=-1,
+                occurrence_mode="Last",
+            ),
+            replacement=";",
+        ),
+    )
+    assert not _renumber_destination_used_later(
+        renumber,
+        (terminal_last,),
+        section,
+    )
 
 
 def test_subsection_replace_indexes_typed_payload_children_not_prose_markers() -> None:
