@@ -823,15 +823,27 @@ class CitedScopeQueryBatch:
                 )
                 continue
             if section in projection.unresolved_sections:
+                unresolved_reason = (
+                    artifact.declined_reason
+                    or projection.reason
+                    or "cited scope query is unresolved"
+                )
+                lowered_reason = unresolved_reason.lower()
+                if "conflict" in lowered_reason or "conflicts" in lowered_reason:
+                    unresolved_status: ScopeQueryStatus = "conflicting"
+                elif (
+                    "missing" in lowered_reason
+                    or "ambiguous" in lowered_reason
+                    or "chapter path" in lowered_reason
+                ):
+                    unresolved_status = "ambiguous"
+                else:
+                    unresolved_status = "blocked"
                 rows.append(
                     CitedScopeQueryRow(
                         section=section,
-                        status="blocked",
-                        reason=(
-                            artifact.declined_reason
-                            or projection.reason
-                            or "cited scope query is unresolved"
-                        ),
+                        status=unresolved_status,
+                        reason=unresolved_reason,
                     )
                 )
                 continue
@@ -898,13 +910,13 @@ def project_cited_scope_artifact(
 
     scopes: dict[str, tuple[str | None, str]] = {}
     unresolved_sections = set(artifact.blocked_sections)
-    partial = artifact.partial
+    partial_reason: str | None = None
 
     def _failure(section: str, reason: str) -> CitedScopeProjection | None:
-        if partial:
-            unresolved_sections.add(section)
-            return None
-        return CitedScopeProjection("declined", reason=reason)
+        nonlocal partial_reason
+        unresolved_sections.add(section)
+        partial_reason = partial_reason or reason
+        return None
 
     for fact in artifact.facts:
         if fact.section in unresolved_sections:
@@ -964,26 +976,32 @@ def project_cited_scope_artifact(
         scope = (fact.part, chapter)
         previous = scopes.get(fact.section)
         if previous is not None and previous != scope:
-            if partial:
-                scopes.pop(fact.section, None)
-                unresolved_sections.add(fact.section)
-                continue
-            return CitedScopeProjection(
-                "declined",
-                reason=f"section {fact.section!r} has conflicting scope candidates",
+            scopes.pop(fact.section, None)
+            unresolved_sections.add(fact.section)
+            partial_reason = partial_reason or (
+                f"section {fact.section!r} has conflicting scope candidates"
             )
+            continue
         scopes[fact.section] = scope
     if not scopes:
         return CitedScopeProjection(
             "declined",
-            reason=artifact.declined_reason or "cited scope artifact has no resolved scopes",
+            reason=(
+                artifact.declined_reason
+                or partial_reason
+                or "cited scope artifact has no resolved scopes"
+            ),
             unresolved_sections=tuple(sorted(unresolved_sections)),
         )
     if unresolved_sections:
         return CitedScopeProjection(
             "partial",
             scopes=tuple(sorted(scopes.items())),
-            reason=artifact.declined_reason or "cited scope projection has unresolved sections",
+            reason=(
+                artifact.declined_reason
+                or partial_reason
+                or "cited scope projection has unresolved sections"
+            ),
             unresolved_sections=tuple(sorted(unresolved_sections)),
         )
     return CitedScopeProjection(
