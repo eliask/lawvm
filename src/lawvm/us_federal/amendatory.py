@@ -990,6 +990,14 @@ CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID = (
 RULE_SIBLING_SUBSECTION_EFFECTIVE_SCOPE = (
     "us_amendatory_sibling_subsection_effective_scope"
 )
+# A non-amendatory sibling may state that the amendments made by its enclosing
+# section/subsection ``shall apply ... beginning on`` a concrete date without
+# using an ``Effective Date`` heading or the verb ``take effect``.  This is a
+# commencement scope, not case-applicability prose: the typed source carrier is
+# required before the date may reach an operation's temporal metadata.
+RULE_APPLICATION_BEGINNING_SCOPE = (
+    "us_amendatory_application_beginning_scope"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1587,6 +1595,19 @@ _EFFECTIVE_ABSOLUTE_RE = re.compile(
     r"(?:effective|take\s+effect)\s+(?:on\s+)?(?P<month>[A-Z][a-z]+)\s+(?P<day>\d{1,2}),?\s+(?P<year>\d{4})",
     re.IGNORECASE,
 )
+# ``The amendments made by this section shall apply with respect to ...
+# beginning on January 1, 2018`` is a distinct commencement production.  The
+# bounded non-punctuation spans keep this classifier from joining unrelated
+# sentences; the structural sibling collector below remains the authority for
+# which amendatory leaves it covers.  Source witness: PL 114-328 §701(k).
+_APPLICATION_BEGINNING_SCOPE_RE = compile_classifier_regex(
+    r"\b(?:amendments|provisions)\s+made\s+by\s+this\s+"
+    r"(?P<kind>section|subsection|Act)\b"
+    r"[^.;]{0,240}?\bshall\s+apply\b[^.;]{0,240}?\bbeginning\s+on\s+"
+    r"(?P<month>[A-Z][a-z]+)\s+(?P<day>\d{1,2}),?\s+(?P<year>\d{4})",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.application_beginning_scope",
+)
 # Applicability-only effective-date headings are common in bankruptcy and tax
 # amendments: ``The amendments made by this section shall apply to ... cases
 # pending on the date of enactment ...``.  The heading is temporal metadata, but
@@ -1939,6 +1960,7 @@ def _has_effective_date_phrase(text: str) -> bool:
         or _EFFECTIVE_ON_ENACTMENT_WITH_APPLY_RE.search(text) is not None
         or _EFFECTIVE_ABSOLUTE_RE.search(text) is not None
         or _LOCAL_EFFECTIVE_DATE_REFERENCE_RE.search(text) is not None
+        or _APPLICATION_BEGINNING_SCOPE_RE.search(text) is not None
     )
 
 
@@ -2031,6 +2053,17 @@ def _parse_effective_date(
     date of enactment of this Act" plus a fixed absolute date. Returns "" when no
     date phrase is found.
     """
+    application_beginning_match = _APPLICATION_BEGINNING_SCOPE_RE.search(text)
+    if application_beginning_match is not None:
+        month = _MONTHS.get(application_beginning_match.group("month").lower())
+        if month is None:
+            return ""
+        parsed = _build_date_or_none(
+            int(application_beginning_match.group("year")),
+            month,
+            int(application_beginning_match.group("day")),
+        )
+        return parsed.isoformat() if parsed else ""
     lowered = text.lower()
     if "effective" not in lowered and "take effect" not in lowered:
         return ""
@@ -2333,7 +2366,12 @@ def _collect_sibling_effective_scopes(
         shallow = _shallow_text(sibling, exclude=_amendatory_unit_children(sibling))
         lowered = shallow.lower()
         no_force_match = _NO_FORCE_EFFECT_SCOPE_RE.search(shallow)
-        if "effective date" not in lowered and no_force_match is None:
+        application_beginning_match = _APPLICATION_BEGINNING_SCOPE_RE.search(shallow)
+        if (
+            "effective date" not in lowered
+            and no_force_match is None
+            and application_beginning_match is None
+        ):
             continue
         # ``Effective Date`` can be an applicability heading rather than a
         # delayed commencement rule.  When the typed source says the section's
@@ -17795,6 +17833,17 @@ def _lower_instruction(
                 "enactment; it does not defer the amendatory text's in-force status; "
                 f"witness={applicability_scope.source_text[:400]!r}",
             )
+        elif (
+            _APPLICATION_BEGINNING_SCOPE_RE.search(effective_scope_text) is not None
+            and finding is None
+        ):
+            finding = _finding(
+                RULE_APPLICATION_BEGINNING_SCOPE,
+                "the typed sibling Application clause defers the amendments "
+                "to its source-owned beginning-on date; the date is carried "
+                "into temporal metadata rather than guessed at enactment; "
+                f"witness={effective_scope_text[:400]!r}",
+            )
         elif has_conditional_no_force_scope and finding is None:
             finding = _finding(
                 CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID,
@@ -17901,6 +17950,20 @@ def _lower_instruction(
                 provenance_tags=(
                     *op_obj.provenance_tags,
                     RULE_SIBLING_SUBSECTION_EFFECTIVE_SCOPE,
+                ),
+            )
+            for op_obj in (op, *extra_ops)
+        )
+        op = stamped[0]
+        extra_ops = list(stamped[1:])
+
+    if _APPLICATION_BEGINNING_SCOPE_RE.search(effective_scope_text) is not None and op is not None:
+        stamped = tuple(
+            _dc_replace(
+                op_obj,
+                provenance_tags=(
+                    *op_obj.provenance_tags,
+                    RULE_APPLICATION_BEGINNING_SCOPE,
                 ),
             )
             for op_obj in (op, *extra_ops)

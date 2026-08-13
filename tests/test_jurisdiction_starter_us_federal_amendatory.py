@@ -33,6 +33,7 @@ from lawvm.us_federal.amendatory import (
     APPLICABILITY_AT_ENACTMENT_RULE_ID,
     CONDITIONAL_NO_FORCE_EFFECT_SCOPE_RULE_ID,
     RULE_SIBLING_SUBSECTION_EFFECTIVE_SCOPE,
+    RULE_APPLICATION_BEGINNING_SCOPE,
     LOCAL_EFFECTIVE_DATE_REFERENCE_RULE_ID,
     CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID,
     RULE_COMPOUND_GROUP_ATOMIC,
@@ -12272,6 +12273,64 @@ def test_future_applicability_without_enactment_witness_stays_pending() -> None:
     assert op.source is not None
     assert op.source.legal_status is PENDING_CONDITION_STATUS
     assert APPLICABILITY_AT_ENACTMENT_RULE_ID not in op.provenance_tags
+
+
+def test_application_beginning_scope_parses_typed_commencement_date() -> None:
+    # Some Public Laws use an ``Application`` sibling instead of an ``Effective
+    # Date`` heading: the amendments themselves ``shall apply ... beginning on``
+    # a fixed date.  This is a commencement scope, not a case-applicability
+    # shortcut, and must reach the typed operation source metadata.
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a" role="instruction">'
+        '<num value="a">(a)</num><content><ref href="/us/usc/t11/s503">Section 503 '
+        'of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”.</content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/b">'
+        '<num value="b">(b)</num><heading>Application.</heading>'
+        '<content>The amendments made by this section shall apply with respect '
+        'to the provision of health care under this Act beginning on January 1, '
+        '2027.</content></subsection>'
+        '</section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body))
+    assert len(report.operations()) == 1
+    op = report.operations()[0]
+    assert op.source is not None
+    assert op.source.effective == "2027-01-01"
+    assert RULE_APPLICATION_BEGINNING_SCOPE in op.provenance_tags
+    assert any(
+        finding.rule_id == RULE_APPLICATION_BEGINNING_SCOPE
+        for finding in report.findings
+    )
+
+    # A beginning-on clause owned by a neighboring subsection cannot leak onto
+    # an amendment in subsection (a); the typed subsection scope remains local.
+    neighboring_body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<subsection identifier="/us/pl/116/900/s1/a" role="instruction">'
+        '<num value="a">(a)</num><content><ref href="/us/usc/t11/s504">Section 504 '
+        'of title 11, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>new</quotedText>”.</content></subsection>'
+        '<subsection identifier="/us/pl/116/900/s1/b">'
+        '<num value="b">(b)</num><heading>Application.</heading>'
+        '<content>The amendments made by this subsection shall apply beginning '
+        'on January 1, 2027.</content></subsection>'
+        '</section>'
+    )
+    neighboring = lower_plaw_amendatory(_synthetic_plaw(neighboring_body))
+    neighboring_op = neighboring.operations()[0]
+    assert neighboring_op.source is not None
+    assert neighboring_op.source.effective == ""
+    assert RULE_APPLICATION_BEGINNING_SCOPE not in neighboring_op.provenance_tags
 
 
 def test_local_effective_date_reference_stays_pending_with_typed_provenance():

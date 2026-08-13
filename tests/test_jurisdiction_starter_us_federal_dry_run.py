@@ -37,6 +37,7 @@ from lawvm.us_federal.amendatory import (
     APPLICABILITY_AT_ENACTMENT_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     RULE_DEFINITION_BODY_ANCHOR_OCCURRENCE,
+    RULE_APPLICATION_BEGINNING_SCOPE,
     RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE,
     HEADING_REPLACE_FINDING_RULE_ID,
     HEADING_INSERT_FINDING_RULE_ID,
@@ -7564,6 +7565,65 @@ def test_real_title10_2313a_subsection_effective_date_defers_overlay() -> None:
         if "/us/pl/114/328/dA/tVIII/stC/s824/d/1/" in refusal.op_id
     ]
     assert len(refusals) == 3
+    assert all(
+        refusal.rule_id == US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID
+        for refusal in refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the archive",
+)
+def test_real_title10_1099_application_beginning_scope_defers_overlay() -> None:
+    """PL 114-328 §701(k) defers the §1099/TRICARE amendments to 2018."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={"PL 114-328": plaw_locator(114, 328)},
+        )
+        plaw = read_plaw_locator(archive, plaw_locator(114, 328))
+    finally:
+        archive.close()
+
+    assert plaw is not None
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 114-328",
+        proof_title="10",
+    )
+    scoped_ops = tuple(
+        operation
+        for instruction in lowered.instructions
+        if "/s701/" in instruction.instruction_id
+        for operation in (instruction.operation, *instruction.extra_operations)
+        if operation is not None
+    )
+    assert scoped_ops
+    assert all(operation.source is not None for operation in scoped_ops)
+    assert all(operation.source.effective == "2018-01-01" for operation in scoped_ops if operation.source)
+    assert all(
+        RULE_APPLICATION_BEGINNING_SCOPE in operation.provenance_tags
+        for operation in scoped_ops
+    )
+    assert "10:1099" in report.deferred_op_section_keys()
+    refusals = [
+        refusal
+        for refusal in report.refusals
+        if "/s701/d/1" in refusal.op_id or "/s701/j/1/E" in refusal.op_id
+    ]
+    assert len(refusals) >= 2
     assert all(
         refusal.rule_id == US_DRY_RUN_REFUSED_DEFERRED_OP_NOT_YET_EFFECTIVE_RULE_ID
         for refusal in refusals
