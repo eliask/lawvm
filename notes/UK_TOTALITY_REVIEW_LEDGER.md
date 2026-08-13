@@ -4269,3 +4269,19 @@ Evidence and gates:
 This closes an algorithmic observation-accounting gap only.  The cache is
 evidence plumbing, never replay authority; temporal/application/purpose,
 savings, and source-account frontiers remain explicitly blocked.
+
+### v429 UK apply-observation cache integration gate (2026-08-13)
+
+The full UK shard was rerun after the state-head cache landed: 6,099 tests
+passed and 3 were skipped.  The cache therefore preserves the existing UK
+replay, receipt, and source-account behavior across the complete jurisdiction
+test lane.  The directly affected core/apply shard reached 1,029 passing tests
+before stopping on two unrelated Finland saved-campaign kernel-hash fixtures;
+the fixtures' committed digests do not match their current kernel files and no
+worktree changes were produced.  A serial rerun of the Finland pilot-account
+module likewise remains blocked by its existing live-candidate qualification
+fixture (162 setup errors), outside this tranche.
+
+No UK failure or cache semantic regression was observed.  The source-first
+canary remains intentionally non-assurance-eligible until its typed legal-state
+coordinate and effect-dimension source frontiers close.
