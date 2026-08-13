@@ -1820,7 +1820,15 @@ def _uk_table_column_entry_omission_text_patch_claim(
     text = " ".join((extracted_text or "").split())
     if not text:
         return None
-    target_names_table = "table" in " ".join((target_ref, str(target))).lower()
+    text_lower = text.casefold()
+    target_names_table = "table" in " ".join((target_ref, str(target))).casefold()
+    # The ancestor/source resolver walks immutable source context and is
+    # expensive.  This selector's incumbent admission gate can only succeed
+    # for a non-table target when the extracted text itself names a table, so
+    # preserve the proven-negative result before touching that context.  This
+    # is routing evidence only; the typed selector below remains authoritative.
+    if not target_names_table and "table" not in text_lower:
+        return None
     source_target_context = _source_or_parent_names_containing_target_for_table_cell(
         text=text,
         target=target,
@@ -1830,7 +1838,7 @@ def _uk_table_column_entry_omission_text_patch_claim(
     source_names_containing_target = source_target_context.source_names_containing_target
     source_parent_id = source_target_context.source_parent_id
     if not target_names_table and not (
-        "table" in text.lower() and source_names_containing_target
+        "table" in text_lower and source_names_containing_target
     ):
         return None
     column = (
