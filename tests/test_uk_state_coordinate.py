@@ -113,6 +113,29 @@ def test_effect_checkpoint_rejects_untyped_text_fields() -> None:
         )
 
 
+def test_coordinate_carriers_reject_list_shaped_semantic_lanes() -> None:
+    with pytest.raises(TypeError, match="evidence_refs must be a tuple"):
+        UKCoordinateDimension(
+            name=UKCoordinateDimensionName.EXTENT,
+            status=UKCoordinateDimensionStatus.RESOLVED,
+            value="E+W",
+            evidence_refs=cast(Any, ["source:extent"]),
+        )
+    with pytest.raises(TypeError, match="included_effect_ids must be a tuple"):
+        UKEffectCheckpoint(
+            kind=UKEffectCheckpointKind.APPLIED_ONLY,
+            account_root="a" * 64,
+            source_cutoff="2026-02-01",
+            included_effect_ids=cast(Any, ["effect-1"]),
+        )
+    with pytest.raises(TypeError, match="mismatched_dimensions must be a tuple"):
+        UKCheckpointCommensurability(
+            left_digest="a" * 64,
+            right_digest="b" * 64,
+            status=UKCheckpointCommensurabilityStatus.NON_COMMENSURATE,
+            mismatched_dimensions=cast(Any, ["extent"]),
+            reason="extent differs",
+        )
 def test_effect_checkpoint_requires_a_lowercase_account_root() -> None:
     with pytest.raises(ValueError, match="account_root must be lowercase SHA-256"):
         UKEffectCheckpoint(
@@ -445,6 +468,28 @@ def test_effect_coordinate_rejects_unexplained_blocked_carrier() -> None:
             expiry=UKEffectTerminal.RESOLVED,
             prospective=UKEffectTerminal.NOT_APPLICABLE,
             reasons=("temporal_dimension_source_missing",),
+        )
+
+    with pytest.raises(TypeError, match="source_refs must be a tuple"):
+        UKEffectDimensionEvidence(
+            effect_id="effect-invalid-refs",
+            dimension=UKCoordinateDimensionName.PURPOSE,
+            status=UKEffectTerminal.NOT_APPLICABLE,
+            source_refs=cast(Any, ["source:purpose"]),
+        )
+
+    with pytest.raises(TypeError, match="dimension_evidence must be a tuple"):
+        UKEffectCoordinateDisposition(
+            effect_id="effect-invalid-evidence",
+            temporal=UKEffectTerminal.RESOLVED,
+            extent=UKEffectTerminal.RESOLVED,
+            application=UKEffectTerminal.NOT_APPLICABLE,
+            purpose=UKEffectTerminal.NOT_APPLICABLE,
+            savings=UKEffectTerminal.NOT_APPLICABLE,
+            expiry=UKEffectTerminal.NOT_APPLICABLE,
+            prospective=UKEffectTerminal.NOT_APPLICABLE,
+            source_refs=("source:all",),
+            dimension_evidence=cast(Any, []),
         )
 
 

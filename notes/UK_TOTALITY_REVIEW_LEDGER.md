@@ -3957,3 +3957,21 @@ Evidence and gates:
   witnesses;
 - focused rooted comparison-v2 suite: 22 passed;
 - targeted Ruff and Ty checks: green.
+
+### v411 UK legal-state coordinate carrier validation (2026-08-13)
+
+The coordinate join already rejected malformed enums and hashes, but several
+semantic sequence fields still converted arbitrary iterables to tuples at
+construction.  That allowed list-shaped evidence references, included-effect
+IDs, commensurability dimensions, optional-dimension source refs, or effect
+coordinate evidence to cross the legal-state/evidence waist without an
+explicit adapter.  The coordinate carriers now require exact tuple lanes while
+preserving their existing terminal/reason and commensurability rules; no
+dimension default or replay authority is introduced.
+
+Evidence and gates:
+
+- negative list-shaped coordinate/checkpoint/commensurability/effect-evidence
+  production-constructor witnesses;
+- focused state-coordinate suite: 25 passed;
+- targeted Ruff and Ty checks: green.

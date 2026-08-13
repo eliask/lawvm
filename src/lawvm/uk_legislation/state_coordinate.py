@@ -100,7 +100,9 @@ class UKCoordinateDimension:
             raise TypeError("coordinate dimension status must be UKCoordinateDimensionStatus")
         if type(self.value) is not str or type(self.reason) is not str:
             raise TypeError("coordinate dimension value/reason must be text")
-        refs = tuple(self.evidence_refs)
+        if type(self.evidence_refs) is not tuple:
+            raise TypeError("coordinate evidence_refs must be a tuple")
+        refs = self.evidence_refs
         if any(type(ref) is not str or not ref.strip() for ref in refs):
             raise ValueError("coordinate evidence_refs must contain non-empty text")
         object.__setattr__(self, "evidence_refs", refs)
@@ -150,8 +152,13 @@ class UKKeeperManifestation:
             raise TypeError("manifestation kind must be UKKeeperManifestationKind")
         if type(self.effect_checkpoint) is not UKEffectCheckpointKind:
             raise TypeError("effect checkpoint must be UKEffectCheckpointKind")
-        for field_name in ("locator", "digest", "legal_as_of", "source_status"):
-            if type(getattr(self, field_name)) is not str:
+        for field_name, value in (
+            ("locator", self.locator),
+            ("digest", self.digest),
+            ("legal_as_of", self.legal_as_of),
+            ("source_status", self.source_status),
+        ):
+            if type(value) is not str:
                 raise TypeError(f"{field_name} must be text")
         if not self.locator.strip() or not self.digest.strip():
             raise ValueError("keeper manifestation requires locator and digest")
@@ -194,7 +201,9 @@ class UKEffectCheckpoint:
             char not in "0123456789abcdef" for char in self.account_root
         ):
             raise ValueError("checkpoint account_root must be lowercase SHA-256")
-        ids = tuple(self.included_effect_ids)
+        if type(self.included_effect_ids) is not tuple:
+            raise TypeError("included_effect_ids must be a tuple")
+        ids = self.included_effect_ids
         if any(type(effect_id) is not str or not effect_id.strip() for effect_id in ids):
             raise ValueError("included_effect_ids must contain non-empty text")
         if len(set(ids)) != len(ids):
@@ -321,15 +330,17 @@ class UKCheckpointCommensurability:
             raise TypeError(
                 "commensurability status must be UKCheckpointCommensurabilityStatus"
             )
-        for field_name in (
-            "left_digest",
-            "right_digest",
-            "reason",
+        for field_name, value in (
+            ("left_digest", self.left_digest),
+            ("right_digest", self.right_digest),
+            ("reason", self.reason),
         ):
-            if type(getattr(self, field_name)) is not str:
+            if type(value) is not str:
                 raise TypeError(f"{field_name} must be text")
-        for field_name in ("left_digest", "right_digest"):
-            digest = getattr(self, field_name)
+        for field_name, digest in (
+            ("left_digest", self.left_digest),
+            ("right_digest", self.right_digest),
+        ):
             if digest and (
                 len(digest) != 64
                 or any(char not in "0123456789abcdef" for char in digest)
@@ -346,12 +357,13 @@ class UKCheckpointCommensurability:
             and not self.reason.strip()
         ):
             raise ValueError("blocked commensurability requires a reason")
-        for field_name in (
-            "mismatched_dimensions",
-            "matched_dimensions",
-            "blocking_findings",
+        for field_name, values in (
+            ("mismatched_dimensions", self.mismatched_dimensions),
+            ("matched_dimensions", self.matched_dimensions),
+            ("blocking_findings", self.blocking_findings),
         ):
-            values = tuple(getattr(self, field_name))
+            if type(values) is not tuple:
+                raise TypeError(f"{field_name} must be a tuple")
             if any(type(value) is not str or not value.strip() for value in values):
                 raise ValueError(f"{field_name} must contain non-empty text")
             object.__setattr__(self, field_name, values)
@@ -496,7 +508,9 @@ class UKEffectDimensionEvidence:
             )
         if type(self.status) is not UKEffectTerminal:
             raise TypeError("effect dimension evidence status must be UKEffectTerminal")
-        refs = tuple(self.source_refs)
+        if type(self.source_refs) is not tuple:
+            raise TypeError("effect dimension evidence source_refs must be a tuple")
+        refs = self.source_refs
         if any(type(ref) is not str or not ref.strip() for ref in refs):
             raise ValueError("effect dimension evidence source_refs must contain text")
         object.__setattr__(self, "source_refs", refs)
@@ -554,12 +568,19 @@ class UKEffectCoordinateDisposition:
         )
         if any(type(value) is not UKEffectTerminal for value in dimensions):
             raise TypeError("effect coordinate dimensions must be UKEffectTerminal")
-        for field_name in ("source_refs", "reasons", "finding_rule_ids"):
-            values = tuple(getattr(self, field_name))
+        for field_name, values in (
+            ("source_refs", self.source_refs),
+            ("reasons", self.reasons),
+            ("finding_rule_ids", self.finding_rule_ids),
+        ):
+            if type(values) is not tuple:
+                raise TypeError(f"{field_name} must be a tuple")
             if any(type(value) is not str or not value.strip() for value in values):
                 raise ValueError(f"{field_name} must contain non-empty text")
             object.__setattr__(self, field_name, values)
-        evidence = tuple(self.dimension_evidence)
+        if type(self.dimension_evidence) is not tuple:
+            raise TypeError("dimension_evidence must be a tuple")
+        evidence = self.dimension_evidence
         if any(type(item) is not UKEffectDimensionEvidence for item in evidence):
             raise TypeError(
                 "dimension_evidence must contain UKEffectDimensionEvidence values"
