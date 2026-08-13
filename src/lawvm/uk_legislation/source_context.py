@@ -338,10 +338,12 @@ def clear_all_source_root_caches() -> None:
         _SOURCE_LEAD_TEXT_CACHE,
         _SOURCE_TAIL_TEXT_CACHE,
         _SOURCE_PARENT_EACH_PROVISION_CACHE,
+        _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE,
     )
     _SOURCE_LEAD_TEXT_CACHE.clear()
     _SOURCE_TAIL_TEXT_CACHE.clear()
     _SOURCE_PARENT_EACH_PROVISION_CACHE.clear()
+    _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE.clear()
 
     from lawvm.uk_legislation.table_sources import (
         _REPEAL_EXTENT_TABLE_CACHE,

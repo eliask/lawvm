@@ -281,6 +281,7 @@ _SOURCE_PARENT_FROM_QUOTED_TO_END_STRUCTURAL_RE = re.compile(
 _SOURCE_LEAD_TEXT_CACHE: _RootScopedCache = _RootScopedCache()
 _SOURCE_TAIL_TEXT_CACHE: _RootScopedCache = _RootScopedCache()
 _SOURCE_PARENT_EACH_PROVISION_CACHE: _RootScopedCache = _RootScopedCache()
+_SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE: _RootScopedCache = _RootScopedCache()
 _SOURCE_CHILD_SUBSTITUTION_RE = re.compile(r"\bsubstitut(?:e|ed)\b", flags=re.I)
 
 
@@ -290,6 +291,7 @@ def evict_source_fragment_context_caches(root: Optional[ET._Element]) -> None:
     _SOURCE_LEAD_TEXT_CACHE.evict_root(root)
     _SOURCE_TAIL_TEXT_CACHE.evict_root(root)
     _SOURCE_PARENT_EACH_PROVISION_CACHE.evict_root(root)
+    _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE.evict_root(root)
 
 
 def append_source_fragment_context_observations(
@@ -956,12 +958,19 @@ def _source_local_instruction_text_for_carried_payload(ancestor: ET._Element) ->
     with unrelated definition instructions. Those rows cannot supply the anchor
     for the current payload.
     """
+    cached = _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE.get(ancestor)
+    if cached is not None:
+        return cached
     lead_text = _source_lead_text_before_subordinate_rows(ancestor)
     if lead_text:
+        _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE[ancestor] = lead_text
         return lead_text
     if _source_has_subordinate_row_scope(ancestor):
+        _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE[ancestor] = ""
         return ""
-    return _instruction_text_before_amendment_container(ancestor)
+    text = _instruction_text_before_amendment_container(ancestor)
+    _SOURCE_LOCAL_INSTRUCTION_TEXT_CACHE[ancestor] = text
+    return text
 
 
 def _is_flat_source_list_item_quote(row: ET._Element) -> bool:
