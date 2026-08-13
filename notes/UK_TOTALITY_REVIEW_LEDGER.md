@@ -4128,3 +4128,19 @@ Evidence and gates:
 - negative unknown/matched-grounding, list-lane, and count witnesses;
 - focused grounding/alignment suite: 16 passed, 1 skipped;
 - targeted Ruff and Ty checks: green.
+
+### v421 UK acquisition report carrier validation (2026-08-13)
+
+The UK acquisition CLI already separated fetched-source reporting from replay
+authority, but direct construction of its plan/report carriers still admitted
+empty identifiers and URLs, untyped booleans/counts, non-text errors, and
+non-dict affecting-event members.  ``UKAcquirePlan`` and ``UKAcquireReport``
+now validate those exact scalar and list lanes before serialization.  The
+acquisition report remains source/evidence accounting only; these checks do not
+promote fetched material to parsed source or legal-state authority.
+
+Evidence and gates:
+
+- negative untyped scalar, empty URL, event-lane, and count witnesses;
+- focused acquisition suite: 35 passed;
+- targeted Ruff and Ty checks: green.
