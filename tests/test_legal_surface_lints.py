@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
+from lawvm.core.legal_surface_graph import LegalSurfaceGraph
 from lawvm.core.legal_surface_lints import (
+    SurfaceLint,
     SurfaceLintError,
+    SurfaceLintPass,
     SurfaceLintPassRegistry,
     run_lint_passes,
 )
@@ -15,7 +19,7 @@ class _MissingSurfaceOnly:
     lint_pass_id = "missing_surface_only"
     jurisdiction = None
 
-    def run(self, graph: object) -> tuple[object, ...]:
+    def run(self, graph: LegalSurfaceGraph) -> tuple[SurfaceLint, ...]:
         return ()
 
 
@@ -24,7 +28,7 @@ class _NonSurfaceOnly:
     jurisdiction = None
     surface_only = False
 
-    def run(self, graph: object) -> tuple[object, ...]:
+    def run(self, graph: LegalSurfaceGraph) -> tuple[SurfaceLint, ...]:
         return ()
 
 
@@ -33,7 +37,7 @@ class _SurfaceOnlyPass:
     jurisdiction = None
     surface_only = True
 
-    def run(self, graph: object) -> tuple[object, ...]:
+    def run(self, graph: LegalSurfaceGraph) -> tuple[SurfaceLint, ...]:
         return ()
 
 
@@ -45,18 +49,19 @@ def test_named_lint_pass_registry_preserves_declared_order() -> None:
     assert len(registry) == 2
     assert registry[0] is first
     assert tuple(registry) == (first, second)
-    assert run_lint_passes(SimpleNamespace(nodes={}), registry).lints == ()
+    graph = cast(LegalSurfaceGraph, SimpleNamespace(nodes={}))
+    assert run_lint_passes(graph, registry).lints == ()
 
 
 def test_lint_runner_rejects_a_pass_without_the_typed_surface_protocol() -> None:
-    graph = SimpleNamespace(nodes={})
+    graph = cast(LegalSurfaceGraph, SimpleNamespace(nodes={}))
 
     with pytest.raises(SurfaceLintError, match="does not implement SurfaceLintPass"):
-        run_lint_passes(graph, (_MissingSurfaceOnly(),))  # type: ignore[arg-type]
+        run_lint_passes(graph, (cast(SurfaceLintPass, _MissingSurfaceOnly()),))
 
 
 def test_lint_runner_preserves_surface_only_firewall_rejection() -> None:
-    graph = SimpleNamespace(nodes={})
+    graph = cast(LegalSurfaceGraph, SimpleNamespace(nodes={}))
 
     with pytest.raises(SurfaceLintError, match="surface_only=True"):
-        run_lint_passes(graph, (_NonSurfaceOnly(),))  # type: ignore[arg-type]
+        run_lint_passes(graph, (cast(SurfaceLintPass, _NonSurfaceOnly()),))
