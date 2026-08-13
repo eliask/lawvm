@@ -2581,6 +2581,66 @@
       "proposition": "chapter grouping preserves explicit part scope while normalizing that part label to canonical 5",
       "independence": "the named fields follow the typed group-scope contract and do not use replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestContainerPartRomanRepeal::test_repeal_roman_iii_removes_part_3",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic part tree stores Arabic label 3 while the repeal operation names Roman III",
+      "source_or_reviewer": "E1 FI part-target normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "Roman III part repeal resolves to Arabic part 3 and removes only that part",
+      "independence": "the resulting part labels follow the typed target normalization/apply contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestContainerPartRomanRepeal::test_repeal_roman_v_removes_part_5",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic part tree stores Arabic label 5 while the repeal operation names Roman V",
+      "source_or_reviewer": "E1 FI part-target normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "Roman V part repeal resolves to Arabic part 5 and leaves unrelated parts intact",
+      "independence": "the resulting part labels follow the typed target normalization/apply contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestContainerPartRomanRepeal::test_repeal_arabic_3_removes_part_3",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic Arabic part target is applied as a normalization control",
+      "source_or_reviewer": "E1 FI part-target normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "Arabic part label 3 repeals the same part 3 without additional conversion",
+      "independence": "the resulting labels follow the typed container apply contract and do not use oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestContainerPartRomanRepeal::test_repeal_nonexistent_part_returns_same_state",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic part repeal names an absent Roman target and inspects unchanged-state behavior",
+      "source_or_reviewer": "E1 FI part-target normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "an absent container target leaves legal state unchanged rather than rerouting to another part",
+      "independence": "the unchanged-state expectation follows the typed target-resolution contract without oracle or collection-order selection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestContainerPartRomanRepeal::test_repeal_nonexistent_part_witnesses_absent_target_pathology",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an absent part repeal is supplied with a pathology sink to verify explicit residual ownership",
+      "source_or_reviewer": "E1 FI part-target normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "an absent container repeal emits CONTAINER_OP_TARGET_ABSENT with typed operation/target detail",
+      "independence": "the pathology fields follow the typed conservation contract and do not derive from oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestContainerPartRomanRepeal::test_repeal_present_part_emits_no_absent_target_pathology",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a present part repeal is supplied with a pathology sink as the resolved-target negative control",
+      "source_or_reviewer": "E1 FI part-target normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "a resolved container repeal removes the named part without emitting an absent-target pathology",
+      "independence": "the mutation and quiet pathology account follow the typed container apply contract without an oracle",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
