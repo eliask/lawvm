@@ -121,10 +121,25 @@ from lawvm.finland.source_pathology import (
 )
 from lawvm.finland.timeline_export_plan import (
     TimelineExportMode,
+    TimelineExportPlan,
     classify_timeline_export_plan,
     partition_timeline_export_members,
     resolve_exact_descendant_target,
 )
+
+
+def test_timeline_export_plan_wire_projection_preserves_typed_fields() -> None:
+    plan = TimelineExportPlan(
+        TimelineExportMode.EXACT_DESCENDANT_OPS,
+        reasons=("typed_exact_descendant_targets",),
+        exact_descendant_targets=("chapter:1/section:2/subsection:1",),
+    )
+
+    assert plan.to_dict() == {
+        "mode": "exact_descendant_ops",
+        "reasons": ["typed_exact_descendant_targets"],
+        "exact_descendant_targets": ["chapter:1/section:2/subsection:1"],
+    }
 
 _CLEAR_BOUNDARY = FiMutationBoundaryAccount(
     FiMutationBoundaryDisposition.CLEAR

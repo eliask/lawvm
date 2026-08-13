@@ -32,6 +32,7 @@ from itertools import pairwise
 import re
 from typing import Callable, Collection, Dict, FrozenSet, Iterator, List, Literal, Mapping, Optional, Protocol, Sequence, Tuple, TYPE_CHECKING, TypeAlias
 
+from lawvm.contracts import WireValue
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import _kind_str, structural_subtree_hash
 from lawvm.core.mutation_boundary import (
@@ -1811,7 +1812,7 @@ class TreeInvariantViolation:
             return f"{self.path_text}: direct {child} alongside {container}"
         return f"{self.path_text}: unexpected {self.child_kind} inside {self.parent_kind}"
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         """Return a stable machine-readable projection for audit metadata."""
         return {
             "kind": self.kind,

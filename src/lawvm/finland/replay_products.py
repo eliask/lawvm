@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Callable, Literal, Optional, Sequence, cast
 
+from lawvm.contracts import WireValue
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
     EffectRef,
@@ -837,7 +838,7 @@ def fi_product_tree_invariant_dicts(
     profile: TreeInvariantProfile,
     *,
     base_final_provisions_labels: frozenset[str] = frozenset(),
-) -> tuple[dict[str, object], ...]:
+) -> tuple[dict[str, WireValue], ...]:
     return project_tree_invariant_dicts(
         fi_product_tree_invariant_violations(
             tree,

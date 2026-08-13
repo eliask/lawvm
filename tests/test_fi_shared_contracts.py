@@ -35,6 +35,7 @@ from lawvm.core.execution_authorization import (
     execution_authorization_from_kernel_result,
     validate_execution_authorization,
 )
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.evidence_kernel import AuthorizationResult
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frontend_contract import (
@@ -815,7 +816,9 @@ def test_kernel_authorization_projection_does_not_promote_policy_success_by_defa
         "treat_evidence_policy_satisfaction_as_replay_authority"
         in data["forbidden_shortcuts"]
     )
-    assert data["detail"]["evidence_kernel"]["evidence_bundle_hash"] == "a" * 64
+    detail = cast(dict[str, JsonValue], data["detail"])
+    evidence_kernel = cast(dict[str, JsonValue], detail["evidence_kernel"])
+    assert cast(str, evidence_kernel["evidence_bundle_hash"]) == "a" * 64
 
     report = execution_authorization_evidence_report(authorization, jurisdiction="fi")
     report_data = report.to_dict()

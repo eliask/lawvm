@@ -391,7 +391,7 @@ def finland_strict_report_candidate_set_execution_authorizations(
             "candidate_set_completion_proof",
             "execution_authorization",
         )
-        authorization = ExecutionAuthorization(
+        authorization = dict(ExecutionAuthorization(
             executable=False,
             effect_execution_authorization=False,
             authorization_status=(
@@ -425,7 +425,7 @@ def finland_strict_report_candidate_set_execution_authorizations(
                 "blocker_counts": dict(row.get("blocker_counts") or {}),
                 "projection_only": True,
             },
-        ).to_dict()
+        ).to_dict())
         authorization["row_id"] = _strict_report_candidate_set_authorization_row_id(
             candidate_set_kind=candidate_set_kind,
             scope_id=str(row.get("scope_id") or ""),

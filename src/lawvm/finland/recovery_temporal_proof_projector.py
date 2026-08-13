@@ -90,7 +90,7 @@ def recovery_execution_authorization_rows_from_projection_rows(
             continue
         seen.add(key)
         blocking = kind in fail_reason_set or rule.blocks_in_strict()
-        authorization = ExecutionAuthorization(
+        authorization = dict(ExecutionAuthorization(
             executable=False,
             effect_execution_authorization=False,
             authorization_status="strict_recovery_blocked" if blocking else "recovery_projection_not_replay_authority",
@@ -113,7 +113,7 @@ def recovery_execution_authorization_rows_from_projection_rows(
                 "projection_only": True,
                 "projection_detail": dict(detail),
             },
-        ).to_dict()
+        ).to_dict())
         authorization["row_id"] = recovery_authorization_row_id(
             statute_id=statute_id,
             index=index,

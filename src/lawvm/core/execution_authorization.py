@@ -7,7 +7,7 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
-from typing import Any, Mapping, cast, final
+from typing import Any, Mapping, TypedDict, cast, final
 
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.frozen_values import freeze_mapping
@@ -32,6 +32,28 @@ _EXECUTION_AUTHORIZATION_REPORT_FORBIDDEN_SHORTCUTS: tuple[str, ...] = (
 EXECUTION_AUTHORIZATION_DETAIL_RULE_ID = "execution_authorization.typed_detail_mapping"
 EXECUTION_AUTHORIZATION_STRING_SEQUENCE_RULE_ID = "execution_authorization.string_sequence"
 EXECUTION_AUTHORIZATION_BOOLEAN_FLAG_RULE_ID = "execution_authorization.boolean_flag"
+
+
+class ExecutionAuthorizationWire(TypedDict):
+    """Exact wire shape emitted by :class:`ExecutionAuthorization`.
+
+    The carrier remains a report/evidence projection, not a permission token.
+    Naming the row lets readers narrow the stable scalar/sequence fields while
+    retaining the intentionally open, canonical-JSON ``detail`` witness.
+    """
+
+    executable: bool
+    effect_execution_authorization: bool
+    authorization_status: str
+    authorization_rule_id: str
+    owner_phase: str
+    strict_disposition: str
+    quirks_disposition: str
+    validator_status: str
+    required_proofs: list[str]
+    safe_default: str
+    forbidden_shortcuts: list[str]
+    detail: dict[str, JsonValue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +143,7 @@ class ExecutionAuthorization:
         if issues:
             raise ValueError("; ".join(issues))
 
-    def to_dict(self) -> dict[str, JsonValue]:
+    def to_dict(self) -> ExecutionAuthorizationWire:
         return {
             "executable": self.executable,
             "effect_execution_authorization": self.effect_execution_authorization,

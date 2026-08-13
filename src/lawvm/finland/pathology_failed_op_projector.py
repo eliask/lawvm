@@ -238,7 +238,9 @@ def source_pathology_proof_surface_rows(
     authorizations: list[dict[str, Any]] = []
     frontier_items: list[dict[str, Any]] = []
     for pathology in pathologies:
-        authorizations.append(source_pathology_execution_authorization(pathology).to_dict())
+        authorizations.append(
+            dict(source_pathology_execution_authorization(pathology).to_dict())
+        )
         frontier_items.append(
             source_pathology_frontier_work_item(
                 pathology,
@@ -360,7 +362,9 @@ def failed_operation_proof_surface_rows(
     authorizations: list[dict[str, Any]] = []
     frontier_items: list[dict[str, Any]] = []
     for index, failed_op in enumerate(failed_ops):
-        authorizations.append(failed_operation_execution_authorization(failed_op).to_dict())
+        authorizations.append(
+            dict(failed_operation_execution_authorization(failed_op).to_dict())
+        )
         frontier_items.append(
             failed_operation_frontier_work_item(
                 failed_op,

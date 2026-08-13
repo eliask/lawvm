@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Literal, Optional, final, get_args
+from typing import Literal, Optional, cast, final, get_args
 
-from lawvm.contracts import ArtifactEnvelope, ProcessingStatus
+from lawvm.contracts import ArtifactEnvelope, ProcessingStatus, WireValue
 from lawvm.core.ir import IRStatute, LegalAddress, ProvisionTimeline
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.phase_result import Finding, OBLIGATION_ROLE, OBSERVATION_ROLE
@@ -473,18 +473,18 @@ class TimelineIssue:
     def quirks_disposition(self) -> QuirksDisposition:
         return QuirksDisposition.RECORD
 
-    def to_jsonable_dict(self) -> dict[str, object]:
+    def to_jsonable_dict(self) -> dict[str, WireValue]:
         """Return the stable wire shape for this timeline issue."""
         return {
             "kind": self.kind,
             "rule_id": self.rule_id,
             "phase": self.phase,
             "message": self.message,
-            "address": _address_wire_path(self.address),
+            "address": cast(WireValue, _address_wire_path(self.address)),
             "source_statute": self.source_statute,
-            "witness_event_ids": self.witness_event_ids,
-            "witness_source_statutes": self.witness_source_statutes,
-            "witness_execution_dates": self.witness_execution_dates,
+            "witness_event_ids": cast(WireValue, self.witness_event_ids),
+            "witness_source_statutes": cast(WireValue, self.witness_source_statutes),
+            "witness_execution_dates": cast(WireValue, self.witness_execution_dates),
             "blocking": self.blocking,
             "strict_disposition": self.strict_disposition,
             "quirks_disposition": self.quirks_disposition,
@@ -509,7 +509,7 @@ class TimelineIssueFindingDetail:
         if type(self.issue) is not TimelineIssue:
             raise TypeError("TimelineIssueFindingDetail.issue must be TimelineIssue")
 
-    def _to_jsonable(self) -> dict[str, object]:
+    def _to_jsonable(self) -> dict[str, WireValue]:
         """Project the established timeline finding detail without mutation.
 
         The projection is deliberately private: it is a compatibility wire
@@ -660,7 +660,7 @@ class TombstoneRecord:
             "TombstoneRecord.disposition",
         )
 
-    def to_jsonable_dict(self) -> dict[str, object]:
+    def to_jsonable_dict(self) -> dict[str, WireValue]:
         """Return the complete wire representation of this typed absence.
 
         Tombstones are evidence for materialization-time absences, not nodes in
@@ -670,7 +670,7 @@ class TombstoneRecord:
         unaccounted drop.
         """
         return {
-            "address": _address_wire_path(self.address),
+            "address": cast(WireValue, _address_wire_path(self.address)),
             "kind": self.kind,
             "label": self.label,
             "source_statute": self.source_statute,
