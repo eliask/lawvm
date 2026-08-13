@@ -235,7 +235,7 @@ def build_token_partition_coverage(
         typed_residual=cov.typed_residual_tokens,
         unowned_violation=cov.unowned_violation_tokens,
         violations=tuple(violations),
-        parse_status=str(getattr(forest.parse_status, "value", forest.parse_status)),
+        parse_status=str(forest.parse_status),
         family_token_counts=dict(cov.family_token_counts),
     )
 
