@@ -670,6 +670,7 @@ def compile_classifier_regex(
     *,
     classifier_id: str,
     enable_prefilter: bool = True,
+    required_literals: tuple[str, ...] = (),
 ) -> "re.Pattern[str] | PrefilteredPattern":
     """Compile a classifier regex with safety lint and an optional prefilter.
 
@@ -678,9 +679,13 @@ def compile_classifier_regex(
     1. Run ``lawvm_regex_risks`` — raises ``ValueError`` if any backtracking
        risks are detected.  This gate is MANDATORY and cannot be bypassed.
     2. Compile the pattern via ``re.compile``.
-    3. If ``enable_prefilter`` is True and ``build_regex_prefilter`` produces a
-       plan, wrap the compiled pattern in ``PrefilteredPattern``.
-    4. Register the classifier in ``_PREFILTER_TELEMETRY`` if a plan was built.
+    3. If ``enable_prefilter`` is True, combine any caller-provided
+       ``required_literals`` with the statically derived plan. A caller may
+       provide a literal only when it is a proven necessary condition for the
+       whole pattern; the literal is a sound optimization witness, not a
+       semantic classifier.
+    4. If a plan exists, wrap the compiled pattern in ``PrefilteredPattern``.
+    5. Register the classifier in ``_PREFILTER_TELEMETRY`` if a plan was built.
 
     New hot-path classifiers should prefer ``compile_classifier_regex`` over
     hand-written substring guards (AGENTS.md §1.11).
@@ -692,6 +697,10 @@ def compile_classifier_regex(
         enable_prefilter: Whether to build and attach the prefilter plan.
             Defaults to True.  Set to False only when the caller has a specific
             reason (e.g., testing the raw regex).
+        required_literals: Explicit literal substrings that every successful
+            match must contain. This is useful when lookarounds or bounded
+            windows hide a necessary literal from the conservative AST
+            extractor. Each literal must be a non-empty exact string.
 
     Raises:
         ValueError: If ``lawvm_regex_risks()`` detects backtracking risks.
@@ -707,10 +716,28 @@ def compile_classifier_regex(
             f"unsafe classifier regex {classifier_id!r}: {pattern!r}\n"
             f"  - {joined}"
         )
+    if type(required_literals) is not tuple:
+        raise TypeError("required_literals must be an exact tuple of strings")
+    explicit_parts: list[Lit] = []
+    if required_literals:
+        literal_flags = int(flags & re.IGNORECASE)
+        for index, literal in enumerate(required_literals):
+            if type(literal) is not str or not literal:
+                raise TypeError(
+                    "required_literals must contain non-empty exact strings; "
+                    f"index={index}"
+                )
+            explicit_parts.append(Lit(literal, literal_flags))
     rx = re.compile(pattern, flags)
     if not enable_prefilter:
         return rx
     plan = build_regex_prefilter(pattern, flags)
+    if explicit_parts:
+        explicit_plan: Any = _simplify(And(tuple(explicit_parts)))
+        if plan is None:
+            plan = cast(And | Or | Lit, explicit_plan)
+        else:
+            plan = cast(And | Or | Lit, _simplify(And((plan, explicit_plan))))
     if plan is None:
         return rx
     stats = _PREFILTER_TELEMETRY.setdefault(classifier_id, RegexPrefilterStats())
