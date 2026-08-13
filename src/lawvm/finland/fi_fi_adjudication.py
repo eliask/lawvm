@@ -17,6 +17,7 @@ import json
 from typing import Any, Iterable
 
 from lawvm.core.agreement_residual import AgreementResidual, AgreementResidualFamily
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.fi_fi_attribution import (
     FiFiCause,
@@ -27,6 +28,13 @@ from lawvm.finland.fi_fi_attribution import (
 
 
 FI_FI_ORACLE_ADJUDICATION_RULE_ID = "fi.fi.oracle_adjudication.v1"
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if type(encoded) is not dict:
+        raise TypeError(f"{path} must encode to a mapping")
+    return encoded
 
 
 class FiFiAdjudicationStatus(StrEnum):
@@ -104,23 +112,26 @@ class FiFiAdjudication:
             },
         )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "record_type": "fi_fi_adjudication",
-            "rule_id": self.rule_id,
-            "adjudication_id": self.adjudication_id,
-            "statute_id": self.statute_id,
-            "event_ids": list(self.event_ids),
-            "cause": self.cause.value,
-            "agreement_family": self.family,
-            "status": self.status.value,
-            "detail": self.detail,
-            "witness_kind": self.witness_kind,
-            "witness_refs": list(self.witness_refs),
-            "safe_default": self.safe_default,
-            "forbidden_shortcuts": list(self.forbidden_shortcuts),
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "record_type": "fi_fi_adjudication",
+                "rule_id": self.rule_id,
+                "adjudication_id": self.adjudication_id,
+                "statute_id": self.statute_id,
+                "event_ids": list(self.event_ids),
+                "cause": self.cause.value,
+                "agreement_family": self.family,
+                "status": self.status.value,
+                "detail": self.detail,
+                "witness_kind": self.witness_kind,
+                "witness_refs": list(self.witness_refs),
+                "safe_default": self.safe_default,
+                "forbidden_shortcuts": list(self.forbidden_shortcuts),
+                "replay_authorized": False,
+            },
+            path="FiFiAdjudication",
+        )
 
 
 def _adjudication_id(statute_id: str, event_ids: Iterable[str], detail: str) -> str:

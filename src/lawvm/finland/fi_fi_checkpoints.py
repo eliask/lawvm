@@ -21,6 +21,7 @@ import hashlib
 import json
 from typing import TYPE_CHECKING, Mapping
 
+from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.replay_contracts import ReplayCheckpoint
 
@@ -31,6 +32,13 @@ if TYPE_CHECKING:
 FI_FI_CHECKPOINT_ROOTS_RULE_ID = "fi.fi.checkpoint_roots.v1"
 FI_FI_CHECKPOINT_CAPTURE_RULE_ID = "fi.fi.checkpoint_capture.v1"
 FI_FI_CHECKPOINT_RESIDUAL_RULE_ID = "fi.fi.checkpoint_capture_residual.v1"
+
+
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    encoded = to_wire_jsonable(value, path=path)
+    if type(encoded) is not dict:
+        raise TypeError(f"{path} must encode to a mapping")
+    return encoded
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,21 +174,24 @@ class FiFiCheckpointCapture:
             oracle_after_state_root=self.oracle_after_state_root,
         )
 
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "rule_id": self.rule_id,
-            "transition_id": self.transition_id,
-            "parent_id": self.parent_id,
-            "amendment_id": self.amendment_id,
-            "step_index": self.step_index,
-            "replay_before_state_root": self.replay_before_state_root,
-            "replay_after_state_root": self.replay_after_state_root,
-            "oracle_before_state_root": self.oracle_before_state_root,
-            "oracle_after_state_root": self.oracle_after_state_root,
-            "oracle_manifestation_id": self.oracle_manifestation_id,
-            "oracle_version_tag": self.oracle_version_tag,
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "rule_id": self.rule_id,
+                "transition_id": self.transition_id,
+                "parent_id": self.parent_id,
+                "amendment_id": self.amendment_id,
+                "step_index": self.step_index,
+                "replay_before_state_root": self.replay_before_state_root,
+                "replay_after_state_root": self.replay_after_state_root,
+                "oracle_before_state_root": self.oracle_before_state_root,
+                "oracle_after_state_root": self.oracle_after_state_root,
+                "oracle_manifestation_id": self.oracle_manifestation_id,
+                "oracle_version_tag": self.oracle_version_tag,
+                "replay_authorized": False,
+            },
+            path="FiFiCheckpointCapture",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,17 +219,20 @@ class FiFiCheckpointResidual:
         if self.rule_id != FI_FI_CHECKPOINT_RESIDUAL_RULE_ID:
             raise ValueError("unexpected FI-FI checkpoint residual rule")
 
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "rule_id": self.rule_id,
-            "parent_id": self.parent_id,
-            "amendment_id": self.amendment_id,
-            "step_index": self.step_index,
-            "reason": self.reason,
-            "missing_proofs": list(self.missing_proofs),
-            "safe_default": "preserve_residual_without_replay_mutation",
-            "replay_authorized": False,
-        }
+    def to_dict(self) -> dict[str, WireValue]:
+        return _wire_mapping(
+            {
+                "rule_id": self.rule_id,
+                "parent_id": self.parent_id,
+                "amendment_id": self.amendment_id,
+                "step_index": self.step_index,
+                "reason": self.reason,
+                "missing_proofs": list(self.missing_proofs),
+                "safe_default": "preserve_residual_without_replay_mutation",
+                "replay_authorized": False,
+            },
+            path="FiFiCheckpointResidual",
+        )
 
 
 class FiFiFirstTransitionCheckpointCollector:

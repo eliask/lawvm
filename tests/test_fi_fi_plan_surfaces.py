@@ -205,6 +205,9 @@ def test_confirmed_adjudication_changes_only_descriptive_cause() -> None:
         detail="typed keeper witness says consolidated wording is editorial",
         witness_kind="keeper_correction_event",
     )
+    candidate_row = candidate.to_dict()
+    assert candidate_row["agreement_family"] == candidate.family
+    assert candidate_row["replay_authorized"] is False
     joined = apply_fi_fi_adjudications(
         ledger,
         [confirm_adjudication(candidate, witness_refs=("correction:test",))],
