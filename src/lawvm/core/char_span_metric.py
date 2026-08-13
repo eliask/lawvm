@@ -49,14 +49,13 @@ produces.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Protocol, TypeAlias, TypeVar
+from typing import Optional, Protocol, TypeVar
 
 from lawvm.core.ir import LegalOperation
 
 __all__ = [
     "Span",
     "CharSpanState",
-    "CharSpanInput",
     "CharSpanRegionMetric",
     "CHAR_SPAN_METRIC",
     "char_span_boundary_holds",
@@ -85,16 +84,13 @@ class _RegionMetricProtocol(Protocol[Region]):
     ) -> Optional[Region]: ...
 
     def observed_region(
-        self, before: CharSpanState | str, after: CharSpanState | str
+        self, before: object, after: object
     ) -> Region: ...
 
     def within(self, observed: Region, declared: Region) -> bool: ...
 
     def disjoint_elsewhere(
-        self,
-        before: CharSpanState | str,
-        after: CharSpanState | str,
-        declared: Region,
+        self, before: object, after: object, declared: Region
     ) -> bool: ...
 
 
@@ -117,9 +113,6 @@ class CharSpanState:
 
     section_text: str
     located_node_text: Optional[str] = None
-
-
-CharSpanInput: TypeAlias = CharSpanState | str
 
 
 def _common_prefix_len(a: str, b: str) -> int:
@@ -178,7 +171,7 @@ def _locate_span_in(blob: str, fragment: str) -> Optional[Span]:
     return (idx, idx + len(fragment))
 
 
-def _section_text(value: CharSpanInput, *, operation: str) -> str:
+def _section_text(value: object, *, operation: str) -> str:
     """Project a char-span state (or legacy raw text) to section text.
 
     ``apply_op`` threads the metric's typed state carrier, while the standalone
@@ -230,7 +223,7 @@ class CharSpanRegionMetric:
             return (0, len(state.section_text))
         return _locate_span_in(state.section_text, state.located_node_text)
 
-    def observed_region(self, before: CharSpanInput, after: CharSpanInput) -> Span:
+    def observed_region(self, before: object, after: object) -> Span:
         """The minimal char span that changed between before/after section text."""
         return _minimal_changed_span(
             _section_text(before, operation="observed_region"),
@@ -256,7 +249,7 @@ class CharSpanRegionMetric:
         return d_start <= o_start and o_end <= d_end
 
     def disjoint_elsewhere(
-        self, before: CharSpanInput, after: CharSpanInput, declared: Span
+        self, before: object, after: object, declared: Span
     ) -> bool:
         """True iff NOTHING outside ``declared`` changed (the text is identical).
 
