@@ -18,6 +18,7 @@ from lawvm.core.clause_ast import (
     CLAUSE_AST_UNSUPPORTED_GENERIC_LOWERING_KIND,
     CLAUSE_AST_UNSUPPORTED_GENERIC_LOWERING_RULE_ID,
     ClauseAST,
+    ClauseAstLoweringDiagnostic,
     ItemShiftClause,
     LabelAmend,
     MetaClause,
@@ -33,6 +34,7 @@ from lawvm.core.clause_ast import (
 from lawvm.core.ir import LegalAddress, LegalOperation, TextPatchSpec, TextSelector
 from lawvm.core.parse_witness import ParseWitness, ResolutionWitness
 from lawvm.core.semantic_types import FacetKind, LabelAction, MetaClauseKind, StructuralAction, TextPatchKindEnum
+from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.finland.johtolause.api import infer_move_clause_target_unit_kind
 from lawvm.finland.johtolause.parsed_op_clause_ast import build_clause_ast, parsed_op_to_clause_node
 from lawvm.finland.johtolause.types import ParsedOp
@@ -64,6 +66,38 @@ def _op(
         part=part,
         special=special,
     )
+
+
+def test_clause_ast_lowering_diagnostic_to_dict_uses_typed_wire_fields() -> None:
+    diagnostic = ClauseAstLoweringDiagnostic(
+        kind=CLAUSE_AST_UNSUPPORTED_GENERIC_LOWERING_KIND,
+        rule_id=CLAUSE_AST_UNSUPPORTED_GENERIC_LOWERING_RULE_ID,
+        phase="lowering",
+        family="lowering_filter",
+        node_kind="MetaClause",
+        sequence=1,
+        reason="unsupported generic node",
+        blocking=True,
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.RECORD,
+        scope=LegalAddress(path=(("section", "1"),)),
+        detail="meta_kind=other",
+    )
+
+    assert diagnostic.to_dict() == {
+        "kind": CLAUSE_AST_UNSUPPORTED_GENERIC_LOWERING_KIND,
+        "rule_id": CLAUSE_AST_UNSUPPORTED_GENERIC_LOWERING_RULE_ID,
+        "phase": "lowering",
+        "family": "lowering_filter",
+        "node_kind": "MetaClause",
+        "sequence": 1,
+        "reason": "unsupported generic node",
+        "blocking": True,
+        "strict_disposition": "block",
+        "quirks_disposition": "record",
+        "scope": "section:1",
+        "detail": "meta_kind=other",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -895,7 +929,6 @@ def test_extract_legal_ops_from_parse_result_records_unsupported_nodes() -> None
     from lawvm.finland.johtolause.api import ClauseParseResult
     from lawvm.core.clause_ast import (
         CLAUSE_AST_UNSUPPORTED_GENERIC_LOWERING_KIND,
-        ClauseAstLoweringDiagnostic,
     )
 
     replace = RefAmend(
@@ -928,8 +961,6 @@ def test_extract_legal_ops_from_parse_result_supported_only_no_residual() -> Non
     """Negative: an all-supported clause produces no diagnostics."""
     from lawvm.finland.johtolause import extract_legal_ops_from_parse_result
     from lawvm.finland.johtolause.api import ClauseParseResult
-    from lawvm.core.clause_ast import ClauseAstLoweringDiagnostic
-
     ast = ClauseAST(
         source_text="test",
         verb_groups=(
