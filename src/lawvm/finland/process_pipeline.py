@@ -2584,18 +2584,17 @@ def process_muutoslaki_resolved(
         amendment_lo_ops = tuple(
             amendment_timeline_candidates or ()
         )
-        source_effects, effect_relations, lifecycle_events = (
-            build_finland_effect_lifecycle(
-                target_statute=parent_id,
-                canonical_ops=amendment_lo_ops,
-                temporal_events=tuple(amendment_temporal_events),
-                lifecycle_overrides=tuple(
-                    commencement_expiry_override_notes
-                ),
-                relation_signals=tuple(runtime.effect_relation_signals),
-                known_source_effects=tuple(runtime.source_effects),
-            )
+        lifecycle_projection = build_finland_effect_lifecycle(
+            target_statute=parent_id,
+            canonical_ops=amendment_lo_ops,
+            temporal_events=tuple(amendment_temporal_events),
+            lifecycle_overrides=tuple(commencement_expiry_override_notes),
+            relation_signals=tuple(runtime.effect_relation_signals),
+            known_source_effects=tuple(runtime.source_effects),
         )
+        source_effects = lifecycle_projection.source_effects
+        effect_relations = lifecycle_projection.relations
+        lifecycle_events = lifecycle_projection.lifecycle_events
         append_unique_effect_refs(
             runtime.source_effects,
             source_effects,

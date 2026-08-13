@@ -41,6 +41,7 @@ from lawvm.finland.effect_lifecycle_signals import (
 )
 from lawvm.finland import effect_lifecycle_projection as elp
 from lawvm.finland.effect_lifecycle_projection import (
+    FinlandEffectLifecycleProjection,
     _lifecycle_events_from_resolved_signal_relations,
     authorize_cross_act_commencement_candidate,
     build_finland_effect_lifecycle,
@@ -288,6 +289,21 @@ def test_known_source_effect_empty_excerpt_is_canonicalized_from_operation_sourc
         known_source_effects=(known_effect,),
     )
     assert source_effects == ()
+
+
+def test_effect_lifecycle_builder_returns_named_projection_with_compatibility_iteration() -> None:
+    projection = build_finland_effect_lifecycle(
+        target_statute="1990/1",
+        canonical_ops=(),
+        temporal_events=(),
+    )
+
+    assert isinstance(projection, FinlandEffectLifecycleProjection)
+    assert projection.source_effects == ()
+    assert projection.relations == ()
+    assert projection.lifecycle_events == ()
+    assert tuple(projection) == ((), (), ())
+    assert projection[0] == projection.source_effects
 
 
 def test_finland_temporal_event_projects_to_effect_lifecycle_event() -> None:

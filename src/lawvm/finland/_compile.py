@@ -914,12 +914,15 @@ def compile_fi_facade_from_replay(
     artifact_findings = tuple(artifacts.findings)
     builder.add_findings(artifact_findings)
     resolved_temporal_events = tuple(replay_result.temporal_events)
-    derived_source_effects, derived_effect_relations, derived_effect_lifecycle_events = build_finland_effect_lifecycle(
+    lifecycle_projection = build_finland_effect_lifecycle(
         target_statute=parent_id,
         canonical_ops=tuple(canonical_ops),
         temporal_events=resolved_temporal_events,
         known_source_effects=replay_result.products.source_effects,
     )
+    derived_source_effects = lifecycle_projection.source_effects
+    derived_effect_relations = lifecycle_projection.relations
+    derived_effect_lifecycle_events = lifecycle_projection.lifecycle_events
     source_effects = merge_unique_effect_refs(
         replay_result.products.source_effects,
         derived_source_effects,
