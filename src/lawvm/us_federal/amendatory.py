@@ -715,6 +715,14 @@ RULE_STRIKE_INSERT_TAIL_PUNCT_WORD = (
 # survives. Pure-strike form ("striking 'OLD' and all that follows through 'END'.")
 # lowers to the same shape with replacement="".
 RULE_STRIKE_INSERT_THROUGH_TAIL = "us_amend_strike_insert_through_tail"
+# A published through-tail endpoint may repeat the fixed drafting phrase
+# ``for the`` (PL 118-159 §806(b)(3)(B): ``for the for the engineering ...``).
+# This is a source-owned historical-tolerance lane, not a generic text repair:
+# the canonical operand parser proves exactly one adjacent duplicate, carries a
+# strict-rejectable finding, and leaves all other endpoint wording untouched.
+RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE = (
+    "us_amend_strike_insert_through_tail_duplicate_for_the"
+)
 # Bounded through-tail variant whose replacement is a typed ``quotedContent``
 # block rather than a third ``quotedText`` operand. Both old/end anchors remain
 # explicit, so the payload does not widen the deletion boundary.
@@ -8034,6 +8042,27 @@ _THROUGH_TAIL_STRIKE_RE = compile_classifier_regex(
     classifier_id="us.amendatory.through_tail_strike_re",
 )
 
+_THROUGH_TAIL_DUPLICATE_FOR_THE_RE = compile_classifier_regex(
+    r"(?P<first>\bfor\s+the)\s+for\s+the\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.through_tail_duplicate_for_the",
+)
+
+
+def _normalize_through_tail_duplicate_for_the(value: str) -> tuple[str, bool]:
+    """Normalize one source-published adjacent ``for the`` duplicate.
+
+    The extracted quoted operand is the semantic owner.  Only one exact
+    duplicate is admitted; multiple matches remain untouched so the parser
+    cannot turn an arbitrary repeated phrase into a replay selector.
+    """
+
+    matches = tuple(_THROUGH_TAIL_DUPLICATE_FOR_THE_RE.finditer(value))
+    if len(matches) != 1:
+        return value, False
+    match = matches[0]
+    return value[: match.start()] + match.group("first") + value[match.end() :], True
+
 # A source-language variant quotes the OLD section reference but leaves the NEW
 # reference bare (PL 114-94 §3012(a)(2)(A)(i)). This is a classifier only; the
 # extracted quotedText operand and the bounded citation parser below own replay
@@ -14059,21 +14088,43 @@ def _lower_instruction(
                     # follows through END and inserting NEW". Delete [OLD..END]
                     # inclusive, then insert NEW. The right-side text after END
                     # survives (the op is a bounded deletion, not a to-end cut).
-                    old, end, new = quoted[0], quoted[1], quoted[2]
+                    old, raw_end, new = quoted[0], quoted[1], quoted[2]
+                    end, duplicate_for_the = _normalize_through_tail_duplicate_for_the(
+                        raw_end
+                    )
+                    tail_rule_id = (
+                        RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE
+                        if duplicate_for_the
+                        else RULE_STRIKE_INSERT_THROUGH_TAIL
+                    )
+                    tail_provenance = (
+                        RULE_STRIKE_INSERT_THROUGH_TAIL,
+                        *(
+                            (RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE,)
+                            if duplicate_for_the
+                            else ()
+                        ),
+                    )
                     op = _make_op(
                         StructuralAction.TEXT_PATCH,
-                        rule_id=RULE_STRIKE_INSERT_THROUGH_TAIL,
+                        rule_id=tail_rule_id,
                         text_patch=TextPatchSpec(
                             kind=TextPatchKindEnum.REPLACE,
                             selector=_text_selector(old, end_match_text=end),
                             replacement=new,
                         ),
                         target=_text_strike_target,
-                        extra_provenance_tags=_selector_provenance(
-                            (RULE_STRIKE_INSERT_THROUGH_TAIL,)
-                        ),
+                        extra_provenance_tags=_selector_provenance(tail_provenance),
                     )
-                    witness_rule_id = RULE_STRIKE_INSERT_THROUGH_TAIL
+                    witness_rule_id = tail_rule_id
+                    if duplicate_for_the and finding is None:
+                        finding = _finding(
+                            RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE,
+                            "the published through-tail endpoint repeats the fixed "
+                            "phrase 'for the'; normalized one adjacent duplicate "
+                            "in the typed endpoint and retained this finding as a "
+                            "strict-rejectable source tolerance",
+                        )
                 elif (
                     through_match is not None
                     and len(quoted) == 2
@@ -14085,21 +14136,46 @@ def _lower_instruction(
                     # following: <quotedContent>NEW</quotedContent>``. The
                     # two quoted operands remain the deletion bounds; only the
                     # replacement channel differs from the three-quoted form.
-                    old, end = quoted
+                    old, raw_end = quoted
+                    end, duplicate_for_the = _normalize_through_tail_duplicate_for_the(
+                        raw_end
+                    )
+                    tail_provenance = (
+                        RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
+                        *(
+                            (RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE,)
+                            if duplicate_for_the
+                            else ()
+                        ),
+                    )
                     op = _make_op(
                         StructuralAction.TEXT_PATCH,
-                        rule_id=RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
+                        rule_id=(
+                            RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE
+                            if duplicate_for_the
+                            else RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD
+                        ),
                         text_patch=TextPatchSpec(
                             kind=TextPatchKindEnum.REPLACE,
                             selector=_text_selector(old, end_match_text=end),
                             replacement=payload_node.text,
                         ),
                         target=_text_strike_target,
-                        extra_provenance_tags=_selector_provenance(
-                            (RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,)
-                        ),
+                        extra_provenance_tags=_selector_provenance(tail_provenance),
                     )
-                    witness_rule_id = RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD
+                    witness_rule_id = (
+                        RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE
+                        if duplicate_for_the
+                        else RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD
+                    )
+                    if duplicate_for_the and finding is None:
+                        finding = _finding(
+                            RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE,
+                            "the published through-tail endpoint repeats the fixed "
+                            "phrase 'for the'; normalized one adjacent duplicate "
+                            "in the typed endpoint and retained this finding as a "
+                            "strict-rejectable source tolerance",
+                        )
                 elif through_match is None and inverted_tail is not None:
                     old, new = inverted_tail.old, inverted_tail.new
                     op = _make_op(

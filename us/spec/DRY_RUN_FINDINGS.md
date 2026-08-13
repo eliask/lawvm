@@ -1851,6 +1851,27 @@ Direct archive checks prove both residual instructions; the archive-backed
 pytest is skipped when the canonical-root flag is absent.  The existing
 unmapped punctuation negative remains residual.
 
+## F106 — duplicated through-tail endpoint phrase — RESOLVED (historical tolerance)
+
+PL 118-159 §806(b)(3)(B) publishes a bounded through-tail endpoint as
+``(2) for the for the engineering and manufacturing development phase, or
+production and deployment phase, includes a cost estimate``.  The 2023 Title 10
+edition contains the source-intended single ``for the`` phrase, so the literal
+typed endpoint otherwise refuses and leaves the preceding sibling patch
+over-materialized.  The lowerer now admits exactly one adjacent duplicate of the
+fixed phrase ``for the`` in the extracted endpoint, removes only the second
+copy, and carries ``us_amend_strike_insert_through_tail_duplicate_for_the`` on
+the operation and finding.  The generic through-tail provenance remains on the
+operation so replay still uses the existing bounded selector; no source or
+oracle text is re-scanned at apply time.
+
+The tolerance is strict-rejectable and refuses to normalize multiple duplicate
+matches.  Synthetic positive and clean-endpoint negative production-path tests,
+plus the archive-backed Title 10 2023→2024 §3222 regression, pin the rule.  The
+real row now reaches exact agreement; the source finding remains in the lowering
+ledger.  This rule is a source-tolerance witness, not a general prose repair or
+permission to widen a through-tail endpoint.
+
 ## Implications for next work (priority order)
 0. **THE binding constraint for more agreements is the amendatory LOWERING layer,
    not the dry-run surface.** F9a closed the "no op at all" half of the gap; the

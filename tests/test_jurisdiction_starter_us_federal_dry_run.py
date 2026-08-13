@@ -37,6 +37,7 @@ from lawvm.us_federal.amendatory import (
     APPLICABILITY_AT_ENACTMENT_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
     RULE_DEFINITION_BODY_ANCHOR_OCCURRENCE,
+    RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE,
     RULE_APPLICATION_BEGINNING_SCOPE,
     RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE,
     HEADING_REPLACE_FINDING_RULE_ID,
@@ -6334,6 +6335,40 @@ def test_real_title10_2199_definition_body_anchor_replays() -> None:
         '"regional center for the transfer of manufacturing technology" means '
         "a manufacturing extension center"
     ) in row.materialized_text
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2023, 2024), 10),
+    reason="USC 2023/2024 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_3222_duplicate_through_tail_operand_replays() -> None:
+    """PL 118-159 §806(b)(3)(B) carries one published ``for the`` duplicate."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2023,
+            after_year=2024,
+            plaw_locators={"PL 118-159": plaw_locator(118, 159)},
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:3222"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert row.materialized_text == row.oracle_text
+    assert "/us/pl/118/159/dA/tVIII/stA/s806/b/3/B" in row.op_id
+    finding = next(
+        item
+        for item in report.lowering_findings
+        if item.instruction_id.endswith("/s806/b/3/B")
+    )
+    assert finding.rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE
 
 
 @pytest.mark.skipif(

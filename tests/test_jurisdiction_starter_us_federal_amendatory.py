@@ -166,6 +166,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_TAIL_SUBSECTION_END_QUOTED,
     RULE_STRIKE_INSERT_TAIL_PUNCT_WORD,
     RULE_STRIKE_INSERT_THROUGH_TAIL,
+    RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE,
     RULE_STRIKE_INSERT_THROUGH_TAIL_END_PUNCT,
     RULE_STRIKE_INSERT_THROUGH_TAIL_PAYLOAD,
     RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
@@ -18157,6 +18158,63 @@ def test_through_tail_strike_insert_lowers_to_bounded_text_replace():
     assert op.text_patch.selector.end_match_text == "(1) The term"
     assert op.text_patch.replacement == "Budget Activity Defined."
     assert RULE_STRIKE_INSERT_THROUGH_TAIL in op.provenance_tags
+
+
+def test_through_tail_duplicate_for_the_is_typed_source_tolerance():
+    body = (
+        '<section identifier="/us/pl/118/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s3222/a">Section 3222(a) of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>authority that—</quotedText>” and all that follows through '
+        '“<quotedText>(2) for the for the engineering and manufacturing development phase, '
+        'or production and deployment phase, includes a cost estimate</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>authority that includes a cost estimate</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE
+    assert instr.finding is not None
+    assert instr.finding.rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE
+    op = instr.operation
+    assert op is not None and op.text_patch is not None
+    assert op.text_patch.selector.end_match_text == (
+        "(2) for the engineering and manufacturing development phase, or "
+        "production and deployment phase, includes a cost estimate"
+    )
+    assert RULE_STRIKE_INSERT_THROUGH_TAIL in op.provenance_tags
+    assert RULE_STRIKE_INSERT_THROUGH_TAIL_DUPLICATE_FOR_THE in op.provenance_tags
+
+
+def test_through_tail_duplicate_tolerance_does_not_fire_for_clean_endpoint():
+    body = (
+        '<section identifier="/us/pl/118/900/s1" role="instruction"><num>1.</num>'
+        "<content>"
+        '<ref href="/us/usc/t10/s3222/a">Section 3222(a) of title 10, United States Code</ref>, '
+        '<amendingAction type="amend">is amended</amendingAction> by '
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>authority that—</quotedText>” and all that follows through '
+        '“<quotedText>(2) for the engineering and manufacturing development phase, '
+        'or production and deployment phase, includes a cost estimate</quotedText>” and '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>authority that includes a cost estimate</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    )
+    assert instr.witness_rule_id == RULE_STRIKE_INSERT_THROUGH_TAIL
+    assert instr.finding is None
+    assert instr.operation is not None and instr.operation.text_patch is not None
+    assert (
+        instr.operation.text_patch.selector.end_match_text
+        == "(2) for the engineering and manufacturing development phase, or "
+        "production and deployment phase, includes a cost estimate"
+    )
 
 
 def test_through_tail_strike_insert_with_matter_preceding_qualifier_keeps_operands():
