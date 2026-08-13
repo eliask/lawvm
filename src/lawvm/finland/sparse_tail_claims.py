@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core import tree_ops as _tops
+from lawvm.contracts import WireValue
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import AmendmentOp, OpType
 from lawvm.finland.source_model import AmendmentSourceModel
@@ -44,7 +45,7 @@ class SparseOmissionTailClaim:
             ),
         )
 
-    def detail(self) -> dict[str, object]:
+    def detail(self) -> dict[str, WireValue]:
         return {
             "source_statute": self.source_statute,
             "carrier_section": self.carrier_section,
