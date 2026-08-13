@@ -1783,14 +1783,16 @@ def test_part_rebound_section_repeal_projects_typed_placeholder() -> None:
         _part_rebound_section_repeal_fixture()
     )
     observed_host = (("part", "6"), ("chapter", "20"))
+    target_address = rop.resolved_target_address
+    assert target_address is not None
     assert _part_container_scope_repeal_target(
         rop,
-        target_path=tuple(rop.resolved_target_address.path),
+        target_path=tuple(target_address.path),
         observed_paths=(observed_host,),
     ) == qualified_path
     assert _part_container_scope_repeal_host(
         rop,
-        target_path=tuple(rop.resolved_target_address.path),
+        target_path=tuple(target_address.path),
         observed_paths=(observed_host,),
     ) == observed_host
 
