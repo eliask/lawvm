@@ -2194,6 +2194,11 @@ def emit_granular_subsection_timeline_ops(
                 if payload is not None
                 else False
             )
+            expression_payload_projection_proved = (
+                _expression_payload_projection_is_proved(rop, payload)
+                if payload is not None
+                else False
+            )
             if is_recovery:
                 payload = target_state.after_node
                 if payload is None:
@@ -2219,6 +2224,7 @@ def emit_granular_subsection_timeline_ops(
             elif (
                 payload is not None
                 and not source_owned_sparse_subsection_projection
+                and not expression_payload_projection_proved
                 and _has_unproved_semantic_projection_attrs(payload)
             ):
                 failures.append(

@@ -1183,6 +1183,61 @@ def test_expression_payload_relocates_terminal_sv_omission_to_fi_boundary() -> N
     assert projection.payload_ir.children[-1].kind is IRNodeKind.OMISSION
 
 
+def test_expression_payload_projects_sv_content_onto_fi_positional_intro() -> None:
+    """A one-fragment SV content slot keeps the FI subsection intro shape."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    fi = """
+    <akomaNtoso><act>
+      <preamble><formula name="enactingClause"><p>Muutetaan 1 §:n 2 momentti seuraavasti:</p></formula></preamble>
+      <body><section><num>1 §</num><hcontainer name="omission"/>
+        <subsection><intro><p>FI body.</p></intro></subsection>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    sv = """
+    <akomaNtoso><act>
+      <preamble><formula name="enactingClause"><p>1 § ändras som följer:</p></formula></preamble>
+      <body><section><num>1 §</num><hcontainer name="omission"/>
+        <subsection><content><p>SV body.</p></content></subsection>
+        <hcontainer name="omission"/>
+      </section></body>
+    </act></akomaNtoso>
+    """.encode("utf-8")
+    model = AmendmentSourceModel.from_tree(
+        etree.fromstring(fi),
+        source_ref="2099/443",
+        source_bytes=fi,
+        payload_tree=lane.normalized_payload_tree(sv),
+        payload_source_bytes=sv,
+        payload_language=LanguageTag(value="sv"),
+    )
+    payload = model.lookup_payload_ir("section", "1").payload_ir
+    assert payload is not None
+
+    projection = model.project_expression_payload_operation_structure(
+        "section", "1", None, None, "2", payload
+    )
+
+    assert projection.status == "proved"
+    assert (
+        "fi_sv_positional_intro_content_reconciled"
+        in projection.proof_refs
+    )
+    assert "fi_sv_section_omission_boundary_reconciled" in projection.proof_refs
+    assert projection.payload_ir is not None
+    subsection = next(
+        child
+        for child in projection.payload_ir.children
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    intro = next(child for child in subsection.children if child.kind is IRNodeKind.INTRO)
+    assert intro.text == "SV body."
+    assert projection.payload_ir.children[-1].kind is IRNodeKind.SUBSECTION
+
+
 def test_expression_payload_projects_one_positional_content_slot_onto_fi_target() -> None:
     """A positional subsection carrying direct content keeps FI identity."""
 
@@ -1377,6 +1432,121 @@ def test_real_1996_752_sv_replay_uses_projected_fi_boundary() -> None:
         ]
         assert any(
             "fi_sv_terminal_omission_boundary_reconciled"
+            in finding.detail.get("proof_refs", ())
+            for finding in projections
+        )
+    finally:
+        store.close()
+
+
+def test_real_2003_1200_projects_sv_content_onto_fi_section_34() -> None:
+    """The 2003/1200 §34 positional body has a typed intro/content seam."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "2003/1200")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2003/1200 expression pair")
+        model = AmendmentSourceModel.from_tree(
+            etree.fromstring(pair.operation_bytes),
+            source_ref="2003/1200",
+            source_bytes=pair.operation_bytes,
+            payload_tree=lane.normalized_payload_tree(pair.payload_bytes),
+            payload_source_bytes=pair.payload_bytes,
+            payload_language=LanguageTag(value="sv"),
+        )
+        raw_payload = model.lookup_payload_ir("section", "34").payload_ir
+        assert raw_payload is not None
+        payload, _facts = normalize_source_ir(
+            raw_payload,
+            "2003/1200",
+            allow_dotted_paragraph_subsection_promotion=False,
+            preserve_explicit_subsection_boundaries=True,
+            profile=SourceNormalizationProfile.EXPRESSION_PAYLOAD,
+        )
+        projection = model.project_expression_payload_operation_structure(
+            "section", "34", None, None, "4", payload
+        )
+
+        assert projection.status == "proved"
+        assert "fi_sv_positional_intro_content_reconciled" in projection.proof_refs
+        assert "fi_sv_section_omission_boundary_reconciled" in projection.proof_refs
+        assert projection.payload_ir is not None
+        subsection = next(
+            child
+            for child in projection.payload_ir.children
+            if child.kind is IRNodeKind.SUBSECTION
+        )
+        assert subsection.label == "4"
+        assert subsection.children[0].kind is IRNodeKind.INTRO
+        assert "Biträdande byråchefen" in irnode_to_text(subsection)
+        assert projection.payload_ir.children[-1].kind is IRNodeKind.SUBSECTION
+    finally:
+        store.close()
+
+
+def test_real_2003_1200_sv_replay_uses_projected_section_34() -> None:
+    """Production replay consumes the proved FI structure for §34."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            lane.source_pair(store, "2003/1200")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2003/1200 expression pair")
+        replay = replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1987/320",
+                mode="legal_pit",
+                stop_before="2026/480",
+                as_of="2026-02-01",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            )
+        )
+        section = replay.materialized_state.find_section("34", None)
+        assert section is not None
+        subsection = next(
+            child
+            for child in section.children
+            if child.kind is IRNodeKind.SUBSECTION and child.label == "4"
+        )
+        assert subsection.children[0].kind is IRNodeKind.INTRO
+        assert "Biträdande byråchefen" in irnode_to_text(subsection)
+        assert "ADB-chefen" in irnode_to_text(subsection)
+        assert not any(
+            finding.kind == "ELAB.SOURCE_PATHOLOGY"
+            and finding.source_statute == "2003/1200"
+            and finding.detail.get("target_path")
+            == (("section", "34"), ("subsection", "4"))
+            for finding in replay.findings
+        )
+        projections = [
+            finding
+            for finding in replay.findings
+            if finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
+            and finding.source_statute == "2003/1200"
+            and finding.detail.get("target_subsection") == "4"
+        ]
+        assert any(
+            "fi_sv_positional_intro_content_reconciled"
             in finding.detail.get("proof_refs", ())
             for finding in projections
         )
