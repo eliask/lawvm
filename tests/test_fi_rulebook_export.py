@@ -1,7 +1,9 @@
 from pathlib import Path
 
+from lawvm.contracts import to_wire_jsonable
 from lawvm.finland.rulebook import FINLAND_RULEBOOK
 from lawvm.finland.rulebook.export import (
+    rulebook_index_data,
     render_rulebook_index_json,
     render_rulebook_markdown,
     write_generated_rulebook_assets,
@@ -18,6 +20,12 @@ def test_rulebook_index_json_mentions_rule_ids() -> None:
     assert '"fi.compare.oracle_stale_source"' in data
     assert '"fi.source.editorial_source_tag_reclassification"' in data
     assert '"fi.source.reclassify_subsection_with_item_numbering"' in data
+
+
+def test_rulebook_index_data_is_an_exact_wire_projection() -> None:
+    data = rulebook_index_data(FINLAND_RULEBOOK)
+
+    assert to_wire_jsonable(data) == data
 
 
 def test_rulebook_generated_assets_write(tmp_path: Path) -> None:
