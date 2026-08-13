@@ -107,9 +107,14 @@ def _source_parent_each_provision_substitution_candidate(text: str) -> bool:
 
 
 # BRANCH (|the words? ) replaces (?:(?:the\s+)?words?\s+)?;
-# literal spaces replace \s+ inside sub-groups.
+# literal spaces replace \s+ inside sub-groups.  The first branch is the
+# established ``In the following provisions/enactments`` production; the
+# second is the equivalent CLML drafting production ``In each of the
+# following places/provisions``.  Both are one parent-owned target-list
+# grammar and therefore share the same typed lowering rule.
 _SOURCE_PARENT_FOLLOWING_PROVISIONS_SUBSTITUTION_RE = re.compile(
-    r"\bIn\s+the\s+following\s+(?:provisions|enactments)\b.+?\bfor "
+    r"\bIn\s+(?:the\s+following\s+(?:provisions|enactments)|"
+    r"each\s+of\s+the\s+following\s+(?:places|provisions))\b.+?\bfor "
     r"(|the words? )[“\”’’](?P<original>[^”\”’’]{0,500})[“\”’’] "
     r"(?:there (?:is|are|shall be) substituted|substitute) "
     r"(|the words? )[“\”’’](?P<replacement>[^”\”’’]{0,500})[“\”’’]",

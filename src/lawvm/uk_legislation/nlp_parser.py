@@ -475,6 +475,18 @@ UK_ALL_OCCURRENCES_WORD_REPEAL_RULE_ID = (
 UK_ORDINAL_WORD_REPEAL_RULE_ID = "uk_effect_ordinal_word_repeal_text_patch"
 UK_UNQUOTED_TYPE_LABEL_REPEAL_RULE_ID = "uk_effect_unquoted_type_label_repeal_text_patch"
 UK_SECTION_REFERENCE_REPEAL_RULE_ID = "uk_effect_section_reference_repeal_text_patch"
+# A section-reference omission is one typed grammar family.  The bounded
+# label/list production covers the singular CLML form (``section 12``) and
+# enumerated forms such as ``sections 181 and 182`` without consuming the
+# following ``of <Act>`` qualifier or terminal punctuation.
+_SECTION_REFERENCE_LABEL = r"[0-9A-Za-z]+(?:\([0-9A-Za-z]+\))*"
+_OMIT_SECTION_REFERENCE_RE = re.compile(
+    rf"\bomit(?:\s*[—–-])?\s+the\s+reference\s+to\s+"
+    rf"(?P<reference>sections?\s+{_SECTION_REFERENCE_LABEL}"
+    rf"(?:\s*(?:,|and)\s*(?:sections?\s+)?{_SECTION_REFERENCE_LABEL})*)"
+    r"(?=\s*(?:of\b|[.;]|,\s*(?:and)?\b|$))",
+    re.I,
+)
 # One canonical structural-child omission production.  This is shared by
 # complete instructions and CLML child rows whose parent carries the broader
 # definition/list context; source-definition scoping later refines the target
@@ -5172,17 +5184,10 @@ def _parse_trailing_repeals_and_omissions(text: str, subs: list[FragmentSubstitu
             }
         )
 
-    matches_omit_section_reference = re.finditer(
-        r"\bomit\s+the\s+reference\s+to\s+"
-        r"(?P<reference>section\s+[0-9A-Za-z]+(?:\([0-9A-Za-z]+\))*)"
-        r"\s*(?:[.;]|,\s*(?:and)?|$)",
-        text,
-        re.I,
-    )
-    for m in matches_omit_section_reference:
+    for m in _OMIT_SECTION_REFERENCE_RE.finditer(text):
         subs.append(
             {
-                "original": m.group("reference").strip(),
+                "original": " ".join(m.group("reference").split()).strip(),
                 "replacement": "",
                 "rule_id": UK_SECTION_REFERENCE_REPEAL_RULE_ID,
             }

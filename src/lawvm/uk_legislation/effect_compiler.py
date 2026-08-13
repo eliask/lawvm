@@ -20,6 +20,7 @@ from lawvm.uk_legislation.effect_lowering_tail import (
     append_source_parent_at_end_added_observation,
     append_unlowered_overlap_substitution_rejection,
     augment_extracted_text_with_instruction_context,
+    augment_omission_extracted_text_with_instruction_context,
     build_crossheading_insert_ops,
     build_trailing_repeal_ops,
     source_shape_blocks_before_text_patch_lowering,
@@ -1234,7 +1235,16 @@ def _compile_effect_to_ir_ops_impl(
         marker in effect_type
         for marker in ("omit", "repeal", "repealed", "revoke", "delete")
     )
-    if action == "insert" or (
+    if action in {"replace", "text_replace"} and omission_or_repeal_effect:
+        augmented_extracted_text = (
+            augment_omission_extracted_text_with_instruction_context(
+                extracted_text=extracted_text,
+                extracted_el=extracted_el,
+                source_root=source_root,
+            )
+        )
+        lowering_extracted_text = augmented_extracted_text or extracted_text
+    elif action == "insert" or (
         action in {"replace", "text_replace"} and not omission_or_repeal_effect
     ):
         augmented_extracted_text = augment_extracted_text_with_instruction_context(

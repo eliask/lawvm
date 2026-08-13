@@ -891,3 +891,39 @@ Evidence and gates:
 This closes one parent-owned cross-heading substitution family.  A child that
 names a heading without a matching typed parent list remains a strict
 residual; the carrier does not authorize arbitrary heading text replacement.
+
+### v447 UK each-following-places source fragments and plural omission references (2026-08-14)
+
+Two adjacent source-owned UK residuals are now lowered through their existing
+typed seams.  The source-fragment parent recognizer admits the exact CLML
+equivalent ``In each of the following places/provisions, for … substitute …``
+wording alongside the established ``In the following provisions/enactments``
+family.  A selected child row still has to be owned by that immediate parent;
+the recognizer does not widen to a sibling or arbitrary ancestor.
+
+The omission parser also owns the bounded plural reference production, so
+``omit— the reference to sections 181 and 182 of …`` produces one typed
+section-reference text patch.  Child-row augmentation is limited to the
+immediate parent lead-in and its terminal dash/colon; a later sibling cannot
+inherit the first child's instruction.
+
+Evidence and gates:
+
+- synthetic source-parent and omission-child witnesses pass, including the
+  negative sibling/no-context case;
+- archive witness ``key-e73a83dad721e08915360140e89aedaa`` from
+  ``ukpga/2006/52`` lowers the ``340K(2)`` child to one ``Ombudsman`` →
+  ``Commissioner`` text patch with a source-parent observation;
+- archive witness ``key-abab624f663669f1a954e1d91a5bb1d8`` lowers the plural
+  section-reference omission to one typed deletion patch with no blocking
+  lowering record;
+- the full UK parser suite passes (287), the source-root/cache lifecycle
+  slice passes (42), regex safety passes (65 with one expected xfail), and the
+  bounded schedule selector passes (5); Ruff and Ty are green for touched
+  files.  The wider UK schedule shard retains the previously documented
+  unrelated baseline failures and is not reclassified by this packet.
+
+This closes only the two source-context/parser families above.  The broader
+UK source-first census, crosswalk/currentness, placement, savings,
+schedule-note, publication, and replay-authority frontiers remain separate
+typed residuals.
