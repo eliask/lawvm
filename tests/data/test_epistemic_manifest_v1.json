@@ -2841,6 +2841,106 @@
       "proposition": "fragmentary replacement overlays its declared payload while retaining inherited duplicates and emitting only the named merge pathology",
       "independence": "the duplicate preservation and overlay result follow typed payload ownership without oracle or rendered-text authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemRepeal::test_repeal_item",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic subsection with two paragraph items receives an item REPEAL through the item-apply helper",
+      "source_or_reviewer": "E1 FI item-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "item repeal removes only the addressed live item and preserves its sibling item",
+      "independence": "the remaining item labels follow the typed item-granularity contract without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemRepeal::test_repeal_item_not_found_returns_state",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item REPEAL names an absent item label in an otherwise resolved subsection",
+      "source_or_reviewer": "E1 FI item-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "an absent item target returns unchanged state rather than deleting a neighboring item",
+      "independence": "the no-mutation result follows typed target resolution and mutation-boundary rules without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemRepeal::test_repeal_absent_item_label_witnesses_anchor_absent",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an absent item REPEAL is supplied with the production source-pathology sink",
+      "source_or_reviewer": "E1 FI item-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "an absent item anchor remains an explicit ITEM_TARGET_ANCHOR_ABSENT pathology with paragraph and item witness fields",
+      "independence": "the residual detail follows typed conservation accounting and does not authorize a guessed mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemRepeal::test_repeal_present_item_label_emits_no_anchor_absent_witness",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a present item label is supplied with a pathology sink as the negative control for absent-anchor reporting",
+      "source_or_reviewer": "E1 FI item-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "a resolved item REPEAL does not emit a spurious ITEM_TARGET_ANCHOR_ABSENT pathology",
+      "independence": "the quiet-pathology result follows typed target resolution without oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemRepeal::test_not_applicable_for_subsection_repeal",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a subsection-granularity REPEAL is passed to the item helper as a dispatch-boundary negative witness",
+      "source_or_reviewer": "E1 FI item-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "the item repeal helper declines a subsection operation instead of escalating its granularity",
+      "independence": "the no-result expectation follows typed action/target dispatch and does not use an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemRepeal::test_explicit_post_repeal_shift_relabels_later_lettered_items",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a lettered item REPEAL carries an explicit post-repeal shift effect and a migration ledger",
+      "source_or_reviewer": "E1 FI item-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "post-repeal shift relabels only the declared later lettered items, preserves the out-of-range item, and records witnessed migrations",
+      "independence": "the labels and migration witnesses follow the typed shift effect rather than positional iteration or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemRepeal::test_inexact_subitem_shift_marker_cannot_relabel_at_item_mutation_seam",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item REPEAL carries an inexact subitem marker while the item mutation seam receives a typed shift effect",
+      "source_or_reviewer": "E1 FI item-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "an inexact subitem marker prevents item-level relabeling and leaves a typed repeal placeholder at the item anchor",
+      "independence": "the unchanged sibling labels and placeholder follow the granularity firewall without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemRepeal::test_repeal_always_synthesizes_placeholder_in_finlex_oracle",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a simple numbered item REPEAL is applied under the official-consolidation profile",
+      "source_or_reviewer": "E1 FI item-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "official-consolidation item repeal retains the addressed paragraph slot as a typed placeholder while leaving neighboring items live",
+      "independence": "placeholder visibility follows the typed profile contract and does not derive authority from rendered oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemRepeal::test_repeal_then_insert_anchor_after_repealed_item",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a two-step synthetic sequence repeals item 15 and inserts item 16 using the retained placeholder as an anchor",
+      "source_or_reviewer": "E1 FI item-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "a retained repeal placeholder remains an addressable insertion anchor and the new item lands immediately after it",
+      "independence": "the sequence result follows typed placeholder identity and insert targeting without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplyItemRepeal::test_insert_over_repeal_placeholder_no_cascade",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic repeal sequence creates placeholders for items 15 and 16 before inserting a new item 16",
+      "source_or_reviewer": "E1 FI item-repeal review inspected by complexity-reduction/test-evidence",
+      "proposition": "inserting over the matching repeal placeholder replaces it in place without cascading later item labels",
+      "independence": "the final labels and live-placeholder distinction follow typed identity-preserving insert semantics without oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
