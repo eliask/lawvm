@@ -337,6 +337,11 @@ def snapshot_replay_lookups(master: _ReplayLookupStateLike) -> ReplayLookups:
     chapter_kind = IRNodeKind.CHAPTER.value
     part_kind = IRNodeKind.PART.value
     section_kind = IRNodeKind.SECTION.value
+    # Keep the original section-batch order while avoiding a second traversal
+    # of the provision-index mapping. Chapter/part facts are still populated
+    # in this first pass, exactly as before; section facts are consumed only
+    # after that pass so dict insertion order remains unchanged.
+    section_path_batches: list[Sequence[Path]] = []
 
     for (kind, _label_norm), raw_paths in index.items():
         if kind == chapter_kind:
@@ -354,10 +359,10 @@ def snapshot_replay_lookups(master: _ReplayLookupStateLike) -> ReplayLookups:
             for path in raw_paths:
                 if path and path[-1][1]:
                     part_member_sets.setdefault(path[-1][1], set())
+        elif kind == section_kind:
+            section_path_batches.append(raw_paths)
 
-    for (kind, _label_norm), raw_paths in index.items():
-        if kind != section_kind:
-            continue
+    for raw_paths in section_path_batches:
         for raw_path in raw_paths:
             path = tuple(raw_path)
             if not path:
