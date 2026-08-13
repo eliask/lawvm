@@ -229,3 +229,24 @@ def test_extraction_context_preserves_direct_parent_and_first_wins_indexes() -> 
         ]
         is first_subsection
     )
+
+
+def test_extraction_context_index_selector_preserves_id_spellings() -> None:
+    """XPath selection is a routing optimization, not an index change."""
+    root = ET.fromstring(
+        """
+        <Body>
+          <P1 id="ukpga-2001-1-section-1" />
+          <P1 id="ukpga-2001-1-section-1" />
+          <P1 Id="ukpga-2001-1-section-2" />
+          <P1><P2 id="ukpga-2001-1-section-4" /></P1>
+        </Body>
+        """
+    )
+
+    ctx = _build_extraction_context(root)
+    first, duplicate, uppercase, nested = list(root)
+    assert ctx.exact_id_map["ukpga20011section1"] is first
+    assert ctx.exact_id_map["ukpga20011section2"] is uppercase
+    assert ctx.exact_id_map["ukpga20011section4"] is nested[0]
+    assert ctx.exact_id_map["ukpga20011section1"] is not duplicate
