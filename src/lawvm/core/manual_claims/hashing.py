@@ -17,19 +17,29 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import date, datetime
-from typing import Any, Dict
+from typing import cast
 
 from lawvm.core.manual_claims.primitive import ManualCompilationClaim
 
+type LegacyCanonicalValue = (
+    str
+    | int
+    | float
+    | bool
+    | None
+    | list["LegacyCanonicalValue"]
+    | dict[str, "LegacyCanonicalValue"]
+)
 
-def _json_default(obj: Any) -> Any:
+
+def _json_default(obj: object) -> object:
     """JSON serializer for types not natively supported."""
     if isinstance(obj, (date, datetime)):
         return obj.isoformat()
     raise TypeError(f"Object of type {type(obj).__name__!r} is not JSON serializable")
 
 
-def _encode_value(v: Any) -> Any:
+def _encode_value(v: object) -> LegacyCanonicalValue:
     """Recursively convert frozen structures to JSON-encodable form."""
     if isinstance(v, (tuple, list)):
         return [_encode_value(x) for x in v]
@@ -39,44 +49,48 @@ def _encode_value(v: Any) -> Any:
         return v.isoformat()
     # Enum
     if hasattr(v, "value"):
-        return v.value
+        return _encode_value(v.value)
     # dataclass — recurse into fields
     if hasattr(v, "__dataclass_fields__"):
+        field_names = cast(dict[str, object], v.__dataclass_fields__)
         return {
             k: _encode_value(getattr(v, k))
-            for k in sorted(v.__dataclass_fields__)
+            for k in sorted(field_names)
         }
     raise TypeError(f"Cannot encode {type(v).__name__!r} for canonical payload")
 
 
-def canonical_payload(claim: ManualCompilationClaim) -> Dict[str, Any]:
+def canonical_payload(claim: ManualCompilationClaim) -> dict[str, LegacyCanonicalValue]:
     """Return the canonical payload dict for hashing.
 
     Excludes claim_id (which is derived from this payload).
     All fields are included and sorted deterministically.
     schema_version and jurisdiction are part of the domain.
     """
-    return {
-        "claim_kind": claim.claim_kind,
-        "claim_layer": claim.claim_layer.value,
-        "claim_scope": _encode_value(claim.claim_scope),
-        "cited_source_hash": claim.cited_source_hash,
-        "cited_source_locator": _encode_value(claim.cited_source_locator),
-        "cited_source_span": list(claim.cited_source_span),
-        "dependency_fingerprint": _encode_value(claim.dependency_fingerprint),
-        "disputes": list(claim.disputes),
-        "jurisdiction": claim.jurisdiction,
-        "producer": _encode_value(claim.producer),
-        "rationale": claim.rationale,
-        "requested_profiles": [p.value for p in claim.requested_profiles],
-        "schema_version": claim.schema_version,
-        "source_witness_type": claim.source_witness_type.value,
-        "supersedes": list(claim.supersedes),
-        "supersession_delta_reason": claim.supersession_delta_reason,
-        "target": _encode_value(claim.target),
-        "valid_at": _encode_value(claim.valid_at),
-        "value": _encode_value(claim.value),
-    }
+    return cast(
+        dict[str, LegacyCanonicalValue],
+        {
+            "claim_kind": claim.claim_kind,
+            "claim_layer": claim.claim_layer.value,
+            "claim_scope": _encode_value(claim.claim_scope),
+            "cited_source_hash": claim.cited_source_hash,
+            "cited_source_locator": _encode_value(claim.cited_source_locator),
+            "cited_source_span": list(claim.cited_source_span),
+            "dependency_fingerprint": _encode_value(claim.dependency_fingerprint),
+            "disputes": list(claim.disputes),
+            "jurisdiction": claim.jurisdiction,
+            "producer": _encode_value(claim.producer),
+            "rationale": claim.rationale,
+            "requested_profiles": [p.value for p in claim.requested_profiles],
+            "schema_version": claim.schema_version,
+            "source_witness_type": claim.source_witness_type.value,
+            "supersedes": list(claim.supersedes),
+            "supersession_delta_reason": claim.supersession_delta_reason,
+            "target": _encode_value(claim.target),
+            "valid_at": _encode_value(claim.valid_at),
+            "value": _encode_value(claim.value),
+        },
+    )
 
 
 def compute_claim_id(claim: ManualCompilationClaim) -> str:
