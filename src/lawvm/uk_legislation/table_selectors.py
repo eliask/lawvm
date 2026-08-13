@@ -17,6 +17,7 @@ from lawvm.uk_legislation.addressing import (
 )
 from lawvm.uk_legislation.nlp_parser import parse_fragment_substitution
 from lawvm.uk_legislation.ordinals import _uk_ordinal_to_int
+from lawvm.uk_legislation.table_sources import _source_elements_by_id
 from lawvm.uk_legislation.schedule_list_selectors import _strip_schedule_entry_payload
 from lawvm.uk_legislation.source_context import (
     _first_amendment_container,
@@ -4962,7 +4963,13 @@ def _source_root_element_by_id(
     extracted_id = str(extracted_el.get("id") or "")
     if not extracted_id:
         return extracted_el
-    for candidate in source_root.iter():
+    # The extraction walk already builds duplicate-preserving raw ``id``/``eId``
+    # buckets for this root.  Reuse that evidence index, but retain the old
+    # exact-``id`` predicate: an ``eId``-only element is not a match for this
+    # helper, and duplicate exact IDs still resolve in document order.  This is
+    # source lookup only; target resolution and replay authorization remain in
+    # the typed selector below.
+    for candidate in _source_elements_by_id(source_root).get(extracted_id, ()):
         if str(candidate.get("id") or "") == extracted_id:
             return candidate
     return extracted_el
