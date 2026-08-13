@@ -7115,6 +7115,39 @@ def test_real_title10_pl118_159_contextual_before_strike_removes_only_named_word
 
 
 @pytest.mark.skipif(
+    not _usc_editions_present((2016, 2018), 10),
+    reason="USC 2016/2018 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_pl115_91_terminal_child_strike_preserves_following_and() -> None:
+    """PL 115-91 §1081(a)(43) strikes ``and`` only in paragraph (4)."""
+
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import open_us_federal_farchive, plaw_locator
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2016,
+            after_year=2018,
+            plaw_locators={"PL 115-91": plaw_locator(115, 91)},
+            enacted="2017-12-12",
+        )
+    finally:
+        archive.close()
+
+    row = {item.section_key: item for item in report.rows}["10:2576a"]
+    assert row.row_status is USDryRunRowStatus.AGREE
+    assert row.disposition == ""
+    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
+    assert row.materialized_text == row.oracle_text
+    assert "recipient; (5)" in row.materialized_text
+    assert "recipient; and (5)" not in row.materialized_text
+    assert "/us/pl/115/91/dA/tX/stH/s1081/a/43" in row.op_id
+
+
+@pytest.mark.skipif(
     not _usc_editions_present((2018, 2020), 10),
     reason="USC 2018/2020 Title 10 editions not present in the canonical archive",
 )

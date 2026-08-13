@@ -672,6 +672,11 @@ RULE_ADD_AT_END_PUNCT = "us_amend_add_at_end_punctuation"
 # The quoted token is deleted from the target node's rightmost occurrence, not
 # the first matching word in the node body.
 RULE_STRIKE_QUOTED_AT_END = "us_amend_strike_quoted_at_end"
+# A pure quoted strike whose source names the terminal child explicitly
+# (``striking "and" at the end of paragraph (4)``).  The child scope is part of
+# the source proof; it must not degrade to a last-occurrence delete on the
+# enclosing subsection, where an unrelated ``and`` can be removed.
+RULE_STRIKE_QUOTED_AT_END_SUBUNIT = "us_amend_strike_quoted_at_end_subunit"
 # "striking '<old>' and inserting a semicolon/comma/period" — the insertion is
 # given as a punctuation word, not a quoted literal.  Lowered to a last-occurrence
 # text_replace of the old quoted text with the punctuation character.
@@ -806,6 +811,12 @@ CONTEXTUAL_STRIKE_INSERT_UNPARSED_FINDING_RULE_ID = (
 # lane delete the first/every occurrence of the struck token.
 CONTEXTUAL_STRIKE_UNPARSED_FINDING_RULE_ID = (
     "us_amendatory_contextual_strike_unparsed"
+)
+# A quoted terminal strike named a structural child, but the typed quote/target
+# operands did not line up.  Keep the source instruction visible and strict-
+# rejectable rather than falling through to the enclosing-node last occurrence.
+STRIKE_QUOTED_AT_END_SUBUNIT_UNPARSED_FINDING_RULE_ID = (
+    "us_amendatory_strike_quoted_at_end_subunit_unparsed"
 )
 # Witness on a member op that carries the purpose-built atomic ``group_id`` for a
 # US compound instruction that lowers to >1 member op (a node-restructure
@@ -6932,6 +6943,74 @@ _QUOTED_STRIKE_AT_END_RE = re.compile(
     r"\bstriking\s+[\"“”'][^\"“”']{1,300}[\"“”']\s+at\s+the\s+end\b",
     re.IGNORECASE,
 )
+# Source-language terminal strikes sometimes name the child whose endpoint is
+# edited (``striking "and" at the end of paragraph (4)``).  This is a routing
+# classifier only; the parser below requires one extraction-owned quoted operand
+# and an address whose resolved parent can own the named child.  Keeping the
+# child in the typed target prevents the generic enclosing-node last-occurrence
+# selector from deleting an unrelated token.
+_QUOTED_STRIKE_AT_END_SUBUNIT_RE = compile_classifier_regex(
+        r"\bstriking\s+[\"“”'](?P<old>[^\"“”']{1,300})[\"“”']\s+"
+        r"at\s+(?:the[ ]|such[ ])?end\s+of\s+(?:the[ ]|such[ ])?"
+    r"(?P<kind>section|subsection|paragraph|subparagraph|clause|subclause|item|sub-item)"
+    r"\s+\((?P<label>[0-9A-Za-z]+)\)\b",
+    re.IGNORECASE,
+    classifier_id="us.amendatory.quoted_strike_at_end_subunit",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _QuotedStrikeAtEndSubunit:
+    """Typed quoted terminal strike with an explicit structural child scope."""
+
+    target: LegalAddress
+    match_text: str
+
+
+_QUOTED_STRIKE_AT_END_PARENT_KINDS: dict[str, frozenset[str]] = {
+    "subsection": frozenset({"section"}),
+    "paragraph": frozenset({"section", "subsection"}),
+    "subparagraph": frozenset({"paragraph", "subsection"}),
+    "clause": frozenset({"paragraph", "subparagraph"}),
+    "subclause": frozenset({"clause", "subparagraph"}),
+    "item": frozenset({"paragraph", "subparagraph"}),
+    "sub-item": frozenset({"item", "subparagraph"}),
+    "section": frozenset(),
+}
+
+
+def _parse_quoted_strike_at_end_subunit(
+    match: re.Match[str], quoted: list[str], address: LegalAddress
+) -> _QuotedStrikeAtEndSubunit | None:
+    """Validate the typed quote and append exactly one source-named child.
+
+    The surface match supplies only a candidate.  Admission requires exactly one
+    extracted ``quotedText`` operand, equality with the captured literal, and a
+    resolved address whose leaf is either the named unit itself or its proven
+    immediate parent kind.  A shallower/ambiguous address remains a finding.
+    """
+
+    if len(quoted) != 1:
+        return None
+    match_text = _collapse_inner_ws(match.group("old"))
+    if quoted[0] != match_text:
+        return None
+    kind = match.group("kind").lower()
+    label = match.group("label")
+    if not address.path:
+        return None
+    parent_kind, parent_label = address.path[-1]
+    if kind == parent_kind:
+        if label != parent_label:
+            return None
+        target = address
+    else:
+        if parent_kind not in _QUOTED_STRIKE_AT_END_PARENT_KINDS.get(kind, frozenset()):
+            return None
+        target = LegalAddress(path=(*address.path, (kind, label)))
+    return _QuotedStrikeAtEndSubunit(target=target, match_text=match_text)
+
+
 # Terminal punctuation insert: covers the two drafting word orders.
 # Form A (existing): "inserting '<X>' before/after the period [at the end]".
 # Form B (new): "inserting before/after the period [at the end] [the following:]
@@ -15478,6 +15557,37 @@ def _lower_instruction(
                     ),
                 )
                 witness_rule_id = RULE_STRIKE_CONTEXTUAL
+        elif (
+            terminal_subunit_match := _QUOTED_STRIKE_AT_END_SUBUNIT_RE.search(raw_text)
+        ) is not None:
+            terminal_subunit = _parse_quoted_strike_at_end_subunit(
+                terminal_subunit_match, quoted, address
+            )
+            if terminal_subunit is None:
+                finding = _finding(
+                    STRIKE_QUOTED_AT_END_SUBUNIT_UNPARSED_FINDING_RULE_ID,
+                    "quoted terminal strike named a structural child but its "
+                    "extracted operand or parent scope did not prove that child; "
+                    "held out instead of deleting on the enclosing node",
+                )
+            else:
+                op = _make_op(
+                    StructuralAction.TEXT_PATCH,
+                    rule_id=RULE_STRIKE_QUOTED_AT_END_SUBUNIT,
+                    text_patch=TextPatchSpec(
+                        kind=TextPatchKindEnum.DELETE,
+                        selector=TextSelector(
+                            match_text=terminal_subunit.match_text,
+                            occurrence=-1,
+                            occurrence_mode="Last",
+                        ),
+                    ),
+                    target=terminal_subunit.target,
+                    extra_provenance_tags=_selector_provenance(
+                        (RULE_STRIKE_QUOTED_AT_END_SUBUNIT,)
+                    ),
+                )
+                witness_rule_id = RULE_STRIKE_QUOTED_AT_END_SUBUNIT
         elif _THROUGH_TAIL_STRIKE_RE.search(raw_text) and len(quoted) >= 2:
             old, end = quoted[0], quoted[1]
             op = _make_op(

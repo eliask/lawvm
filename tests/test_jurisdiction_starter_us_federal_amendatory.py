@@ -180,6 +180,7 @@ from lawvm.us_federal.amendatory import (
     RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END,
     RULE_STRIKE_INSERT_THROUGH_STRUCTURAL_END_MULTI_CHILD,
     RULE_STRIKE_QUOTED_AT_END,
+    RULE_STRIKE_QUOTED_AT_END_SUBUNIT,
     RULE_STRIKE_UNIT,
     RULE_STRIKE_UNIT_ORDINAL_DROPPED,
     RULE_STRIKE_UNIT_LIST,
@@ -201,6 +202,7 @@ from lawvm.us_federal.amendatory import (
     STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
     STRIKE_INSERT_UNQUOTED_REFERENCE_UNPARSED_FINDING_RULE_ID,
     STRIKE_INSERT_UNQUOTED_SECTION_LIST_UNPARSED_FINDING_RULE_ID,
+    STRIKE_QUOTED_AT_END_SUBUNIT_UNPARSED_FINDING_RULE_ID,
     STRIKE_NO_QUOTED_ANCHOR_FINDING_RULE_ID,
     TAIL_STRIKE_FINDING_RULE_ID,
     TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
@@ -6913,6 +6915,56 @@ def test_quoted_strike_at_end_lowers_to_last_occurrence_delete():
     assert patch.selector.match_text == "and"
     assert patch.selector.occurrence == -1
     assert patch.selector.occurrence_mode == "Last"
+
+
+def test_quoted_strike_at_end_of_named_child_scopes_patch_to_that_child():
+    """A terminal strike names a child, so the patch target carries that child."""
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s2576a/b">Section 2576a(b) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>and</quotedText>” at the end of paragraph (4).</content></section>'
+    )
+    instr = _accepted_instr(lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10"))
+    assert instr.witness_rule_id == RULE_STRIKE_QUOTED_AT_END_SUBUNIT
+    op = instr.operation
+    assert op is not None
+    assert op.target == LegalAddress(
+        path=(
+            ("title", "10"),
+            ("section", "2576a"),
+            ("subsection", "b"),
+            ("paragraph", "4"),
+        )
+    )
+    patch = op.text_patch
+    assert patch is not None
+    assert patch.kind is TextPatchKindEnum.DELETE
+    assert patch.selector.match_text == "and"
+    assert patch.selector.occurrence == -1
+    assert patch.selector.occurrence_mode == "Last"
+    assert RULE_STRIKE_QUOTED_AT_END_SUBUNIT in op.provenance_tags
+
+
+def test_quoted_strike_at_end_of_named_child_operand_mismatch_is_residual():
+    """A surface child strike cannot override a mismatched extracted operand."""
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        '<content><ref href="/us/usc/t10/s2576a/b">Section 2576a(b) of title 10, '
+        'United States Code</ref>, <amendingAction type="amend">is amended</amendingAction> '
+        'by <amendingAction type="delete">striking</amendingAction> '
+        '“and” at the end of paragraph (4). <quotedText>other</quotedText>'
+        '</content></section>'
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+    assert instr.instruction_status == "unsupported"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == STRIKE_QUOTED_AT_END_SUBUNIT_UNPARSED_FINDING_RULE_ID
 
 
 def test_strike_punctuation_after_quoted_anchor_preserves_anchor():

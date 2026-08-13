@@ -152,6 +152,11 @@ _US_RULE_SPECS: Dict[str, str] = {
         "two extraction-owned quoted operands remains a typed strict-rejectable "
         "finding instead of falling through to a generic token strike."
     ),
+    "us_amendatory_strike_quoted_at_end_subunit_unparsed": (
+        "A quoted terminal strike that names a structural child but whose extracted "
+        "operand or resolved parent scope does not prove that child remains a typed "
+        "strict-rejectable finding instead of deleting on the enclosing node."
+    ),
     "us_amend_reconstituted_target_label": (
         "A structural strike-and-insert payload that omits the repeated label of the "
         "target provision (common in SBRA redesignations) has the target's canonical "
@@ -305,6 +310,12 @@ _US_RULE_SPECS: Dict[str, str] = {
         "A 'striking <text> at the end' instruction deletes the rightmost occurrence "
         "of the quoted text from the target node, rather than the first matching "
         "token in the node body."
+    ),
+    "us_amend_strike_quoted_at_end_subunit": (
+        "A 'striking <text> at the end of <paragraph/subunit> (label)' instruction "
+        "requires one extraction-owned quoted operand and an exact typed child "
+        "target; it deletes only the rightmost occurrence inside that child, not a "
+        "later matching token in the enclosing parent."
     ),
     "us_amend_insert_after_anchor": (
         "An 'insert <new> after <anchor>' instruction places the new text immediately "
@@ -2621,6 +2632,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amend_insert_before_quoted_content": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_quoted_at_end": US_CONFIDENCE_HEURISTIC,
+    "us_amend_strike_quoted_at_end_subunit": US_CONFIDENCE_HEURISTIC,
     "us_amend_strike_second_period_at_end": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amend_insert_after_unquoted_anchor": US_CONFIDENCE_HEURISTIC,
@@ -2796,6 +2808,7 @@ _US_RULE_CONFIDENCE: Dict[str, str] = {
     "us_amendatory_strike_after_punctuation_tail_not_section_representable": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_insert_after_table_of_sections_missing_catchline": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_contextual_strike_insert_unparsed": US_CONFIDENCE_HEURISTIC,
+    "us_amendatory_strike_quoted_at_end_subunit_unparsed": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_no_quoted_anchor": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_duplicate_punctuation_unrecognized": US_CONFIDENCE_HEURISTIC,
     "us_amendatory_strike_second_period_at_end_unrecognized": US_CONFIDENCE_HEURISTIC,
