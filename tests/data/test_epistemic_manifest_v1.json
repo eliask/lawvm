@@ -3931,6 +3931,136 @@
       "proposition": "real section 123 item targets 8, 9, and 15 update in place while the amendment payload remains scoped to those targets",
       "independence": "the expected target descriptions and payload equality come from pinned source fixtures plus typed helper semantics, not oracle agreement",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::TestWriteReceiptHashesAreFrozen::test_pre_hashes_is_frozendict_instance",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a minimal WriteReceipt is constructed with an explicit pre-hash mapping",
+      "source_or_reviewer": "E1 FI write-receipt carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "WriteReceipt pre_hashes is stored as an immutable FrozenDict value",
+      "independence": "the carrier invariant follows typed receipt construction without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::TestWriteReceiptHashesAreFrozen::test_post_hashes_is_frozendict_instance",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a minimal WriteReceipt is constructed with an explicit post-hash mapping",
+      "source_or_reviewer": "E1 FI write-receipt carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "WriteReceipt post_hashes is stored as an immutable FrozenDict value",
+      "independence": "the carrier invariant follows typed receipt construction without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::TestWriteReceiptHashesAreFrozen::test_setitem_on_pre_hashes_raises",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "post-construction mutation of a receipt's pre_hashes mapping is attempted",
+      "source_or_reviewer": "E1 FI write-receipt carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "pre_hashes rejects existing-key mutation with the named FrozenDict immutability error",
+      "independence": "the fail-closed carrier behavior is runtime typed-state evidence, not an oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::TestWriteReceiptHashesAreFrozen::test_setitem_on_post_hashes_raises",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "post-construction mutation of a receipt's post_hashes mapping is attempted",
+      "source_or_reviewer": "E1 FI write-receipt carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "post_hashes rejects existing-key mutation with the named FrozenDict immutability error",
+      "independence": "the fail-closed carrier behavior follows typed receipt construction without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::TestWriteReceiptHashesAreFrozen::test_setitem_new_key_on_pre_hashes_raises",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a new key is added to a receipt's pre_hashes mapping after construction",
+      "source_or_reviewer": "E1 FI write-receipt carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "pre_hashes rejects insertion of a new key rather than allowing late footprint mutation",
+      "independence": "the immutability result follows typed receipt accounting without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::TestWriteReceiptHashesAreFrozen::test_pop_on_pre_hashes_raises",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a key is removed from a receipt's pre_hashes mapping after construction",
+      "source_or_reviewer": "E1 FI write-receipt carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "pre_hashes rejects deletion and preserves the immutable write witness",
+      "independence": "the carrier behavior follows typed receipt accounting without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::TestWriteReceiptHashesAreFrozen::test_clear_on_post_hashes_raises",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a receipt's post_hashes mapping is cleared after construction",
+      "source_or_reviewer": "E1 FI write-receipt carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "post_hashes rejects bulk clearing and keeps the landed-write witness immutable",
+      "independence": "the carrier behavior follows typed receipt accounting without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::TestWriteReceiptHashesAreFrozen::test_update_on_pre_hashes_raises",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a receipt's pre_hashes mapping is updated through the mutable-dict API after construction",
+      "source_or_reviewer": "E1 FI write-receipt carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "pre_hashes rejects update operations and cannot be silently rewritten",
+      "independence": "the immutability result follows typed write accounting without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::TestWriteReceiptHashesAreFrozen::test_setdefault_on_post_hashes_raises",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "setdefault is used to attempt a late post_hashes insertion",
+      "source_or_reviewer": "E1 FI write-receipt carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "post_hashes rejects setdefault and keeps the receipt footprint immutable",
+      "independence": "the carrier behavior follows typed receipt construction without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::TestWriteReceiptDefaultFactoriesProduceFrozen::test_default_pre_hashes_is_frozen",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "WriteReceipt is constructed without explicit hash mappings so its default factories are exercised",
+      "source_or_reviewer": "E1 FI write-receipt carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "default pre_hashes and post_hashes values are frozen mappings rather than mutable dicts",
+      "independence": "the default-carrier contract follows typed construction without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::TestWriteReceiptDefaultFactoriesProduceFrozen::test_default_pre_hashes_rejects_mutation",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a default-created receipt is subjected to new-key mutation",
+      "source_or_reviewer": "E1 FI write-receipt carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "default pre_hashes rejects mutation just like explicitly supplied mappings",
+      "independence": "the default immutability result follows typed receipt accounting without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::TestWriteReceiptFreezeIsDeep::test_deepcopy_round_trip_preserves_freeze",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a WriteReceipt is deep-copied and its hash mapping is mutated after the round trip",
+      "source_or_reviewer": "E1 FI write-receipt carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "deep-copying a receipt preserves FrozenDict immutability in the cloned carrier",
+      "independence": "the copy boundary follows typed value semantics without oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_write_receipt_seam.py::TestWriteReceiptFreezeIsDeep::test_underlying_dict_passing_is_copied_not_aliased",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a caller-owned source hash dict is mutated after receipt construction",
+      "source_or_reviewer": "E1 FI write-receipt carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "receipt construction copies caller-owned mappings so later source mutation cannot rewrite the stored witness",
+      "independence": "the anti-aliasing result follows typed value ownership without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
