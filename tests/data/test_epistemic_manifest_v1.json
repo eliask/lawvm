@@ -12328,6 +12328,482 @@
       "proposition": "the synthetic section-key case checks that reconcile unique unscoped aliases does not alias same depth different part",
       "independence": "expected keys, selected versions, aliases, and residual-preserving deduplication follow the typed section-key contract and do not come from replay or an oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_scope_census_uses_runnable_posix_worker_context",
+      "phase": "apply",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "synthetic census worker-context check pins the bounded process-start method",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the bounded scope census worker context holds for scope census uses runnable posix worker context",
+      "independence": "the process-context budget is asserted directly and does not derive legal meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_scope_gap_provenance_grammar_no_recovery",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that scope gap provenance grammar no recovery",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_scope_gap_provenance_unique_live_scope_has_typed_inferred_witness",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that scope gap provenance unique live scope has typed inferred witness",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_census_is_deterministic_across_builds",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that census is deterministic across builds",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_census_grouping_and_top_shape_truncation",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that census grouping and top shape truncation",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_census_matches_committed_golden",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that census matches committed golden",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_all_succeeded_census_is_complete",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that all succeeded census is complete",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_failed_statute_lands_in_failed_partition_and_does_not_inflate_coverage",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that failed statute lands in failed partition and does not inflate coverage",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_zero_gap_succeeded_statute_is_visible_and_complete",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that zero gap succeeded statute is visible and complete",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_failures_are_sorted_deterministically",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that failures are sorted deterministically",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_statute_compile_failure_from_exception",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that statute compile failure from exception",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_grammar_canonical_target_passthrough_emits_real_evidence_not_gap",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that grammar canonical target passthrough emits real evidence not gap",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_grammar_part_label_normalization_emits_typed_evidence_not_gap",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that grammar part label normalization emits typed evidence not gap",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_grammar_part_label_non_equivalence_remains_typed_residual",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that grammar part label non equivalence remains typed residual",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_grammar_section_heading_host_normalization_emits_evidence_not_gap",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that grammar section heading host normalization emits evidence not gap",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_grammar_section_intro_facet_change_remains_typed_residual",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that grammar section intro facet change remains typed residual",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_detached_typed_facts_use_the_same_canonical_finding_owner",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that detached typed facts use the same canonical finding owner",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_selected_recovery_missing_canonical_operation_remains_residual",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that selected recovery missing canonical operation remains residual",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_body_recovery_with_neutral_target_is_evidence_only",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that body recovery with neutral target is evidence only",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_payload_recovery_with_neutral_target_is_evidence_only",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that payload recovery with neutral target is evidence only",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_payload_recovery_changed_target_remains_typed_residual",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that payload recovery changed target remains typed residual",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_selected_scope_paths_are_evidence_only",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that selected scope paths are evidence only",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_real_historical_scope_path_is_evidence_only",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned real FI corpus scope-gap witness drives the production evidence path",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real corpus scope-gap evidence path holds for real historical scope path is evidence only",
+      "independence": "this is historical corpus and production-path evidence, not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_changed_target_remains_owned_typed_residual",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that changed target remains owned typed residual",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_part_prefix_change_remains_owned_typed_residual",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that part prefix change remains owned typed residual",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_resolver_bound_part_prefix_emits_evidence_only",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that resolver bound part prefix emits evidence only",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_resolver_fallback_binding_does_not_prove_scope_equivalence",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that resolver fallback binding does not prove scope equivalence",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_resolver_binding_target_mismatch_does_not_prove_scope_equivalence",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that resolver binding target mismatch does not prove scope equivalence",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_resolver_bound_chapter_prefix_remains_typed_residual",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that resolver bound chapter prefix remains typed residual",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_producer_map_is_deterministic_and_top_family_drops",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that producer map is deterministic and top family drops",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_producer_row_preserves_selected_family_residual_reason",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that producer row preserves selected family residual reason",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_producer_map_matches_committed_golden",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic FI scope-gap census fixture checks the typed provenance, residual, or determinism contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic scope-gap census case checks that producer map matches committed golden",
+      "independence": "expected census rows, findings, and residual partitions follow the typed contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_real_scope_gap_witness_statutes_have_no_unowned_residuals",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned real FI corpus scope-gap witness drives the production evidence path",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real corpus scope-gap evidence path holds for real scope gap witness statutes have no unowned residuals",
+      "independence": "this is historical corpus and production-path evidence, not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_real_roman_part_scope_normalization_is_evidence_only",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned real FI corpus scope-gap witness drives the production evidence path",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real corpus scope-gap evidence path holds for real roman part scope normalization is evidence only",
+      "independence": "this is historical corpus and production-path evidence, not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_real_mixed_chapter_insert_continuation_is_owned_by_chapter_payload",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned real FI corpus scope-gap witness drives the production evidence path",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real corpus scope-gap evidence path holds for real mixed chapter insert continuation is owned by chapter payload",
+      "independence": "this is historical corpus and production-path evidence, not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_real_cross_verb_pykala_insert_lands_the_declared_new_subsection",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned real FI corpus scope-gap witness drives the production evidence path",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real corpus scope-gap evidence path holds for real cross verb pykala insert lands the declared new subsection",
+      "independence": "this is historical corpus and production-path evidence, not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_real_section_heading_host_normalization_is_evidence_only",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned real FI corpus scope-gap witness drives the production evidence path",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real corpus scope-gap evidence path holds for real section heading host normalization is evidence only",
+      "independence": "this is historical corpus and production-path evidence, not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_real_section_resolver_bound_part_rows_are_localized_evidence",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned real FI corpus scope-gap witness drives the production evidence path",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real corpus scope-gap evidence path holds for real section resolver bound part rows are localized evidence",
+      "independence": "this is historical corpus and production-path evidence, not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_gap_census.py::test_cli_corpus_selector_binds_explicit_universe_and_workers",
+      "phase": "apply",
+      "categories": [
+        "production_path_liveness",
+        "public_contract"
+      ],
+      "basis": "bounded CLI census fixture drives the production selector and evidence contract",
+      "source_or_reviewer": "E1 FI scope-gap census family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production CLI census contract holds for cli corpus selector binds explicit universe and workers",
+      "independence": "this liveness/contract witness does not derive authority from a rendered oracle or replay comparison",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
