@@ -134,6 +134,30 @@ class _DirectParentMap(Mapping[ET._Element, ET._Element]):
 # so eviction is O(keys-for-this-root) via evict_source_root_caches() (§2.7).
 _EXTRACTION_CONTEXT_CACHE: _RootScopedCache = _RootScopedCache()
 
+# Duplicate-preserving raw ``id``/``eId`` buckets are shared with the
+# source-table elaborators.  Building them alongside the exact/sequence maps
+# avoids a second full ``source_root.iter()`` walk when a table selector needs
+# to prove that a source identifier resolves uniquely.  The cache is still
+# root-scoped and explicitly evicted with the extraction context.
+_SOURCE_ID_ELEMENTS_CACHE: _RootScopedCache = _RootScopedCache()
+
+
+def _source_elements_by_id(
+    source_root: ET._Element,
+) -> dict[str, tuple[ET._Element, ...]]:
+    """Return duplicate-preserving raw source ``id``/``eId`` buckets."""
+    cached = _SOURCE_ID_ELEMENTS_CACHE.get(source_root)
+    if cached is not None:
+        return cached
+    by_id: dict[str, list[ET._Element]] = {}
+    for element in source_root.iter():
+        element_id = element.get("id") or element.get("eId")
+        if element_id:
+            by_id.setdefault(str(element_id), []).append(element)
+    result = {element_id: tuple(elements) for element_id, elements in by_id.items()}
+    _SOURCE_ID_ELEMENTS_CACHE[source_root] = result
+    return result
+
 # The optimized first-component lookup is also root-scoped: both the number
 # index and the filtered match sets retain descendant ``_Element`` objects.
 # Keep them on the same explicit-eviction waist as the extraction context so a
@@ -322,11 +346,15 @@ def _build_extraction_context(
     parent_map: Mapping[ET._Element, ET._Element] = _DirectParentMap(root)
     exact_id_map: dict[str, ET._Element] = {}
     sequence_map: dict[tuple[str, ...], ET._Element] = {}
+    raw_id_map: dict[str, list[ET._Element]] = {}
     # ``root.iter()`` is a C-level document-order traversal.  Only ordinary
     # elements participate in the ID indexes; comments and processing
     # instructions remain visible through ``_DirectParentMap`` exactly as they
     # were in the old eager dict.
     for el in root.iter():
+        raw_el_id = el.get("id") or el.get("eId")
+        if raw_el_id:
+            raw_id_map.setdefault(str(raw_el_id), []).append(el)
         if not isinstance(el.tag, str):
             continue
         el_id = el.get("id") or el.get("Id")
@@ -337,6 +365,10 @@ def _build_extraction_context(
             seq = _get_id_sequence(el_id)
             if seq and seq not in sequence_map:
                 sequence_map[seq] = el
+    if _SOURCE_ID_ELEMENTS_CACHE.get(root) is None:
+        _SOURCE_ID_ELEMENTS_CACHE[root] = {
+            element_id: tuple(elements) for element_id, elements in raw_id_map.items()
+        }
     ctx = UKExtractionContext(parent_map, exact_id_map, sequence_map)
     _EXTRACTION_CONTEXT_CACHE[root] = ctx
     return ctx

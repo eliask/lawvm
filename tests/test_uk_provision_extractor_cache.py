@@ -20,9 +20,11 @@ import pytest
 
 from lawvm.uk_legislation.provision_extractor import (
     _EXTRACTION_CONTEXT_CACHE,
+    _SOURCE_ID_ELEMENTS_CACHE,
     _DirectParentMap,
     _build_extraction_context,
     _norm_prov_ref,
+    _source_elements_by_id,
 )
 
 
@@ -228,6 +230,13 @@ def test_extraction_context_preserves_direct_parent_and_first_wins_indexes() -> 
     )
 
     ctx = _build_extraction_context(root)
+    first_section = next(el for el in root if el.tag == "P1")
+    # The duplicate-preserving source-id sidecar is seeded by the same walk;
+    # table selectors must not need a second full source-root traversal.
+    assert root in _SOURCE_ID_ELEMENTS_CACHE
+    assert _source_elements_by_id(root)[
+        "ukpga-2000-1-section-1-subsection-1"
+    ] == (first_section[0], first_section[1])
     expected_parent = {
         child: parent
         for parent in root.iter()
@@ -235,7 +244,6 @@ def test_extraction_context_preserves_direct_parent_and_first_wins_indexes() -> 
     }
     assert ctx.parent_map == expected_parent
 
-    first_section = next(el for el in root if el.tag == "P1")
     first_subsection = list(first_section)[0]
     assert ctx.exact_id_map["ukpga20001section1"] is first_section
     assert (

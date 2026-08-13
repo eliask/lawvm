@@ -24,8 +24,14 @@ from lawvm.uk_legislation.lowering_records import (
     _append_uk_effect_lowering_rejection,
 )
 from lawvm.uk_legislation.ordinals import _uk_ordinal_to_int
+from lawvm.uk_legislation import provision_extractor as _provision_extractor
 from lawvm.uk_legislation.uk_grafter import _clean_num
 from lawvm.uk_legislation.xml_helpers import _RootScopedCache, _tag, _text_content
+
+# Keep the historical table_sources names as compatibility aliases while the
+# duplicate-preserving index is built alongside the extraction context.
+_SOURCE_ID_ELEMENTS_CACHE = _provision_extractor._SOURCE_ID_ELEMENTS_CACHE
+_source_elements_by_id = _provision_extractor._source_elements_by_id
 
 
 _UK_REPEAL_TABLE_QUOTED_WORDS_TEXT_REPEAL_RULE_ID = (
@@ -630,34 +636,6 @@ _UK_TABLE_ROWSPAN_ROWS_CACHE: _RootScopedCache = _RootScopedCache()
 # complete tree, while preserving duplicate detection (callers still require
 # exactly one matching element).  Explicit eviction is part of the source-root
 # lifecycle contract; see ``source_context.evict_source_root_caches``.
-_SOURCE_ID_ELEMENTS_CACHE: _RootScopedCache = _RootScopedCache()
-
-
-def _source_elements_by_id(
-    source_root: ET._Element,
-) -> dict[str, tuple[ET._Element, ...]]:
-    """Index source ``id``/``eId`` values in document order for one root.
-
-    The old callers each walked ``source_root.iter()`` and selected a single
-    exact attribute value.  This index is intentionally only a lookup aid:
-    duplicate values remain in the bucket and callers retain the existing
-    ``len(...) == 1`` proof gate rather than silently choosing the first node.
-    When both attributes are present, ``id`` wins exactly as the old
-    ``element.get("id") or element.get("eId")`` expression did.
-    """
-    cached = _SOURCE_ID_ELEMENTS_CACHE.get(source_root)
-    if cached is not None:
-        return cached
-    by_id: dict[str, list[ET._Element]] = {}
-    for element in source_root.iter():
-        element_id = element.get("id") or element.get("eId")
-        if element_id:
-            by_id.setdefault(str(element_id), []).append(element)
-    result = {element_id: tuple(elements) for element_id, elements in by_id.items()}
-    _SOURCE_ID_ELEMENTS_CACHE[source_root] = result
-    return result
-
-
 def _strip_outer_uk_quotes(text: str) -> str:
     stripped = " ".join(text.split()).strip()
     quote_pairs = (("\u201c", "\u201d"), ("\u2018", "\u2019"), ('"', '"'), ("'", "'"))
