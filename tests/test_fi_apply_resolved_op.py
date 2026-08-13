@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import replace as dc_replace
 from typing import Any, cast
 
@@ -2031,6 +2032,92 @@ def _chapter_body(chapter_label: str, *sections: IRNode) -> IRNode:
             ),
         ),
     )
+
+
+def test_apply_path_resolution_memo_is_live_and_per_operation_bounded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The public apply seam memoizes repeated receipt-path walks only per op."""
+
+    import lawvm.finland.apply_resolved_op as apply_module
+
+    old_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="88",
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="old intro"),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="old item"),
+        ),
+    )
+    new_section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="88",
+        children=(
+            IRNode(kind=IRNodeKind.INTRO, text="new intro"),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text="new item"),
+        ),
+    )
+    before = ReplayState(_part_chapter_body("2", "11", old_section))
+    after_ir = _part_chapter_body("2", "11", new_section)
+    request = ApplyResolvedOpRequest(
+        state=before,
+        ctx=_ctx(before),
+        rop=_complete_section_receipt_rop(
+            action=OpType.REPLACE,
+            target_path=(("chapter", "11"), ("section", "88")),
+            payload=new_section,
+        ),
+        amendment_id="2099/1",
+        replay_mode="official_consolidation",
+    )
+    calls: Counter[tuple[int, tuple[tuple[str, str], ...]]] = Counter()
+    original_resolver = apply_module._resolve_canonical_receipt_path
+
+    def counted_resolver(
+        ir: IRNode,
+        path: tuple[tuple[str, str], ...],
+    ) -> IRNode | None:
+        calls[(id(ir), path)] += 1
+        return original_resolver(ir, path)
+
+    def fake_apply(
+        current_state: ReplayState,
+        *_args: Any,
+        **_kwargs: Any,
+    ) -> ReplayState:
+        return current_state.with_ir(after_ir)
+
+    monkeypatch.setattr(
+        apply_module,
+        "_resolve_canonical_receipt_path",
+        counted_resolver,
+    )
+    monkeypatch.setattr(
+        apply_module,
+        "_apply_op_with_attempt_recorder",
+        fake_apply,
+    )
+
+    public_result = apply_module.apply_resolved_op_with_audit(
+        request,
+        ApplyResolvedOpSinks(),
+    )
+    public_calls = sum(calls.values())
+    public_distinct = len(calls)
+    assert apply_module._APPLY_PATH_RESOLUTION_SCOPE.get() is None
+
+    calls.clear()
+    private_result = apply_module._apply_resolved_op_with_audit(
+        request,
+        ApplyResolvedOpSinks(),
+    )
+    private_calls = sum(calls.values())
+    private_distinct = len(calls)
+
+    assert public_result.disposition == "APPLIED"
+    assert private_result.disposition == "APPLIED"
+    assert public_calls == public_distinct
+    assert private_calls > private_distinct
 
 
 def test_complete_section_replace_refines_descendant_diff_to_exact_live_target() -> None:
