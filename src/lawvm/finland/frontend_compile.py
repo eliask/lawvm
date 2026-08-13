@@ -3019,6 +3019,7 @@ def _direct_cited_section_scopes_from_parse_result(
     parse_result: "ClauseParseResult",
     *,
     legal_ops: Sequence[LegalOperation] | None = None,
+    master: "ReplayState | None" = None,
 ) -> dict[str, tuple[str | None, str | None]] | None:
     """Project an unambiguous explicit section scope without recursive replay.
 
@@ -3105,7 +3106,35 @@ def _direct_cited_section_scopes_from_parse_result(
             if previous is not None and previous != scope:
                 return None
             section_scopes[section_norm] = scope
-    return section_scopes or None
+    if not section_scopes:
+        return None
+    if master is not None:
+        # The source-owned direct scope is only a candidate until the exact
+        # live path agrees.  This rejects numeric/roman part aliases and
+        # missing chapter facets instead of silently inventing a canonical
+        # address or letting the direct lane outrun the incumbent resolver.
+        for section, (source_part, source_chapter) in section_scopes.items():
+            live_paths = section_paths_for_label(
+                master.provision_index,
+                section,
+                target_part=source_part,
+            )
+            if len(live_paths) != 1:
+                return None
+            live_path = live_paths[0]
+            live_parts = tuple(label for kind, label in live_path if kind == "part")
+            live_chapters = tuple(
+                label for kind, label in live_path if kind == "chapter"
+            )
+            if len(live_parts) > 1 or len(live_chapters) != 1:
+                return None
+            live_scope = (
+                live_parts[0] if live_parts else None,
+                live_chapters[0],
+            )
+            if (source_part, source_chapter) != live_scope:
+                return None
+    return section_scopes
 
 
 def _cached_cited_source_body_chapter_facts(
@@ -3211,6 +3240,7 @@ def _renumber_destination_cited_section_scopes(
         return None
 
     destination_parents: dict[str, tuple[str, str]] = {}
+    destination_sources: dict[str, tuple[str, str, str]] = {}
     blocked: set[str] = set()
     for operation in legal_ops:
         if operation.action is not StructuralAction.RENUMBER or operation.destination is None:
@@ -3237,7 +3267,13 @@ def _renumber_destination_cited_section_scopes(
         if previous is not None and previous != scope:
             blocked.add(destination_section)
             continue
+        source_previous = destination_sources.get(destination_section)
+        source_claim = (part, chapter, source_section)
+        if source_previous is not None and source_previous != source_claim:
+            blocked.add(destination_section)
+            continue
         destination_parents[destination_section] = scope
+        destination_sources[destination_section] = source_claim
 
     if not destination_parents:
         return None
@@ -3297,6 +3333,36 @@ def _renumber_destination_cited_section_scopes(
         if fact is None or fact.part is None or not fact.chapter:
             continue
         target_part, target_chapter = destination_parents[section]
+        source_part, source_chapter, source_section = destination_sources[section]
+        # A detached body fact can describe where a destination would appear,
+        # but it cannot prove that the renumber source exists in this live
+        # pre-state.  Require one exact source path under the typed target
+        # parent before allowing this projection to answer a query.  In
+        # particular, do not let a broad source-body scan manufacture a
+        # destination for a section that the incumbent replay would reject or
+        # place elsewhere; decline and preserve the recursive compiler's
+        # witness path instead.
+        source_paths = section_paths_for_label(
+            master.provision_index,
+            source_section,
+            target_part=source_part,
+        )
+        source_paths = tuple(
+            path
+            for path in source_paths
+            if sum(1 for kind, _label in path if kind == "part") == 1
+            and sum(1 for kind, _label in path if kind == "chapter") == 1
+            and any(
+                kind == "part" and _norm_num_token(label) == source_part
+                for kind, label in path
+            )
+            and any(
+                kind == "chapter" and _norm_num_token(label) == source_chapter
+                for kind, label in path
+            )
+        )
+        if len(source_paths) != 1:
+            continue
         if not _has_parent_migration_witness(
             target_part=target_part,
             target_chapter=target_chapter,
@@ -3597,6 +3663,7 @@ def _compiled_cited_section_scopes(
                 if typed_legal_product is not None
                 else None
             ),
+            master=master,
         )
         if direct_scopes is not None:
             _store_cited_scope_cache(cache_key, direct_scopes)

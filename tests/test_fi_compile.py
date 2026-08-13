@@ -7528,7 +7528,30 @@ def test_cited_scope_direct_parse_witness_skips_recursive_compiler(
                 cited_id="2018/575",
                 amendment_id="1993/1501",
                 parent_id="1968/360",
-                master=ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=())),
+                master=ReplayState(
+                    ir=IRNode(
+                        kind=IRNodeKind.BODY,
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.PART,
+                                label="1",
+                                children=(
+                                    IRNode(
+                                        kind=IRNodeKind.CHAPTER,
+                                        label="2",
+                                        children=(
+                                            IRNode(
+                                                kind=IRNodeKind.SECTION,
+                                                label="9",
+                                                children=(),
+                                            ),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    )
+                ),
             ) == {"9": ("1", "2")}
     finally:
         frontend_compile._cited_scope_cache.clear()

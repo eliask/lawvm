@@ -1242,7 +1242,10 @@ def test_renumber_destination_scope_projection_uses_typed_migration_and_body_wit
                         IRNode(
                             kind=IRNodeKind.CHAPTER,
                             label="2",
-                            children=(IRNode(kind=IRNodeKind.SECTION, label="9", children=()),),
+                            children=(
+                                IRNode(kind=IRNodeKind.SECTION, label="3", children=()),
+                                IRNode(kind=IRNodeKind.SECTION, label="9", children=()),
+                            ),
                         ),
                     ),
                 ),
@@ -1289,6 +1292,46 @@ def test_renumber_destination_scope_projection_declines_incomplete_parent(
             ),
         ),
     )
+    assert frontend_compile._renumber_destination_cited_section_scopes(
+        cited_id="2019/371",
+        source_bytes=b"source",
+        legal_ops=(operation,),
+        master=_master(),
+        required_sections=("9",),
+    ) is None
+
+
+def test_renumber_destination_scope_projection_declines_missing_live_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A detached destination fact cannot invent an absent renumber source."""
+    from lawvm.finland import frontend_compile
+
+    operation = LegalOperation(
+        op_id="renumber-9",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=LegalAddress(
+            path=(
+                ("part", "1"),
+                ("chapter", "2"),
+                ("section", "3"),
+            )
+        ),
+        destination=LegalAddress(path=(("section", "9"),)),
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_source_body_chapter_facts",
+        lambda **_kwargs: (
+            frontend_compile._CitedSourceBodyChapterFact(
+                section="9",
+                chapter="2",
+                part="1",
+            ),
+        ),
+    )
+
     assert frontend_compile._renumber_destination_cited_section_scopes(
         cited_id="2019/371",
         source_bytes=b"source",
