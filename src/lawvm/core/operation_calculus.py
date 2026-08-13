@@ -20,7 +20,7 @@ one generic failure.
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Literal, TypeAlias, cast
 
@@ -52,6 +52,30 @@ OPERATION_IDENTITY_CROSSWALK_SCHEMA = (
 )
 
 OperationStateCarrier: TypeAlias = IRNode | IRStatute | CharSpanState
+
+
+@dataclass(slots=True)
+class StateHeadMemo:
+    """Call-local cache for canonical IR state-head projections.
+
+    The cache is identity-checked and owns no global/process lifetime:
+    :func:`lawvm.core.apply_seam.apply_op` creates one per attempt and passes
+    it to the outcome and independent-observation lanes.  Keeping the object
+    beside its ``id`` key prevents an ``id`` reuse from returning a digest for
+    a different state, while call-local lifetime prevents retaining a replay
+    root beyond the attempt.
+    """
+
+    _entries: dict[int, tuple[IRNode | IRStatute, str]] = field(default_factory=dict)
+
+    def lookup(self, state: IRNode | IRStatute) -> str | None:
+        entry = self._entries.get(id(state))
+        if entry is None or entry[0] is not state:
+            return None
+        return entry[1]
+
+    def remember(self, state: IRNode | IRStatute, head: str) -> None:
+        self._entries[id(state)] = (state, head)
 
 
 class OperationIdentityResidualCode(StrEnum):
@@ -719,6 +743,11 @@ def _state_head(
     role: Literal["before", "after"],
     cache: StateHeadCache | None = None,
 ) -> tuple[str, OperationOutcomeResidual | None]:
+    is_tree_state = type(value) is IRNode or type(value) is IRStatute
+    if state_head_memo is not None and is_tree_state:
+        cached = state_head_memo.lookup(value)
+        if cached is not None:
+            return cached, None
     body: JsonValue
     if type(value) is IRNode:
         try:
@@ -754,7 +783,10 @@ def _state_head(
             source="state",
         )
     try:
-        return semantic_hash(body), None
+        head = semantic_hash(body)
+        if state_head_memo is not None and is_tree_state:
+            state_head_memo.remember(value, head)
+        return head, None
     except (CanonicalJsonError, TypeError) as exc:
         return "", OperationOutcomeResidual(
             code="state_head_unavailable",

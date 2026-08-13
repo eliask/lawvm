@@ -184,6 +184,25 @@ def test_staged_value_equals_plain_materialize_pit() -> None:
     assert staged.value == plain
 
 
+def test_compile_timelines_label_normalizer_preserves_noop_labels_and_applies_changes() -> None:
+    statute = _small_statute()
+
+    unchanged = compile_timelines(statute, [], label_norm=lambda label: label)
+    unchanged_paths = {address.path for address in unchanged}
+    assert (("section", "1"),) in unchanged_paths
+    assert (("section", "2"),) in unchanged_paths
+
+    normalized = compile_timelines(
+        statute,
+        [],
+        label_norm=lambda label: f"normalized-{label}",
+    )
+    normalized_paths = {address.path for address in normalized}
+    assert (("section", "normalized-1"),) in normalized_paths
+    assert (("section", "normalized-2"),) in normalized_paths
+    assert (("section", "1"),) not in normalized_paths
+
+
 def test_staged_coverage_is_a_partition() -> None:
     statute = _small_statute()
     timelines = compile_timelines(statute, [])

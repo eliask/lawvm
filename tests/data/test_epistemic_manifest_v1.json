@@ -741,6 +741,746 @@
       "proposition": "the shared body-tail recognizer enumerates every explicitly named section and inclusive range member",
       "independence": "expected labels are written directly from the structural-tail contract and do not come from replay, an oracle, or a rival parser",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_scoped_match_is_existing",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic state exposes an exact chapter-scoped section path to the pure uncovered-target resolver",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an exact scoped section match yields an EXISTING verdict without cross-chapter recovery",
+      "independence": "the expected verdict and reason follow the resolver contract directly and do not use replay, an oracle, or a rival resolver",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_no_live_section_is_new",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "an empty synthetic state exercises the missing-live-section branch",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "when neither scoped nor safe unique lookup finds a live section, the resolver returns a NEW verdict with no existing path",
+      "independence": "the expected insert verdict is stated from the pure resolution contract without replay or oracle output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_unscoped_fallback_only_for_unique_label",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic unique bare label exercises the explicitly gated unscoped fallback",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a unique bare match may be considered only after scoped miss and is marked cross-chapter when its live chapter differs",
+      "independence": "expected fallback use and provenance reason are derived from the named resolver rules, not a second implementation or oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_duplicate_label_blocks_unscoped_fallback",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic duplicated section label exercises the chapter-restart safety guard",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate labels block unscoped fallback and leave the chapter-qualified target NEW rather than guessing another chapter",
+      "independence": "the expected fail-closed verdict follows the target-resolution contract without replay or oracle comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_no_chapter_context_duplicate_label_is_ambiguous",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic duplicate label with no chapter context exercises the ambiguity branch",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a duplicate bare label without chapter context produces AMBIGUOUS evidence instead of an arbitrary replacement target",
+      "independence": "the ambiguity status and reason are asserted from the pure resolver contract, not from replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_newly_owned_chapter_blocks_unscoped_fallback",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic newly owned chapter exercises the same-wave insertion guard",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a newly owned chapter prevents a bare same-label section in another chapter from hijacking the insert target",
+      "independence": "the expected NEW verdict follows the declared ownership rule and does not depend on replay or a second resolver",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_invariant_rejects_malformed_existing",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a deliberately malformed resolved-target carrier omits the path required by an EXISTING verdict",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed resolution carrier rejects an EXISTING result without an existing path instead of carrying malformed authority",
+      "independence": "the expected ValueError follows the carrier invariant and is independent of replay, an oracle, or a rival resolver",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_no_chapter_context_keeps_declared",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic section insert without chapter context exercises the insert-chapter resolver's no-context branch",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "without chapter context the insert resolver preserves the declared chapter/part values and records no_chapter_context",
+      "independence": "the expected effective placement is stated from the pure insert-resolution contract without replay or oracle output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_chapter_not_new_keeps_declared",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic already-owned chapter exercises the non-new chapter branch",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an insert under a chapter that is not new keeps its declared chapter and records declared_chapter_not_new",
+      "independence": "the expected placement and reason follow the named resolver rules, not replay or an independent implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_no_family_base_keeps_declared",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic new chapter with no family-base match exercises the no-family-base branch",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "when no family base exists the insert resolver preserves the declared new chapter",
+      "independence": "the expected result is stated from the pure placement contract and does not use replay, oracle text, or a rival resolver",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_family_in_other_chapter_overrides",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic family-base path in another chapter exercises the named family-base override",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a non-repealed family base in another existing chapter redirects the new suffixed insert to that family chapter",
+      "independence": "the expected override and reason are derived from the resolver contract, not replay or an oracle comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_source_owned_new_chapter_beats_family_base_override",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic source-owned new chapter competes with a family-base path in another chapter",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "source-owned chapter evidence retains the declared new chapter instead of allowing a family-base redirect",
+      "independence": "the expected precedence follows the explicit source-ownership rule and does not rely on replay or a second resolver",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_source_owned_new_part_beats_family_base_override",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic source-owned new part competes with a family-base path in another part/chapter",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "source-owned part evidence preserves both declared chapter and part against a family-base override",
+      "independence": "the expected precedence is stated by the typed placement contract without replay or oracle output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_family_base_repealed_keeps_declared",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic REPEAL operation removes the family base before a suffixed insert is resolved",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a repealed family base cannot justify redirecting the new insert, so the declared chapter remains authoritative",
+      "independence": "the expected placement and family_base_repealed reason follow the pure resolver contract, not replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_target_resolve.py::test_insert_sub_chapter_keeps_declared",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic sub-chapter declaration exercises the family-chapter containment exception",
+      "source_or_reviewer": "E1 FI target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a declared sub-chapter of the family chapter remains in its declared sub-chapter rather than being collapsed to the base chapter",
+      "independence": "the expected placement follows the named sub-chapter rule and does not use replay, an oracle, or a rival resolver",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_normalize.py::test_extract_grouped_container_targets_chapter_list",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic Finnish chapter list exercises grouped-container target expansion",
+      "source_or_reviewer": "E1 FI normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "a grouped chapter list expands to exactly the explicitly named chapter labels",
+      "independence": "the expected set is stated directly from the normalization helper contract and does not use replay, an oracle, or a rival parser",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_normalize.py::test_extract_grouped_container_targets_empty_when_no_match",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic non-container amendment clause exercises the grouped-target no-match guard",
+      "source_or_reviewer": "E1 FI normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "a clause without the requested container noun yields an explicit empty target set",
+      "independence": "the expected empty result follows the helper contract and does not derive from replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_normalize.py::test_extract_grouped_container_targets_part_noun",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic Finnish part list exercises the same grouped-container expansion under a different noun",
+      "source_or_reviewer": "E1 FI normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "the grouped target helper recognizes the requested part noun and retains each explicitly named part",
+      "independence": "the expected labels are taken from the direct helper contract without replay, an oracle, or a second implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_normalize.py::test_expand_numeric_section_list_simple_list",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic comma-separated numeric section list exercises ordered singleton expansion",
+      "source_or_reviewer": "E1 FI normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "a simple numeric section list expands to its explicit labels in source order",
+      "independence": "the expected list is stated from the pure expansion contract and does not use replay, an oracle, or a rival recognizer",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_normalize.py::test_expand_numeric_section_list_ja_separator",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic ja-separated numeric section list exercises Finnish coordination splitting",
+      "source_or_reviewer": "E1 FI normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "the ja separator expands exactly the two explicitly named section labels without inventing a range",
+      "independence": "the expected labels follow the direct normalization contract and do not come from replay, an oracle, or another parser",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_temporal.py::TestFinlandCommencementLowering::test_immediate_commencement",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic non-contingent commencement without an effective date exercises immediate lowering",
+      "source_or_reviewer": "E1 FI commencement-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a non-contingent commencement with no date lowers to the immediate activation rule",
+      "independence": "the expected rule kind follows the typed lowering contract and does not use replay, an oracle, or a second lowering implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_temporal.py::TestFinlandCommencementLowering::test_contingent_decree_set",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic decree-set commencement clause exercises contingent decree lowering",
+      "source_or_reviewer": "E1 FI commencement-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a contingent decree-set commencement lowers to pending_decree while preserving the source witness",
+      "independence": "the expected activation kind and raw-text preservation follow the typed lowering contract without replay or oracle output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_temporal.py::TestFinlandCommencementLowering::test_contingent_simultaneous_entry",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic simultaneous-entry commencement clause exercises condition-reference lowering",
+      "source_or_reviewer": "E1 FI commencement-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a contingent simultaneous-entry clause lowers to pending_condition with its condition reference retained",
+      "independence": "the expected rule and condition text follow the named lowering contract and do not derive from replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_temporal.py::TestFinlandCommencementLowering::test_contingent_no_pattern_defaults_to_decree",
+      "phase": "commencement",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic contingent commencement with no recognized condition phrase exercises the conservative fallback",
+      "source_or_reviewer": "E1 FI commencement-lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unclassified contingent commencement remains pending_decree rather than being treated as immediate",
+      "independence": "the conservative fallback is asserted from the typed lowering contract, not replay, an oracle, or a rival parser",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_admits_strict_rejects_recovered_admits_parsed",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "typed parsed and recovered provenance values exercise strict and quirks admission directly",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict admission accepts parsed provenance but rejects recovered provenance while quirks admission accepts both",
+      "independence": "the expected admission matrix follows the typed provenance contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_mode_for_none_profile_is_quirks",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the mode resolver is exercised with an absent strict profile and both provenance variants",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "an absent profile conservatively selects quirks mode without inventing a strictness decision",
+      "independence": "the expected mode is stated from the resolver contract and is not derived from a second implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_mode_for_parsed_is_always_quirks_equivalent",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a typed Parsed provenance witness is passed through the strict Finland profile",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "parsed provenance remains admitted and quirks-equivalent even under the strict Finland profile",
+      "independence": "the expected result follows the acceptance-mode contract without replay, an oracle, or a rival recognizer",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_mode_for_default_finland_profile_blocks_recovery_surfaces",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "each recovery surface is exercised against the default Finland strict profile",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "the default Finland profile blocks every exercised recovered body, title, scope, and payload surface",
+      "independence": "the expected blocking matrix is read from named profile channels, not from replay output or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_mode_for_lenient_profile_admits_recovery",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic profile with all recovery channels enabled exercises the recovered-surface admission path",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "explicitly enabled recovery channels admit each exercised recovered surface in quirks mode",
+      "independence": "the expected result follows the typed profile contract and does not use a second compiler",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_mode_for_is_keyed_per_surface",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a profile that forbids only target guessing distinguishes recovery decisions by surface",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "profile channels govern only their named recovery surfaces and do not widen or narrow unrelated surfaces",
+      "independence": "the expected partition is stated from the profile-to-surface contract without replay or oracle comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_confidence_tiers_are_discrete_string_enum",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the closed ConfidenceTier vocabulary and its string wire values are inspected directly",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "confidence tiers remain a distinct string-valued enum with no float or duplicate-value fallback",
+      "independence": "this is a vocabulary/schema pin, not an oracle-derived semantic result",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_recognition_coverage_totality",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "typed recognized and skipped span fixtures exercise the coverage totality predicate",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage is total only when no skipped source spans remain",
+      "independence": "the expected predicate follows the coverage carrier contract and does not use replay or a second implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_provenance_records_are_frozen_and_hashable",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "equal typed provenance records are compared and hashed as durable operation evidence",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "equal provenance records remain immutable value carriers with stable equality and hashing",
+      "independence": "the expected value semantics are asserted from the carrier contract, not from a rendered oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_recognizer_id_values_are_distinct_strings",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the closed RecognizerId namespace is checked for string-valued, non-aliased members",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "every recognizer identity has a distinct string value suitable for typed provenance serialization",
+      "independence": "this is a closed vocabulary pin and does not claim independent legal interpretation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_recognizer_id_values_match_existing_literals",
+      "phase": "apply",
+      "categories": ["static_implementation_pin", "public_contract"],
+      "basis": "representative typed recognizer members are checked against the existing serialized and write-site literals",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed recognizer migration preserves established provenance tag spellings byte-for-byte",
+      "independence": "this is a compatibility pin over existing literals, not a second semantic implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_recovered_recognizer_ids_are_composable",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "co-occurring typed recovery markers exercise set membership and order-independent equality",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "multiple recovery recognizers compose without loss and their set semantics do not depend on insertion order",
+      "independence": "the expected set algebra follows the typed carrier contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_blocks_in_strict_typed_method_matches_disposition",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "the typed recovery-rule arbiter is checked across its closed registry and named blocking/non-blocking examples",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed blocks_in_strict method faithfully exposes each registered rule's blocking disposition",
+      "independence": "the expected polarity is the registry contract and is not inferred from replay behavior",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_recognizer_id_namespace_is_exhaustive_over_serialized_tag_bags",
+      "phase": "apply",
+      "categories": ["public_contract", "static_implementation_pin"],
+      "basis": "the complete serialized provenance tag population is pinned against the typed RecognizerId namespace",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "every serialized provenance tag has exactly one typed identity and no typed identity silently disappears",
+      "independence": "this is a reviewed schema/identity census, not an independent replay implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_recognizer_bag_classification_is_total_and_partitions_namespace",
+      "phase": "apply",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "each typed recognizer is classified into exactly one serialized bag or the explicit non-serialized bucket",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "recognizer-to-bag classification is total, disjoint, and round-trippable across the closed namespace",
+      "independence": "the partition is checked from the typed registry contract rather than replay output or a rival codec",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_derive_op_provenance_folds_every_serialized_bag_tag",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the canonical operation-provenance derivation is fed every closed serialized bag tag and stamped marker",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "operation provenance folds every authorized serialized tag without silent loss or guessed recovery",
+      "independence": "the expected set is reconstructed from the typed namespace and does not use a second operation compiler",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_bag_tags_reconstructs_each_serialized_column",
+      "phase": "apply",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a mixed typed recognizer set is projected back into each serialized provenance column",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "bag projection retains each recognized tag in its owning column and excludes non-serialized markers",
+      "independence": "expected columns are stated from the named bag contract, not another serializer",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_representative_scope_tag_is_deterministic_and_order_free",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "competing scope recognizers exercise the explicit precedence key without relying on set iteration order",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "representative scope display selects the named precedence winner and never uses ambient collection order",
+      "independence": "the precedence is asserted from the typed scope policy and does not derive from replay text",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_amendment_op_provenance_is_replace_durable",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the live AmendmentOp carrier is copied and marker-mutated to exercise provenance preservation and re-derivation",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "dataclasses.replace carries provenance across unrelated edits and re-derives it when authoritative markers change",
+      "independence": "the expected lineage follows the op-carrier contract and does not compare rendered text or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_serialized_provenance_wire_carrier_round_trips_bag_views",
+      "phase": "apply",
+      "categories": ["public_contract", "independent_semantic"],
+      "basis": "a typed recovered provenance value is serialized and decoded while checking every derived bag view",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named provenance wire carrier round-trips identity, coverage, and all serialized bag projections losslessly",
+      "independence": "the expected wire fields follow the explicit codec contract and do not come from a second serializer",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_op_provenance.py::test_serialized_provenance_reader_fails_closed_for_malformed_wire",
+      "phase": "apply",
+      "categories": ["public_contract", "independent_semantic"],
+      "basis": "missing and malformed serialized provenance values exercise the fail-closed reader boundary",
+      "source_or_reviewer": "E1 FI operation-provenance review inspected by complexity-reduction/test-evidence",
+      "proposition": "malformed provenance wire input remains absent rather than becoming guessed or partially authorized provenance",
+      "independence": "the negative result follows the codec contract and is not derived from replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_source_pathology_observations.py::test_2013_331_unnumbered_peer_detected",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness"],
+      "basis": "pinned 2013/331 XML exposes the known unnumbered paragraph peer to the source-pathology detector",
+      "source_or_reviewer": "E1 FI source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the source detector records the witnessed unnumbered paragraph peer instead of silently dropping it",
+      "independence": "the expected eId comes from the inspected Finlex source witness; this is not an independent consolidation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_source_pathology_observations.py::test_2013_331_label_eid_divergence_detected",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness"],
+      "basis": "pinned 2013/331 XML exposes the known label/eId divergence to the source-pathology detector",
+      "source_or_reviewer": "E1 FI source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the source detector preserves the witnessed label/eId divergence as an explicit observation",
+      "independence": "the expected label and eId are taken from the inspected Finlex source witness, not a rival parser or oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_source_pathology_observations.py::test_1974_412_clean_no_observations",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness"],
+      "basis": "pinned clean 1974/412 XML is traversed as a negative source-pathology witness",
+      "source_or_reviewer": "E1 FI source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "a known clean statute produces no unnumbered-peer or label/eId pathology observations",
+      "independence": "the negative expectation is a reviewed corpus fact and is not derived from a second implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_source_pathology_observations.py::test_1974_412_clean_no_findings",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "pinned 1974/412 replay checks that clean source-pathology observations do not enter ReplayResult.findings",
+      "source_or_reviewer": "E1 FI source-pathology review inspected by complexity-reduction/test-evidence",
+      "proposition": "the full production replay keeps the clean statute free of base source-pathology findings",
+      "independence": "this is a historical production-path witness, not an independently reconstructed consolidation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_alias_map_mirrors_target_node_kinds",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the receipt alias map is checked against the existing payload-realization target-kind owner",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "receipt path normalization and payload realization share exactly one target-kind alias map",
+      "independence": "this is an owner/identity pin, not an independent legal interpretation or oracle comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_reconcile_kind_alias_returns_equivalence_set",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic legal-address kinds exercise the typed IR equivalence-set resolver",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "known aliases resolve to their exact IR-kind equivalence set while already-canonical or unknown kinds remain empty",
+      "independence": "the expected sets follow the named normalization contract and do not use replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_strip_wrapper_root_drops_unlabeled_body_root",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic receipt path with one unlabeled body wrapper exercises the wrapper-strip rule",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "only the leading unlabeled hcontainer body wrapper is removed from a comparison path",
+      "independence": "the expected path follows the pure normalization contract without a second implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_strip_wrapper_root_preserves_named_hcontainer",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic named hcontainer coordinate exercises the wrapper-strip negative boundary",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "a named hcontainer is preserved and is never mistaken for the unlabeled body wrapper",
+      "independence": "the negative expectation is stated from the normalization rule and does not use replay output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_strip_wrapper_root_noop_when_absent",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a canonical path without an hcontainer prefix exercises the no-op normalization branch",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "a path with no body wrapper is preserved byte-for-byte by wrapper normalization",
+      "independence": "the expected no-op follows the pure helper contract and not a rendered oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_selects_existing_wrapper_coordinate",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic IR with one wrapped coordinate exercises exact storage-path qualification",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "a unique wrapped storage coordinate is selected and returned with its explicit wrapper path",
+      "independence": "the expected coordinate follows the resolver contract without broadening or fallback guessing",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_selects_existing_direct_coordinate",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic IR with one direct coordinate exercises canonical storage-path qualification",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "a unique direct storage coordinate is selected without inventing a wrapper step",
+      "independence": "the expected path follows the exact resolver contract and does not use list order as authority",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_rejects_ambiguous_coordinates",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic IR containing direct and wrapped copies exercises the ambiguity boundary",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "competing direct and wrapped coordinates remain unresolved instead of being selected by traversal order",
+      "independence": "the expected rejection follows the typed uniqueness contract without replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_rejects_duplicate_direct_nodes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic IR with duplicate direct nodes exercises duplicate-target rejection",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate direct coordinates do not collapse into one selected storage path",
+      "independence": "the expected unresolved result follows the no-sibling-deletion and uniqueness contract",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_rejects_duplicate_wrapped_nodes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic wrapped IR with duplicate nodes exercises duplicate-target rejection under a shared wrapper",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate wrapped coordinates remain unresolved and are not merged by the normalizer",
+      "independence": "the expected unresolved result follows the explicit uniqueness contract without replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_rejects_normalized_duplicate_direct_nodes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct nodes that normalize to the same label exercise duplicate detection after label normalization",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "normalized duplicate direct coordinates remain ambiguous rather than being resolved by whitespace cleanup",
+      "independence": "the expected rejection follows the target-resolution contract and does not use a second resolver",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_qualify_canonical_storage_path_rejects_normalized_duplicate_wrapped_nodes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "wrapped nodes that normalize to the same label exercise duplicate detection after label normalization",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "normalized duplicate wrapped coordinates remain ambiguous and are not silently merged",
+      "independence": "the expected rejection follows the typed uniqueness and mutation-boundary contract",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_normalize_path_for_comparison_combines_strip_and_kind_alias",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic bound and landed paths exercise wrapper stripping and item-to-paragraph canonicalization together",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "legal-address and IR paths compare equal only after the two named, lossless normalizations",
+      "independence": "the expected canonical path is stated from the receipt seam contract, not from replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_fire_drill_wrapper_strip_alone_without_kind_alias",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "a synthesized FI operation drives the full receipt collector through a wrapper-only canonicalization witness",
+      "source_or_reviewer": "guard-liveness witness inspected by complexity-reduction/test-evidence",
+      "proposition": "the production receipt seam strips only the body wrapper and preserves an explained, equal bound/landed path",
+      "independence": "liveness evidence only; it does not claim independent legal interpretation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_negative_true_bound_to_landed_divergence_still_unexplained",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a production receipt fire-drill binds section 5 while the observed mutation lands under section 1",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "canonicalization does not mask a true bound-to-landed divergence or authorize an out-of-scope write",
+      "independence": "the negative boundary is stated from the mutation receipt contract and is not derived from an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_collect_op_write_receipt_no_resolved_address_threads_none",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the live receipt collector is exercised with a canonical section path and its bound field is inspected",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production collector preserves the canonical bound path without adding a wrapper or kind alias",
+      "independence": "liveness evidence only; the test does not claim an independent replay interpretation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_receipt_path_norm.py::test_no_leak_synthetic_markers_do_not_reach_user_output",
+      "phase": "apply",
+      "categories": ["production_path_liveness", "public_contract"],
+      "basis": "a production receipt fire-drill checks that synthetic path markers stay confined to the explicit receipt subject",
+      "source_or_reviewer": "E1 FI receipt-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "synthetic normalization markers do not leak into user-visible receipt, finding, or source fields",
+      "independence": "the no-leak boundary is asserted from the projection contract, not a second implementation or oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_replace_subsection",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic subsection replacement is applied to an exact subsection target and its resulting text is inspected",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "a typed subsection REPLACE changes the named subsection while leaving the operation within its target granularity",
+      "independence": "the expected replacement text follows the direct structural contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_replace_subsection_preserves_coincident_earlier_sibling_text",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a repeated-sentence synthetic sibling witness exercises the no-sibling-deletion boundary",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "replacing a later subsection does not delete or merge an earlier sibling merely because text is equal",
+      "independence": "the expected before/after sibling texts are stated from the mutation-boundary contract without an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_replace_subsection_does_not_collapse_intro_list_payload_without_live_intro_list_shape",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a live section without an intro-list shape is paired with an amendment payload that has one",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "an intro-list payload is not collapsed into a plain subsection replacement when the live target lacks that shape",
+      "independence": "the expected untouched sibling contents follow the typed shape-ownership rule and do not use replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_replace_subsection_explicitly_rebounds_intro_list_shape",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a live intro-list target exercises the named subsection-rebound and destructive-shape-loss findings",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "an explicitly rebound intro-list shape records both typed pathologies and preserves the subsection label order",
+      "independence": "the expected findings and labels follow the phase contract without a second parser or oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_replace_bracketed_subsection_rewrite_emits_pathology",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic omission-bracketed subsection rewrite exercises typed destructive-shape-loss reporting",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "a bracketed single-subsection rewrite emits the named pathology while retaining all unrelated live siblings",
+      "independence": "the expected pathology code and retained labels are asserted from the mutation contract, not an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_complete_momentti_replace_with_trailing_omission_drops_stale_item_tail",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a complete numbered-moment payload with leading and trailing omissions exercises owned stale-tail removal",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "a complete replacement owns its numbered item tail and removes stale items outside the replacement payload",
+      "independence": "the expected item labels and retained text are stated from the explicit complete-payload contract without replay or oracle output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_exact_bound_complete_momentti_replace_drops_stale_item_tail_without_trailing_omission",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an exact-bound complete moment payload exercises target-slot ownership when an old item suffix is present",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "exact target binding removes stale item 1a from the owned subsection without changing unrelated section state",
+      "independence": "the expected labels and text follow the exact-bound payload contract and do not derive from an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestApplySubsectionReplace::test_not_applicable_for_item_op",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "an item-granularity operation is passed to the subsection-only helper as a negative scope witness",
+      "source_or_reviewer": "E1 FI subsection-replace review inspected by complexity-reduction/test-evidence",
+      "proposition": "the subsection replacement helper declines an item operation instead of escalating its granularity",
+      "independence": "the expected no-op follows the typed dispatch contract and does not use replay or a second implementation",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }

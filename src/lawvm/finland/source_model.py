@@ -1128,14 +1128,23 @@ def _source_payload_ir_index(
     *,
     expression_payload: bool = False,
     detached_cache_prefix: tuple[str, bool] | None = None,
+    body_view: etree._Element | None = None,
 ) -> SourcePayloadIrIndex:
     """Return converted payload IR keyed by observed and coverage unit ids."""
-    body = muutos_tree if _xml_localname(muutos_tree) == "body" else muutos_tree.find(".//{*}body")
-    if body is None:
-        body = muutos_tree.find(".//body")
+    if body_view is not None:
+        body = body_view
+    else:
+        body = (
+            muutos_tree
+            if _xml_localname(muutos_tree) == "body"
+            else muutos_tree.find(".//{*}body")
+        )
+        if body is None:
+            body = muutos_tree.find(".//body")
     if body is None:
         return SourcePayloadIrIndex(observed_entries_by_unit_id={}, coverage_entries_by_unit_id={})
-    body = _body_with_orphan_subsections_attached(body)
+    if body_view is None:
+        body = _body_with_orphan_subsections_attached(body)
     observed_payloads: dict[str, _SourcePayloadIrEntry] = {}
     coverage_payloads: dict[str, _SourcePayloadIrEntry] = {}
     seen_observed_ids: set[str] = set()
@@ -1406,6 +1415,16 @@ class AmendmentSourceModel:
         init=False,
         repr=False,
     )
+    _payload_body_with_orphans_cache: etree._Element | None = field(
+        default=None,
+        init=False,
+        repr=False,
+    )
+    _payload_body_with_orphans_initialized: bool = field(
+        default=False,
+        init=False,
+        repr=False,
+    )
     _payload_ir_cache: dict[SourceUnitLookup, SourcePayloadLookupResult] = field(
         default_factory=dict,
         init=False,
@@ -1545,6 +1564,30 @@ class AmendmentSourceModel:
         """Return the body-bearing expression tree owned by this model."""
         return self.payload_tree if self.payload_tree is not None else self.muutos_tree
 
+    def _payload_body_with_orphans(self) -> etree._Element | None:
+        """Return the model-local read-only body view used by payload indexes.
+
+        Orphan-subsection attachment is a structural source projection, not a
+        legal-state mutation.  Keep its detached result on this source model
+        so inventory and payload IR consume the same view without repeating a
+        full XML clone.  The cache is model-local and never becomes replay
+        authority.
+        """
+        if not self._payload_body_with_orphans_initialized:
+            payload_tree = self._payload_muutos_tree
+            body = (
+                payload_tree
+                if _xml_localname(payload_tree) == "body"
+                else payload_tree.find(".//{*}body")
+            )
+            self._payload_body_with_orphans_cache = (
+                _body_with_orphan_subsections_attached(body)
+                if body is not None
+                else None
+            )
+            self._payload_body_with_orphans_initialized = True
+        return self._payload_body_with_orphans_cache
+
     def compiler_tree(self) -> etree._Element:
         """Return the read-only FI-johto/payload compatibility projection.
 
@@ -1607,8 +1650,9 @@ class AmendmentSourceModel:
     def observed_body_inventory(self) -> tuple[ObservedBodyUnit, ...]:
         """Return cached body-pairing inventory units."""
         if self._observed_body_inventory is None:
+            body = self._payload_body_with_orphans()
             self._observed_body_inventory = tuple(
-                build_observed_body_inventory(self._payload_muutos_tree)
+                build_observed_body_inventory(body) if body is not None else ()
             )
         return self._observed_body_inventory
 
@@ -2003,6 +2047,7 @@ class AmendmentSourceModel:
                 self._payload_muutos_tree,
                 expression_payload=expression_payload,
                 detached_cache_prefix=detached_cache_prefix,
+                body_view=self._payload_body_with_orphans(),
             )
         return self._source_payload_ir_index_cache
 

@@ -16117,6 +16117,27 @@ def test_supplement_mixed_explicit_clause_ops_recovers_skipped_targets() -> None
     )
 
 
+def test_mixed_explicit_supplement_wildcard_chapter_deduplicates_scoped_op() -> None:
+    """An unscoped clause must recognize an existing chapter-scoped op."""
+
+    ops = [
+        AmendmentOp(
+            op_id="replace_chapter_2_41_1_1",
+            op_type=OpType.REPLACE,
+            target_section="41",
+            target_kind=TargetKind.SECTION,
+            target_chapter="2",
+            target_paragraph=1,
+            target_item="1",
+        )
+    ]
+    johto = "muutetaan 41 §:n 1 momentin 1 kohta, seuraavasti:"
+
+    got = _supplement_mixed_explicit_clause_ops(ops, johto)
+
+    assert got == ops
+
+
 def test_mixed_explicit_supplement_does_not_rederive_aja_transport_repair() -> None:
     ops = [
         AmendmentOp(
@@ -20845,6 +20866,59 @@ def test_attach_target_version_selectors_binds_matching_section_ops_only() -> No
     assert patched[2].target_version_statute_id is None
 
 
+def test_attach_target_version_selectors_reuses_equivalent_frozen_dependency() -> None:
+    """The repeated binding pass copies the mutable shell, not an identical LO."""
+
+    target = LegalAddress(path=(("section", "23"),))
+    dependency = TargetVersionDependency(
+        source_statute_id="2015/195",
+        target=target,
+        rule_id="fi.target_version_binding",
+        source_span=(1, 4),
+    )
+    operation = LegalOperation(
+        op_id="replace-23",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        target_version_dependency=dependency,
+    )
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_unit_kind="section",
+        target_version_statute_id="2015/195",
+        lo=operation,
+    )
+    parse_result = SimpleNamespace(
+        target_version_bindings=(
+            SurfaceTargetVersionBinding(
+                target_labels=("23",),
+                cited_statute_id="2015/195",
+                witness=SurfaceWitness(
+                    rule_id="fi.target_version_binding",
+                    source_span=(1, 4),
+                ),
+            ),
+        )
+    )
+
+    patched, findings = _attach_target_version_selectors(
+        [op],
+        parse_result=cast(Any, parse_result),
+        amendment_id="2018/945",
+        source_language_witness=_source_language_witness(
+            TargetVersionLanguage.FINNISH
+        ),
+    )
+
+    assert findings == []
+    assert len(patched) == 1
+    assert patched[0] is not op
+    assert patched[0].lo is operation
+    assert patched[0].lo.target_version_dependency == dependency
+
+
 def test_attach_target_version_selectors_expands_old_cited_year_from_source() -> None:
     parse_result = SimpleNamespace(
         target_version_bindings=(
@@ -20995,6 +21069,46 @@ def test_unresolved_cited_version_date_stays_provenance_only(
         "sellaisena kuin se on laissa 999/2099"
     )
     assert not findings[0].blocking
+
+
+def test_retime_cited_version_reuses_frozen_operation_without_dependency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Clearing an already-absent dependency must not rebuild the frozen LO."""
+    from lawvm.finland import frontend_compile as frontend_compile_module
+
+    cited_id = "2015/195"
+    monkeypatch.setitem(
+        frontend_compile_module._cited_effective_date_cache,
+        cited_id,
+        "2015-01-01",
+    )
+    target = LegalAddress(path=(("section", "23"),))
+    operation = LegalOperation(
+        op_id="replace-23",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=target,
+        source=OperationSource(
+            statute_id="2020/1",
+            effective="2020-01-01",
+        ),
+    )
+    op = AmendmentOp(
+        op_id="replace-23",
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_unit_kind="section",
+        target_version_statute_id=cited_id,
+        lo=operation,
+    )
+
+    patched = _retime_ops_from_cited_version_effective_dates([op])
+
+    assert len(patched) == 1
+    assert patched[0] is not op
+    assert patched[0].lo is operation
+    assert patched[0].lo.target_version_dependency is None
 
 
 def test_attach_target_version_selectors_preserves_ambiguous_historical_provenance() -> None:

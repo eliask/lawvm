@@ -45,6 +45,7 @@ from lawvm.core.operation_calculus import (
     NoOpRecord,
     OperationOutcomeResidual,
     OperationOutcomeSubtype,
+    StateHeadMemo,
 )
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.state_head import StateHeadCache, canonical_state_head

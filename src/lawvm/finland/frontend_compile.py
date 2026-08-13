@@ -2177,13 +2177,24 @@ def _attach_target_version_selectors(
             dc_replace(
                 op,
                 target_version_statute_id=cited_id,
-                lo=dc_replace(
+                lo=_with_target_version_dependency_if_changed(
                     op.lo,
-                    target_version_dependency=dependency,
+                    dependency,
                 ),
             )
         )
     return patched, findings
+
+
+def _with_target_version_dependency_if_changed(
+    operation: LegalOperation,
+    dependency: TargetVersionDependency | None,
+) -> LegalOperation:
+    """Reuse an already-equivalent frozen LO while preserving the op copy."""
+
+    if operation.target_version_dependency == dependency:
+        return operation
+    return dc_replace(operation, target_version_dependency=dependency)
 
 
 def _restore_heading_facet_for_mixed_scope_section_replaces(
@@ -2403,6 +2414,18 @@ class _FlatBodyScopeInferenceCacheKey:
 
 
 @dataclass(frozen=True, slots=True)
+class _DuplicateHeadingScopeCacheKey:
+    """Identity-local key for one duplicate-heading scope query."""
+
+    source_model_identity: int
+    master_tree_identity: int
+    op_type: str
+    target_unit_kind: str
+    target_section: str
+    target_part: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class _PartScopeCompletionCacheKey:
     """Identity-local key for one typed source-body scope completion query."""
 
@@ -2430,6 +2453,10 @@ class _FlatBodyScopeInferenceCache:
         _FlatBodyScopeInferenceCacheKey,
         tuple[str | None, str] | None,
     ]
+    duplicate_heading_scope_entries: OrderedDict[
+        _DuplicateHeadingScopeCacheKey,
+        tuple[str | None, str] | None,
+    ] = field(default_factory=OrderedDict)
     body_scope_entries: OrderedDict[
         tuple[int, str, str | None],
         tuple[str | None, str | None] | None,
@@ -2471,6 +2498,25 @@ class _FlatBodyScopeInferenceCache:
         self.entries.move_to_end(key)
         while len(self.entries) > self.max_entries:
             self.entries.popitem(last=False)
+
+    def lookup_duplicate_heading_scope(
+        self,
+        key: _DuplicateHeadingScopeCacheKey,
+    ) -> tuple[bool, tuple[str | None, str] | None]:
+        if key not in self.duplicate_heading_scope_entries:
+            return False, None
+        self.duplicate_heading_scope_entries.move_to_end(key)
+        return True, self.duplicate_heading_scope_entries[key]
+
+    def put_duplicate_heading_scope(
+        self,
+        key: _DuplicateHeadingScopeCacheKey,
+        value: tuple[str | None, str] | None,
+    ) -> None:
+        self.duplicate_heading_scope_entries[key] = value
+        self.duplicate_heading_scope_entries.move_to_end(key)
+        while len(self.duplicate_heading_scope_entries) > self.max_entries:
+            self.duplicate_heading_scope_entries.popitem(last=False)
 
     def lookup_part_scope_completion(
         self,
@@ -3657,7 +3703,7 @@ def _retime_ops_from_cited_version_effective_dates(
             patched.append(
                 dc_replace(
                     op,
-                    lo=dc_replace(lo, target_version_dependency=None),
+                    lo=_with_target_version_dependency_if_changed(lo, None),
                 )
                 if dependency is not None
                 else op
@@ -3680,7 +3726,7 @@ def _retime_ops_from_cited_version_effective_dates(
             patched.append(
                 dc_replace(
                     op,
-                    lo=dc_replace(lo, target_version_dependency=None),
+                    lo=_with_target_version_dependency_if_changed(lo, None),
                 )
             )
             continue
@@ -4787,6 +4833,27 @@ def _infer_duplicate_section_scope_from_source_heading(
         return None
 
     section_norm = _norm_num_token(op.target_cols.target_section)
+    cache = _FLAT_BODY_SCOPE_INFERENCE_SCOPE.get()
+    cache_key = _DuplicateHeadingScopeCacheKey(
+        source_model_identity=id(source_model),
+        master_tree_identity=id(master.ir),
+        op_type=str(op.op_type),
+        target_unit_kind=str(op.target_cols.target_unit_kind),
+        target_section=section_norm,
+        target_part=op.target_cols.target_part,
+    )
+    if cache is not None:
+        found, cached = cache.lookup_duplicate_heading_scope(cache_key)
+        if found:
+            return cached
+
+    def remember(
+        result: tuple[str | None, str] | None,
+    ) -> tuple[str | None, str] | None:
+        if cache is not None:
+            cache.put_duplicate_heading_scope(cache_key, result)
+        return result
+
     source_payload = source_model.lookup_payload_ir(
         "section",
         section_norm,
@@ -4794,7 +4861,7 @@ def _infer_duplicate_section_scope_from_source_heading(
     )
     source_heading = _direct_heading_text(source_payload.payload_ir).casefold()
     if not source_heading:
-        return None
+        return remember(None)
 
     candidates: list[tuple[float, str | None, str]] = []
     for path in section_paths_for_label(
@@ -4817,13 +4884,13 @@ def _infer_duplicate_section_scope_from_source_heading(
         )
 
     if len(candidates) < 2:
-        return None
+        return remember(None)
     ranked = sorted(candidates, key=lambda row: row[0], reverse=True)
     best_score, best_part, best_chapter = ranked[0]
     second_score = ranked[1][0]
     if best_score < 0.60 or best_score - second_score < 0.15:
-        return None
-    return (best_part, best_chapter)
+        return remember(None)
+    return remember((best_part, best_chapter))
 
 
 def _renumbers_same_section_label_away(
