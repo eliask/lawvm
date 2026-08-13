@@ -112,6 +112,11 @@ class UKEffectOperationBinding:
             raise ValueError("reason_code must be non-empty")
         if type(self.candidate_count) is not int or self.candidate_count < 0:
             raise ValueError("candidate_count must be a non-negative int")
+        if self.occurrence is not None:
+            if self.effect_id != self.occurrence.effect_id:
+                raise ValueError("binding effect_id must match its occurrence")
+            if self.effect_digest != self.occurrence.effect_digest:
+                raise ValueError("binding effect_digest must match its occurrence")
         if self.binding_status is UKEffectBindingStatus.BOUND:
             if self.occurrence is None or not self.occurrence.anchor_verified:
                 raise ValueError("BOUND binding requires a verified source occurrence")
@@ -309,8 +314,22 @@ class UKOperationAccountEvidence:
         return (
             self.complete
             and self.terminal_account.complete
+            and self.terminal_account.input_count == self.input_count
             and not self.violations
             and all(row.row_status is UKOperationAccountRowStatus.QUALIFIED for row in self.rows)
+            and all(
+                row.terminal is not None
+                and next(
+                    (
+                        terminal
+                        for terminal in self.terminal_account.terminals
+                        if terminal.input_index == row.input_index
+                    ),
+                    None,
+                )
+                == row.terminal
+                for row in self.rows
+            )
         )
 
     def to_projection(self) -> dict[str, JsonValue]:

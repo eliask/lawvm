@@ -347,6 +347,35 @@ def test_uk_e1_qualification_rechecks_fixed_recipe_on_caller_carrier() -> None:
     assert forged.qualified is False
 
 
+def test_operation_account_qualified_rechecks_terminal_owner_and_population() -> None:
+    account = _synthetic_e1_account()
+    assert account.qualified
+    mismatched_count = replace(
+        account,
+        terminal_account=replace(account.terminal_account, input_count=1),
+    )
+    assert mismatched_count.qualified is False
+
+    first_terminal = account.terminal_account.terminals[0]
+    foreign_terminal = replace(first_terminal, op_id="foreign-terminal")
+    mismatched_terminal = replace(
+        account,
+        terminal_account=replace(
+            account.terminal_account,
+            terminals=(foreign_terminal, *account.terminal_account.terminals[1:]),
+        ),
+    )
+    assert mismatched_terminal.qualified is False
+
+
+def test_effect_binding_rejects_inconsistent_occurrence_identity() -> None:
+    account = _synthetic_e1_account()
+    binding = account.rows[0].binding
+    assert binding.occurrence is not None
+    with pytest.raises(ValueError, match="effect_id must match its occurrence"):
+        replace(binding, effect_id="foreign-effect-id")
+
+
 def _uk_archive_path() -> Path | None:
     root = os.environ.get("LAWVM_CANONICAL_DATA_ROOT")
     if root:
