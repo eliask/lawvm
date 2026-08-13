@@ -715,6 +715,15 @@ TARGET_UNRESOLVED_FINDING_RULE_ID = "us_amendatory_target_unresolved"
 NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID = (
     "us_amendatory_named_act_target_unresolved"
 )
+# A named Act -> Table III row proves the Act section's codified section root,
+# but it does not prove a separately stated child operand (for example,
+# ``Section 351 of ... is amended by striking subsection (b)``).  Keep that
+# boundary distinct from an unmapped Act target: the concrete repair is to add
+# an exact Act-section/subunit crosswalk or a source-owned codification witness,
+# never to let the amending Public Law's Table III row authorize the child.
+NAMED_ACT_SUBUNIT_SCOPE_UNPROVEN_FINDING_RULE_ID = (
+    "us_amendatory_named_act_subunit_scope_unproven"
+)
 NON_TITLE_TARGET_RULE_ID = "us_amendatory_target_non_us_code"
 # A strike-and-insert that also splices a whole new structural node is a positional
 # compound (multiple end-of-paragraph conjunction edits + a block add) that a single
@@ -4963,6 +4972,34 @@ def _direct_target_title(target_phrase: str, target_href: str) -> str:
     return ""
 
 
+def _named_act_table3_child_scope_is_unproven(
+    address: LegalAddress,
+    raw_text: str,
+    *,
+    act_section: str,
+) -> bool:
+    """Detect a child strike that Table III's named-Act root cannot prove.
+
+    The named-Act lane is deliberately a root mapping: Table III joins an Act
+    section to a codified USC section, but the resolver has no exact witness for
+    a separate child operand in the *amending* sentence.  Reuse the canonical
+    structural-strike parser (rather than a raw substring predicate) to detect
+    that the source asks for a child mutation.  An Act citation that already
+    carries its own parenthesised section token remains on the existing lane;
+    its narrower mapping is a separate Table III question and is not widened by
+    this guard.
+    """
+    if "(" in act_section:
+        return False
+    source_prefix = re.split(r'["“]', raw_text, maxsplit=1)[0] if raw_text else ""
+    if not source_prefix:
+        return False
+    # ``_strike_structural_unit`` is the typed operand parser used by the
+    # structural REPEAL lowerer.  Calling it here only observes whether the
+    # source owns a child scope; it does not mint or authorize an operation.
+    return _strike_structural_unit(source_prefix, address) is not None
+
+
 # Extract the PL section number from a USLM instruction_id path. The path
 # follows the pattern /us/pl/{congress}/{number}/[d{div}/][t{title}/]s{section}/[sub-units].
 # The PL section number is the integer after 's' (the enacted section number).
@@ -5262,7 +5299,12 @@ def _resolve_target(
     # missing/ambiguous registry or Table III row remains unresolved, while a
     # unique classified row returns its witnessed USC address and provenance.
     named_act_prefix = target_phrase or raw_prefix
-    if named_act_prefix and nonpositive.parse_named_act_citation(named_act_prefix) is not None:
+    named_act_citation = (
+        nonpositive.parse_named_act_citation(named_act_prefix)
+        if named_act_prefix
+        else None
+    )
+    if named_act_citation is not None:
         witness = nonpositive.resolve_nonpositive_target(
             target_phrase=target_phrase,
             target_href=target_href,
@@ -5270,6 +5312,20 @@ def _resolve_target(
             act_name_source=named_act_prefix,
         )
         if witness.address is not None:
+            if (
+                witness.resolve_status
+                is nonpositive.NonPositiveResolveStatus.ACT_NAME_TABLE3
+                and _named_act_table3_child_scope_is_unproven(
+                    witness.address,
+                    raw_prefix,
+                    act_section=named_act_citation.act_section,
+                )
+            ):
+                # The Table III row is evidence for the named Act section root,
+                # not authority to mutate a separately named USC child. Keep
+                # the instruction unsupported so the lowerer cannot turn the
+                # child strike into a repeal under the mapped root.
+                return None, "named_act_subunit_unproven"
             return witness.address, f"nonpositive_{witness.resolve_status}"
         # The source explicitly names an Act section.  If the Act-name/Table III
         # lane cannot prove a codified USC body (including an uncodified ``note``
@@ -12207,6 +12263,8 @@ def _lower_instruction(
         unresolved_rule = (
             PRIOR_SIBLING_TARGET_AMBIGUOUS_FINDING_RULE_ID
             if prior_sibling_target_ambiguous
+            else NAMED_ACT_SUBUNIT_SCOPE_UNPROVEN_FINDING_RULE_ID
+            if resolution_status == "named_act_subunit_unproven"
             else NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID
             if resolution_status == "named_act_unresolved"
             else TARGET_UNRESOLVED_FINDING_RULE_ID
@@ -12215,6 +12273,12 @@ def _lower_instruction(
             "prior amendatory siblings name conflicting USC targets for the source "
             "'Such section' branch; target selection remains unresolved"
             if prior_sibling_target_ambiguous
+            else (
+                "named Act Table III mapping proves only the Act section root; the "
+                "separately stated structural child scope lacks an exact "
+                "codification witness and was held out"
+            )
+            if resolution_status == "named_act_subunit_unproven"
             else (
                 "named Act section could not be proven as a codified USC body; "
                 "the amending Public Law's classification row was not used as a "

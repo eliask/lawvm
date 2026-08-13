@@ -191,6 +191,7 @@ from lawvm.us_federal.amendatory import (
     TAIL_STRIKE_FINDING_RULE_ID,
     TAIL_STRIKE_INSERT_MISSING_OPERANDS_FINDING_RULE_ID,
     NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID,
+    NAMED_ACT_SUBUNIT_SCOPE_UNPROVEN_FINDING_RULE_ID,
     TARGET_UNRESOLVED_FINDING_RULE_ID,
     UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE,
     UNLOWERED_FINDING_RULE_ID,
@@ -4212,6 +4213,46 @@ def test_named_act_target_uses_explicit_public_law_table3_key_without_registry(
     assert instr.finding is None
     assert instr.operation is not None
     assert "target_resolution:nonpositive_act_name_table3" in instr.operation.provenance_tags
+
+
+def test_named_act_table3_root_does_not_authorize_child_strike_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A named Act root row cannot be widened to a separately stated child."""
+    table3 = Table3Resolver(
+        [
+            Table3Record(
+                act_num="111-84",
+                act_congress="111",
+                act_section="351",
+                usc_title="10",
+                usc_section="2642",
+                status="",
+                public_law="84",
+                usckey="k2642",
+            )
+        ]
+    )
+    monkeypatch.setattr(
+        "lawvm.us_federal.table3.load_default_table3_resolver",
+        lambda: table3,
+    )
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>Section 351 of the National Defense Authorization Act for "
+        "Fiscal Year 2010 (Public Law 111–84; 123 Stat. 2262) is amended by "
+        '<amendingAction type="delete">striking</amendingAction> '
+        "subsection (b).</content></section>"
+    )
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    instr = report.instructions[0]
+    assert instr.target_address is None
+    assert instr.operation is None
+    assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
+    assert instr.finding is not None
+    assert instr.finding.rule_id == NAMED_ACT_SUBUNIT_SCOPE_UNPROVEN_FINDING_RULE_ID
+    assert "structural child scope" in instr.finding.message
+    assert "Section 351" in instr.finding.raw_text
 
 
 def test_named_act_text_inside_quoted_payload_cannot_become_target() -> None:

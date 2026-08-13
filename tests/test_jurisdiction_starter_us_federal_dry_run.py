@@ -39,6 +39,7 @@ from lawvm.us_federal.amendatory import (
     HEADING_REPLACE_FINDING_RULE_ID,
     HEADING_INSERT_FINDING_RULE_ID,
     NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID,
+    NAMED_ACT_SUBUNIT_SCOPE_UNPROVEN_FINDING_RULE_ID,
     INSERT_AFTER_HEADING_MISSING_PROOF_FINDING_RULE_ID,
     RULE_INSERT_AFTER_TABLE_OF_SECTIONS,
     RULE_INSERT_AFTER_CONTAINER_HEADING,
@@ -6275,6 +6276,54 @@ def test_real_title10_2576a_prior_sibling_scope_precedes_paragraph_anchor() -> N
     assert "; and (5) the recipient" in row.materialized_text
     assert ". and (c) Consideration" not in row.materialized_text
     assert _norm_editorial(row.materialized_text) == _norm_editorial(row.oracle_text)
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="USC 2014/2016 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_2642_named_act_child_scope_is_not_claimed() -> None:
+    """PL 114-92 §1073(g) must not repeal USC §2642(b) via an Act-note root."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={
+                "PL 114-92": plaw_locator(114, 92),
+                "PL 114-328": plaw_locator(114, 328),
+            },
+        )
+        plaw = read_plaw_locator(archive, plaw_locator(114, 92))
+    finally:
+        archive.close()
+
+    assert plaw is not None
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 114-92",
+        enacted="2015-11-25",
+        proof_title="10",
+    )
+    instruction = next(
+        item for item in lowered.instructions if item.instruction_id.endswith("/s1073/g")
+    )
+    assert instruction.target_address is None
+    assert instruction.operation is None
+    assert instruction.finding is not None
+    assert instruction.finding.rule_id == NAMED_ACT_SUBUNIT_SCOPE_UNPROVEN_FINDING_RULE_ID
+    rows = {item.section_key: item for item in report.rows}
+    assert "10:2642" not in rows
+    assert "10:2642" not in report.claimed_sections
 
 
 @pytest.mark.skipif(
