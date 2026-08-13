@@ -278,15 +278,18 @@ def _part_container_scope_repeal_target(
     ):
         return None
     observed = _normalize_receipt_path_for_comparison(observed_paths[0])
-    if (
-        len(observed) != len(target_path)
-        or not observed
-        or observed[0][0] != "part"
-        or not observed[0][1]
-        or observed[1:] != target_path[:-1]
-    ):
+    if not observed or observed[0][0] != "part" or not observed[0][1]:
         return None
-    return (*observed, target_path[-1])
+    # A destructive section write may be observed either at the physical
+    # qualified section (the normal receipt path) or at its identity-pruned
+    # part/chapter host (the mutation-boundary path).  Both are accepted only
+    # when the typed source target is the exact suffix; neither form licenses
+    # a sibling or a broader container.
+    if len(observed) == len(target_path) + 1 and observed[1:] == target_path:
+        return observed
+    if len(observed) == len(target_path) and observed[1:] == target_path[:-1]:
+        return (*observed, target_path[-1])
+    return None
 
 
 def _part_container_scope_repeal_host(
@@ -5247,8 +5250,11 @@ def _collect_op_write_receipt(
             not recovery_rule_ids
             or recovery_rule_ids
             == ("section_insert_chapter_merge_absorb",)
-            or recovery_rule_ids
-            == (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
+            or (
+                recovery_rule_ids
+                == (FI_TIMELINE_PART_CONTAINER_REBIND_RULE_ID,)
+                and part_repeal_target is not None
+            )
             or typed_shifted_subsection_replace_projection
             or typed_sparse_omission_item_merge_projection
         )

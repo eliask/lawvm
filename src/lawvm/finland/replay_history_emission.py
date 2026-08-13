@@ -4161,7 +4161,10 @@ def emit_landed_recovery_timeline_ops(
                         "part_rebound_section_repeal_timeline_"
                         f"{rop.op_id or group_sequence}"
                     ),
-                    sequence=proof.apply_sequence,
+                    # Preserve the canonical source operation order.  The
+                    # apply sequence is local to one replay group and cannot
+                    # order effects across the amendment's groups.
+                    sequence=template.sequence,
                     action=StructuralAction.REPEAL,
                     target=LegalAddress(path=proof.target_path),
                     payload=None,
@@ -7903,7 +7906,10 @@ def emit_landed_exact_timeline_ops(
                         "part_rebound_section_repeal_timeline_"
                         f"{rop.op_id or group_sequence}"
                     ),
-                    sequence=proof.apply_sequence,
+                    # Preserve the canonical source operation order.  The
+                    # apply sequence is local to one replay group and cannot
+                    # order effects across the amendment's groups.
+                    sequence=proof.template.sequence,
                     action=StructuralAction.REPEAL,
                     target=LegalAddress(path=proof.target_path),
                     payload=None,

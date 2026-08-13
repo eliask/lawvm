@@ -1771,7 +1771,9 @@ def _part_rebound_section_repeal_fixture() -> tuple[
             before_section,
             placeholder,
         ),
-        apply_sequence=1,
+        # Deliberately differ from the canonical operation sequence so the
+        # projection test catches accidental use of local apply-group order.
+        apply_sequence=7,
         full_tree_before=before_tree,
         full_tree_after=after_tree,
     )
@@ -1814,11 +1816,37 @@ def test_part_rebound_section_repeal_projects_typed_placeholder() -> None:
     assert len(rows) == 1
     assert rows[0].action is StructuralAction.REPEAL
     assert rows[0].target.path == qualified_path
+    assert rows[0].sequence == rop.op.lo.sequence
     assert rows[0].payload is None
     assert rows[0].witness_rule_id == (
         FI_PART_REBOUND_SECTION_REPEAL_PROJECTION_RULE_ID
     )
     assert after_tree is not None
+
+
+def test_part_rebound_section_repeal_exact_lane_preserves_source_sequence() -> None:
+    rop, evidence, qualified_path, _before_tree, _after_tree = (
+        _part_rebound_section_repeal_fixture()
+    )
+    rows: list[LegalOperation] = []
+    pathologies: list[SourcePathology] = []
+
+    emitted = emit_landed_exact_timeline_ops(
+        [rop],
+        (evidence,),
+        rows,
+        "2099/section-repeal",
+        "Section repeal",
+        None,
+        dt.date(2099, 1, 1),
+        pathologies,
+    )
+
+    assert emitted == frozenset({rop.op_id})
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].target.path == qualified_path
+    assert rows[0].sequence == rop.op.lo.sequence
 
 
 def test_part_rebound_section_repeal_rejects_host_sibling_change() -> None:
@@ -1926,6 +1954,14 @@ def test_real_1994_674_part_rebound_section_repeals_reach_timeline() -> None:
             "op_3",
             "op_5",
         }
+        for pathology in pathologies
+    )
+    assert any(
+        pathology.code == "FI_TIMELINE_EXPORT_AUTHORITY_UNRESOLVED"
+        and pathology.source_statute == "2009/1688"
+        and pathology.detail.get("op_id") == "op_4"
+        and pathology.detail.get("reason_code")
+        == "exact_repeal_landing_account_mismatch"
         for pathology in pathologies
     )
 
