@@ -121,7 +121,7 @@ class ExecutionAuthorization:
         if issues:
             raise ValueError("; ".join(issues))
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, JsonValue]:
         return {
             "executable": self.executable,
             "effect_execution_authorization": self.effect_execution_authorization,
