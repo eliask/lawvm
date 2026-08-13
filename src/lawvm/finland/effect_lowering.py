@@ -17,6 +17,7 @@ from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
 from typing import List, Literal, Optional
 
+from lawvm.contracts import WireValue
 from lawvm.core.clause_ast import MetaClause
 from lawvm.core.effect_intent import (
     Applicability,
@@ -65,7 +66,7 @@ class UnsupportedMetaClause:
     family: str = "unsupported_meta_clause"
     blocking: bool = False
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "reason_code": self.reason_code,
