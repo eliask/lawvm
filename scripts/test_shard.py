@@ -187,6 +187,17 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_new_zealand_source_history_adapter.py",
         "test_nz_legal_text_compose.py",
     ),
+    "korea_sources": (
+        "test_korea_acquisition.py",
+        "test_korea_legalize.py",
+        "test_korea_observed_index.py",
+        "test_korea_observed_state.py",
+        "test_korea_source_benchmark.py",
+        "test_korea_stream_mirror.py",
+        "test_korea_replay.py",
+        "test_korea_replay_benchmark.py",
+        "test_korea_history_witness.py",
+    ),
     "new_zealand_effects": (
         "test_new_zealand_actual_replay.py",
         "test_new_zealand_actual_replay_structural.py",
@@ -1909,6 +1920,7 @@ SHARD_GROUPS: dict[str, tuple[str, ...]] = {
         "estonia",
         "eu",
         "finland",
+        "korea_sources",
         "new_zealand",
         "norway",
         "starter",
@@ -2044,6 +2056,7 @@ SOURCE_SHARD_PREFIXES: tuple[tuple[str, tuple[str, ...]], ...] = (
     # SHARD_GROUPS. Full ``./scripts/ci.sh`` remains the pre-push authority.
     ("src/lawvm/ingest/", ("finland", "core", "tools_runtime_io")),
     ("src/lawvm/new_zealand/", ("new_zealand",)),
+    ("src/lawvm/korea/", ("korea_sources",)),
     ("src/lawvm/norway/", ("norway",)),
     ("src/lawvm/open_law/", ("starter",)),
     ("src/lawvm/sweden/", ("sweden",)),
@@ -2143,6 +2156,14 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "scripts/uk_fetch_effects.py": ("uk",),
     "scripts/test_shard.py": ("tools_audit_release",),
     "scripts/test_shard.sh": ("tools_audit_release",),
+    # The Korean full-run launcher is an acquisition entry point; changes to
+    # its safety gates must exercise the hermetic lane-accounting tests.
+    "scripts/launch_korea_acquisitions.sh": ("korea_sources",),
+    "scripts/launch_korea_observed_index.sh": ("korea_sources",),
+    "scripts/launch_korea_source_bench.sh": ("korea_sources",),
+    "scripts/launch_korea_replay_bench.sh": ("korea_sources",),
+    "scripts/launch_korea_public_acquisitions.sh": ("korea_sources",),
+    "scripts/launch_korea_mirror.sh": ("korea_sources",),
     "scripts/release_hygiene.sh": ("tools_audit_release",),
     # Document-invariant audit entry points are projection/source accounting
     # owners; keep them on the same bounded shard as their typed tests.

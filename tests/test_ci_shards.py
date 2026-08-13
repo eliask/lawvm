@@ -190,6 +190,7 @@ def test_test_shard_named_groups_expand_to_stable_shards() -> None:
         *ESTONIA_EXECUTION_SHARDS,
         "eu",
         *FINLAND_EXECUTION_SHARDS,
+        "korea_sources",
         "new_zealand_sources",
         "new_zealand_effects",
         "new_zealand_reports",
@@ -203,6 +204,7 @@ def test_test_shard_named_groups_expand_to_stable_shards() -> None:
         *ESTONIA_EXECUTION_SHARDS,
         "eu",
         *FINLAND_EXECUTION_SHARDS,
+        "korea_sources",
         "new_zealand_sources",
         "new_zealand_effects",
         "new_zealand_reports",
@@ -244,6 +246,7 @@ def test_ci_default_bounded_shards_cover_frontends_and_modules() -> None:
 
     assert sorted(default_shards) == expected_default_shards
     assert {
+        "korea_sources",
         "new_zealand_sources",
         "new_zealand_effects",
         "new_zealand_reports",
@@ -300,6 +303,32 @@ def test_test_shard_new_zealand_group_expands_to_subshards() -> None:
     assert module.affected_shards(["tests/test_new_zealand_acquisition.py"]) == [
         "new_zealand_sources"
     ]
+
+
+def test_test_shard_maps_korea_acquisition_to_korea_sources() -> None:
+    module = _load_test_shard_module()
+
+    assert "korea_sources" in module.expand_shard_names(["frontends"])
+    assert module.affected_shards(["tests/test_korea_acquisition.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_legalize.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_observed_index.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_observed_state.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_source_benchmark.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_stream_mirror.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_replay.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_replay_benchmark.py"]) == ["korea_sources"]
+    assert module.affected_shards(["tests/test_korea_history_witness.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/acquisition.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/observed_index.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/observed_state.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/source_benchmark.py"]) == ["korea_sources"]
+    assert module.affected_shards(["src/lawvm/korea/replay.py"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_acquisitions.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_observed_index.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_source_bench.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_replay_bench.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_public_acquisitions.sh"]) == ["korea_sources"]
+    assert module.affected_shards(["scripts/launch_korea_mirror.sh"]) == ["korea_sources"]
 
 
 def test_test_shard_evidence_group_expands_to_subshards() -> None:

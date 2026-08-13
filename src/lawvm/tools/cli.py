@@ -41,6 +41,12 @@ Subcommands:
     bench-residual-gate    Fable residual-set diff gate: fail on new replay_bug/unknown or over-repeal.
     bench-hydrate          Serially hydrate source/oracle cache for a benchmark corpus.
     sync-finlex-latest     Sync latest Finnish PIT XMLs for known statutes into farchive.
+    kr-corpus               South Korean source acquisition into data/korea.farchive.
+    kr-observe              Parse one archived Korean detail XML into an observed dossier.
+    kr-observed-index       Index archived Korean detail history oldest-first (source-only).
+    kr-bench                Measure Korean observed-source coverage and residuals.
+    kr-replay               Replay one typed Korean quoted-replacement witness.
+    kr-replay-bench         Benchmark adjacent Korean snapshot replay coverage.
     nz-corpus closure       NZ acquisition: fetch works + transitive amending acts.
     corrigendum status|apply|classify|report|sources  Corrigendum (oikaisu) inspection and classification.
     audit     formats|staleness|html  Cross-format consistency audit (oracle staleness).
@@ -279,6 +285,312 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
     sub = parser.add_subparsers(dest="command", metavar="<command>")
     _P = [_j_subcommand_parent]  # shorthand for parents= below
+
+    # --- kr-corpus ---
+    kr_corpus_p = sub.add_parser(
+        "kr-corpus",
+        help="acquire South Korean source/index lanes into an Farchive",
+        description=(
+            "K0 acquisition only: archive Law Information Center and Electronic "
+            "Gazette responses, the data.go.kr current-law index with exact returned "
+            "detail links, the Law Center initial full-list form, and documented "
+            "government-draft and ELIS surfaces and a configurable National Assembly "
+            "index lane. Every request, "
+            "cache hit, endpoint gap, "
+            "credential gap, and HTTP failure is retained as a typed receipt. "
+            "No replay authority is minted by this command."
+        ),
+    )
+    from lawvm.korea.acquisition import ALL_KOREAN_LANES
+
+    kr_corpus_p.add_argument(
+        "--db",
+        default="data/korea.farchive",
+        metavar="PATH",
+        help="Farchive DB path (default: data/korea.farchive)",
+    )
+    kr_corpus_p.add_argument(
+        "--lane",
+        action="append",
+        choices=[lane.value for lane in ALL_KOREAN_LANES],
+        help="acquire only this lane (repeatable; default: all registered lanes)",
+    )
+    kr_corpus_p.add_argument(
+        "--endpoint",
+        action="append",
+        metavar="LANE=URL",
+        help="explicit list endpoint for a configurable lane (repeatable)",
+    )
+    kr_corpus_p.add_argument(
+        "--param",
+        action="append",
+        metavar="LANE=KEY=VALUE",
+        help="explicit source query parameter for a lane (repeatable; required date scopes are never guessed)",
+    )
+    kr_corpus_p.add_argument("--page-size", type=int, default=100, metavar="N")
+    kr_corpus_p.add_argument("--max-pages", type=int, default=None, metavar="N")
+    kr_corpus_p.add_argument("--max-items", type=int, default=None, metavar="N")
+    kr_corpus_p.add_argument("--no-bodies", action="store_true", help="archive list/index responses only")
+    kr_corpus_p.add_argument("--refetch", action="store_true", help="refetch locators already in the archive")
+    kr_corpus_p.add_argument("--delay", type=float, default=0.25, metavar="SECS")
+    kr_corpus_p.add_argument("--request-budget", type=int, default=None, metavar="N")
+    kr_corpus_p.add_argument("--reserve-remaining", type=int, default=100, metavar="N")
+    kr_corpus_p.add_argument("--retry-attempts", type=int, default=30, metavar="N")
+    kr_corpus_p.add_argument("--max-retry-sleep-seconds", type=float, default=900.0, metavar="SECS")
+    kr_corpus_p.add_argument("--timeout", type=float, default=120.0, metavar="SECS")
+    kr_corpus_p.add_argument("--diagnostics", metavar="PATH", help="write acquisition diagnostics JSONL")
+    kr_corpus_p.add_argument("--run-id", default="", metavar="ID", help="stable run identifier for resume/audit")
+    kr_corpus_p.add_argument("--quiet", action="store_true")
+    kr_corpus_p.add_argument("--json", action="store_true", help="emit a JSON summary")
+
+    # --- kr-legalize ---
+    kr_legalize_p = sub.add_parser(
+        "kr-legalize",
+        help="acquire one bounded public Legalize-KR law snapshot and history",
+        description=(
+            "Acquire a Legalize-KR Markdown projection plus a bounded public "
+            "Git history for one named law. Git refs are retrieval locators, "
+            "not legal identity, and no replay authority is minted."
+        ),
+    )
+    kr_legalize_p.add_argument(
+        "--db",
+        default="data/korea.farchive",
+        metavar="PATH",
+        help="Farchive DB path (default: data/korea.farchive)",
+    )
+    kr_legalize_p.add_argument("--law-name", required=True, metavar="NAME", help="exact Legalize law title")
+    kr_legalize_p.add_argument("--instrument", default="법률", metavar="NAME", help="Legalize file kind (default: 법률)")
+    kr_legalize_p.add_argument("--history-limit", type=int, default=5, metavar="N")
+    kr_legalize_p.add_argument(
+        "--cache-release-tag",
+        default="",
+        metavar="TAG",
+        help="also pin a small Legalize-pipeline cache manifest (for example cache-20260808)",
+    )
+    kr_legalize_p.add_argument("--timeout", type=float, default=60.0, metavar="SECS")
+    kr_legalize_p.add_argument("--run-id", default="", metavar="ID")
+    kr_legalize_p.add_argument("--json", action="store_true", help="emit a JSON summary")
+
+    # --- kr-mirror ---
+    kr_mirror_p = sub.add_parser(
+        "kr-mirror",
+        help="stream Legalize-KR cache releases and hosted-proxy responses into an Farchive",
+        description=(
+            "Acquire split Legalize-KR cache releases oldest-first without an "
+            "extracted cache tree. Zstandard/tar members are streamed and stored "
+            "individually in farchive. Optional hosted-proxy queries use bounded "
+            "retry timers. This command is source-only; no replay authority is minted."
+        ),
+    )
+    kr_mirror_p.add_argument("--db", required=True, metavar="PATH", help="Farchive DB path")
+    kr_mirror_p.add_argument("--release-tag", action="append", default=[], metavar="TAG")
+    kr_mirror_p.add_argument("--no-all-releases", action="store_true")
+    kr_mirror_p.add_argument("--max-release-pages", type=int, default=10, metavar="N")
+    kr_mirror_p.add_argument("--retry-attempts", type=int, default=30, metavar="N")
+    kr_mirror_p.add_argument("--max-retry-sleep-seconds", type=float, default=900.0, metavar="SECS")
+    kr_mirror_p.add_argument("--timeout", type=float, default=120.0, metavar="SECS")
+    # The published Legalize-KR cache contains a witnessed ~440 MiB
+    # ``ordinance/ordinance_history_entries.json`` member.  Keep the CLI
+    # default aligned with ``stream_mirror._DEFAULT_MAX_MEMBER_BYTES`` so a
+    # direct invocation has the same bounded admission policy as the
+    # long-lived launcher; callers may still lower the cap explicitly.
+    kr_mirror_p.add_argument("--max-member-bytes", type=int, default=512 * 1024 * 1024, metavar="BYTES")
+    kr_mirror_p.add_argument("--min-free-gib", type=float, default=200.0, metavar="GIB")
+    kr_mirror_p.add_argument("--proxy-query", action="append", default=[], metavar="QUERY")
+    kr_mirror_p.add_argument("--proxy-base-url", default="https://k-skill-proxy.nomadamas.org", metavar="URL")
+    kr_mirror_p.add_argument("--proxy-max-details", type=int, default=20, metavar="N")
+    kr_mirror_p.add_argument("--receipt-flush-every", type=int, default=1000, metavar="N")
+    kr_mirror_p.add_argument("--batch-size", type=int, default=512, metavar="N")
+    kr_mirror_p.add_argument("--compression-level", type=int, default=1, metavar="N")
+    kr_mirror_p.add_argument("--run-id", default="", metavar="ID")
+    kr_mirror_p.add_argument("--json", action="store_true", help="emit JSON summaries")
+    kr_mirror_p.add_argument("--progress", action="store_true")
+    kr_mirror_p.add_argument("--follow", action="store_true", help="poll for new releases forever")
+    kr_mirror_p.add_argument("--poll-seconds", type=float, default=1800.0, metavar="SECS")
+
+    # --- kr-observe ---
+    kr_observe_p = sub.add_parser(
+        "kr-observe",
+        help="parse one archived Korean Law Center detail XML into an observed-state dossier",
+        description=(
+            "Parse one exact archived structured Korean 법령 response.  The result keeps "
+            "article hierarchy, supplementary provisions, annexes, source markers and "
+            "typed residual findings on the observed-state plane; it emits no replay ops."
+        ),
+    )
+    kr_observe_p.add_argument("--db", required=True, metavar="PATH", help="Farchive DB path")
+    kr_observe_p.add_argument("--locator", required=True, metavar="LOCATOR", help="exact archived XML locator")
+    kr_observe_p.add_argument("--mst", default="", metavar="MST", help="MST from acquisition request metadata, when available")
+    kr_observe_p.add_argument("--observed-at", default="", metavar="TIMESTAMP", help="explicit observation timestamp")
+    kr_observe_p.add_argument("--store-manifest", action="store_true", help="store the typed dossier beside the source witness")
+    kr_observe_p.add_argument("--run-id", default="", metavar="ID")
+    kr_observe_p.add_argument("--json", action="store_true", help="emit the full typed dossier as JSON")
+
+    # --- kr-observed-index ---
+    kr_observed_index_p = sub.add_parser(
+        "kr-observed-index",
+        help="index historical Korean observed-state detail spans oldest-first",
+        description=(
+            "Walk archived Korean Legalize detail locators and every farchive historical "
+            "span, oldest-first, into a compact observed-source revision index. "
+            "Rows remain source witnesses and emit no replay operations."
+        ),
+    )
+    kr_observed_index_p.add_argument("--db", required=True, metavar="PATH", help="Farchive DB path")
+    kr_observed_index_p.add_argument(
+        "--pattern",
+        default="kr://legalize/cache/detail/%.xml",
+        metavar="GLOB",
+        help="farchive locator pattern (default: Legalize detail XMLs)",
+    )
+    kr_observed_index_p.add_argument("--mst", default="", metavar="MST", help="MST coordinate when known")
+    kr_observed_index_p.add_argument(
+        "--max-locators",
+        type=int,
+        default=0,
+        metavar="N",
+        help="bound selected locators (0 = all; selection is lexical before history expansion)",
+    )
+    kr_observed_index_p.add_argument(
+        "--max-revisions",
+        type=int,
+        default=0,
+        metavar="N",
+        help="bound oldest historical spans after expansion (0 = all)",
+    )
+    kr_observed_index_p.add_argument(
+        "--store-manifest",
+        action="store_true",
+        help="store the compact index dossier in the same farchive",
+    )
+    kr_observed_index_p.add_argument("--run-id", default="", metavar="ID")
+    kr_observed_index_p.add_argument("--json", action="store_true", help="emit the full index JSON")
+    kr_observed_index_p.add_argument(
+        "--select-law-id",
+        default="",
+        metavar="LAW_ID",
+        help="also select one source revision for this exact law id after indexing",
+    )
+    kr_observed_index_p.add_argument(
+        "--select-axis",
+        choices=["archive_observed_at", "source_promulgation_date", "source_effective_date"],
+        default="",
+        metavar="AXIS",
+        help="selection axis used with --select-law-id/--select-coordinate",
+    )
+    kr_observed_index_p.add_argument(
+        "--select-coordinate",
+        default="",
+        metavar="COORDINATE",
+        help="ISO timestamp or YYYYMMDD/ISO date used for source selection",
+    )
+
+    # --- kr-bench ---
+    kr_bench_p = sub.add_parser(
+        "kr-bench",
+        help="measure Korean observed-source coverage and typed residuals",
+        description=(
+            "Measure archived Korean detail XML source coverage (or mirror JSONL acquisition "
+            "receipts with --mode receipts), retaining explicit denominators and residual "
+            "families. This is not a replay/oracle accuracy score and emits no replay operations."
+        ),
+    )
+    kr_bench_p.add_argument("--db", required=True, metavar="PATH", help="Farchive DB path")
+    kr_bench_p.add_argument(
+        "--mode",
+        choices=["source", "receipts"],
+        default="source",
+        help="metric plane: observed detail source (default) or mirror JSONL receipts",
+    )
+    kr_bench_p.add_argument(
+        "--pattern",
+        default="",
+        metavar="GLOB",
+        help="farchive locator pattern (default depends on --mode)",
+    )
+    kr_bench_p.add_argument(
+        "--max-locators",
+        type=int,
+        default=0,
+        metavar="N",
+        help="bound sorted source locators (0 = all)",
+    )
+    kr_bench_p.add_argument(
+        "--store-manifest",
+        action="store_true",
+        help="store aggregate metrics in the same farchive",
+    )
+    kr_bench_p.add_argument("--run-id", default="", metavar="ID")
+    kr_bench_p.add_argument("--json", action="store_true", help="emit JSON metrics")
+
+    # --- kr-replay ---
+    kr_replay_p = sub.add_parser(
+        "kr-replay",
+        help="replay one typed Korean quoted-replacement witness",
+        description=(
+            "Parse and replay one bounded Korean quoted-replacement clause against "
+            "two archived detail snapshots. The result is a conditional candidate: "
+            "strict status remains blocked without an independent Gazette witness or "
+            "when source residuals remain."
+        ),
+    )
+    kr_replay_p.add_argument("--db", required=True, metavar="PATH", help="Farchive DB path")
+    kr_replay_p.add_argument(
+        "--pre-locator",
+        default="kr://legalize/cache/detail/210754.xml",
+        metavar="LOCATOR",
+        help="exact archived pre-amendment detail XML locator",
+    )
+    kr_replay_p.add_argument(
+        "--post-locator",
+        default="kr://legalize/cache/detail/287547.xml",
+        metavar="LOCATOR",
+        help="exact archived post-amendment detail XML locator",
+    )
+    kr_replay_p.add_argument(
+        "--gazette-locator",
+        default="",
+        metavar="LOCATOR",
+        help="independent Gazette witness locator (required for strict admission)",
+    )
+    kr_replay_p.add_argument(
+        "--history-locator",
+        default="",
+        metavar="LOCATOR",
+        help="independent revision-history witness locator (required for strict admission)",
+    )
+    kr_replay_p.add_argument("--store-manifest", action="store_true")
+    kr_replay_p.add_argument("--run-id", default="", metavar="ID")
+    kr_replay_p.add_argument("--json", action="store_true", help="emit the full replay account as JSON")
+
+    # --- kr-replay-bench ---
+    kr_replay_bench_p = sub.add_parser(
+        "kr-replay-bench",
+        help="benchmark adjacent Korean snapshot replay coverage",
+        description=(
+            "Pair adjacent archived Korean detail snapshots by typed law identity, "
+            "parse every supported quoted-replacement claim, and account semantic "
+            "replay results and residuals. Candidates never become replay authority."
+        ),
+    )
+    kr_replay_bench_p.add_argument("--db", required=True, metavar="PATH", help="Farchive DB path")
+    kr_replay_bench_p.add_argument(
+        "--pattern",
+        default="kr://legalize/cache/detail/%.xml",
+        metavar="GLOB",
+        help="farchive locator pattern",
+    )
+    kr_replay_bench_p.add_argument(
+        "--max-locators",
+        type=int,
+        default=0,
+        metavar="N",
+        help="bound sorted source locators (0 = all)",
+    )
+    kr_replay_bench_p.add_argument("--store-manifest", action="store_true")
+    kr_replay_bench_p.add_argument("--run-id", default="", metavar="ID")
+    kr_replay_bench_p.add_argument("--json", action="store_true", help="emit JSON metrics")
 
     # --- bisect ---
     bisect_p = sub.add_parser(
@@ -15269,6 +15581,46 @@ def _main_impl() -> None:
         from lawvm.tools.ee_corpus import main as ee_corpus_main
 
         ee_corpus_main(args)
+
+    elif args.command == "kr-corpus":
+        from lawvm.korea.acquisition import main as kr_corpus_main
+
+        kr_corpus_main(args)
+
+    elif args.command == "kr-legalize":
+        from lawvm.korea.legalize_snapshot_adapter import main as kr_legalize_main
+
+        kr_legalize_main(args)
+
+    elif args.command == "kr-mirror":
+        from lawvm.korea.stream_mirror import main as kr_mirror_main
+
+        kr_mirror_main(args)
+
+    elif args.command == "kr-observe":
+        from lawvm.korea.observed_state import main as kr_observe_main
+
+        kr_observe_main(args)
+
+    elif args.command == "kr-observed-index":
+        from lawvm.korea.observed_index import main as kr_observed_index_main
+
+        kr_observed_index_main(args)
+
+    elif args.command == "kr-bench":
+        from lawvm.korea.source_benchmark import main as kr_bench_main
+
+        kr_bench_main(args)
+
+    elif args.command == "kr-replay":
+        from lawvm.korea.replay import main as kr_replay_main
+
+        kr_replay_main(args)
+
+    elif args.command == "kr-replay-bench":
+        from lawvm.korea.replay_benchmark import main as kr_replay_bench_main
+
+        kr_replay_bench_main(args)
 
     elif args.command == "nz-corpus":
         if args.nz_corpus_command == "closure":
