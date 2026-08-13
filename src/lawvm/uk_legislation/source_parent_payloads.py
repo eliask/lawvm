@@ -166,6 +166,7 @@ SOURCE_PARENT_TABLE_ENTRY_INSERT_RE = re.compile(
 )
 
 
+@lru_cache(maxsize=65536)
 def source_local_instruction_is_table_context(
     instruction: str,
     carried_text: str = "",
