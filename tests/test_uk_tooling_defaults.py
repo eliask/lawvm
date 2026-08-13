@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from argparse import Namespace
+from dataclasses import replace
 import json
 from pathlib import Path
 import sys
@@ -31,6 +32,23 @@ def test_uk_archives_default_to_data_dir_in_tool_modules() -> None:
     assert fetch_uk_affecting_acts._DEFAULT_DB == expected
     assert uk_corpus._DEFAULT_ARCHIVE == expected
     assert transition_graph_replay._DEFAULT_DB == expected
+
+
+def test_uk_prefetch_report_rejects_untyped_lanes() -> None:
+    report = uk_prefetch.UKPrefetchReport(
+        fetched_count=1,
+        already_cached_count=2,
+        error_count=0,
+        events=({"rule_id": "uk_prefetch_affecting_act_fetched"},),
+    )
+    with pytest.raises(ValueError, match="fetched_count must be non-negative"):
+        replace(report, fetched_count=-1)
+    with pytest.raises(TypeError, match="error_count must be int"):
+        replace(report, error_count=True)
+    with pytest.raises(TypeError, match="events must be a tuple"):
+        replace(report, events=[])
+    with pytest.raises(TypeError, match="events must contain dict"):
+        replace(report, events=(object(),))
 
 
 class _StopArchiveOpen(RuntimeError):

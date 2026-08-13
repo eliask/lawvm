@@ -108,6 +108,18 @@ class UKPrefetchReport:
     error_count: int
     events: tuple[dict[str, Any], ...] = ()
 
+    def __post_init__(self) -> None:
+        for field_name in ("fetched_count", "already_cached_count", "error_count"):
+            value = getattr(self, field_name)
+            if type(value) is not int:
+                raise TypeError(f"UK prefetch report {field_name} must be int")
+            if value < 0:
+                raise ValueError(f"UK prefetch report {field_name} must be non-negative int")
+        if type(self.events) is not tuple:
+            raise TypeError("UK prefetch report events must be a tuple")
+        if any(type(event) is not dict for event in self.events):
+            raise TypeError("UK prefetch report events must contain dict values")
+
     def __iter__(self) -> Iterator[int]:
         yield self.fetched_count
         yield self.already_cached_count

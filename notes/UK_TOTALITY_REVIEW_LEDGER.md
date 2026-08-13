@@ -4162,3 +4162,18 @@ Evidence and gates:
 - focused PDF grammar/acquisition suite: 20 passed;
 - related PDF source-gap/marginal-note suite: 14 passed, 1 skipped;
 - targeted Ruff and Ty checks: green.
+
+### v423 UK affecting-source prefetch carrier validation (2026-08-13)
+
+The affecting-source prefetch seam already retained every acquisition event,
+but its tuple-unpackable summary could still be directly built with
+boolean/negative counters, list-shaped event lanes, or foreign event members.
+``UKPrefetchReport`` now validates those exact acquisition-account shapes
+before CLI projection.  Event dictionaries remain diagnostic evidence only;
+prefetch success or a cached source never becomes replay authorization.
+
+Evidence and gates:
+
+- negative counter, boolean-counter, list-lane, and foreign-event witnesses;
+- focused UK tooling defaults suite: 71 passed;
+- targeted Ruff and Ty checks: green.
