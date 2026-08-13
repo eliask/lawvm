@@ -5621,6 +5621,631 @@
       "proposition": "resolved descendants carry an antecedent-bearing resolution detail",
       "independence": "provenance detail follows typed evidence threading without replay authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_clause_ast_lowering_diagnostic_to_dict_uses_typed_wire_fields",
+      "phase": "lowering",
+      "categories": [
+        "public_contract",
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises clause ast lowering diagnostic to dict uses typed wire fields",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared clause ast lowering diagnostic to dict uses typed wire fields behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_single_verb_single_section",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises single verb single section",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared single verb single section behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_multi_verb",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises multi verb",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared multi verb behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_repeated_verbs_stay_in_separate_runs",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises repeated verbs stay in separate runs",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared repeated verbs stay in separate runs behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_scoped_block_same_chapter",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises scoped block same chapter",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared scoped block same chapter behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_scoped_block_canonicalizes_source_chapter_marker",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises scoped block canonicalizes source chapter marker",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared scoped block canonicalizes source chapter marker behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_scoped_block_distinguishes_part_and_chapter",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises scoped block distinguishes part and chapter",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared scoped block distinguishes part and chapter behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_parsed_op_special_otsikko_routes_heading_replace",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises parsed op special otsikko routes heading replace",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared parsed op special otsikko routes heading replace behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_renumber_verb",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises renumber verb",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared renumber verb behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_core_carriers_do_not_store_move_tail_residue",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises core carriers do not store move tail residue",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared core carriers do not store move tail residue behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_clause_parse_witness_survives_legal_operation_round_trip",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises clause parse witness survives legal operation round trip",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared clause parse witness survives legal operation round trip behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_text_amend_parse_witness_survives_clause_bridge",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises text amend parse witness survives clause bridge",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared text amend parse witness survives clause bridge behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_clause_node_rejects_conflicting_parse_witness_projection",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises clause node rejects conflicting parse witness projection",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared clause node rejects conflicting parse witness projection behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_diagnostic_clause_ast_field",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises diagnostic clause ast field",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared diagnostic clause ast field behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_empty_ops",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises empty ops",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared empty ops behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_scoped_block_rejects_empty_scope_path",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises scoped block rejects empty scope path",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared scoped block rejects empty scope path behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_scoped_block_rejects_nested_scoped_blocks",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises scoped block rejects nested scoped blocks",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared scoped block rejects nested scoped blocks behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_ref_amend_rejects_non_insert_anchor",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises ref amend rejects non insert anchor",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared ref amend rejects non insert anchor behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_text_amend_rejects_structural_action",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises text amend rejects structural action",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared text amend rejects structural action behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_label_amend_rejects_heading_replace_without_heading_target",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises label amend rejects heading replace without heading target",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared label amend rejects heading replace without heading target behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_label_amend_rejects_renumber_without_destination_or_new_label",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises label amend rejects renumber without destination or new label",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared label amend rejects renumber without destination or new label behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_label_amend_rejects_mismatched_destination_leaf_kind",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises label amend rejects mismatched destination leaf kind",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared label amend rejects mismatched destination leaf kind behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_meta_clause_rejects_empty_raw_text",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises meta clause rejects empty raw text",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared meta clause rejects empty raw text behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_item_shift_clause_rejects_mismatched_lengths",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises item shift clause rejects mismatched lengths",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared item shift clause rejects mismatched lengths behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_named_row_clause_rejects_empty_targets",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises named row clause rejects empty targets",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared named row clause rejects empty targets behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_numero_renumber_destination_end_to_end",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises numero renumber destination end to end",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared numero renumber destination end to end behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_numero_renumber_multi_section_destination",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises numero renumber multi section destination",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared numero renumber multi section destination behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_numero_renumber_backref_subref_no_destination",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises numero renumber backref subref no destination",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared numero renumber backref subref no destination behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_native_backref_resolution_witness_reaches_legal_operation",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises native backref resolution witness reaches legal operation",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared native backref resolution witness reaches legal operation behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_verb_s_renumber_destination",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises verb s renumber destination",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared verb s renumber destination behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_direct_section_relabel_preserves_full_destination_path",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises direct section relabel preserves full destination path",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared direct section relabel preserves full destination path behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_direct_section_relabel_preserves_part_scoped_destination_path",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises direct section relabel preserves part scoped destination path",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared direct section relabel preserves part scoped destination path behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_old_move_destination_part_preserves_full_destination_path",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises old move destination part preserves full destination path",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared old move destination part preserves full destination path behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_relative_move_to_part_tail_retargets_prior_section_refs",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises relative move to part tail retargets prior section refs",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared relative move to part tail retargets prior section refs behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_move_parsed_op_infers_source_and_destination_kind",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises move parsed op infers source and destination kind",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared move parsed op infers source and destination kind behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_cross_part_move_parsed_op",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises cross part move parsed op",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared cross part move parsed op behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_provenance_heavy_relative_move_to_part_tail_retargets_prior_section_refs",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises provenance heavy relative move to part tail retargets prior section refs",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared provenance heavy relative move to part tail retargets prior section refs behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestTypedFacetHelper::test_none_special_returns_none_facet",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises none special returns none facet",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared none special returns none facet behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestTypedFacetHelper::test_heading_special",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises heading special",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared heading special behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestTypedFacetHelper::test_intro_special",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises intro special",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared intro special behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestTypedFacetHelper::test_unknown_special_returns_none_facet",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises unknown special returns none facet",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared unknown special returns none facet behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_clause_node_to_legal_operation_renumber_new_label_preserves_parent_path",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises clause node to legal operation renumber new label preserves parent path",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared clause node to legal operation renumber new label preserves parent path behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_parsed_op_bridge_rejects_unknown_kind",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises parsed op bridge rejects unknown kind",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared parsed op bridge rejects unknown kind behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_parsed_op_bridge_rejects_unknown_verb",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises parsed op bridge rejects unknown verb",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared parsed op bridge rejects unknown verb behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestItemShiftClauseLowering::test_item_shift_clause_returns_none",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises item shift clause returns none",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared item shift clause returns none behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestItemShiftClauseLowering::test_item_shift_clause_skipped_in_clause_ast_to_legal_ops",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises item shift clause skipped in clause ast to legal ops",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared item shift clause skipped in clause ast to legal ops behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestNamedRowClauseLowering::test_named_row_clause_returns_none",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises named row clause returns none",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared named row clause returns none behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::TestNamedRowClauseLowering::test_named_row_clause_skipped_in_clause_ast_to_legal_ops",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises named row clause skipped in clause ast to legal ops",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared named row clause skipped in clause ast to legal ops behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_clause_ast_to_legal_ops_with_diagnostics_records_unsupported_generic_nodes",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises clause ast to legal ops with diagnostics records unsupported generic nodes",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared clause ast to legal ops with diagnostics records unsupported generic nodes behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_extract_legal_ops_from_parse_result_records_unsupported_nodes",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises extract legal ops from parse result records unsupported nodes",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared extract legal ops from parse result records unsupported nodes behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_extract_legal_ops_from_parse_result_supported_only_no_residual",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises extract legal ops from parse result supported only no residual",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared extract legal ops from parse result supported only no residual behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_extract_legal_ops_from_parse_result_ops_identical_to_silent",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the reviewed ClauseAST contract fixture exercises extract legal ops from parse result ops identical to silent",
+      "source_or_reviewer": "E1 FI ClauseAST contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the typed ClauseAST boundary preserves the declared extract legal ops from parse result ops identical to silent behavior",
+      "independence": "the carrier, rejection, or residual result is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
