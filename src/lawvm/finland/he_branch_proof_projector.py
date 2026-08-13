@@ -22,7 +22,7 @@ from lawvm.core.branch_projection import BranchImpactProjection, branch_impact_p
 from lawvm.core.evidence_surface_report import EvidenceSurfaceReport
 from lawvm.core.execution_authorization import ExecutionAuthorization
 from lawvm.contracts import WireValue
-from lawvm.finland.proof_surface_row_helpers import field as _field
+from lawvm.finland.proof_surface_row_helpers import _field
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 if TYPE_CHECKING:

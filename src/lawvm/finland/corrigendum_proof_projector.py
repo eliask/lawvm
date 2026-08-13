@@ -25,7 +25,7 @@ from lawvm.finland.pathology_failed_op_projector import (
 )
 from lawvm.finland.proof_surface_row_helpers import (
     count_by_field as _count_by_field,
-    field as _field,
+    _field,
     frontier_claim_template_kind_counts as _frontier_claim_template_kind_counts,
     frontier_claim_template_status_counts as _frontier_claim_template_status_counts,
     mapping_sequence as _mapping_sequence,
