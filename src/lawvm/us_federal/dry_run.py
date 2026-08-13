@@ -75,6 +75,7 @@ from lawvm.us_federal.amendatory import (
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
     EXPLICIT_TEXT_OCCURRENCE_PROVENANCE,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE,
     HEADING_REPLACE_FINDING_RULE_ID,
     HEADING_STRIKE_FINDING_RULE_ID,
     RULE_INSERT_AFTER,
@@ -760,6 +761,13 @@ US_DRY_RUN_RENUMBER_SOURCE_PARENT_PATH_IDENTITY_REKEY_RULE_ID = (
 # marker, retaining the typed payload and emitting a projection observation.
 US_DRY_RUN_SOURCE_PARENT_PATH_BODY_PROJECTION_RULE_ID = (
     "us_dry_run_source_parent_path_body_projection"
+)
+# A source-owned heading/body pair can differ from the annual Code only in
+# capitalization (for example, USLM ``<headingText class="smallCaps">or crsc``
+# versus the Code's ``or CRSC``).  Preserve the enacted text and classify this
+# exact comparison projection as oracle-suspect; never case-fold replay itself.
+US_DRY_RUN_RESIDUAL_ORACLE_CASE_PROJECTION_RULE_ID = (
+    "us_dry_run_residual_oracle_case_projection_after_source_patch"
 )
 
 
@@ -2046,6 +2054,28 @@ def _has_oracle_retained_source_text_patch(
         projected = candidate
         applied = True
     return applied and _norm_editorial(projected) == _norm_editorial(materialized)
+
+
+def _has_oracle_case_projection_after_source_patch(
+    *,
+    materialized: str,
+    oracle_text: str,
+    operations: Sequence[LegalOperation],
+) -> bool:
+    """Prove a case-only annual-Code projection for a typed heading/body edit."""
+    if not materialized or not oracle_text:
+        return False
+    materialized_norm = _norm_editorial(materialized)
+    oracle_norm = _norm_editorial(oracle_text)
+    if materialized_norm == oracle_norm or materialized_norm.casefold() != oracle_norm.casefold():
+        return False
+    return any(
+        operation.action is StructuralAction.TEXT_PATCH
+        and operation.source is not None
+        and operation.text_patch is not None
+        and RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE in operation.provenance_tags
+        for operation in operations
+    )
 
 
 def _has_oracle_punctuation_after_source_patch(
@@ -8863,6 +8893,32 @@ def _materialize_one(
                             absent_kind="heading/body duplicate anchor occurrence",
                             absent_text=match_text,
                         )
+                elif RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE in operation.provenance_tags:
+                    # An unqualified paragraph insertion is source-owned body
+                    # text when the same anchor also occurs in the paragraph
+                    # heading.  Prefer the second live occurrence; if the
+                    # paragraph has no duplicate, the body is necessarily the
+                    # sole occurrence and the typed selector remains faithful.
+                    body_occurrence = (
+                        patch.selector.occurrence
+                        if patch.selector.occurrence >= 0
+                        else 0
+                    )
+                    matches = _token_match_spans(node_text, effective_match_text)
+                    if body_occurrence == 1 and len(matches) == 1:
+                        body_occurrence = 0
+                    new_node_text = _replace_nth_token_in_text(
+                        node_text,
+                        match_text=effective_match_text,
+                        replacement=replacement or "",
+                        occurrence=body_occurrence,
+                    )
+                    if new_node_text == node_text:
+                        return _refuse_absent_text_target(
+                            operation,
+                            absent_kind="paragraph body anchor occurrence",
+                            absent_text=match_text,
+                        )
                 elif sentence_parent_occurrence is not None:
                     new_node_text = _replace_nth_token_in_text(
                         node_text,
@@ -11552,6 +11608,32 @@ def build_us_dry_run(
                     section_key=section_key,
                     row_status=USDryRunRowStatus.RESIDUAL,
                     rule_id=US_DRY_RUN_RESIDUAL_ORACLE_TYPED_INSERT_QUOTE_WRAPPER_RULE_ID,
+                    disposition=DISPOSITION_ORACLE_SUSPECT,
+                    match_text=row_match,
+                    replacement=row_replacement,
+                    before_text=before_text,
+                    materialized_text=materialized,
+                    oracle_text=oracle_text,
+                    oracle_changed=oracle_changed_here,
+                )
+            )
+        elif _has_oracle_case_projection_after_source_patch(
+            materialized=materialized,
+            oracle_text=oracle_text,
+            operations=operations,
+        ):
+            # USLM's typed small-caps heading operand may be lower-case while
+            # the annual Code publishes the same enacted phrase in capitals.
+            # Keep the source-faithful surface and account for the comparison
+            # projection; case-folding is deliberately not part of replay.
+            rows.append(
+                USDryRunSectionRow(
+                    op_id=row_op_id,
+                    action=row_action,
+                    target_address=target_address,
+                    section_key=section_key,
+                    row_status=USDryRunRowStatus.RESIDUAL,
+                    rule_id=US_DRY_RUN_RESIDUAL_ORACLE_CASE_PROJECTION_RULE_ID,
                     disposition=DISPOSITION_ORACLE_SUSPECT,
                     match_text=row_match,
                     replacement=row_replacement,

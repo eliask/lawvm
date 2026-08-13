@@ -45,6 +45,7 @@ from lawvm.us_federal.amendatory import (
     HEADING_INSERT_FINDING_RULE_ID,
     HEADING_CAPITALIZATION_FINDING_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE,
     INSERT_AFTER_MISSING_OPERANDS_FINDING_RULE_ID,
     END_PUNCT_INSERT_NO_QUOTED_CAPTURE_FINDING_RULE_ID,
     UNRECOGNIZED_AMENDATORY_FORM_FINDING_RULE_ID,
@@ -17170,6 +17171,41 @@ def test_strike_insert_heading_body_duplicate_anchor_selects_body_occurrence():
     assert op.text_patch.selector.occurrence == 1
     assert op.text_patch.replacement == "(A) In general.—Projects"
     assert HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE in op.provenance_tags
+
+
+def test_unqualified_paragraph_insert_selects_body_after_heading_sibling():
+    """A typed paragraph-body sibling must not patch its heading occurrence."""
+    body = (
+        '<section identifier="/us/pl/116/900/s1" role="instruction">'
+        "<num>1.</num><content>"
+        '<ref href="/us/usc/t10/s1449/b/2">Section 1449(b)(2) of title 10, '
+        'United States Code</ref> is amended by '
+        '<amendingAction type="insert">inserting</amendingAction> '
+        '“<quotedText>or combat-related special compensation</quotedText>” after '
+        '“<quotedText>from retired pay</quotedText>”.'
+        "</content></section>"
+    )
+    instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(body), proof_title="10")
+    )
+    op = instr.operation
+    assert op is not None
+    assert op.text_patch is not None
+    assert op.text_patch.selector.occurrence == 1
+    assert RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE in op.provenance_tags
+
+    heading_body = body.replace(
+        "is amended by ",
+        "is amended, in the paragraph heading, by ",
+    )
+    heading_instr = _accepted_instr(
+        lower_plaw_amendatory(_synthetic_plaw(heading_body), proof_title="10")
+    )
+    heading_op = heading_instr.operation
+    assert heading_op is not None
+    assert heading_op.text_patch is not None
+    assert heading_op.text_patch.selector.occurrence == 0
+    assert RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE not in heading_op.provenance_tags
 
 
 def test_insert_quoted_after_term_each_place_lowers_to_phrase_swap():

@@ -412,6 +412,15 @@ EXPLICIT_TEXT_OCCURRENCE_PROVENANCE = RULE_EXPLICIT_TEXT_OCCURRENCE
 HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE = (
     "heading_body_duplicate_anchor_occurrence"
 )
+# A paragraph-level phrase insertion without a heading qualifier addresses the
+# paragraph body when the same anchor is also present in that paragraph's
+# heading.  The source grammar owns this distinction: an explicit ``in the
+# paragraph heading`` clause remains the heading occurrence (the default 0),
+# while the unqualified sibling is carried as a typed body-occurrence witness.
+RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE = (
+    "us_amend_paragraph_body_anchor_occurrence"
+)
+PARAGRAPH_BODY_ANCHOR_OCCURRENCE_PROVENANCE = RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE
 # 'redesignating clauses (i) and (ii) and subclauses (I) and (II) as subclauses
 # (I) and (II) and items (aa) and (bb), respectively' — a compound of two paired
 # relabel groups whose source/destination kinds cycle within a single
@@ -5175,6 +5184,34 @@ def _is_heading_body_duplicate_anchor_payload(
         return False
     stripped_payload = payload_text.rstrip(' "\u201d')
     return stripped_payload.endswith(match_text)
+
+
+def _is_unqualified_paragraph_body_anchor_insert(
+    *, target: LegalAddress, raw_text: str
+) -> bool:
+    """Recognize the typed body side of a paragraph heading/body pair.
+
+    USLM emits the heading edit as a separate child (``in the paragraph
+    heading, by inserting ...``) and the body edit as an unqualified sibling
+    (``by inserting ...``).  Once the target is a typed paragraph, that source
+    grammar is enough to carry the body occurrence without asking replay to
+    infer intent from the rendered text.  The predicate is only a router; the
+    caller remains in the typed two-operand insert family.
+    """
+    if target.leaf_kind() != "paragraph":
+        return False
+    prefix = re.split(r'["“‘]', raw_text, maxsplit=1)[0]
+    if re.search(
+        r"\b(?:section|subsection|paragraph|subparagraph|clause|subclause)"
+        r"\s+heading\b",
+        prefix,
+        re.IGNORECASE,
+    ) is not None:
+        return False
+    return (
+        re.search(r"\bby\s+inserting\b", prefix, re.IGNORECASE) is not None
+        and re.search(r"\bafter\b", raw_text, re.IGNORECASE) is not None
+    )
 
 
 def _direct_target_title(target_phrase: str, target_href: str) -> str:
@@ -15885,15 +15922,29 @@ def _lower_instruction(
                     else:
                         replacement = _join_insert_after(anchor_text, new_text)
                         rule_id = RULE_INSERT_AFTER
+                    body_anchor_occurrence = (
+                        where == "after"
+                        and _is_unqualified_paragraph_body_anchor_insert(
+                            target=address,
+                            raw_text=raw_text,
+                        )
+                    )
                     op = _make_op(
                         StructuralAction.TEXT_PATCH,
                         rule_id=rule_id,
                         text_patch=TextPatchSpec(
                             kind=TextPatchKindEnum.REPLACE,
-                            selector=_text_selector(anchor_text),
+                            selector=_text_selector(
+                                anchor_text,
+                                occurrence=1 if body_anchor_occurrence else None,
+                            ),
                             replacement=replacement,
                         ),
-                        extra_provenance_tags=_selector_provenance(),
+                        extra_provenance_tags=_selector_provenance(
+                            (RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE,)
+                            if body_anchor_occurrence
+                            else ()
+                        ),
                     )
                     witness_rule_id = rule_id
             else:
@@ -15904,15 +15955,29 @@ def _lower_instruction(
                 else:
                     replacement = _join_insert_after(anchor_text, new_text)
                     rule_id = RULE_INSERT_AFTER
+                body_anchor_occurrence = (
+                    _insert_word_anchor_direction(raw_text) != "before"
+                    and _is_unqualified_paragraph_body_anchor_insert(
+                        target=address,
+                        raw_text=raw_text,
+                    )
+                )
                 op = _make_op(
                     StructuralAction.TEXT_PATCH,
                     rule_id=rule_id,
                     text_patch=TextPatchSpec(
                         kind=TextPatchKindEnum.REPLACE,
-                        selector=_text_selector(anchor_text),
+                        selector=_text_selector(
+                            anchor_text,
+                            occurrence=1 if body_anchor_occurrence else None,
+                        ),
                         replacement=replacement,
                     ),
-                    extra_provenance_tags=_selector_provenance(),
+                    extra_provenance_tags=_selector_provenance(
+                        (RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE,)
+                        if body_anchor_occurrence
+                        else ()
+                    ),
                 )
                 witness_rule_id = rule_id
         elif (

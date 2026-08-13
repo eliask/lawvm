@@ -36,6 +36,7 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKin
 from lawvm.us_federal.amendatory import (
     APPLICABILITY_AT_ENACTMENT_RULE_ID,
     HEADING_BODY_DUPLICATE_ANCHOR_OCCURRENCE_PROVENANCE,
+    RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE,
     HEADING_REPLACE_FINDING_RULE_ID,
     HEADING_INSERT_FINDING_RULE_ID,
     NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID,
@@ -112,6 +113,7 @@ from lawvm.us_federal.dry_run import (
     US_DRY_RUN_RESIDUAL_ORACLE_REDESIGNATED_SUBSECTION_CATCHLINE_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_DUPLICATE_SECTION_LABEL_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_RETAINED_SOURCE_TEXT_PATCH_RULE_ID,
+    US_DRY_RUN_RESIDUAL_ORACLE_CASE_PROJECTION_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_PUNCTUATION_AFTER_SOURCE_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_BOUNDARY_SPACE_AFTER_SOURCE_PATCH_RULE_ID,
     US_DRY_RUN_RESIDUAL_ORACLE_ENACTED_DATE_EXPANSION_AFTER_SOURCE_PATCH_RULE_ID,
@@ -6375,6 +6377,66 @@ def test_real_title10_2374a_technical_amendment_supersedes_directory_pair() -> N
         refusal.rule_id
         == US_DRY_RUN_REFUSED_TECHNICAL_AMENDMENT_OVERRIDE_UNPROVEN_RULE_ID
         for refusal in report.refusals
+    )
+
+
+@pytest.mark.skipif(
+    not _usc_editions_present((2014, 2016), 10),
+    reason="canonical USC 2014/2016 Title 10 editions not present in the canonical archive",
+)
+def test_real_title10_1449_paragraph_heading_body_pair_replays_in_source_order() -> None:
+    """PL 114-328 §643(c)(1) separates a heading insert from a body insert."""
+    from lawvm.us_federal.dry_run import build_us_dry_run_from_archive
+    from lawvm.us_federal.sources import (
+        open_us_federal_farchive,
+        plaw_locator,
+        read_plaw_locator,
+    )
+
+    archive = open_us_federal_farchive(readonly=True)
+    try:
+        report = build_us_dry_run_from_archive(
+            archive,
+            title=10,
+            before_year=2014,
+            after_year=2016,
+            plaw_locators={
+                "PL 114-92": plaw_locator(114, 92),
+                "PL 114-328": plaw_locator(114, 328),
+            },
+        )
+        plaw = read_plaw_locator(archive, plaw_locator(114, 328))
+    finally:
+        archive.close()
+
+    assert plaw is not None
+    lowered = lower_plaw_amendatory(
+        plaw,
+        statute_id="PL 114-328",
+        enacted="2016-12-23",
+        proof_title="10",
+    )
+    body_insert = next(
+        item
+        for item in lowered.instructions
+        if item.instruction_id.endswith("/s643/c/1/B")
+    )
+    assert body_insert.operation is not None
+    assert body_insert.operation.text_patch is not None
+    assert body_insert.operation.text_patch.selector.occurrence == 1
+    assert RULE_PARAGRAPH_BODY_ANCHOR_OCCURRENCE in body_insert.operation.provenance_tags
+
+    row = {item.section_key: item for item in report.rows}["10:1449"]
+    assert row.disposition == DISPOSITION_ORACLE_SUSPECT
+    assert row.rule_id == US_DRY_RUN_RESIDUAL_ORACLE_CASE_PROJECTION_RULE_ID
+    assert row.materialized_text.casefold() == row.oracle_text.casefold()
+    assert "Deductions from retired pay or crsc" in row.materialized_text
+    assert (
+        "Any deduction made from retired pay or combat-related special compensation"
+        in row.materialized_text
+    )
+    assert "from retired pay or combat-related special compensation or crsc" not in (
+        row.materialized_text
     )
 
 
