@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace as dc_replace
 from typing import TYPE_CHECKING, Literal, Optional
 
 from lawvm.core.canonical_intent import Move, Relabel
+from lawvm.contracts import WireValue
 from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -412,7 +413,7 @@ class ApplyResolvedOpAudit:
     target_special: str
     disposition: ApplyDisposition
 
-    def to_observation(self) -> dict[str, object]:
+    def to_observation(self) -> dict[str, WireValue]:
         return {
             "kind": APPLY_RESOLVED_OP_AUDIT_KIND,
             "source_statute": self.source_statute,
