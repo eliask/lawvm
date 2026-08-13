@@ -81,6 +81,7 @@ from lawvm.finland.elaboration_rule_dispatch import (
 )
 from lawvm.finland.effect_lifecycle_projection import build_finland_effect_lifecycle
 from lawvm.finland.frontend_compile import (
+    build_target_version_recovery_binding_set,
     _enrich_ops_from_amendment_tree,
     _tree_title,
     normalize_and_compile_ops,
@@ -1539,6 +1540,11 @@ def process_muutoslaki_resolved(
             amendment_id=amendment_id,
         )
         pilot_parse_result = canonical_parse_result
+        target_version_recovery_bindings = build_target_version_recovery_binding_set(
+            parse_result=canonical_parse_result,
+            amendment_id=amendment_id,
+            source_language_witness=amendment_tree_metadata.source_language_witness,
+        )
 
         frontend_normalization_findings: tuple[Finding, ...] = ()
         if not vts_ops_enrich_done:
@@ -2061,6 +2067,7 @@ def process_muutoslaki_resolved(
                 ),
                 ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
                 fi_s2_member_account=fi_s2_member_account_for_apply,
+                target_version_recovery_bindings=target_version_recovery_bindings,
             ),
             ApplyOpsSinks(
                 compiled_ops_out=compiled_ops_out,

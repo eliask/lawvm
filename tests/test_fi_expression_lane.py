@@ -2773,6 +2773,27 @@ def test_real_301_2004_sv_replay_keeps_2011_item_four_under_fi_item_three() -> N
             == "chapter:13/section:202a"
             for finding in result.findings
         )
+        deferred_target_version_sections = {
+            str(finding.detail.get("target_section") or "")
+            for finding in result.findings
+            if finding.kind == "ELAB.TARGET_VERSION_SELECTOR_RECOVERY_DEFERRED"
+            and finding.source_statute == "2023/389"
+        }
+        assert {"160", "163", "194"} <= deferred_target_version_sections
+        assert not any(
+            finding.kind == "ELAB.STRICT_REJECTED_OPERATION"
+            and finding.source_statute == "2023/389"
+            and finding.detail.get("reason_code")
+            == "ELAB.TARGET_VERSION_SELECTOR_LEGAL_OP_MISSING"
+            for finding in result.findings
+        )
+        rebound_target_version_sections = {
+            str(finding.detail.get("target_section") or "")
+            for finding in result.findings
+            if finding.kind == "ELAB.TARGET_VERSION_SELECTOR_RECOVERY_REBOUND"
+            and finding.source_statute == "2023/389"
+        }
+        assert rebound_target_version_sections >= {"160", "163", "194"}
         terminal_rows = tuple(result.products.fi_sv_effect_terminal_account or ())
         assert not any(
             row.source_statute == "2019/437"
@@ -2781,6 +2802,11 @@ def test_real_301_2004_sv_replay_keeps_2011_item_four_under_fi_item_three() -> N
                 FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_MISSING,
                 FiSvEffectTerminalStatus.BLOCKED_PAYLOAD_AMBIGUOUS,
             }
+            for row in terminal_rows
+        )
+        assert not any(
+            row.source_statute == "2023/389"
+            and row.status is FiSvEffectTerminalStatus.SOURCE_EXPRESSION_CONTRADICTION
             for row in terminal_rows
         )
         terminal_coverage = result.products.fi_sv_effect_terminal_coverage

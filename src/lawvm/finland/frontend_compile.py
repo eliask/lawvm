@@ -163,6 +163,11 @@ from lawvm.finland.source_language import (
     language_admission_source_witness,
     source_expression_language_witness,
 )
+from lawvm.finland.target_version_recovery import (
+    FI_TARGET_VERSION_RECOVERY_DEFER_RULE_ID,
+    TargetVersionRecoveryBinding,
+    TargetVersionRecoveryBindingSet,
+)
 from lawvm.finland.johtolause.totality import (
     PARSE_TOTALITY_OFF,
     PARSE_TOTALITY_SAMPLED,
@@ -1102,6 +1107,34 @@ class _TargetVersionBindingProduct:
                 return evidence
         return ()
 
+    def recovery_binding_set(self) -> TargetVersionRecoveryBindingSet:
+        """Project unique generic section evidence for body recovery.
+
+        Recovery can only rebind an exact section candidate.  Descendant/item
+        construction families and competing evidence stay out of this carrier;
+        they remain governed by the ordinary selector pass and its residuals.
+        """
+
+        bindings: list[TargetVersionRecoveryBinding] = []
+        for target_label, evidence in self.evidence_by_label:
+            if len(evidence) != 1:
+                continue
+            selected = evidence[0]
+            if selected.construction is not TargetVersionConstruction.GENERIC:
+                continue
+            bindings.append(
+                TargetVersionRecoveryBinding(
+                    target_label=target_label,
+                    cited_statute_id=selected.cited_statute_id,
+                    rule_id=selected.rule_id,
+                    source_span=selected.source_span,
+                )
+            )
+        return TargetVersionRecoveryBindingSet(
+            bindings=tuple(bindings),
+            rejected_target_labels=self.rejected_target_labels,
+        )
+
 
 def _build_target_version_binding_product(
     *,
@@ -1316,6 +1349,26 @@ def _build_target_version_binding_product(
     )
 
 
+def build_target_version_recovery_binding_set(
+    *,
+    parse_result: ClauseParseResult | None,
+    amendment_id: str,
+    source_language_witness: SourceExpressionLanguageWitness | None,
+) -> TargetVersionRecoveryBindingSet:
+    """Build the typed selector carrier consumed by uncovered recovery.
+
+    This is deliberately a projection of the already validated selector
+    product, not a second parser or a raw-text fallback.  The recovery lane
+    receives only one canonical generic section binding per label.
+    """
+
+    return _build_target_version_binding_product(
+        parse_result=parse_result,
+        amendment_id=amendment_id,
+        source_language_witness=source_language_witness,
+    ).recovery_binding_set()
+
+
 def _canonical_target_version_statute_id(
     cited_statute_id: str,
     *,
@@ -1486,6 +1539,31 @@ def _is_exact_body_heading_address(
         ("part",),
         ("chapter",),
         ("part", "chapter"),
+    )
+
+
+def _is_target_version_recovery_deferred_candidate(
+    op: AmendmentOp,
+    binding_evidence: Sequence[_TargetVersionBindingEvidence],
+) -> bool:
+    """Recognize the typed supplement family owned by body recovery.
+
+    A no-LO operation is normally a strict selector error.  The mixed-explicit
+    supplement is the one named producer whose section body is independently
+    recovered later; defer only when its parser-owned selector is unique and
+    generic.  This keeps the ordinary no-carrier rejection contract intact.
+    """
+
+    return (
+        op.lo is None
+        and op.op_type in {OpType.REPLACE, OpType.INSERT}
+        and op.target_cols.target_unit_kind == "section"
+        and has_recognizer(
+            op.provenance,
+            RecognizerId.MIXED_EXPLICIT_TARGET_SUPPLEMENT,
+        )
+        and len(binding_evidence) == 1
+        and binding_evidence[0].construction is TargetVersionConstruction.GENERIC
     )
 
 
@@ -1900,6 +1978,34 @@ def _attach_target_version_selectors(
         )
         source_span = binding.source_span
         if op.lo is None:
+            if _is_target_version_recovery_deferred_candidate(
+                op,
+                binding_evidence,
+            ):
+                findings.append(
+                    Finding(
+                        kind="ELAB.TARGET_VERSION_SELECTOR_RECOVERY_DEFERRED",
+                        role="observation",
+                        stage="frontend_compile",
+                        detail={
+                            "message": (
+                                "A unique generic cited-version selector matched "
+                                "a typed mixed-explicit section candidate without "
+                                "a canonical LegalOperation; the candidate was "
+                                "deferred to uncovered-body recovery."
+                            ),
+                            "rule_id": FI_TARGET_VERSION_RECOVERY_DEFER_RULE_ID,
+                            "description": op.description(),
+                            "target_section": op.target_cols.target_section,
+                            "candidate_statute_id": cited_id,
+                            "source_span": source_span,
+                            "replay_authorized": False,
+                        },
+                        source_statute=amendment_id,
+                        blocking=False,
+                    )
+                )
+                continue
             findings.append(
                 Finding(
                     kind="ELAB.STRICT_REJECTED_OPERATION",

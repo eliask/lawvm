@@ -66,6 +66,7 @@ from lawvm.finland.uncovered_recovery_iteration import (
 )
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.target_selector_codec import AmendmentOpV1Record
+from lawvm.finland.target_version_recovery import TargetVersionRecoveryBinding
 
 
 def _op_cols(
@@ -396,6 +397,39 @@ def test_uncovered_body_builder_mints_neutral_operation() -> None:
     assert lo.source is source
     assert lo.op_id == rop.op_id == "uncovered_insert_3"
     assert lo.witness_rule_id == "fi.recovery.uncovered_body"
+
+
+def test_uncovered_body_builder_rebinds_validated_target_version_selector() -> None:
+    """Recovery carries one validated cited-version dependency onto its LO."""
+
+    binding = TargetVersionRecoveryBinding(
+        target_label="160",
+        cited_statute_id="2007/360",
+        rule_id="fi.target_version_binding",
+        source_span=(12, 20),
+    )
+    rop = build_uncovered_rop(
+        UncoveredRopDraft(
+            op_type=OpType.REPLACE,
+            target_label="160",
+            target_chapter=None,
+            target_part=None,
+            muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="160"),
+            op_id="uncovered_replace_160",
+            target_version_binding=binding,
+        ),
+        amendment_id="2023/389",
+        op_source=OperationSource(statute_id="2023/389"),
+    )
+
+    assert rop.target_version_statute_id == "2007/360"
+    assert rop.op.target_version_statute_id == "2007/360"
+    assert rop.op.lo is not None
+    dependency = rop.op.lo.target_version_dependency
+    assert dependency is not None
+    assert dependency.source_statute_id == "2007/360"
+    assert dependency.target == LegalAddress(path=(("section", "160"),))
+    assert dependency.source_span == (12, 20)
 
 
 def test_uncovered_chapter_migrated_section_snapshot_requires_exact_typed_destination() -> None:

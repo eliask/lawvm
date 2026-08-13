@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Dict, List, Literal, Optional, Set
 
 from lawvm.core import tree_ops as _tops
@@ -73,6 +73,7 @@ from lawvm.finland.source_pathology import (
 )
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.target_version_recovery import TargetVersionRecoveryBindingSet
 from lawvm.finland.scoped_section_resolver import find_unique_part_path
 from lawvm.finland.statute import ReplayState, StatuteContext
 
@@ -114,6 +115,9 @@ class ApplySupplementalRecoveryRequest:
     replay_history_ops: (
         tuple[LegalOperation, ...] | ReplayLegalOperationCaptureList | None
     ) = None
+    target_version_recovery_bindings: TargetVersionRecoveryBindingSet = field(
+        default_factory=TargetVersionRecoveryBindingSet,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -397,6 +401,7 @@ def run_apply_supplemental_recovery(
                 op_source=uncov_src,
                 new_chapter_labels=set(new_chapter_labels)
                 | set(pre_pseudo_chapter_labels),
+                target_version_recovery_bindings=request.target_version_recovery_bindings,
             ),
             UncoveredBodyRecoverySinks(
                 failed_ops_out=sinks.failed_ops_out,

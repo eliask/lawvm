@@ -401,6 +401,7 @@ def _apply_ops_to_tree_typed(
     replay_mode = request.replay_mode
     strict_profile = request.strict_profile
     _vts_ops_enrich_done = request.vts_ops_enrich_done
+    target_version_recovery_bindings = request.target_version_recovery_bindings
     future_repeals = request.future_repeals
     replay_history_ops = request.replay_history_ops
     compiled_ops_out = sinks.compiled_ops_out
@@ -1453,6 +1454,7 @@ def _apply_ops_to_tree_typed(
             standalone_section_targets=_standalone_section_targets,
             migration_ledger=migration_ledger,
             primary_timeline_ownership=amendment_primary_ownership,
+            target_version_recovery_bindings=target_version_recovery_bindings,
             replay_history_ops=(
                 replay_history_ops
                 if isinstance(

@@ -25,6 +25,7 @@ from lawvm.finland.apply_policy import FiSectionResolverAttemptRecorder
 from lawvm.finland.restructure_plan import StructuralTransformPlan
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState, StatuteContext
+from lawvm.finland.target_version_recovery import TargetVersionRecoveryBindingSet
 
 if TYPE_CHECKING:
     from lawvm.core.promotion_chain_carriers.transition_account_validation import (
@@ -113,6 +114,9 @@ class ApplyOpsRequest:
     # apply-local singleton evidence subject. It never selects or authorizes a
     # mutation; the live apply resolver still owns the binding.
     fi_s2_member_account: Optional["FiS2MemberSlotScopeAccount"] = None
+    target_version_recovery_bindings: TargetVersionRecoveryBindingSet = field(
+        default_factory=TargetVersionRecoveryBindingSet,
+    )
 
 
 @dataclass(frozen=True, slots=True)
