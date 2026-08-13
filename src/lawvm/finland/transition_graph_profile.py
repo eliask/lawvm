@@ -98,7 +98,7 @@ def extract_fi_source_reference(corpus: object, engine_source_id: str) -> str:
     return ""
 
 
-def fi_transition_graph_corpus() -> object:
+def fi_transition_graph_corpus() -> CorpusStore:
     from lawvm.finland.corpus import _get_corpus_store
 
     return _get_corpus_store()
