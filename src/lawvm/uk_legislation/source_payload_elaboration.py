@@ -365,11 +365,58 @@ def _extract_crossheading_payload_from_extracted(
     if _tag(candidate) in ("BlockAmendment", "InlineAmendment") and len(list(candidate)) == 1:
         candidate = list(candidate)[0]
     if _tag(candidate) != "Pblock":
-        return None
-
-    title_el = candidate.find(f"./{{{_LEG_NS}}}Title")
-    if title_el is None:
-        return None
+        # Some CLML cross-heading amendments omit the structural Pblock and
+        # carry one standalone FragmentTitle Context="Pblock" directly in
+        # the amendment wrapper.  Admit that shape only when the wrapper has
+        # no structural descendants, so a title attached to body payload
+        # cannot be promoted into a cross-heading insertion.
+        amendment_wrappers = [
+            element
+            for element in extracted_el.iter()
+            if _tag(element) in {"BlockAmendment", "InlineAmendment"}
+        ]
+        if len(amendment_wrappers) != 1:
+            return None
+        amendment = amendment_wrappers[0]
+        fragment_titles = [
+            child
+            for child in amendment
+            if _tag(child) == "FragmentTitle"
+            and str(child.get("Context") or "").casefold() == "pblock"
+        ]
+        structural_descendants = [
+            child
+            for child in amendment.iter()
+            if _tag(child) in {"P1", "P2", "P3", "P4", "P5", "P6"}
+        ]
+        if len(fragment_titles) != 1 or structural_descendants:
+            return None
+        title_elements = [child for child in fragment_titles[0] if _tag(child) == "Title"]
+        if len(title_elements) != 1:
+            return None
+        title_el = title_elements[0]
+    else:
+        title_candidates = [
+            child
+            for child in candidate
+            if _tag(child) == "Title"
+            or (
+                _tag(child) == "FragmentTitle"
+                and any(_tag(grandchild) == "Title" for grandchild in child)
+            )
+        ]
+        if len(title_candidates) != 1:
+            return None
+        title_container = title_candidates[0]
+        title_el = (
+            title_container
+            if _tag(title_container) == "Title"
+            else next(
+                grandchild
+                for grandchild in title_container
+                if _tag(grandchild) == "Title"
+            )
+        )
     title = _text_content(title_el)
     if not title:
         return None

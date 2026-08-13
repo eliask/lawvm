@@ -927,3 +927,35 @@ This closes only the two source-context/parser families above.  The broader
 UK source-first census, crosswalk/currentness, placement, savings,
 schedule-note, publication, and replay-authority frontiers remain separate
 typed residuals.
+
+### v448 UK standalone FragmentTitle cross-heading insertion (2026-08-14)
+
+The source-first ``ukpga/2006/52`` account exposed a standalone cross-heading
+payload in Armed Forces Commissioner Act 2025 Sch. 2 para. 16, effect
+``key-443bc119eda9ff8b2225c6abd1b92e2f``.  Its amendment wrapper has one
+``FragmentTitle Context="Pblock"`` but no structural ``Pblock`` element.  The
+previous typed carrier therefore classified the exact section-340J insertion
+as a missing cross-heading payload.
+
+The source payload extractor now admits exactly one such standalone title when
+the amendment wrapper has no P1--P6 structural descendants.  It also accepts
+the equivalent ``FragmentTitle`` nested under a structured Pblock, while
+requiring exactly one title.  Body-containing wrappers, missing context,
+multiple titles, and ambiguous wrappers remain residuals; the existing
+cross-heading target/placement/identity carrier is unchanged.
+
+Evidence and gates:
+
+- the synthetic production-path witness lowers the standalone wrapper to one
+  typed ``CROSSHEADING`` insertion before section 340J and preserves the
+  source rule/placement witness;
+- the archive-backed witness ``key-443bc119eda9ff8b2225c6abd1b92e2f`` lowers
+  to the same typed payload with no blocking lowering record;
+- the UK heading-facet suite passes (20), the focused schedule positive and
+  existing no-Pblock negative pass (2), and Ruff/Ty are green for the touched
+  source/test files.
+
+This closes one standalone cross-heading payload shape only.  It does not
+authorize arbitrary titles or body payloads, and it leaves the broader UK
+source-first census, crosswalk/currentness, publication, and replay-authority
+frontiers unchanged.

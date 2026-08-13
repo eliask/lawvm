@@ -97,6 +97,7 @@ from lawvm.uk_legislation.source_definition_fragments import (
     parse_uk_appropriate_place_definition_entry,
     _fragment_substitution_source_carried_quoted_text_substitution,
 )
+from lawvm.uk_legislation.heading_facets import UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID
 from lawvm.uk_legislation.source_fragment_context import (
     UK_SOURCE_PARENT_EACH_PROVISION_AFTER_ANCHOR_INSERT_RULE_ID,
     _source_parent_each_provision_substitution_candidate,
@@ -2877,6 +2878,64 @@ def test_compile_inserted_schedule_paragraph_p1group_title_becomes_crossheading_
     assert any(
         record["rule_id"] == "uk_effect_inserted_schedule_p1group_crossheading_wrapper_lowered"
         and record["reason_code"] == "inserted_schedule_paragraph_p1group_wrapper_lowered_to_crossheading"
+        and record["blocking"] is False
+        for record in lowering_records
+    )
+
+
+def test_compile_standalone_fragment_title_crossheading_insert_lowers_typed_wrapper() -> None:
+    """A lone Pblock-context FragmentTitle is a bounded cross-heading payload."""
+    extracted_el = ET.fromstring(
+        f"""
+        <P1 xmlns="{_LEG_NS}">
+          <Pnumber>16</Pnumber>
+          <Text>Before section 340J insert—</Text>
+          <BlockAmendment>
+            <FragmentTitle Context="Pblock">
+              <Title>Armed Forces Commissioner investigations: supplementary matters</Title>
+            </FragmentTitle>
+          </BlockAmendment>
+          <AppendText>.</AppendText>
+        </P1>
+        """
+    )
+    effect = UKEffectRecord(
+        effect_id="uk_test_fragment_title_crossheading_insert",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=True,
+        modified="2025-09-03",
+        affected_uri="/id/ukpga/2006/52/section/340J/heading",
+        affected_class="UnitedKingdomPublicGeneralAct",
+        affected_year="2006",
+        affected_number="52",
+        affected_provisions="s. 340J cross-heading",
+        affecting_uri="/id/ukpga/2025/23/schedule/2/paragraph/16",
+        affecting_class="UnitedKingdomPublicGeneralAct",
+        affecting_year="2025",
+        affecting_number="23",
+        affecting_provisions="Sch. 2 para. 16",
+        affecting_title="Armed Forces Commissioner Act 2025",
+        in_force_dates=[{"date": "2025-09-03", "prospective": "false"}],
+    )
+    lowering_records: list[dict[str, Any]] = []
+
+    ops = compile_effect_to_ir_ops(
+        effect, extracted_el, sequence=0, lowering_rejections_out=lowering_records
+    )
+
+    assert len(ops) == 1
+    op = ops[0]
+    assert op.action is StructuralAction.INSERT
+    assert op.target == LegalAddress(path=(("section", "340j"),))
+    assert op.payload is not None
+    assert op.payload.kind is IRNodeKind.CROSSHEADING
+    assert op.payload.text == "Armed Forces Commissioner investigations: supplementary matters"
+    assert op.payload.attrs["source_rule_id"] == UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID
+    assert op.payload.attrs["placement_mode"] == "before"
+    assert any(
+        record["rule_id"] == UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID
+        and record["target_ref"] == "s. 340J cross-heading"
         and record["blocking"] is False
         for record in lowering_records
     )
@@ -21829,6 +21888,57 @@ def test_real_2006_52_each_following_places_substitution_lowers_e73() -> None:
                 and row.get("blocking") is False
                 for row in lowering_records
             )
+            assert not [row for row in lowering_records if row.get("blocking")]
+        finally:
+            evict_source_root_caches(selection.source_context.root)
+
+
+@pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive").exists(),
+    reason="UK farchive is not available",
+)
+def test_real_2006_52_fragment_title_crossheading_insert_lowers() -> None:
+    """Armed Forces Commissioner Sch. 2 para. 16 owns one titled cross-heading."""
+    from farchive import Farchive
+    from lawvm.uk_legislation.effect_source_selection import select_source_for_effect
+    from lawvm.uk_legislation.source_context import evict_source_root_caches
+
+    db_path = Path(__file__).resolve().parents[1] / "data" / "uk_legislation.farchive"
+    effect_id = "key-443bc119eda9ff8b2225c6abd1b92e2f"
+    with Farchive(str(db_path), readonly=True) as archive:
+        effects = {
+            effect.effect_id: effect
+            for effect in load_effects_for_statute_from_archive("ukpga/2006/52", archive)
+        }
+        effect = effects[effect_id]
+        selection = select_source_for_effect(
+            effect=effect,
+            archive=archive,
+            applicability_mode="effective_date_plus_feed_applied",
+            extraction_cache={},
+            enacted_extraction_cache={},
+            effect_diagnostics_out=[],
+        )
+        try:
+            lowering_records: list[dict[str, object]] = []
+            ops = compile_effect_to_ir_ops(
+                effect,
+                selection.extracted_el,
+                source_root=selection.source_context.root,
+                lowering_rejections_out=lowering_records,
+                allow_payload_identity_synthesis=False,
+            )
+            assert len(ops) == 1
+            op = ops[0]
+            assert op.action is StructuralAction.INSERT
+            assert op.target == LegalAddress(path=(("section", "340j"),))
+            assert op.payload is not None
+            assert op.payload.kind is IRNodeKind.CROSSHEADING
+            assert op.payload.text == (
+                "Armed Forces Commissioner investigations: supplementary matters"
+            )
+            assert op.payload.attrs["source_rule_id"] == UK_CROSSHEADING_STRUCTURAL_INSERT_RULE_ID
+            assert op.payload.attrs["placement_mode"] == "before"
             assert not [row for row in lowering_records if row.get("blocking")]
         finally:
             evict_source_root_caches(selection.source_context.root)
