@@ -795,6 +795,8 @@ def test_uk_fee_target_refinement_cache_evicts_with_source_root() -> None:
         """
     )
     other_root = ET.fromstring(ET.tostring(fee_xml))
+    from lawvm.uk_legislation.table_sources import _uk_table_driven_fee_target_refinements
+
     effect = UKEffectRecord(
         effect_id="lifecycle-fee-refinement",
         effect_type="words substituted",
