@@ -50,6 +50,102 @@ def test_clear_scope_caches_releases_replay_root_references() -> None:
     assert not scope_module._PART_SCOPED_CHAPTERS_CACHE
 
 
+def test_scope_confidence_path_scan_preserves_last_duplicate_chapter() -> None:
+    """The allocation-free chapter lookup keeps the legacy last-value rule."""
+
+    operation = LegalOperation(
+        op_id="duplicate-chapter-scope",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("chapter", "1"),
+                ("section", "8"),
+                ("chapter", "3"),
+            )
+        ),
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_from_explicit_chunk",
+            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+            confidence=ScopeResolutionConfidence.EXPLICIT,
+        ),
+    )
+
+    witness = lo_scope_confidence(operation)
+    assert witness is not None
+    assert witness.resolved_chapter == "3"
+    normalized = lo_with_scope_confidence(operation, witness)
+    assert normalized.scope_confidence is not None
+    assert normalized.scope_confidence.resolved_chapter == "3"
+
+
+def test_base_section_chapter_cache_preserves_duplicate_and_part_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="2",
+                        children=(IRNode(kind=IRNodeKind.SECTION, label="8"),),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="3",
+                        children=(IRNode(kind=IRNodeKind.SECTION, label="8"),),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="4",
+                children=(IRNode(kind=IRNodeKind.SECTION, label="8"),),
+            ),
+        ),
+    )
+    scope_module.clear_scope_caches()
+    calls = 0
+    original = scope_module._build_base_section_chapter_index
+
+    def build(base_ir: IRNode):
+        nonlocal calls
+        calls += 1
+        return original(base_ir)
+
+    monkeypatch.setattr(scope_module, "_build_base_section_chapter_index", build)
+
+    assert scope_module._section_chapter_candidates_in_base_ir(root, "8") == (
+        "2",
+        "3",
+        "4",
+    )
+    assert scope_module._section_chapter_candidates_in_base_ir(
+        root,
+        "8",
+        part_label="1",
+    ) == ("2",)
+    assert scope_module._section_chapter_candidates_in_base_ir(
+        root,
+        "8",
+        part_label="2",
+    ) == ("3",)
+    assert calls == 1
+
+    scope_module.clear_scope_caches()
+    assert not scope_module._BASE_SECTION_CHAPTER_INDEX_CACHE
+
+
 def test_master_section_scope_defaults_to_cached_index(monkeypatch: pytest.MonkeyPatch) -> None:
     root = IRNode(
         kind=IRNodeKind.BODY,
