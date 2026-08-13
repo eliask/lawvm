@@ -671,3 +671,15 @@ def test_uk_apply_seam_preserves_warm_eid_relabel() -> None:
     assert sec4 is not None, "section 4 missing after warm-EID replace"
     assert sec4.text == "Replaced section 4.", "warm-EID replace did not land the replacement text"
     assert sec4.attrs.get("eId") == "section-4", "warm-EID replace did not preserve the eId"
+
+
+def test_uk_apply_result_rejects_untyped_evidence_lanes() -> None:
+    result = replay_uk_ops_conserved(_statute(), ())
+    with pytest.raises(TypeError, match="write_receipts must be a tuple"):
+        dc_replace(result, write_receipts=[])
+    with pytest.raises(TypeError, match="write_audits must be a tuple"):
+        dc_replace(result, write_audits=[])
+    with pytest.raises(TypeError, match="migration_events must be a tuple"):
+        dc_replace(result, migration_events=[])
+    with pytest.raises(TypeError, match="apply_terminals must be a tuple"):
+        dc_replace(result, apply_terminals=[])

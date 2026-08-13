@@ -4063,3 +4063,19 @@ Evidence and gates:
 - negative list-lane, boolean-index, and misaligned-rejection witnesses;
 - focused ordering/conservation suite: 2 passed;
 - targeted Ruff and Ty checks: green.
+
+### v417 UK conserved-apply result carrier validation (2026-08-13)
+
+The conserved UK apply wrapper already checked its filter/conservation report,
+but direct construction could still admit list-shaped receipt, audit,
+migration, or terminal lanes (or foreign nested values) before callers read the
+conserved result.  ``UKApplyResult`` now validates the exact statute/filter/
+report carriers and tuple/member types before the conservation assertion.  The
+write/evidence lanes remain additive and non-authorizing; replay semantics and
+receipt production are unchanged.
+
+Evidence and gates:
+
+- negative untyped receipt/audit/migration/terminal-lane witnesses;
+- focused apply-seam/conserved-wrapper suite: 13 passed;
+- targeted Ruff and Ty checks: green.

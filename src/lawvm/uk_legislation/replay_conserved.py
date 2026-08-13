@@ -109,6 +109,36 @@ class UKApplyResult:
     operation_account: UKOperationAccountEvidence | None = None
 
     def __post_init__(self) -> None:
+        if type(self.statute) is not IRStatute:
+            raise TypeError("UK apply result statute must be IRStatute")
+        if type(self.filter_result) is not FilterResult:
+            raise TypeError("UK apply result filter_result must be FilterResult")
+        if type(self.conservation_report) is not FilterConservationReport:
+            raise TypeError(
+                "UK apply result conservation_report must be FilterConservationReport"
+            )
+        for field_name, values in (
+            ("write_receipts", self.write_receipts),
+            ("write_audits", self.write_audits),
+            ("migration_events", self.migration_events),
+            ("apply_terminals", self.apply_terminals),
+        ):
+            if type(values) is not tuple:
+                raise TypeError(f"UK apply result {field_name} must be a tuple")
+        if any(type(receipt) is not WriteReceipt for receipt in self.write_receipts):
+            raise TypeError("UK apply result write_receipts must contain WriteReceipt values")
+        if any(type(audit) is not ObservedWriteAudit for audit in self.write_audits):
+            raise TypeError(
+                "UK apply result write_audits must contain ObservedWriteAudit values"
+            )
+        if any(type(event) is not MigrationEvent for event in self.migration_events):
+            raise TypeError(
+                "UK apply result migration_events must contain MigrationEvent values"
+            )
+        if any(type(terminal) is not UKApplyTerminal for terminal in self.apply_terminals):
+            raise TypeError(
+                "UK apply result apply_terminals must contain UKApplyTerminal values"
+            )
         assert_filter_conservation_report_matches_result(
             self.filter_result, self.conservation_report
         )
