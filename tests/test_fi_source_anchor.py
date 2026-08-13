@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, List, cast
 
 import pytest
+from lxml import etree
 
 from lawvm.core.provenance import (
     OperationSource,
@@ -33,11 +34,11 @@ from lawvm.core.provenance import (
     compute_source_anchor,
     compute_source_anchor_after_unique_context,
 )
-from lawvm.core.ir import IRNode, LegalOperation
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.phase_result import Finding
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland import frontend_compile
 from lawvm.finland.apply_resolved_op import (
@@ -46,11 +47,13 @@ from lawvm.finland.apply_resolved_op import (
 )
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.frontend_compile import (
+    _enrich_ops_from_amendment_tree,
     _source_anchor_from_parse_witness,
 )
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.johtolause.api import prepare_clause_parser_evidence
-from lawvm.finland.ops import AmendmentOp, ResolvedOp
+from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
+from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.process_pipeline import process_muutoslaki
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
@@ -127,6 +130,62 @@ def test_parse_witness_span_projects_to_unique_raw_source_anchor() -> None:
     assert raw[anchor.byte_offset : anchor.byte_offset + anchor.byte_len] == (
         "18 §:n 1 momentti"
     ).encode("utf-8")
+
+
+def test_enrichment_reuses_supplied_parser_evidence_tape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fallback enrichment must consume the phase-owned evidence tape."""
+    clause = "muutetaan 18 §:n 1 momentti seuraavasti:"
+    evidence = prepare_clause_parser_evidence(clause)
+    start = next(
+        index for index, token in enumerate(evidence.parser_tokens) if token.text == "18"
+    )
+    end = next(
+        index
+        for index, token in enumerate(evidence.parser_tokens[start:], start)
+        if token.text == "momentti"
+    ) + 1
+    source_bytes = f"<muutos>{clause}</muutos>".encode("utf-8")
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring("<muutos/>"),
+        source_ref="2020/1",
+        source_bytes=source_bytes,
+    )
+    op = AmendmentOp(
+        op_id="replace-18",
+        op_type=OpType.REPLACE,
+        target_section="18",
+        target_unit_kind="section",
+        lo=LegalOperation(
+            op_id="replace-18",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "18"),)),
+            parse_witness=ParseWitness(
+                rule_id="fi.section_ref",
+                source_span=(start, end),
+            ),
+        ),
+    )
+
+    monkeypatch.setattr(
+        frontend_compile,
+        "prepare_clause_parser_evidence",
+        lambda _text: pytest.fail("enrichment rebuilt the phase-owned evidence tape"),
+    )
+    enriched = _enrich_ops_from_amendment_tree(
+        [op],
+        "2020/1",
+        etree.fromstring("<akn><docTitle>Witness test</docTitle></akn>"),
+        johto=clause,
+        source_model=source_model,
+        parser_evidence=evidence,
+    )
+
+    assert enriched[0].lo is not None
+    assert enriched[0].lo.source is not None
+    assert enriched[0].lo.source.source_anchor is not None
 
 
 def test_parse_witness_anchor_cache_reuses_typed_projection(

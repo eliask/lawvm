@@ -6249,6 +6249,7 @@ def _enrich_ops_from_amendment_tree(
     source_model: "AmendmentSourceModel | None" = None,
     target_version_binding_product: _TargetVersionBindingProduct | None = None,
     parse_totality_policy: ParseTotalityPolicy = PARSE_TOTALITY_OFF,
+    parser_evidence: ClauseParserEvidenceTape | None = None,
 ) -> List[AmendmentOp]:
     """Stamp source-statute metadata (date, title, expiry) onto every op.
 
@@ -6295,8 +6296,7 @@ def _enrich_ops_from_amendment_tree(
         and source_model.source_digest is not None
         else None
     )
-    parser_evidence: ClauseParserEvidenceTape | None = None
-    parser_evidence_ready = False
+    parser_evidence_ready = parser_evidence is not None
     parser_text_sha256: str | None = None
 
     def _source_for_scoped_op(scoped_op: AmendmentOp) -> OperationSource:
@@ -8752,6 +8752,7 @@ def normalize_and_compile_ops(
         source_model=source_model,
         target_version_binding_product=target_version_binding_product,
         parse_totality_policy=resolved_parse_totality_policy,
+        parser_evidence=parser_evidence,
     )
     ops, same_destination_move_findings = _normalize_same_destination_move_replace_riders(
         ops,
@@ -9014,6 +9015,7 @@ def normalize_and_compile_ops(
             metadata=tree_metadata,
             source_model=source_model,
             parse_totality_policy=resolved_parse_totality_policy,
+            parser_evidence=parser_evidence,
         )
         fallback_plain_insert_count = sum(
             1
@@ -9092,6 +9094,7 @@ def normalize_and_compile_ops(
                     metadata=tree_metadata,
                     source_model=source_model,
                     parse_totality_policy=resolved_parse_totality_policy,
+                    parser_evidence=parser_evidence,
                 )
                 for op in ops:
                     # M2: stamp the recognizer directly (replaces the deleted
@@ -9164,6 +9167,7 @@ def normalize_and_compile_ops(
                     metadata=tree_metadata,
                     source_model=source_model,
                     parse_totality_policy=resolved_parse_totality_policy,
+                    parser_evidence=parser_evidence,
                 )
                 for op in ops:
                     # Enrichment may retarget the canonical operation after
@@ -9208,6 +9212,7 @@ def normalize_and_compile_ops(
                     metadata=tree_metadata,
                     source_model=source_model,
                     parse_totality_policy=resolved_parse_totality_policy,
+                    parser_evidence=parser_evidence,
                 )
                 for op in ops:
                     op._from_fallback = True
@@ -9258,6 +9263,7 @@ def normalize_and_compile_ops(
                     metadata=tree_metadata,
                     source_model=source_model,
                     parse_totality_policy=resolved_parse_totality_policy,
+                    parser_evidence=parser_evidence,
                 )
                 for op in ops:
                     op._from_fallback = True
@@ -9304,6 +9310,7 @@ def normalize_and_compile_ops(
                     metadata=tree_metadata,
                     source_model=source_model,
                     parse_totality_policy=resolved_parse_totality_policy,
+                    parser_evidence=parser_evidence,
                 )
                 for op in ops:
                     op._from_fallback = True
@@ -9361,6 +9368,7 @@ def normalize_and_compile_ops(
                     metadata=tree_metadata,
                     source_model=source_model,
                     parse_totality_policy=resolved_parse_totality_policy,
+                    parser_evidence=parser_evidence,
                 )
                 for op in ops:
                     op._from_fallback = True
