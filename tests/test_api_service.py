@@ -37,7 +37,6 @@ from lawvm.api.domain import (
 from tests.api_support import (
     FixtureCatalog,
     FixtureResolutionStatus,
-    FixtureSpec,
     make_synthetic_transition_db,
     make_transition_dir,
 )
@@ -812,22 +811,11 @@ def test_provision_history_fi_leaf_and_sv_unavailable(tmp_path: Path) -> None:
 
 
 def test_provision_history_real_subtree_and_leaf(tmp_path: Path) -> None:
-    real_dir = Path(__file__).resolve().parent.parent / "viewer" / "data"
-    source = real_dir / "1087-2013.db"
-    if not source.exists():
-        pytest.skip("real transition-graph exports for 1087/2013 are not available")
-    catalog = FixtureCatalog.from_entries(
-        real_dir.resolve(),
-        catalog_id="lawvm.api.real_transition_graph_1087_2013.v1",
-        entries=(
-            FixtureSpec(
-                fixture_id="api.real_transition_graph_1087_2013",
-                purpose="api_transition_graph",
-                relative_path="1087-2013.db",
-                sha256="91d87d8e399238a93ab883a33474fedf54197948d958d6c3f356d4d9736be94b",
-                byte_length=2576384,
-            ),
-        ),
+    root = Path(__file__).resolve().parents[1]
+    real_dir = (root / "viewer" / "data").resolve()
+    catalog = FixtureCatalog.from_file(
+        root / "tests" / "data" / "api_real_viewer_fixture_catalog_v1.json",
+        root=real_dir,
     )
     resolution = catalog.resolve("api.real_transition_graph_1087_2013")
     if resolution.status is FixtureResolutionStatus.UNAVAILABLE:
