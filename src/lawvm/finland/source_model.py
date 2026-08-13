@@ -12,6 +12,7 @@ import datetime as dt
 import copy
 import hashlib
 import re
+from collections import OrderedDict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal, Optional
@@ -496,10 +497,20 @@ class _SourcePayloadIrEntry:
     label: str
     el: etree._Element
     expression_payload: bool = False
+    # Optional content-addressed identity for the detached payload cache.
+    # The key contains no XML object; it is assigned by the deterministic
+    # source walk from the artifact digest, expression lane, and entry ordinal.
+    detached_cache_key: "_SourcePayloadIrEntryCacheKey | None" = None
     _payload: tuple[IRNode | None, IRNode | None] | None = None
 
     def resolve(self) -> tuple[IRNode | None, IRNode | None]:
         if self._payload is None:
+            if self.detached_cache_key is not None:
+                cached = _source_payload_ir_entry_cache.get(self.detached_cache_key)
+                if cached is not None:
+                    _source_payload_ir_entry_cache.move_to_end(self.detached_cache_key)
+                    self._payload = cached
+                    return cached
             from lawvm.finland.amendment_payload_lookup import (
                 _find_muutos_ir,
                 _payload_ir_from_muutos_node,
@@ -549,6 +560,11 @@ class _SourcePayloadIrEntry:
                     _mark_expression_payload_positional_witness(payload),
                     _mark_expression_payload_positional_witness(cross_heading),
                 )
+            if self.detached_cache_key is not None:
+                _source_payload_ir_entry_cache[self.detached_cache_key] = self._payload
+                _source_payload_ir_entry_cache.move_to_end(self.detached_cache_key)
+                while len(_source_payload_ir_entry_cache) > _SOURCE_PAYLOAD_IR_ENTRY_CACHE_MAX:
+                    _source_payload_ir_entry_cache.popitem(last=False)
         return self._payload
 
 
@@ -767,6 +783,39 @@ class SourceBodySectionWrapperIndex:
     section_parts_by_label: dict[str, frozenset[str | None]]
     section_chapters_by_label: dict[str, frozenset[str]]
     section_chapters_by_label_part: dict[tuple[str, str | None], frozenset[str]]
+
+
+@dataclass(frozen=True, slots=True)
+class _SourcePayloadIrEntryCacheKey:
+    """Content identity for one detached payload IR entry.
+
+    The ordinal is the deterministic source-walk position within one exact
+    artifact/language lane.  Keeping it in a named carrier makes the cache
+    identity explicit without treating field order as semantic authority.
+    """
+
+    source_sha256: str
+    expression_payload: bool
+    entry_ordinal: int
+
+
+# Resolved payload IR is immutable and detached from lxml roots, so repeated
+# source models for the same exact artifact can share it safely.  The cache is
+# replay-local and bounded because a single replay may touch many artifacts.
+_SOURCE_PAYLOAD_IR_ENTRY_CACHE_MAX = 4096
+_source_payload_ir_entry_cache: OrderedDict[
+    _SourcePayloadIrEntryCacheKey,
+    tuple[IRNode | None, IRNode | None],
+] = OrderedDict()
+_SOURCE_PAYLOAD_IR_DIGEST_SEEN_MAX = 4096
+_source_payload_ir_digest_seen: OrderedDict[tuple[str, bool], int] = OrderedDict()
+
+
+def clear_source_model_detached_caches() -> None:
+    """Release bounded root-free payload projections at replay end."""
+
+    _source_payload_ir_entry_cache.clear()
+    _source_payload_ir_digest_seen.clear()
 
 
 def _xml_localname(el: etree._Element) -> str:
@@ -1064,6 +1113,7 @@ def _source_payload_ir_index(
     muutos_tree: etree._Element,
     *,
     expression_payload: bool = False,
+    detached_cache_prefix: tuple[str, bool] | None = None,
 ) -> SourcePayloadIrIndex:
     """Return converted payload IR keyed by observed and coverage unit ids."""
     body = muutos_tree if _xml_localname(muutos_tree) == "body" else muutos_tree.find(".//{*}body")
@@ -1076,6 +1126,7 @@ def _source_payload_ir_index(
     coverage_payloads: dict[str, _SourcePayloadIrEntry] = {}
     seen_observed_ids: set[str] = set()
     seen_coverage_ids: set[str] = set()
+    next_detached_entry_ordinal = 0
 
     def next_observed_id(kind: str, label: str, chapter_label: str) -> str:
         base_id = f"{kind}:{chapter_label}/{label}" if chapter_label else f"{kind}:{label}"
@@ -1108,12 +1159,24 @@ def _source_payload_ir_index(
         include_observed: bool = True,
         include_coverage: bool = True,
     ) -> None:
+        nonlocal next_detached_entry_ordinal
+        detached_cache_key = (
+            _SourcePayloadIrEntryCacheKey(
+                source_sha256=detached_cache_prefix[0],
+                expression_payload=detached_cache_prefix[1],
+                entry_ordinal=next_detached_entry_ordinal,
+            )
+            if detached_cache_prefix is not None
+            else None
+        )
+        next_detached_entry_ordinal += 1
         payload = _SourcePayloadIrEntry(
             muutos_tree=muutos_tree,
             kind=kind,
             label=label,
             el=el,
             expression_payload=expression_payload,
+            detached_cache_key=detached_cache_key,
         )
         if include_observed:
             observed_payloads[next_observed_id(kind, label, chapter_label)] = payload
@@ -1901,9 +1964,31 @@ class AmendmentSourceModel:
 
     def _source_payload_ir_index(self) -> SourcePayloadIrIndex:
         if self._source_payload_ir_index_cache is None:
+            payload_digest = (
+                self.payload_source_digest.digest
+                if self.payload_tree is not None
+                and self.payload_source_digest is not None
+                else self.source_digest.digest
+                if self.payload_tree is None and self.source_digest is not None
+                else None
+            )
+            expression_payload = self.payload_tree is not None
+            detached_cache_prefix: tuple[str, bool] | None = None
+            if payload_digest is not None:
+                digest_key = (payload_digest, expression_payload)
+                prior_models = _source_payload_ir_digest_seen.get(digest_key, 0)
+                _source_payload_ir_digest_seen[digest_key] = prior_models + 1
+                _source_payload_ir_digest_seen.move_to_end(digest_key)
+                while len(_source_payload_ir_digest_seen) > _SOURCE_PAYLOAD_IR_DIGEST_SEEN_MAX:
+                    _source_payload_ir_digest_seen.popitem(last=False)
+                # Keep the first exact artifact model on the incumbent lazy
+                # path; only repeated models pay the detached-cache lookup.
+                if prior_models > 0:
+                    detached_cache_prefix = digest_key
             self._source_payload_ir_index_cache = _source_payload_ir_index(
                 self._payload_muutos_tree,
-                expression_payload=self.payload_tree is not None,
+                expression_payload=expression_payload,
+                detached_cache_prefix=detached_cache_prefix,
             )
         return self._source_payload_ir_index_cache
 

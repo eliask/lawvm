@@ -19,6 +19,7 @@ from lawvm.finland.effective_date_authority import (
 )
 from lawvm.finland.ops import OpType, AmendmentOp
 from lawvm.finland.source_model import AmendmentSourceModel, SourceMetadataSeed
+import lawvm.finland.source_model as source_model_module
 from lawvm.finland.source_language import (
     FI_SOURCE_EXPRESSION_LANGUAGE_PATH,
     FI_SOURCE_EXPRESSION_LANGUAGE_RULE_ID,
@@ -213,6 +214,47 @@ def test_source_model_caches_body_inventory_and_coverage() -> None:
     assert _coverage_projection(coverage) == _coverage_projection(
         extract_body_coverage(tree)
     )
+
+
+def test_source_model_payload_ir_cache_reuses_only_detached_content_projection() -> None:
+    source_model_module.clear_source_model_detached_caches()
+    raw = etree.tostring(_tree())
+    first = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="same-name/payload",
+        source_bytes=raw,
+    )
+    second = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="different-name/payload",
+        source_bytes=raw,
+    )
+    third = AmendmentSourceModel.from_tree(
+        etree.fromstring(raw),
+        source_ref="third-name/payload",
+        source_bytes=raw,
+    )
+
+    first_lookup = first.lookup_payload_ir("section", "5", target_part="5")
+    second_lookup = second.lookup_payload_ir("section", "5", target_part="5")
+    third_lookup = third.lookup_payload_ir("section", "5", target_part="5")
+
+    assert first_lookup.lookup_status == "unique"
+    assert second_lookup.lookup_status == "unique"
+    assert third_lookup.lookup_status == "unique"
+    # The first model intentionally follows the incumbent lazy path.  The
+    # repeated artifact models share only the detached immutable IR result.
+    assert first_lookup.payload_ir is not second_lookup.payload_ir
+    assert second_lookup.payload_ir is third_lookup.payload_ir
+    assert all(
+        type(entry).__name__ != "_SourcePayloadIrEntry"
+        for entry in source_model_module._source_payload_ir_entry_cache.values()
+    )
+
+    cached_entries = tuple(source_model_module._source_payload_ir_entry_cache.items())
+    source_model_module.clear_source_model_detached_caches()
+    assert not source_model_module._source_payload_ir_entry_cache
+    assert cached_entries
 
 
 def test_source_model_detects_eid_free_body_sections() -> None:
