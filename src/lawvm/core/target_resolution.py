@@ -9,11 +9,11 @@ was resolved, rejected, or left ambiguous.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping
+from typing import Any, Literal, Mapping, cast
 
 from lawvm.contracts import WireValue, to_wire_jsonable
 from lawvm.core.diagnostic_records import diagnostic_detail
-from lawvm.core.frozen_values import FrozenDict, freeze_mapping
+from lawvm.core.frozen_values import FrozenDiagnosticValue, FrozenDict, freeze_mapping
 from lawvm.core.projection_rows import require_mapping_string
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -108,13 +108,13 @@ class TargetResolutionCandidate:
         row.update(dict(self.detail))
         return _wire_mapping(row, path="TargetResolutionCandidate")
 
-    def _to_diagnostic_dict(self) -> dict[str, Any]:
+    def _to_diagnostic_dict(self) -> dict[str, FrozenDiagnosticValue]:
         """Preserve the phase-local diagnostic shape, including tuples."""
 
-        row: dict[str, Any] = {"target": self.target}
+        row: dict[str, FrozenDiagnosticValue] = {"target": self.target}
         if self.reason:
             row["reason"] = self.reason
-        row.update(dict(self.detail))
+        row.update(cast(dict[str, FrozenDiagnosticValue], dict(self.detail)))
         return row
 
 
@@ -224,17 +224,20 @@ class TargetResolutionCoverage:
             )
         _reject_target_resolution_overrides(self.detail)
 
-    def to_diagnostic_detail(self) -> dict[str, Any]:
+    def to_diagnostic_detail(self) -> dict[str, FrozenDiagnosticValue]:
         # ``diagnostic_detail`` is the legacy in-memory evidence envelope and
         # accepts frontend-local values before the exact wire projection below.
-        target_fields: dict[str, Any] = {
+        target_fields: dict[str, FrozenDiagnosticValue] = {
             "target_resolution_status": self.resolution_status,
             "source_target": self.source_target,
             "candidate_count": self.candidate_count,
         }
         if self.candidates:
-            target_fields["target_candidates"] = tuple(
-                candidate._to_diagnostic_dict() for candidate in self.candidates
+            target_fields["target_candidates"] = cast(
+                FrozenDiagnosticValue,
+                tuple(
+                    candidate._to_diagnostic_dict() for candidate in self.candidates
+                ),
             )
         if self.selected_target:
             target_fields["selected_target"] = self.selected_target
@@ -243,16 +246,23 @@ class TargetResolutionCoverage:
             )
         if self.scope_confidence:
             target_fields["scope_confidence"] = self.scope_confidence
-        return diagnostic_detail(
-            rule_id=self.rule_id,
-            family=TARGET_RESOLUTION_FAMILY,
-            phase=self.phase,
-            reason=self.reason,
-            blocking=self.blocking,
-            strict_disposition=self.strict_disposition or ("block" if self.blocking else "record"),
-            quirks_disposition=self.quirks_disposition,
-            **target_fields,
-            detail=self.detail,
+        return cast(
+            dict[str, FrozenDiagnosticValue],
+            diagnostic_detail(
+                rule_id=self.rule_id,
+                family=TARGET_RESOLUTION_FAMILY,
+                phase=self.phase,
+                reason=self.reason,
+                blocking=self.blocking,
+                strict_disposition=self.strict_disposition or ("block" if self.blocking else "record"),
+                quirks_disposition=self.quirks_disposition,
+                # ``diagnostic_detail`` predates the frozen diagnostic algebra
+                # and exposes its additive fields through ``Any`` kwargs.  The
+                # typed target_fields mapping is validated by this carrier;
+                # this cast is limited to that legacy builder call.
+                **cast(dict[str, Any], target_fields),
+                detail=self.detail,
+            ),
         )
 
 
