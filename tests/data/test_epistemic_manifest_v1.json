@@ -491,6 +491,106 @@
       "proposition": "the real part-rebound repeal population reaches the expected chapter/section targets without an unresolved timeline-export pathology",
       "independence": "target identities are reviewed against the historical witness and the production replay path; this is not a second compiler or oracle-overlap score",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_family_census_classify_partitions_key_sets",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic family-census input exercises match, superset, miss, and declined partitions",
+      "source_or_reviewer": "E1 FI abstraction-module slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "family-census partition labels follow the declared set relation and decline flag without dropping a case",
+      "independence": "the expected partition names follow the pure census helper contract and do not use replay output or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_process_pipeline_emits_registry_stages_on_corpus_miss",
+      "phase": "elaboration",
+      "categories": ["production_path_liveness"],
+      "basis": "the real process-amendment pipeline is driven with a corpus miss and its registry-stage findings are inspected",
+      "source_or_reviewer": "E1 FI abstraction-module slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a corpus miss still emits the registered process stages and preserves the input replay state instead of silently succeeding",
+      "independence": "this is a production-path finding-liveness witness; it does not claim a second parser, oracle agreement, or legal-state correctness",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_finland_periodic_table_cells_resolve_promoted_modules",
+      "phase": "elaboration",
+      "categories": ["static_implementation_pin"],
+      "basis": "the FI periodic-table catalog is queried for required filled cells and their canonical owner modules",
+      "source_or_reviewer": "E1 FI abstraction-module slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "required periodic-table cells retain their declared owner modules and filled status",
+      "independence": "the assertion pins catalog metadata only; it does not infer coverage, replay authority, or legal output from the catalog",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_finland_periodic_table_summary_groups_by_axis",
+      "phase": "elaboration",
+      "categories": ["public_contract"],
+      "basis": "the periodic-table summary is projected and its catalog kind, axes, and status counts are checked",
+      "source_or_reviewer": "E1 FI abstraction-module slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the periodic-table summary preserves its public catalog shape and does not report a hole in the shipped table",
+      "independence": "the expected fields come from the summary projection contract, not from rendered legal text or an independent implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_finland_periodic_table_markdown_renders_table",
+      "phase": "elaboration",
+      "categories": ["public_contract"],
+      "basis": "the public periodic-table markdown renderer is called and required catalog rows are checked",
+      "source_or_reviewer": "E1 FI abstraction-module slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the periodic-table viewer keeps the required evidence and apply-intent rows visible in its rendered projection",
+      "independence": "the expected fragments are a viewer contract and do not authorize or reconstruct legal state",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_source_witness_projector_corrigendum_digest",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a corrigendum source-witness mapping is projected into its typed artifact and digest fields",
+      "source_or_reviewer": "E1 FI abstraction-module slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the source-witness projector preserves the supplied artifact identity and digest without inventing a source fact",
+      "independence": "the expected projection follows the named source-witness contract and is independent of replay or oracle text",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_recovery_temporal_projector_blocks_strict_recovery",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a strict-rejected operation row is passed through the temporal recovery projector",
+      "source_or_reviewer": "E1 FI abstraction-module slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a strict rejection projects to a recovery-blocked authorization status rather than an admitted operation",
+      "independence": "the expected status is the explicit projector contract and is not chosen by collection order, replay output, or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_pathology_failed_op_projector_emits_authorization_rows",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "an empty-operative-body source pathology is projected through the failure and authorization evidence seam",
+      "source_or_reviewer": "E1 FI abstraction-module slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a source pathology emits one execution-authorization row and remains explicitly non-authorized",
+      "independence": "the expected row and false authorization flag follow the typed projector contract, not legal text or a replay comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_merge_event_carries_findings_not_logger_only",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a sparse merge event is built from explicit master, payload, and result trees and its findings are compared with the invariant projector",
+      "source_or_reviewer": "E1 FI abstraction-module slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "merge invariant findings are carried on the event itself and are not available only through logging side effects",
+      "independence": "the expected finding tuple is produced by the declared invariant projector contract and does not use a second replay implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_abstraction_modules.py::test_replay_fold_emits_flattened_sublist_warning",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "a crafted IR tree is passed through the replay-fold projection lane and its flattened-sublist warning is inspected",
+      "source_or_reviewer": "E1 FI abstraction-module slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the replay-fold lane emits the registered flattened-sublist warning for the witnessed malformed child run",
+      "independence": "this records production warning liveness only; it does not treat the warning as replay authority or an oracle-equivalence claim",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
