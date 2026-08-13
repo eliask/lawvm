@@ -10155,6 +10155,691 @@
       "proposition": "the synthetic FI scope case checks that assign chapter scope from johtolause scopes unique replace without chapter chunk",
       "independence": "expected target paths, scope witnesses, and residual behavior follow the typed scope contract and do not come from replay or an oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+"test_id": "tests/test_fi_citation_routing.py::TestJohtolauseCitedTargetIds::test_routing_surface_owns_target_zone_citations",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that routing surface owns target zone citations",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestJohtolauseCitedTargetIds::test_routing_surface_owns_nojalla_authority_classification",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that routing surface owns nojalla authority classification",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestJohtolauseCitedTargetIds::test_nojalla_sellaisina_prefix_does_not_hide_later_target_citation",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that nojalla sellaisina prefix does not hide later target citation",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestJohtolauseCitedTargetIds::test_dropped_digit_typo_surfaces_cited_statute",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that dropped digit typo surfaces cited statute",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestJohtolauseCitedTargetIds::test_four_digit_year_citation",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that four digit year citation",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestJohtolauseCitedTargetIds::test_four_digit_statute_number_citation",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that four digit statute number citation",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestJohtolauseCitedTargetIds::test_prior_amendment_citations_after_sellaisena_excluded",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that prior amendment citations after sellaisena excluded",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestJohtolauseCitedTargetIds::test_prior_amendment_citations_after_comma_sellaisena_excluded",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that prior amendment citations after comma sellaisena excluded",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestJohtolauseCitedTargetIds::test_typo_selaisena_kuin_still_cuts_provenance_citation",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that typo selaisena kuin still cuts provenance citation",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestJohtolauseCitedTargetIds::test_no_citation_returns_empty",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that no citation returns empty",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestInstrumentFromText::test_genitive_compound_heads_classify",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that genitive compound heads classify",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestInstrumentFromText::test_nominative_parent_titles_classify",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that nominative parent titles classify",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestInstrumentFromText::test_inflections_beyond_old_handlist_now_classify",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that inflections beyond old handlist now classify",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestInstrumentFromText::test_trailing_postmodifier_does_not_hide_head",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that trailing postmodifier does not hide head",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestInstrumentFromText::test_trailing_head_wins_over_embedded_referent",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that trailing head wins over embedded referent",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestInstrumentFromText::test_out_of_scope_and_unknown_heads_fail_loud",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that out of scope and unknown heads fail loud",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentNoGuard::test_empty_parent_id",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that empty parent id",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentNoGuard::test_empty_amendment_id",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that empty amendment id",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentNoGuard::test_non_numeric_amendment_year",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that non numeric amendment year",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentNoGuard::test_malformed_amendment_id_without_num_declines",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that malformed amendment id without num declines",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentNoGuard::test_malformed_parent_id_without_num_declines",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that malformed parent id without num declines",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentReferencesParent::test_explicit_statute_ref_matches",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that explicit statute ref matches",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentReferencesParent::test_four_digit_year_ref_matches",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that four digit year ref matches",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentReferencesParent::test_empty_citation_guard_johto_defaults_to_apply",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that empty citation guard johto defaults to apply",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentReferencesParent::test_present_tense_lisaa_counts_as_operative_keyword",
+      "phase": "citation_routing",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the public routing result or keyword contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the public citation-routing contract holds for present tense lisaa counts as operative keyword",
+      "independence": "the public result contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentReferencesParent::test_nojalla_authority_prefix_with_later_parent_target_applies",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that nojalla authority prefix with later parent target applies",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentReferencesParent::test_leading_prior_amendment_repeal_does_not_hide_base_statute_ops",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that leading prior amendment repeal does not hide base statute ops",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentReferencesParent::test_leading_prior_amendment_repeal_recovery_rejects_foreign_rest_citation",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that leading prior amendment repeal recovery rejects foreign rest citation",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentNumCollisionSkip::test_same_num_different_year",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that same num different year",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentNumCollisionSkip::test_num_collision_numeric_comparison",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that num collision numeric comparison",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentCitationMismatchSkip::test_explicit_foreign_citation",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that explicit foreign citation",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentCitationMismatchSkip::test_nojalla_authority_clause_has_distinct_skip_reason",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that nojalla authority clause has distinct skip reason",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentCitationMismatchSkip::test_nojalla_maarannyt_authority_clause_preempts_typo_rewrite",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that nojalla maarannyt authority clause preempts typo rewrite",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentCitationMismatchSkip::test_corrupt_citation_is_accepted_when_affected_head_matches_parent_metadata",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that corrupt citation is accepted when affected head matches parent metadata",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentCitationMismatchSkip::test_corrupt_citation_with_valtioneuvoston_paatos_head_matches_parent_metadata",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that corrupt citation with valtioneuvoston paatos head matches parent metadata",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentCitationMismatchSkip::test_title_before_date_corrupt_citation_uses_amendment_title_metadata",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that title before date corrupt citation uses amendment title metadata",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentCitationMismatchSkip::test_same_day_sibling_title_mismatch_blocks_typo_rewrite",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that same day sibling title mismatch blocks typo rewrite",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentCitationMismatchSkip::test_amendment_of_amendment_head_blocks_typo_rewrite",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that amendment of amendment head blocks typo rewrite",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentCitationMismatchSkip::test_meta_repeal_pattern",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that meta repeal pattern",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentCitationMismatchSkip::test_pending_amendment_of_parent_title_is_distinct_skip_family",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that pending amendment of parent title is distinct skip family",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentCitationMismatchSkip::test_pending_amendment_of_parent_title_handles_section_scoped_form",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that pending amendment of parent title handles section scoped form",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentCitationMismatchSkip::test_pending_amendment_of_parent_title_handles_annetun_lain_parent_titles",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that pending amendment of parent title handles annetun lain parent titles",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentCitationMismatchSkip::test_pending_amendment_title_match_handles_renamed_base_statute",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that pending amendment title match handles renamed base statute",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentSec1Fallback::test_sec1_cites_parent_rescues_terse_preamble",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that sec1 cites parent rescues terse preamble",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentSec1Fallback::test_sec1_not_used_when_preamble_has_op_keywords",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that sec1 not used when preamble has op keywords",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentSec1Fallback::test_empty_sec1_no_rescue",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that empty sec1 no rescue",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentTitleMismatch::test_single_target_title_mismatch_does_not_reject_without_vts_context",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that single target title mismatch does not reject without vts context",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentTitleMismatch::test_single_target_title_match_preserves_target_route",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that single target title match preserves target route",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentTitleMismatch::test_title_mismatch_overrides_citation_match",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that title mismatch overrides citation match",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentTitleMismatch::test_no_title_provided_does_not_skip",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that no title provided does not skip",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentTitleMismatch::test_paired_expression_citation_proves_single_source_typo",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that paired expression citation proves single source typo",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentTitleMismatch::test_paired_expression_citation_does_not_admit_mixed_citations",
+      "phase": "citation_routing",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the typed parser or routing contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic citation-routing case checks that paired expression citation does not admit mixed citations",
+      "independence": "expected parser fields and routing outcomes follow the typed citation contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentReturnType::test_apply_case_returns_bool_str",
+      "phase": "citation_routing",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the public routing result or keyword contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the public citation-routing contract holds for apply case returns bool str",
+      "independence": "the public result contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentReturnType::test_skip_case_returns_bool_str",
+      "phase": "citation_routing",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the public routing result or keyword contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the public citation-routing contract holds for skip case returns bool str",
+      "independence": "the public result contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentReturnType::test_skip_implies_false",
+      "phase": "citation_routing",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the public routing result or keyword contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the public citation-routing contract holds for skip implies false",
+      "independence": "the public result contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::TestRouteAmendmentReturnType::test_no_guard_implies_true",
+      "phase": "citation_routing",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic Finnish citation-routing fixture checks the public routing result or keyword contract",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the public citation-routing contract holds for no guard implies true",
+      "independence": "the public result contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_citation_routing.py::test_route_amendment_matches_captured_citation_action",
+      "phase": "citation_routing",
+      "categories": [
+        "historical_corpus_witness",
+        "behavioral_capture"
+      ],
+      "basis": "saved pipeline gold capture fixture checks compatibility with the recorded citation_action",
+      "source_or_reviewer": "E1 FI citation-routing family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the extracted route_amendment reproduces the saved citation_action classification for each available capture",
+      "independence": "captured legacy routing output is compatibility evidence, not an independent semantic proof",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
