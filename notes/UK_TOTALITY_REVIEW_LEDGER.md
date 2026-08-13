@@ -3579,3 +3579,25 @@ Evidence and gates:
 This closes one collision-total accounting omission under W0A/W3.  It does not
 resolve the collision itself, align rooted schedules, or turn a collision
 witness into legal-state or oracle authority.
+
+### v391 UK unparseable temporal-coordinate terminal (2026-08-13)
+
+The state-coordinate join previously mapped the typed temporal disposition
+``source_date_unparseable`` to a generic ``UNKNOWN`` terminal.  That erased the
+distinction already proved by the source probe: the in-force witness was
+present, but no usable date could be parsed.  The coordinate now maps both
+``source_date_missing`` and ``source_date_unparseable`` to the closed
+``SOURCE_MISSING`` terminal, retains separate temporal and prospective
+source-missing reasons, and emits the existing typed coordinate finding for
+any source-missing dimension (including extent or a supplied blocked owner).
+
+Evidence and gates:
+
+- production join witness with a malformed in-force date and explicit
+  non-temporal owners;
+- focused state-coordinate suite: 10 passed;
+- targeted Ruff and Ty checks: green.
+
+This closes a temporal terminal/accounting mismatch only.  It does not invent
+an effective date, promote source-missing evidence into replay, or resolve the
+remaining application, purpose, expiry, savings, and manual frontiers.

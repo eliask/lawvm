@@ -233,6 +233,59 @@ def test_effect_coordinate_marks_multiple_feed_dates_as_temporal_conflict() -> N
     assert joined[0].terminal is False
 
 
+def test_effect_coordinate_marks_unparseable_date_as_source_missing() -> None:
+    effect = UKEffectRecord(
+        effect_id="effect-unparseable-date",
+        effect_type="inserted",
+        applied=True,
+        requires_applied=False,
+        modified="2020-01-01",
+        affected_uri="",
+        affected_class="",
+        affected_year="",
+        affected_number="",
+        affected_provisions="section 1",
+        affecting_uri="",
+        affecting_class="",
+        affecting_year="",
+        affecting_number="",
+        affecting_provisions="",
+        affecting_title="",
+        affecting_effects_extent="E+W",
+        in_force_dates=[{"date": "not-a-date", "prospective": "false"}],
+    )
+    source_disposition = derive_uk_temporal_extent_dispositions((effect,))[0]
+    dimensions = tuple(
+        UKEffectDimensionEvidence(
+            effect_id=effect.effect_id,
+            dimension=dimension,
+            status=UKEffectTerminal.NOT_APPLICABLE,
+            source_refs=(f"source:{dimension.value}",),
+        )
+        for dimension in (
+            UKCoordinateDimensionName.APPLICATION,
+            UKCoordinateDimensionName.PURPOSE,
+            UKCoordinateDimensionName.EXPIRY,
+        )
+    )
+
+    joined = derive_uk_effect_coordinate_dispositions(
+        (effect,),
+        (source_disposition,),
+        dimension_evidence=dimensions,
+    )
+
+    assert source_disposition.temporal_status == "source_date_unparseable"
+    assert joined[0].temporal is UKEffectTerminal.SOURCE_MISSING
+    assert joined[0].prospective is UKEffectTerminal.SOURCE_MISSING
+    assert "temporal_dimension_source_missing" in joined[0].reasons
+    assert "prospective_dimension_source_missing" in joined[0].reasons
+    assert joined[0].finding_rule_ids == (
+        "uk_state_coordinate.effect_dimension_source_missing",
+    )
+    assert joined[0].terminal is False
+
+
 def test_effect_coordinate_not_applicable_requires_typed_dimension_owner() -> None:
     effect = UKEffectRecord(
         effect_id="effect-1",

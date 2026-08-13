@@ -548,7 +548,7 @@ def _temporal_terminal(status: TemporalStatus) -> UKEffectTerminal:
         return UKEffectTerminal.NOT_APPLICABLE
     if status == "source_date_ambiguous":
         return UKEffectTerminal.CONFLICT
-    if status == "source_date_missing":
+    if status in {"source_date_missing", "source_date_unparseable"}:
         return UKEffectTerminal.SOURCE_MISSING
     return UKEffectTerminal.UNKNOWN
 
@@ -714,7 +714,21 @@ def derive_uk_effect_coordinate_dispositions(
                 f"{dimension}_dimension_source_missing" for dimension in missing_dimensions
             )
         if disposition.temporal_status in {"source_date_missing", "source_date_unparseable"}:
+            reasons.append("temporal_dimension_source_missing")
             reasons.append("prospective_dimension_source_missing")
+        source_missing_dimensions = tuple(
+            dimension.value
+            for dimension, terminal in (
+                (UKCoordinateDimensionName.LEGAL_AS_OF, temporal),
+                (UKCoordinateDimensionName.EXTENT, extent),
+                (UKCoordinateDimensionName.APPLICATION, application),
+                (UKCoordinateDimensionName.PURPOSE, purpose),
+                (UKCoordinateDimensionName.SAVINGS, savings),
+                (UKCoordinateDimensionName.EXPIRY, expiry),
+                (UKCoordinateDimensionName.PROSPECTIVE, prospective),
+            )
+            if terminal is UKEffectTerminal.SOURCE_MISSING
+        )
         source_refs = tuple(
             dict.fromkeys(
                 (
@@ -725,7 +739,7 @@ def derive_uk_effect_coordinate_dispositions(
         )
         finding_rule_ids = (
             (UK_EFFECT_COORDINATE_DIMENSION_SOURCE_MISSING_RULE_ID,)
-            if missing_dimensions
+            if missing_dimensions or source_missing_dimensions
             else ()
         )
         result.append(
