@@ -621,6 +621,126 @@
       "proposition": "the replay-fold lane emits the registered flattened-sublist warning for the witnessed malformed child run",
       "independence": "this records production warning liveness only; it does not treat the warning as replay authority or an oracle-equivalence claim",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_xstatute_coordination.py::test_helper_ja_letter_suffix_pair_adds_second_member",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic cross-statute reference names two letter-suffixed sections joined by ja",
+      "source_or_reviewer": "E1 FI cross-statute coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "coordination enumeration emits the non-anchored letter-suffixed section exactly once",
+      "independence": "the expected additional path is stated directly from the coordination contract and does not use replay, an oracle, or a rival recognizer",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_xstatute_coordination.py::test_helper_ja_letter_suffix_non_adjacent_pair",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic non-adjacent letter-suffixed pair is passed to the cross-statute member expander",
+      "source_or_reviewer": "E1 FI cross-statute coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "a ja pair preserves only its explicitly named non-adjacent member and does not fill an unstated range",
+      "independence": "the expected path follows the typed coordination contract without a parser comparison or rendered oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_xstatute_coordination.py::test_helper_three_member_list",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic three-member section list exercises comma-plus-ja coordination",
+      "source_or_reviewer": "E1 FI cross-statute coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "the member expander retains both non-anchored list members in source order",
+      "independence": "the expected paths are enumerated from the fixture text and do not depend on replay or a second implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_xstatute_coordination.py::test_helper_range_form_enumerates_every_member",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic letter-suffixed section range exercises inclusive cross-statute expansion",
+      "source_or_reviewer": "E1 FI cross-statute coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "an inclusive section range emits every section after the href-anchored first member",
+      "independence": "the expected inclusive sequence is stated by the range contract and is not taken from replay or oracle text",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_xstatute_coordination.py::test_helper_bare_single_section_adds_nothing",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic bare single-section reference is passed through the coordination expander",
+      "source_or_reviewer": "E1 FI cross-statute coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "a single anchored section produces no additional sibling path",
+      "independence": "the empty result follows the direct coordination contract and does not rely on replay or an oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_xstatute_coordination.py::test_helper_momentti_only_coordination_adds_no_section",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic reference coordinates two momentti values within one section",
+      "source_or_reviewer": "E1 FI cross-statute coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "momentti-only coordination does not invent an additional section-level citation",
+      "independence": "the expected empty section lane follows the typed provision-granularity contract rather than replay or oracle output",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_xstatute_coordination.py::test_helper_excludes_anchored_member_even_if_first_in_surface",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic coordinated surface repeats the href-anchored member first",
+      "source_or_reviewer": "E1 FI cross-statute coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "the coordination expander never re-emits the member already owned by the href anchor",
+      "independence": "the exclusion is an explicit mutation-boundary property and is checked without an oracle or alternate implementation",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_xstatute_coordination.py::test_helper_unparsable_surface_is_safe",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "empty and statute-only surfaces exercise the malformed or incomplete reference boundary",
+      "source_or_reviewer": "E1 FI cross-statute coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unparseable or incomplete cross-reference yields an explicit empty addition lane rather than a guessed target",
+      "independence": "the fail-closed result follows the residual contract and does not use replay or a rendered oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_xstatute_coordination.py::test_cross_ref_letter_suffix_ja_enumerates_both_members",
+      "phase": "citation_routing",
+      "categories": ["production_path_liveness", "independent_semantic"],
+      "basis": "synthetic Akoma Ntoso inline-ref XML drives the production cross-reference extractor for a letter-suffixed ja pair",
+      "source_or_reviewer": "E1 FI cross-statute coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production extractor retains the href-anchored member and emits the coordinated sibling as CITES edges",
+      "independence": "the expected target set is manually derived from the fixture; this is production-path evidence, not an independent compiler or oracle comparison",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_xstatute_coordination.py::test_cross_ref_non_adjacent_letter_suffix_pair",
+      "phase": "citation_routing",
+      "categories": ["production_path_liveness", "independent_semantic"],
+      "basis": "synthetic Akoma Ntoso inline-ref XML drives the production extractor for a non-adjacent ja pair",
+      "source_or_reviewer": "E1 FI cross-statute coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production extractor emits only the two named section targets and does not synthesize intermediate members",
+      "independence": "the expected edge set is derived from the source fixture and negative assertions; it is not an oracle-overlap or second-implementation claim",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_xstatute_coordination.py::test_cross_ref_single_member_unchanged",
+      "phase": "citation_routing",
+      "categories": ["production_path_liveness", "independent_semantic"],
+      "basis": "synthetic Akoma Ntoso inline-ref XML drives the production extractor for a bare single-section citation",
+      "source_or_reviewer": "E1 FI cross-statute coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "a bare single-section cross-reference remains exactly one CITES target under the coordination extension",
+      "independence": "the exact singleton target is stated from the fixture and contract, without replay or a rendered oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_xstatute_coordination.py::test_body_tail_internal_coordination_still_enumerates",
+      "phase": "citation_routing",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic body-reference tails exercise suffix coordination, ranges, and plain numeric ja enumeration",
+      "source_or_reviewer": "E1 FI cross-statute coordination review inspected by complexity-reduction/test-evidence",
+      "proposition": "the shared body-tail recognizer enumerates every explicitly named section and inclusive range member",
+      "independence": "expected labels are written directly from the structural-tail contract and do not come from replay, an oracle, or a rival parser",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
