@@ -9121,6 +9121,13 @@ class TestSameEffectiveContainerRepealShadow:
 class TestGroupPlanRomanNormalization:
     """Verify that target_group_key normalizes Roman numerals for part targets."""
 
+    def test_group_target_key_keeps_named_fields_and_tuple_protocol(self):
+        from lawvm.finland.group_plan import GroupTargetKey
+
+        key = GroupTargetKey(IRNodeKind.SECTION, "8", "2", "1")
+        assert tuple(key) == (IRNodeKind.SECTION, "8", "2", "1")
+        assert key == (IRNodeKind.SECTION, "8", "2", "1")
+
     def test_roman_iii_normalized_to_3(self):
         from lawvm.finland.group_plan import target_group_key
 
