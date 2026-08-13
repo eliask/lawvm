@@ -352,8 +352,8 @@ def test_no_double_entry_filter_rejects_only_exact_duplicate_repeal_ops() -> Non
             "target": "section:203",
             "affecting_act_id": "ukpga/2026/1",
             "affected_provisions": "s. 1",
-            "related_effect_ids": ["body", "schedule"],
-            "related_affecting_provisions": ["Sch. 13", "s. 192(6) Sch. 13"],
+            "related_effect_ids": ("body", "schedule"),
+            "related_affecting_provisions": ("Sch. 13", "s. 192(6) Sch. 13"),
             "witness_rule_id": "uk_effect_repeal_table_structural_repeal",
         }
     ]
