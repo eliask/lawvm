@@ -87,6 +87,13 @@ class _LanguageArchive:
         )
 
 
+def test_archive_source_adapter_keeps_direct_fallback_explicit() -> None:
+    source = object()
+
+    assert corpus._archive_from_source(source) is source
+    assert corpus._archive_from_source(source, allow_direct_source=False) is None
+
+
 def test_transparent_corpus_store_close_tolerates_archive_without_close() -> None:
     from lawvm.finland.transparent_store import TransparentCorpusStore
 
