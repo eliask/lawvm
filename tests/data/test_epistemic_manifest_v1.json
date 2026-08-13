@@ -10840,6 +10840,498 @@
       "proposition": "the extracted route_amendment reproduces the saved citation_action classification for each available capture",
       "independence": "captured legacy routing output is compatibility evidence, not an independent semantic proof",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_parsed_legal_address_defaults",
+      "phase": "target_resolution",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic ParsedLegalAddress fixture checks the public value-carrier contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the ParsedLegalAddress public contract holds for parsed legal address defaults",
+      "independence": "the value-carrier contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_parsed_legal_address_frozen",
+      "phase": "target_resolution",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic ParsedLegalAddress fixture checks the public value-carrier contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the ParsedLegalAddress public contract holds for parsed legal address frozen",
+      "independence": "the value-carrier contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_single_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that single section",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_single_section_with_trailing_punct",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that single section with trailing punct",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_comma_list",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section comma list",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_range",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section range",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_range_em_dash",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section range em dash",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_with_letter_suffix",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section with letter suffix",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_list_with_letter_suffix",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section list with letter suffix",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_letter_range",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section letter range",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_alpha_start_to_plain_numeric_end_range",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section alpha start to plain numeric end range",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_only_no_subsection",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section only no subsection",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_subsection_basic",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section subsection basic",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_subsection_not_parsed_as_section_only",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section subsection not parsed as section only",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_subsection_list",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section subsection list",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_subsection_list_keeps_trailing_section_range",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section subsection list keeps trailing section range",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_subsection_another_section_number",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section subsection another section number",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_subsection_item",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section subsection item",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_subsection_item_with_letter_suffix",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section subsection item with letter suffix",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_heading",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section heading",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_intro",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section intro",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_section_subsection_intro",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that section subsection intro",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_standalone_subsection_list",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that standalone subsection list",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_standalone_single_subsection",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that standalone single subsection",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_mixed_section_and_subsection_ref",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that mixed section and subsection ref",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_multiple_sections_and_subsection_refs",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that multiple sections and subsection refs",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_empty_string",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that empty string",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_no_legal_addresses",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that no legal addresses",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_chapter_ref_not_matched_as_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that chapter ref not matched as section",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_chapter_single",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that chapter single",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_chapter_range",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that chapter range",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_chapter_range_em_dash",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that chapter range em dash",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_chapter_comma_ja_list",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that chapter comma ja list",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_chapter_single_with_letter_suffix",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that chapter single with letter suffix",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_chapter_not_confused_with_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that chapter not confused with section",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_chapter_range_does_not_duplicate_with_singles",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that chapter range does not duplicate with singles",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_alakohta_basic",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that alakohta basic",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_alakohta_numeric_subitem",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that alakohta numeric subitem",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_defaults_include_new_fields",
+      "phase": "target_resolution",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic ParsedLegalAddress fixture checks the public value-carrier contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the ParsedLegalAddress public contract holds for defaults include new fields",
+      "independence": "the value-carrier contract is asserted directly and does not derive meaning from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_pykälän_synonym_basic",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that pykälän synonym basic",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_address_parse.py::test_pykälän_synonym_plain_section_ref",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic Finnish legal-address fixture checks the typed address recognizer contract",
+      "source_or_reviewer": "E1 FI address-parser family review inspected by complexity-reduction/test-evidence",
+      "proposition": "the synthetic address-parser case checks that pykälän synonym plain section ref",
+      "independence": "expected parsed addresses follow the typed address contract and do not come from replay or an oracle",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
