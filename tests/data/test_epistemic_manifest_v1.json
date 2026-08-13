@@ -1761,6 +1761,96 @@
       "proposition": "operation-level identity mismatch fails closed as INDEPENDENT_PATH_UNAVAILABLE instead of granting proof authority",
       "independence": "the expected refusal follows the typed operation-lineage contract and is witnessed through the live promotion gate, not an oracle projection",
       "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionNearestWrong::test_wrong_verb_same_payload_disagrees",
+      "phase": "lowering",
+      "categories": ["independent_differential", "production_path_liveness"],
+      "basis": "the source claims REPLACE while the independently lowered synthetic reference claims INSERT with the same payload",
+      "source_or_reviewer": "E1 FI nearest-wrong promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "an action-family disagreement remains INDEPENDENT_APPLY_DISAGREEMENT and cannot promote on payload equality alone",
+      "independence": "the source/reference operation tuple is compared through the live promotion seam; no oracle projection supplies authority",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionNearestWrong::test_wrong_body_disagrees",
+      "phase": "lowering",
+      "categories": ["independent_differential", "production_path_liveness"],
+      "basis": "a synthetic REPLACE source payload differs materially from the independently lowered reference body",
+      "source_or_reviewer": "E1 FI nearest-wrong promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "a payload mismatch remains INDEPENDENT_APPLY_DISAGREEMENT rather than being folded into a false exact match",
+      "independence": "the expected disagreement is a source/reference comparison driven through promotion and is not derived from rendered oracle text",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionNearestWrong::test_missing_source_payload_never_promotes",
+      "phase": "lowering",
+      "categories": ["independent_differential", "production_path_liveness"],
+      "basis": "a source REPLACE claim with missing payload is compared against a present independent reference body",
+      "source_or_reviewer": "E1 FI nearest-wrong promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "missingness is not coerced to an empty string and the promotion remains INDEPENDENT_PATH_UNAVAILABLE",
+      "independence": "the negative result follows the typed payload-presence gate and is witnessed through the live independent comparison seam",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionNearestWrong::test_none_source_against_EMPTY_reference_body_never_promotes",
+      "phase": "lowering",
+      "categories": ["independent_differential", "production_path_liveness"],
+      "basis": "a missing source payload is paired with a structurally empty synthetic reference section to guard the empty-string coercion defect",
+      "source_or_reviewer": "E1 FI nearest-wrong promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "missing source payload cannot promote against an empty reference body and remains path-unavailable",
+      "independence": "the expected refusal follows the typed presence contract and is driven through the promotion seam without oracle authority",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionNearestWrong::test_no_matching_independent_op_is_path_unavailable",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a source target absent from the independent reference operation set exercises the no-match boundary",
+      "source_or_reviewer": "E1 FI nearest-wrong promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unresolved independent target remains INDEPENDENT_PATH_UNAVAILABLE instead of widening to another operation",
+      "independence": "the absent-target result follows the typed address-resolution contract and the live promotion entrypoint; no oracle or collection order is consulted",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionNearestWrong::test_finer_than_section_source_ref_is_path_unavailable",
+      "phase": "target_resolution",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a moment-level source reference is supplied to the whole-section independent lowering slice",
+      "source_or_reviewer": "E1 FI nearest-wrong promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "finer source granularity cannot escalate into a whole-section proof operation and remains path-unavailable",
+      "independence": "the refusal follows the typed granularity boundary and is witnessed through the live promotion seam, not an oracle projection",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionNearestWrong::test_multi_verb_reference_lowers_the_governed_span",
+      "phase": "lowering",
+      "categories": ["independent_differential"],
+      "basis": "a synthetic coordinated reference contains a complete REPLACE span and an unresolved neighboring INSERT span",
+      "source_or_reviewer": "E1 FI nearest-wrong promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "the complete governed REPLACE span can independently promote while the unresolved neighboring span does not mask it",
+      "independence": "the positive result comes from source/reference span operation equality and does not use a rendered oracle",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionNearestWrong::test_same_lineage_cannot_self_promote",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the source side is deliberately assigned the independent reference lineage to simulate a one-path proof",
+      "source_or_reviewer": "E1 FI nearest-wrong promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "same-lineage source/reference pairs remain INDEPENDENT_PATH_UNAVAILABLE even when lowering-id strings appear usable",
+      "independence": "the expected refusal follows the typed lineage-disjointness contract and is exercised through the live promotion gate",
+      "reviewed_on": "2026-08-13"
+    },
+    {
+      "test_id": "tests/test_fi_he_independent_lowering.py::TestPromotionNearestWrong::test_shared_component_source_lineage_is_refused_despite_distinct_id_string",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a source lineage with a distinct id string deliberately shares the reference lowering component",
+      "source_or_reviewer": "E1 FI nearest-wrong promotion review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed shared-component lineage dependence blocks promotion despite distinct textual lowering ids",
+      "independence": "the refusal follows the named lineage predicate and is driven through promotion; string inequality and oracle agreement are not authority",
+      "reviewed_on": "2026-08-13"
     }
   ]
 }
