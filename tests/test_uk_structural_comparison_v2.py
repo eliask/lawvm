@@ -40,6 +40,12 @@ def _section(label: str, text: str, *, eid: str | None = None) -> IRNode:
     return IRNode(kind=IRNodeKind.SECTION, label=label, text=text, attrs=attrs)
 
 
+def _transparent_p1group(section: IRNode) -> IRNode:
+    """Build the unlabeled wrapper shape emitted by UK source XML."""
+
+    return IRNode(kind=IRNodeKind.P1GROUP, children=(section,))
+
+
 def _coordinate(*, extent_status: UKCoordinateDimensionStatus) -> UKLegalStateCoordinate:
     def dimension(name: UKCoordinateDimensionName, value: str = "") -> UKCoordinateDimension:
         if extent_status is UKCoordinateDimensionStatus.UNKNOWN and name is UKCoordinateDimensionName.EXTENT:
@@ -328,6 +334,80 @@ def test_container_topology_difference_is_not_suppressed() -> None:
 
     assert comparison_counts(rows)[UKComparisonDisposition.TEXT_DIFF] == 2
     assert comparison_counts(rows)[UKComparisonDisposition.ONLY_ORACLE] == 1
+
+
+def test_transparent_wrapper_identity_survives_inserted_sibling() -> None:
+    """A new unlabeled p1group must not shift every later logical section."""
+
+    replay = snapshot_from_ir(
+        _statute(
+            body_children=(
+                IRNode(
+                    kind=IRNodeKind.CROSSHEADING,
+                    children=(
+                        _transparent_p1group(_section("12", "twelve")),
+                        _transparent_p1group(_section("15", "fifteen")),
+                    ),
+                ),
+            )
+        )
+    )
+    oracle = snapshot_from_ir(
+        _statute(
+            body_children=(
+                IRNode(
+                    kind=IRNodeKind.CROSSHEADING,
+                    children=(
+                        _transparent_p1group(_section("12", "twelve")),
+                        _transparent_p1group(_section("14A", "inserted")),
+                        _transparent_p1group(_section("15", "fifteen")),
+                    ),
+                ),
+            )
+        )
+    )
+
+    rows = compare_snapshots(replay, oracle)
+    assert len({row.key.address for row in rows}) == len(rows)
+    section_15 = next(
+        row
+        for row in rows
+        if row.key.address.leaf_kind() == "section"
+        and row.key.address.leaf_label() == "15"
+    )
+    assert section_15.disposition is UKComparisonDisposition.SAME
+    assert section_15.replay is not None and section_15.oracle is not None
+    assert section_15.replay.identity_token == section_15.oracle.identity_token
+    assert section_15.replay.key.address != section_15.oracle.key.address
+    assert not any(
+        row.disposition in {
+            UKComparisonDisposition.ONLY_REPLAY,
+            UKComparisonDisposition.ONLY_ORACLE,
+        }
+        and row.replay is not None
+        and row.replay.key.address.leaf_label() == "15"
+        for row in rows
+    )
+
+
+def test_duplicate_transparent_anchors_are_collision_blocked() -> None:
+    snapshot = snapshot_from_ir(
+        _statute(
+            body_children=(
+                IRNode(
+                    kind=IRNodeKind.CROSSHEADING,
+                    children=(
+                        _transparent_p1group(_section("1", "first")),
+                        _transparent_p1group(_section("1", "second")),
+                    ),
+                ),
+            )
+        )
+    )
+
+    assert len(snapshot.collisions) >= 2
+    rows = compare_snapshots(snapshot, snapshot)
+    assert comparison_counts(rows)[UKComparisonDisposition.COLLISION] >= 2
 
 
 def test_coordinate_guard_blocks_unknown_state_before_text_rows() -> None:

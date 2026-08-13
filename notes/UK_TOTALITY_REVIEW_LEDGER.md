@@ -3512,3 +3512,38 @@ Evidence and gates:
 This refreshes the bounded R9b observation profile against the current replay
 head.  It does not claim a corpus-wide source/effect crosswalk, and the
 remaining independent binding residuals stay outside the fixed profile.
+
+### v389 UK rooted comparison transparent-wrapper identity (2026-08-13)
+
+The collision-total comparison v2 projection still used physical sibling
+ordinals as the only identity for unlabeled UK ``crossheading``/``p1group``
+wrappers.  A source insertion therefore shifted every later wrapper and
+manufactured only-replay/only-oracle rows even when the named section subtree
+was unchanged.  The projection now carries a separate evidence-only identity
+token: stable labelled descendants and normalized wrapper headings anchor
+transparent carriers, while exact-address fallback pairs a wrapper whose own
+anchor changed.  The token never becomes a ``LegalAddress`` or replay target.
+
+Repeated anchors remain collision-blocked, and any remaining competing
+projection identities at one physical address collapse to one typed collision
+row so the causal account cannot emit duplicate comparison keys.  Exact
+components, topology, table coordinates, and punctuation remain governed by
+the selected comparison profile; this change only makes the join key
+source-structure-stable.
+
+Evidence and gates:
+
+- synthetic inserted-sibling witness proves a later section remains one
+  ``SAME`` row despite a shifted unlabeled wrapper;
+- duplicate transparent anchors remain collision evidence;
+- focused rooted-comparison, structural-review, and divergence-account suite:
+  59 passed, 4 skipped;
+- source-first ``ukpga/1978/30`` production review now has 695 collision-total
+  rows (349 only replay, 110 only oracle, 130 exact text/topology differences,
+  5 collision rows, 101 same); the causal account partition is conserved with
+  zero duplicate/orphan keys;
+- targeted Ruff/Ty checks are clean.  Full affected CI is the next gate.
+
+This closes the W0A wrapper-identity/accounting seam only.  It does not align
+rooted schedules across compartments, delete exact structural differences, or
+turn the comparison/oracle surface into replay authority.

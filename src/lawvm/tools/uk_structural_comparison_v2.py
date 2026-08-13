@@ -109,6 +109,12 @@ class UKNodeSurface:
     table_cells: tuple["UKTableCellSurface", ...]
     topology_digest: str
     structural_digest: str
+    # Transparent UK wrappers (for example an unlabeled ``p1group``) do not
+    # have an intrinsic label of their own.  This projection-only token keeps
+    # comparison identity stable when a source operation inserts a sibling
+    # wrapper and therefore shifts the physical occurrence ordinal.  It is
+    # never serialized as a LegalAddress and never authorizes replay.
+    identity_token: str = ""
 
     def exact_components(self) -> tuple[str, str, str, str, str]:
         """Return the legally significant exact comparison components."""
@@ -172,6 +178,13 @@ class UKComparisonSnapshot:
         if len(set(node_keys)) != len(node_keys):
             raise ValueError(
                 f"{UK_COMPARISON_RULE_ID}: snapshot nodes must be collision-free"
+            )
+        identity_tokens = tuple(
+            node.identity_token for node in self.nodes if node.identity_token
+        )
+        if len(set(identity_tokens)) != len(identity_tokens):
+            raise ValueError(
+                f"{UK_COMPARISON_RULE_ID}: snapshot identity tokens must be collision-free"
             )
 
     @property
@@ -250,6 +263,78 @@ def _raw_eid(node: IRNode) -> str:
         if isinstance(value, str) and value:
             return value
     return ""
+
+
+def _stable_descendant_anchor(node: IRNode) -> str:
+    """Return the first named descendant anchor for an unlabeled wrapper.
+
+    UK's XML-to-IR waist contains transparent wrappers with no label or eId.
+    Their positional ordinal is not an identity: inserting a new sibling would
+    shift every later wrapper and manufacture only-replay/only-oracle rows.
+    A nearest named descendant (kind + label, or a raw id when no label exists)
+    is a conservative projection witness for those wrappers.  If two wrappers
+    share the same anchor, the snapshot remains collision-blocked rather than
+    selecting by traversal order.
+    """
+
+    # A transparent crossheading often owns its human heading in ``text``
+    # while all structural children are unlabeled wrappers.  Use a bounded,
+    # punctuation-insensitive witness so a presentation-only heading change
+    # still joins to one comparison row and remains a text difference.
+    if node.text:
+        normalized = re.sub(r"[^a-z0-9]+", "", node.text.casefold())
+        if normalized:
+            return f"{node.kind.value}:text:{hashlib.sha256(normalized.encode('utf-8')).hexdigest()[:16]}"
+
+    pending = list(node.children)
+    while pending:
+        current = pending.pop(0)
+        label = _node_label(current)
+        if label:
+            return f"{current.kind.value}:{label}"
+        raw_eid = _raw_eid(current)
+        if raw_eid:
+            return f"{current.kind.value}:eid:{raw_eid}"
+        pending.extend(current.children)
+    return ""
+
+
+def _identity_segment(node: IRNode, ordinal: int | None) -> str:
+    """Build one stable comparison segment without changing legal addresses."""
+
+    kind = node.kind.value
+    label = _node_label(node)
+    if label:
+        if ordinal is not None:
+            return f"{kind}:{label}#occ:{ordinal}"
+        return f"{kind}:{label}"
+    anchor = _stable_descendant_anchor(node)
+    if anchor:
+        return f"{kind}#anchor:{anchor}"
+    if ordinal is not None:
+        return f"{kind}#occ:{ordinal}"
+    return kind
+
+
+_TRANSPARENT_IDENTITY_WRAPPERS = frozenset(
+    {
+        IRNodeKind.P1GROUP,
+        IRNodeKind.PGROUP,
+    }
+)
+
+
+def _address_identity_token(address: LegalAddress) -> str:
+    """Fallback identity for caller-constructed surfaces without a token."""
+
+    return repr(
+        (
+            address.root or "body",
+            address.path,
+            address.ordinals,
+            address.special.value if address.special is not None else "",
+        )
+    )
 
 
 def _child_occurrence_ordinals(children: tuple[IRNode, ...]) -> tuple[tuple[int, int], ...]:
@@ -337,15 +422,26 @@ def _iter_rooted_nodes(
     root_name: str,
     parent_path: tuple[tuple[str, str], ...] = (),
     parent_ordinals: tuple[tuple[int, int], ...] = (),
-) -> Iterable[tuple[IRNode, LegalAddress]]:
-    """Yield each node with a stable rooted, ordinal-aware address."""
+    identity_path: tuple[str, ...] = (),
+    descendant_identity_path: tuple[str, ...] = (),
+) -> Iterable[tuple[IRNode, LegalAddress, str]]:
+    """Yield each node with address and a stable comparison identity witness.
+
+    ``LegalAddress`` remains the physical rooted coordinate used by the rest
+    of the evidence pipeline.  ``identity_token`` is an additional comparison
+    projection only: transparent wrappers use a named descendant anchor rather
+    than their shifting sibling ordinal.  Keeping the two values separate is
+    important because comparison must not mint a replay target from a
+    presentation identity.
+    """
 
     address = LegalAddress(
         path=parent_path,
         ordinals=parent_ordinals,
         root=root_name,
     )
-    yield root, address
+    identity_token = f"{root_name}/{'/'.join(identity_path)}" if identity_path else root_name
+    yield root, address, identity_token
 
     child_ordinals = _child_occurrence_ordinals(root.children)
     for index, child in enumerate(root.children):
@@ -359,11 +455,26 @@ def _iter_rooted_nodes(
         child_ordinals_full = tuple(parent_ordinals)
         if ordinal_at_child is not None:
             child_ordinals_full = (*child_ordinals_full, (len(child_path) - 1, ordinal_at_child))
+        child_identity_path = (
+            *descendant_identity_path,
+            _identity_segment(child, ordinal_at_child),
+        )
+        if child.kind in _TRANSPARENT_IDENTITY_WRAPPERS and not _node_label(child):
+            # Keep the wrapper's own anchor as a comparison subject, but do
+            # not make every named descendant depend on that wrapper's
+            # physical placement.  This is what lets an inserted section move
+            # from one anonymous p1group to another without manufacturing a
+            # second section identity.
+            child_descendant_identity_path = descendant_identity_path
+        else:
+            child_descendant_identity_path = child_identity_path
         yield from _iter_rooted_nodes(
             child,
             root_name=root_name,
             parent_path=child_path,
             parent_ordinals=child_ordinals_full,
+            identity_path=child_identity_path,
+            descendant_identity_path=child_descendant_identity_path,
         )
 
 
@@ -371,6 +482,7 @@ def _surface_for_node(
     statute_id: str,
     node: IRNode,
     address: LegalAddress,
+    identity_token: str,
 ) -> UKNodeSurface:
     heading_text, own_text, table_text, table_cells = _surface_fields(node)
     return UKNodeSurface(
@@ -384,6 +496,7 @@ def _surface_for_node(
         table_cells=table_cells,
         topology_digest=_topology_digest(node),
         structural_digest=structural_subtree_hash(node),
+        identity_token=identity_token,
     )
 
 
@@ -391,36 +504,67 @@ def snapshot_from_ir(statute: IRStatute) -> UKComparisonSnapshot:
     """Build a collision-total rooted snapshot from one immutable IR statute."""
 
     candidates: list[UKNodeSurface] = []
-    for node, address in _iter_rooted_nodes(
+    for node, address, identity_token in _iter_rooted_nodes(
         statute.body,
         root_name="body",
     ):
-        candidates.append(_surface_for_node(statute.statute_id, node, address))
+        candidates.append(
+            _surface_for_node(statute.statute_id, node, address, identity_token)
+        )
     for supplement in statute.supplements:
         # A schedule/annex is a real root node in the supplements compartment,
         # not an anonymous container.  Its legal address therefore starts with
         # its own kind/label (``schedule:1``), matching replay targets and
         # preserving duplicate-label collisions at that rooted path.  Body is
         # the sole synthetic statute root and intentionally remains at ``()``.
-        supplement_path = ((supplement.kind.value, _node_label(supplement)),)
-        for node, address in _iter_rooted_nodes(
+        supplement_label = _node_label(supplement)
+        supplement_path = ((supplement.kind.value, supplement_label),)
+        supplement_identity = _identity_segment(supplement, None)
+        for node, address, identity_token in _iter_rooted_nodes(
             supplement,
             root_name="supplements",
             parent_path=supplement_path,
+            identity_path=(supplement_identity,),
+            descendant_identity_path=(supplement_identity,),
         ):
-            candidates.append(_surface_for_node(statute.statute_id, node, address))
+            candidates.append(
+                _surface_for_node(statute.statute_id, node, address, identity_token)
+            )
 
     by_key: dict[UKComparisonNodeKey, list[UKNodeSurface]] = defaultdict(list)
     for candidate in candidates:
         by_key[candidate.key].append(candidate)
 
     collisions: list[UKComparisonCollision] = []
-    nodes: list[UKNodeSurface] = []
+    non_colliding_nodes: list[UKNodeSurface] = []
     for key, members in by_key.items():
         if len(members) > 1:
             collisions.append(
                 UKComparisonCollision(
                     key=key,
+                    raw_eids=tuple(member.raw_eid for member in members),
+                    node_count=len(members),
+                )
+            )
+        else:
+            non_colliding_nodes.append(members[0])
+
+    # A transparent wrapper can have a different physical ordinal after an
+    # insertion while retaining the same named descendant anchor.  Treat a
+    # repeated stable token as a collision, never as an arbitrary first/last
+    # winner.  This is separate from the LegalAddress collision above because
+    # the two physical addresses may differ while their comparison identity is
+    # still ambiguous.
+    by_identity: dict[str, list[UKNodeSurface]] = defaultdict(list)
+    for candidate in non_colliding_nodes:
+        token = candidate.identity_token or _address_identity_token(candidate.key.address)
+        by_identity[token].append(candidate)
+    nodes: list[UKNodeSurface] = []
+    for token, members in by_identity.items():
+        if len(members) > 1:
+            collisions.append(
+                UKComparisonCollision(
+                    key=members[0].key,
                     raw_eids=tuple(member.raw_eid for member in members),
                     node_count=len(members),
                 )
@@ -536,47 +680,162 @@ def compare_snapshots(
         )
     replay_map = replay.by_key
     oracle_map = oracle.by_key
-    all_keys = set(replay_map) | set(oracle_map) | replay.collision_keys | oracle.collision_keys
     rows: list[UKComparisonRow] = []
     replay_collisions = {collision.key: collision for collision in replay.collisions}
     oracle_collisions = {collision.key: collision for collision in oracle.collisions}
+    collision_keys = set(replay_collisions) | set(oracle_collisions)
     for key in sorted(
-        all_keys,
+        collision_keys,
         key=lambda item: _comparison_address_sort_key(item.address),
     ):
         collision = replay_collisions.get(key) or oracle_collisions.get(key)
-        if collision is not None:
-            rows.append(
-                UKComparisonRow(
-                    key=key,
-                    disposition=UKComparisonDisposition.COLLISION,
-                    replay=replay_map.get(key),
-                    oracle=oracle_map.get(key),
-                    collision=collision,
-                    profile=profile,
-                )
+        rows.append(
+            UKComparisonRow(
+                key=key,
+                disposition=UKComparisonDisposition.COLLISION,
+                replay=replay_map.get(key),
+                oracle=oracle_map.get(key),
+                collision=collision,
+                profile=profile,
             )
-            continue
-        replay_node = replay_map.get(key)
-        oracle_node = oracle_map.get(key)
+        )
+
+    def _identity_map(
+        snapshot: UKComparisonSnapshot,
+    ) -> dict[str, UKNodeSurface]:
+        return {
+            node.identity_token or _address_identity_token(node.key.address): node
+            for node in snapshot.nodes
+        }
+
+    replay_identity = _identity_map(replay)
+    oracle_identity = _identity_map(oracle)
+    all_identity_tokens = set(replay_identity) | set(oracle_identity)
+    unmatched_replay: list[UKNodeSurface] = []
+    unmatched_oracle: list[UKNodeSurface] = []
+    for identity_token in sorted(all_identity_tokens):
+        replay_node = replay_identity.get(identity_token)
+        oracle_node = oracle_identity.get(identity_token)
         if replay_node is None:
-            disposition = UKComparisonDisposition.ONLY_ORACLE
+            if oracle_node is not None:
+                unmatched_oracle.append(oracle_node)
+            continue
         elif oracle_node is None:
-            disposition = UKComparisonDisposition.ONLY_REPLAY
+            unmatched_replay.append(replay_node)
+            continue
         elif _surface_equal(replay_node, oracle_node, profile=profile):
             disposition = UKComparisonDisposition.SAME
         else:
             disposition = UKComparisonDisposition.TEXT_DIFF
+        if replay_node is not None:
+            row_key = replay_node.key
+        else:
+            if oracle_node is None:  # defensive; the token came from one map
+                raise AssertionError(
+                    f"{UK_COMPARISON_RULE_ID}: identity token has no surface"
+                )
+            row_key = oracle_node.key
         rows.append(
             UKComparisonRow(
-                key=key,
+                # Preserve the replay physical coordinate when both sides
+                # match.  For one-sided rows the surviving side is the only
+                # defensible subject.  The stable token is an internal
+                # comparison join; no address is rebuilt from it.
+                key=row_key,
                 disposition=disposition,
                 replay=replay_node,
                 oracle=oracle_node,
                 profile=profile,
             )
         )
-    return tuple(rows)
+
+    # If a transparent wrapper's own anchor changes but its physical address
+    # remains exact, pair those two surfaces here.  This keeps the wrapper as
+    # a typed text/topology difference rather than producing duplicate rows at
+    # one address.  It is deliberately exact-address-only: no nearby or
+    # descendant search is allowed to widen comparison identity.
+    replay_by_address = {node.key.address: node for node in unmatched_replay}
+    oracle_by_address = {node.key.address: node for node in unmatched_oracle}
+    for address in sorted(
+        set(replay_by_address) & set(oracle_by_address),
+        key=_comparison_address_sort_key,
+    ):
+        replay_node = replay_by_address.pop(address)
+        oracle_node = oracle_by_address.pop(address)
+        disposition = (
+            UKComparisonDisposition.SAME
+            if _surface_equal(replay_node, oracle_node, profile=profile)
+            else UKComparisonDisposition.TEXT_DIFF
+        )
+        rows.append(
+            UKComparisonRow(
+                key=replay_node.key,
+                disposition=disposition,
+                replay=replay_node,
+                oracle=oracle_node,
+                profile=profile,
+            )
+        )
+
+    for replay_node in replay_by_address.values():
+        rows.append(
+            UKComparisonRow(
+                key=replay_node.key,
+                disposition=UKComparisonDisposition.ONLY_REPLAY,
+                replay=replay_node,
+                oracle=None,
+                profile=profile,
+            )
+        )
+    for oracle_node in oracle_by_address.values():
+        rows.append(
+            UKComparisonRow(
+                key=oracle_node.key,
+                disposition=UKComparisonDisposition.ONLY_ORACLE,
+                replay=None,
+                oracle=oracle_node,
+                profile=profile,
+            )
+        )
+    # A stable identity join can still leave two different projection tokens
+    # claiming one exact physical address (typically a transparent wrapper
+    # whose anchor changed).  Preserve that ambiguity as one collision row;
+    # never emit duplicate keyed rows or let a downstream account choose one.
+    by_address: dict[LegalAddress, list[UKComparisonRow]] = defaultdict(list)
+    for row in rows:
+        by_address[row.key.address].append(row)
+    total_rows: list[UKComparisonRow] = []
+    for address, address_rows in by_address.items():
+        if len(address_rows) == 1:
+            total_rows.append(address_rows[0])
+            continue
+        raw_eids = [
+            surface.raw_eid
+            for row in address_rows
+            for surface in (row.replay, row.oracle)
+            if surface is not None
+        ]
+        raw_eids = (raw_eids + [""] * len(address_rows))[: len(address_rows)]
+        total_rows.append(
+            UKComparisonRow(
+                key=address_rows[0].key,
+                disposition=UKComparisonDisposition.COLLISION,
+                replay=None,
+                oracle=None,
+                collision=UKComparisonCollision(
+                    key=address_rows[0].key,
+                    raw_eids=tuple(raw_eids),
+                    node_count=len(address_rows),
+                ),
+                profile=profile,
+            )
+        )
+    return tuple(
+        sorted(
+            total_rows,
+            key=lambda row: _comparison_address_sort_key(row.key.address),
+        )
+    )
 
 
 def compare_snapshots_at_coordinate(
