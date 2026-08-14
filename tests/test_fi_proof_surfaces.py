@@ -441,6 +441,7 @@ def test_finland_bench_run_evidence_surface_exposes_typed_manifest_rows() -> Non
     ))
 
     assert report["summary"]["disposition_count"] == 2
+    assert "semantic_event_tally" not in report["summary"]
     assert report["rows"][0]["surface"] == "bench_disposition"
     assert report["written_paths"][-1].endswith("demo.manifest.json")
     assert report["manifest_rule_id"] == "fi.bench.run_manifest.v3"

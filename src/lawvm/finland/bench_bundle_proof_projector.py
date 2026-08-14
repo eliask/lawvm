@@ -51,14 +51,47 @@ def finland_bench_run_evidence_surface(
         "diagnostic_summary_counts": diagnostic_counts,
         "diagnostic_summary_row_count": int(payload.get("diagnostic_summary_row_count") or 0),
         "semantic_event_row_count": int(payload.get("semantic_event_row_count") or 0),
-        "semantic_event_tally": semantic_event_tally,
         "section_score": bool(payload.get("section_score") or False),
         "levenshtein_score": bool(payload.get("levenshtein_score") or False),
     }
+    if semantic_event_tally:
+        summary["semantic_event_tally"] = semantic_event_tally
     oracle_adjusted = payload.get("oracle_stale_adjusted")
     if isinstance(oracle_adjusted, Mapping):
         summary["oracle_stale_adjusted_mean"] = oracle_adjusted.get("mean")
         summary["oracle_stale_adjusted_excluded_count"] = len(oracle_adjusted.get("excluded") or ())
+    detail = {
+        "safe_default": "treat_benchmark_scores_as_regression_evidence_not_replay_authorization",
+        "forbidden_shortcuts": (
+            "bench_score_as_source_truth",
+            "bench_score_as_replay_authorization",
+            "diagnostics_summary_as_mutation_instruction",
+            "oracle_adjusted_headline_as_legal_state",
+            "run_csv_as_manual_claim_authority",
+        ),
+        "included_surfaces": (
+            "saved_run_csv",
+            "benchmark_history_csv",
+            "status_counts",
+            "diagnostic_summary_counts",
+            "typed_run_manifest",
+            "semantic_diff_event_jsonl",
+        ),
+        "timestamp": str(payload.get("timestamp") or ""),
+        "worker_count": int(payload.get("worker_count") or 0),
+        "fast_mode": bool(payload.get("fast_mode") or False),
+        "diagnostic_replay": bool(payload.get("diagnostic_replay") or False),
+        "selection_as_of": str(payload.get("selection_as_of") or ""),
+        "performance": dict(payload.get("performance") or {}),
+        "manifest_path": str(payload.get("manifest_path") or ""),
+        "manifest_rule_id": FINLAND_BENCH_RUN_MANIFEST_RULE_ID,
+        "semantic_event_sidecar_path": str(
+            payload.get("semantic_event_sidecar_path") or ""
+        ),
+        "semantic_event_row_count": int(payload.get("semantic_event_row_count") or 0),
+    }
+    if semantic_event_tally:
+        detail["semantic_event_tally"] = semantic_event_tally
     return EvidenceSurfaceReport(
         jurisdiction="fi",
         report_kind="finland_bench_run",
@@ -92,37 +125,7 @@ def finland_bench_run_evidence_surface(
             )
             if path
         ),
-        detail={
-            "safe_default": "treat_benchmark_scores_as_regression_evidence_not_replay_authorization",
-            "forbidden_shortcuts": (
-                "bench_score_as_source_truth",
-                "bench_score_as_replay_authorization",
-                "diagnostics_summary_as_mutation_instruction",
-                "oracle_adjusted_headline_as_legal_state",
-                "run_csv_as_manual_claim_authority",
-            ),
-            "included_surfaces": (
-                "saved_run_csv",
-                "benchmark_history_csv",
-                "status_counts",
-                "diagnostic_summary_counts",
-                "typed_run_manifest",
-                "semantic_diff_event_jsonl",
-            ),
-            "timestamp": str(payload.get("timestamp") or ""),
-            "worker_count": int(payload.get("worker_count") or 0),
-            "fast_mode": bool(payload.get("fast_mode") or False),
-            "diagnostic_replay": bool(payload.get("diagnostic_replay") or False),
-            "selection_as_of": str(payload.get("selection_as_of") or ""),
-            "performance": dict(payload.get("performance") or {}),
-            "manifest_path": str(payload.get("manifest_path") or ""),
-            "manifest_rule_id": FINLAND_BENCH_RUN_MANIFEST_RULE_ID,
-            "semantic_event_sidecar_path": str(
-                payload.get("semantic_event_sidecar_path") or ""
-            ),
-            "semantic_event_row_count": int(payload.get("semantic_event_row_count") or 0),
-            "semantic_event_tally": semantic_event_tally,
-        },
+        detail=detail,
     ).to_dict()
 
 

@@ -4936,52 +4936,52 @@ def _write_bench_evidence_surface(
         summary for summary in diagnostic_summaries.values() if summary
     )
     status_counts: Counter[str] = Counter(status for _count, _sid, _sim, status, _elapsed in results)
-    report = finland_bench_run_evidence_surface(
-        {
-            "label": label,
-            "timestamp": timestamp,
-            "mode": mode,
-            "language": lang,
-            "corpus_path": corpus_path,
-            "run_path": str(run_path),
-            "history_path": str(_history_path()),
-            "stats": stats,
-            "status_counts": dict(sorted(status_counts.items())),
-            "diagnostic_summary_counts": dict(sorted(diagnostic_summary_counts.items())),
-            "diagnostic_summary_row_count": len(diagnostic_summaries),
-            "section_score": section_score,
-            "levenshtein_score": bool(lev_sims),
-            "worker_count": workers,
-            "fast_mode": fast_mode,
-            "diagnostic_replay": diagnostic_replay,
-            "oracle_stale_adjusted": oracle_stale_adjusted or {},
-            "selection_as_of": selection_as_of or "",
-            "performance": {
-                "gate_status": performance_gate_status,
-                "default_replay_limit_seconds": _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS,
-                "replay_elapsed_seconds": dict(sorted((replay_elapsed or {}).items())),
-                "violations": [
-                    {
-                        "statute_id": violation.statute_id,
-                        "elapsed_seconds": violation.elapsed_seconds,
-                        "limit_seconds": violation.limit_seconds,
-                    }
-                    for violation in (performance_violations or [])
-                ],
-                "override_statute_ids": list(performance_override_statute_ids),
-                "override_justification": performance_override_justification,
-            },
-            "manifest_path": str(manifest_path) if manifest_path is not None else "",
-            "semantic_event_sidecar_path": (
-                str(semantic_event_sidecar_path)
-                if semantic_event_sidecar_path is not None
-                else ""
-            ),
-            "semantic_event_row_count": semantic_event_row_count,
-            "semantic_event_tally": dict(semantic_event_tally or {}),
-            "dispositions": [row.to_dict() for row in dispositions],
-        }
-    )
+    report_payload: dict[str, Any] = {
+        "label": label,
+        "timestamp": timestamp,
+        "mode": mode,
+        "language": lang,
+        "corpus_path": corpus_path,
+        "run_path": str(run_path),
+        "history_path": str(_history_path()),
+        "stats": stats,
+        "status_counts": dict(sorted(status_counts.items())),
+        "diagnostic_summary_counts": dict(sorted(diagnostic_summary_counts.items())),
+        "diagnostic_summary_row_count": len(diagnostic_summaries),
+        "section_score": section_score,
+        "levenshtein_score": bool(lev_sims),
+        "worker_count": workers,
+        "fast_mode": fast_mode,
+        "diagnostic_replay": diagnostic_replay,
+        "oracle_stale_adjusted": oracle_stale_adjusted or {},
+        "selection_as_of": selection_as_of or "",
+        "performance": {
+            "gate_status": performance_gate_status,
+            "default_replay_limit_seconds": _DEFAULT_REPLAY_RUNTIME_LIMIT_SECONDS,
+            "replay_elapsed_seconds": dict(sorted((replay_elapsed or {}).items())),
+            "violations": [
+                {
+                    "statute_id": violation.statute_id,
+                    "elapsed_seconds": violation.elapsed_seconds,
+                    "limit_seconds": violation.limit_seconds,
+                }
+                for violation in (performance_violations or [])
+            ],
+            "override_statute_ids": list(performance_override_statute_ids),
+            "override_justification": performance_override_justification,
+        },
+        "manifest_path": str(manifest_path) if manifest_path is not None else "",
+        "semantic_event_sidecar_path": (
+            str(semantic_event_sidecar_path)
+            if semantic_event_sidecar_path is not None
+            else ""
+        ),
+        "semantic_event_row_count": semantic_event_row_count,
+        "dispositions": [row.to_dict() for row in dispositions],
+    }
+    if semantic_event_tally is not None:
+        report_payload["semantic_event_tally"] = dict(semantic_event_tally)
+    report = finland_bench_run_evidence_surface(report_payload)
     path = _bench_evidence_report_path(run_path)
     path.write_text(json.dumps(report, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return path
