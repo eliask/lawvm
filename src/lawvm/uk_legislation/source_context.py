@@ -811,6 +811,7 @@ def _looks_like_current_embedded_table_gap(
     *,
     current_el: Optional[ET._Element],
     effect: UKEffectRecord,
+    surface_text: str | None = None,
 ) -> bool:
     """Recognize a candidate current-source table payload omission.
 
@@ -827,7 +828,9 @@ def _looks_like_current_embedded_table_gap(
         "replace",
     }:
         return False
-    normalized = " ".join(_extracted_element_text(current_el).split())
+    normalized = " ".join(
+        (surface_text if surface_text is not None else _extracted_element_text(current_el)).split()
+    )
     if not re.search(r"\bfollowing\s+table\b", normalized, flags=re.I):
         return False
     if _source_following_table_owner_count(current_el) > 0:
@@ -2740,7 +2743,11 @@ def _looks_like_non_substantive_shell_text(text: str) -> bool:
     return normalized.count(".") >= 4
 
 
-def _looks_like_non_substantive_shell_element(el: Optional[ET._Element]) -> bool:
+def _looks_like_non_substantive_shell_element(
+    el: Optional[ET._Element],
+    *,
+    surface_text: str | None = None,
+) -> bool:
     if el is None:
         return False
     if _tag(el) == "SourceRange":
@@ -2772,11 +2779,15 @@ def _looks_like_non_substantive_shell_element(el: Optional[ET._Element]) -> bool
         "P11",
         "P12",
     }:
-        normalized = " ".join(_extracted_element_text(el).split()).strip()
+        normalized = " ".join(
+            (surface_text if surface_text is not None else _extracted_element_text(el)).split()
+        ).strip()
         structural_num = " ".join(_direct_structural_num(el).split()).strip()
         if normalized and structural_num and normalized == structural_num:
             return True
-    return _looks_like_non_substantive_shell_text(_extracted_element_text(el))
+    return _looks_like_non_substantive_shell_text(
+        surface_text if surface_text is not None else _extracted_element_text(el)
+    )
 
 
 def _looks_like_specified_provisions_editorial_gap_text(text: str) -> bool:
@@ -2819,9 +2830,17 @@ def _select_enacted_source_for_current_shell(
     enacted_xml_loader: Callable[[str, Any], Optional[bytes]] = get_affecting_act_enacted_xml_from_archive,
 ) -> UKSelectedAffectingSource:
     current_missing = current_el is None
-    current_shell = _looks_like_non_substantive_shell_element(current_el)
+    # The selector needs the current extracted text for several independent
+    # prefilters below.  Compute it once and pass the same immutable surface
+    # witness to the shell detector; this removes repeated lxml ``itertext``
+    # walks without changing any predicate or source-lane decision.
+    current_text = _extracted_element_text(current_el)
+    current_shell = _looks_like_non_substantive_shell_element(
+        current_el,
+        surface_text=current_text,
+    )
     current_editorial_gap_candidate = _looks_like_specified_provisions_editorial_gap_text(
-        _extracted_element_text(current_el),
+        current_text,
     )
     current_shared_placement_candidate = (
         current_el is not None
@@ -2832,8 +2851,8 @@ def _select_enacted_source_for_current_shell(
     current_embedded_table_gap_candidate = _looks_like_current_embedded_table_gap(
         current_el=current_el,
         effect=effect,
+        surface_text=current_text,
     )
-    current_text = _extracted_element_text(current_el)
     normalized_effect_type = " ".join(
         str(effect.effect_type or "").strip().lower().split()
     )
