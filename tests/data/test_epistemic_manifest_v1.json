@@ -17797,6 +17797,176 @@
       "proposition": "unparseable source is not guessed into a broad-handler finding by a lossy fallback",
       "independence": "the negative scanner witness checks parseability handling only and does not use replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlRatchet::test_repository_wide_source_scope_has_no_unwaived_thresholds",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the OV-03 all-source scan pins zero unwaived confidence/certified/certainty/selected threshold branches",
+      "source_or_reviewer": "Python-audit OV-03 confidence-control review inspected by complexity-reduction/test-evidence",
+      "proposition": "graded confidence values cannot silently decide replay, apply, or legal-state control flow across production packages",
+      "independence": "the repository-wide static count is compared as observation evidence and does not grant replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlRatchet::test_no_new_confidence_threshold_branch",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the OV-03 monotone ratchet forbids new raw numeric or graded-string confidence threshold branches",
+      "source_or_reviewer": "Python-audit OV-03 confidence-control review inspected by complexity-reduction/test-evidence",
+      "proposition": "confidence-like values remain outside legal-state authorization unless represented by a typed or categorical boundary",
+      "independence": "the source-shape count is checked against an explicit baseline and does not reinterpret prose or confidence as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlRatchet::test_ratchet_only_tightens",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the OV-03 confidence-control baseline is a one-way upper bound that must be lowered when raw threshold debt falls",
+      "source_or_reviewer": "Python-audit OV-03 confidence-control review inspected by complexity-reduction/test-evidence",
+      "proposition": "confidence-control improvements remain accounted and cannot disappear through stale baseline data",
+      "independence": "the monotone comparison is static implementation evidence and grants no replay or oracle permission",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlRatchet::test_total_unwaived_matches_baseline_invariant",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the OV-03 total is checked against per-file accounting and the live unwaived threshold total remains bounded",
+      "source_or_reviewer": "Python-audit OV-03 confidence-control review inspected by complexity-reduction/test-evidence",
+      "proposition": "every confidence-threshold residual remains conserved in the static authority-boundary ledger",
+      "independence": "the arithmetic invariant uses source scans only and does not authorize legal state or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlGuardLiveness::test_numeric_threshold_if_is_counted",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic numeric confidence comparison in an if branch drives the production OV-03 scanner",
+      "source_or_reviewer": "Python-audit OV-03 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "raw numeric confidence thresholds are visible as authority-boundary structural debt",
+      "independence": "the positive scanner witness exercises source-shape detection and does not authorize replay or legal meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlGuardLiveness::test_numeric_threshold_reversed_operand_order",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic reversed numeric confidence comparison drives the production OV-03 scanner",
+      "source_or_reviewer": "Python-audit OV-03 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "operand order cannot hide a raw confidence threshold from the authority-boundary sensor",
+      "independence": "the positive scanner witness follows the AST comparison contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlGuardLiveness::test_graded_string_equality_is_counted",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic graded-string certified comparison drives the production OV-03 scanner",
+      "source_or_reviewer": "Python-audit OV-03 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "graded textual confidence values remain visible when used as control thresholds",
+      "independence": "the positive scanner witness is structural evidence and does not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlGuardLiveness::test_ternary_confidence_threshold_is_counted",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic confidence threshold in a ternary expression drives the production OV-03 scanner",
+      "source_or_reviewer": "Python-audit OV-03 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "conditional-expression control flow cannot bypass the confidence-boundary sensor",
+      "independence": "the positive scanner witness checks AST conditional shape and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlGuardLiveness::test_while_confidence_threshold_is_counted",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic confidence threshold in a while loop drives the production OV-03 scanner",
+      "source_or_reviewer": "Python-audit OV-03 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "loop control cannot turn a raw confidence threshold into an invisible authority permit",
+      "independence": "the positive scanner witness checks loop-test shape only and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlGuardLiveness::test_enum_branch_not_counted",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic typed enum confidence branch exercises the sanctioned non-residual boundary",
+      "source_or_reviewer": "Python-audit OV-03 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed enum membership is not overclassified as a raw graded confidence threshold",
+      "independence": "the negative scanner witness follows the typed branch contract and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlGuardLiveness::test_categorical_label_equality_not_counted",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic categorical lane label equality exercises the sanctioned discrete-label boundary",
+      "source_or_reviewer": "Python-audit OV-03 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "categorical routing labels remain distinct from graded confidence control",
+      "independence": "the negative scanner witness checks literal taxonomy only and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlGuardLiveness::test_determinism_category_not_counted",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic deterministic category equality exercises the non-graded label boundary",
+      "source_or_reviewer": "Python-audit OV-03 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "named categorical determinism states are not misclassified as confidence thresholds",
+      "independence": "the negative scanner witness follows the label contract and does not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlGuardLiveness::test_count_guard_not_counted",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic selected-address count guard exercises the count/index negative boundary",
+      "source_or_reviewer": "Python-audit OV-03 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "ordinary count guards are not widened into confidence-control findings",
+      "independence": "the negative scanner witness follows field-name and literal-kind scope and does not use replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlGuardLiveness::test_none_branch_not_counted",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic None branch on a selected-version field exercises the absence-state negative boundary",
+      "source_or_reviewer": "Python-audit OV-03 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "None/absence checks remain outside raw graded confidence control",
+      "independence": "the negative scanner witness follows the sanctioned None branch and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlGuardLiveness::test_waiver_clears_site",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "an inline lawvm-confidence-control reason exercises explicit ownership of a legacy threshold",
+      "source_or_reviewer": "Python-audit OV-03 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a named waiver keeps an intentional confidence threshold visible and non-counting",
+      "independence": "the scanner witness checks waiver syntax only and cannot authorize legal state or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlGuardLiveness::test_report_only_confidence_validation_is_waived_in_production_source",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the report-only accepted-unit audit site remains explicitly waived in the production source scan",
+      "source_or_reviewer": "Python-audit OV-03 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a report-only confidence validation does not silently become a legal-state control path",
+      "independence": "the test inspects source waiver metadata and does not authorize replay or oracle meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_confidence_control_ratchet.py::TestConfidenceControlGuardLiveness::test_unparseable_text_yields_no_hits",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "malformed synthetic source exercises the OV-03 scanner parse-failure boundary",
+      "source_or_reviewer": "Python-audit OV-03 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unparseable source is not guessed into a confidence-authority finding by a lossy fallback",
+      "independence": "the negative scanner witness checks parseability handling only and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
