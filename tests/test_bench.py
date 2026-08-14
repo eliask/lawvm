@@ -2543,6 +2543,43 @@ def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
     }
     assert "2011-01-13" in item_versions
     assert "kravnivå 8.1." in item_versions["2011-01-13"]
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
+def test_real_sv_2011_535_does_not_repeal_untouched_chapter_members() -> None:
+    """A fragmentary chapter carrier must not tombstone untouched sections."""
+
+    from lawvm.tools.section_keys import extract_ir_sections
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "2002/197",
+        mode="legal_pit",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    replay_sections = extract_ir_sections(bench._comparison_ir(master))
+    assert all(
+        f"chapter:3/section:{number}" in replay_sections
+        for number in (14, 15, 16, 18, 19)
+    )
+    assert any(
+        finding.detail.get("reason_code")
+        == "source_complete_chapter_omission_child_account_fragmentary_member"
+        for finding in master.findings
+        if (
+            finding.kind == "ELAB.SOURCE_PATHOLOGY"
+            and finding.source_statute == "2011/535"
+        )
+    )
 @pytest.mark.skipif(
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",

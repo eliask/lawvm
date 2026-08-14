@@ -127,7 +127,9 @@ from lawvm.finland.apply_typed_dispatch import (
     _whole_section_move_rebind_allowances,
     prepare_section_resolution,
 )
-from lawvm.finland.compile_group_elaboration import _source_complete_container_replacement_witness
+from lawvm.finland.compile_group_elaboration import (
+    _source_complete_container_replacement_witness,
+)
 from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.apply_ir_ops import (
     _rebuild_subsection_with_items_ir,
@@ -3444,6 +3446,45 @@ def test_source_complete_part_replacement_witness_records_chapter_labels() -> No
     assert witness.kind == "complete"
     assert witness.tail_policy == "replace_if_target_scope_requires"
     assert witness.detail["source_child_labels"] == ("1", "2")
+
+
+def test_source_complete_chapter_witness_rejects_fragmentary_child_members() -> None:
+    """A heading carrier cannot snapshot sections owned by descendant ops."""
+
+    payload = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="3",
+        children=(
+            IRNode(kind=IRNodeKind.SECTION, label="17"),
+            IRNode(kind=IRNodeKind.SECTION, label="19a"),
+        ),
+    )
+    witness = _source_complete_container_replacement_witness(
+        raw_muutos_ir=payload,
+        group_ops=[
+            AmendmentOp(
+                op_id="replace_chapter_3_heading",
+                op_type=OpType.REPLACE,
+                target_section="3",
+                target_unit_kind="chapter",
+                target_special="otsikko",
+                source_statute="2011/535",
+            ),
+            AmendmentOp(
+                op_id="replace_section_17_subsection_2",
+                op_type=OpType.REPLACE,
+                target_section="17",
+                target_unit_kind="section",
+                target_chapter="3",
+                target_paragraph=2,
+                source_statute="2011/535",
+            ),
+        ],
+        target_unit_kind="chapter",
+        target_norm="3",
+    )
+
+    assert witness is None
 
 
 def test_emit_section_snapshot_complete_part_replace_repeals_missing_chapters() -> None:

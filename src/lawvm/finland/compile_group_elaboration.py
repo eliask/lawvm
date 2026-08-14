@@ -47,6 +47,9 @@ _RESTORE_HEADING_FOR_EXPLICIT_FACET = "ELAB.RESTORE_HEADING_FOR_EXPLICIT_FACET"
 FI_SOURCE_COMPLETE_CONTAINER_REPLACEMENT_RULE_ID = (
     "source_complete_container_replacement"
 )
+FI_SOURCE_COMPLETE_CONTAINER_FRAGMENTARY_MEMBER_RULE_ID = (
+    "fi.source_complete_container_replacement.fragmentary_member_guard.v1"
+)
 FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_ACCOUNT_RULE_ID = (
     "fi.timeline.source_complete_chapter_member_inventory_account.v1"
 )
@@ -272,6 +275,19 @@ def _source_complete_container_replacement_witness(
     )
     if not child_labels:
         return None
+    fragmentary_child_labels = _source_complete_fragmentary_child_labels(
+        raw_child_labels=set(child_labels),
+        group_ops=group_ops,
+        target_unit_kind=target_unit_kind,
+        target_norm=target_norm,
+    )
+    if fragmentary_child_labels:
+        # A container payload cannot authorize omission of a child whose
+        # canonical operation targets only a descendant/facet of that child.
+        # The typed descendant operation owns only its declared region; treating
+        # the wrapper as a complete snapshot would turn an expression carrier
+        # into sibling repeals (the 2011/535 chapter-3 shape is the witness).
+        return None
     detail: dict[str, object] = {"source_child_labels": child_labels}
     if target_unit_kind == "chapter":
         direct_member_labels: dict[str, tuple[str, str]] = {}
@@ -327,6 +343,43 @@ def _source_complete_container_replacement_witness(
         tail_policy="replace_if_target_scope_requires",
         detail=detail,
     )
+
+
+def _source_complete_fragmentary_child_labels(
+    *,
+    raw_child_labels: set[str],
+    group_ops: list[AmendmentOp],
+    target_unit_kind: TargetUnitKind,
+    target_norm: str,
+) -> tuple[str, ...]:
+    """Return source children owned only by descendant operations.
+
+    The source-complete container rule is intentionally narrower than ordinary
+    payload completeness.  A chapter heading carrier may include section
+    wrappers that are merely context for paragraph/subsection operations.  Such
+    a wrapper is not a legal snapshot of the chapter membership and must not
+    drive omission/repeal recovery.
+    """
+    if target_unit_kind != "chapter" or not raw_child_labels:
+        return ()
+    chapter_norm = _norm_num_token(target_norm)
+    fragmentary: set[str] = set()
+    for member in group_ops:
+        columns = member.target_cols
+        if (
+            columns.target_unit_kind != "section"
+            or not columns.target_section
+            or _norm_num_token(columns.target_section) not in raw_child_labels
+            or _norm_num_token(columns.target_chapter or "") != chapter_norm
+        ):
+            continue
+        if (
+            columns.target_paragraph is not None
+            or bool(columns.target_item)
+            or bool(columns.target_special)
+        ):
+            fragmentary.add(_norm_num_token(columns.target_section))
+    return tuple(sorted(fragmentary))
 
 
 def _merge_source_container_replacement_witness(
@@ -666,14 +719,26 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
     )
     muutos_ir = payload_norm.muutos_ir
     group_ops = list(payload_norm.group_ops)
+    raw_source_child_labels = {
+        _norm_num_token(child.label)
+        for child in (raw_muutos_ir.children if raw_muutos_ir is not None else ())
+        if child.kind is IRNodeKind.SECTION and child.label
+    }
+    fragmentary_source_child_labels = _source_complete_fragmentary_child_labels(
+        raw_child_labels=raw_source_child_labels,
+        group_ops=group_ops,
+        target_unit_kind=target_unit_kind,
+        target_norm=target_norm,
+    )
+    source_container_witness = _source_complete_container_replacement_witness(
+        raw_muutos_ir=raw_muutos_ir,
+        group_ops=group_ops,
+        target_unit_kind=target_unit_kind,
+        target_norm=target_norm,
+    )
     payload_completeness = _merge_source_container_replacement_witness(
         payload_norm.payload_completeness,
-        _source_complete_container_replacement_witness(
-            raw_muutos_ir=raw_muutos_ir,
-            group_ops=group_ops,
-            target_unit_kind=target_unit_kind,
-            target_norm=target_norm,
-        ),
+        source_container_witness,
     )
 
     local_source_pathologies: list[SourcePathology] = list(payload_norm.source_pathologies or [])
@@ -687,6 +752,26 @@ def elaborate_group(request: ElaborateGroupRequest) -> PhaseResult[ElaboratedGro
             source_model=source_model,
         )
     )
+    if fragmentary_source_child_labels:
+        local_source_pathologies.append(
+            SourcePathology(
+                code=FI_SOURCE_COMPLETE_CONTAINER_FRAGMENTARY_MEMBER_RULE_ID,
+                message=(
+                    "A container payload included section wrappers whose typed "
+                    "operations target only descendants; source-complete omission "
+                    "recovery was withheld."
+                ),
+                source_statute=observation_source_statute,
+                target_unit_kind=target_unit_kind,
+                target_label=target_norm,
+                detail={
+                    "diagnostic_reason": "fragmentary_source_child_operation",
+                    "source_child_labels": tuple(sorted(raw_source_child_labels)),
+                    "fragmentary_child_labels": fragmentary_source_child_labels,
+                    "strict_disposition": "block",
+                },
+            )
+        )
     local_elaboration_observations: list[dict[str, object]] = [
         *pre_prepare_observations,
         *prepared_payload_observations,

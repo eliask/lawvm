@@ -179,6 +179,9 @@ FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON = (
 FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON = (
     "source_complete_chapter_omission_child_account_incomplete_member_inventory"
 )
+FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_FRAGMENTARY_REASON = (
+    "source_complete_chapter_omission_child_account_fragmentary_member"
+)
 _FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_PROVED = "proved"
 FI_BODY_CHAPTER_DECLARED_MOVE_REPLACE_RULE_ID = (
     "fi.body.chapter_declared_move_replace.v1"
@@ -484,6 +487,7 @@ def _source_complete_chapter_member_inventory_result(
         return None
     parents_by_label: dict[str, set[tuple[tuple[str, str], ...]]] = {}
     sibling_counts: dict[str, int] = {}
+    fragmentary_labels: set[str] = set()
     for member in amendment_rops:
         if member is rop:
             continue
@@ -499,7 +503,20 @@ def _source_complete_chapter_member_inventory_result(
             or address.special is not None
             or member.target_unit_kind != "section"
             or not section_steps
-            or member.resolved_action_type not in {"INSERT", "REPLACE"}
+        ):
+            continue
+        section_index, (_section_kind, target_section_label) = section_steps[-1]
+        target_label = normalized_label_key(target_section_label)
+        if (
+            target_label in source_child_labels
+            and section_index < len(address.path) - 1
+        ):
+            # The source child is represented only by a descendant operation
+            # (for example section/17/subsection/2).  That is not a complete
+            # section member and cannot prove a chapter snapshot/omission set.
+            fragmentary_labels.add(target_label)
+        if (
+            member.resolved_action_type not in {"INSERT", "REPLACE"}
             or payload is None
             or payload.kind is not IRNodeKind.SECTION
             or not payload.label
@@ -507,9 +524,7 @@ def _source_complete_chapter_member_inventory_result(
             or member.op.lo.parse_witness is None
         ):
             continue
-        section_index, (_section_kind, target_section_label) = section_steps[-1]
         label = normalized_label_key(payload.label)
-        target_label = normalized_label_key(target_section_label)
         if not label or label != target_label:
             continue
         parent = _normalize_receipt_path_for_comparison(
@@ -517,6 +532,8 @@ def _source_complete_chapter_member_inventory_result(
         )
         parents_by_label.setdefault(label, set()).add(parent)
         sibling_counts[label] = sibling_counts.get(label, 0) + 1
+    if fragmentary_labels:
+        return FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_FRAGMENTARY_REASON
     if any(
         sibling_counts.get(label, 0) > 1 for label in source_child_labels
     ):
@@ -7438,6 +7455,7 @@ def _source_complete_chapter_omission_proof(
     if member_inventory_result in {
         FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_DUPLICATE_REASON,
         FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_INCOMPLETE_REASON,
+        FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_FRAGMENTARY_REASON,
     }:
         return None, member_inventory_result
     if member_inventory_result == _FI_SOURCE_COMPLETE_CHAPTER_MEMBER_INVENTORY_PROVED:
