@@ -31097,6 +31097,66 @@
       "proposition": "postfix-chapter recognition declines a generic insertion so the ordinary insert family retains ownership",
       "independence": "the explicit None refusal follows the recognizer-family boundary contract without replay or oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_backrefs.py::test_backref_recognizer_byte_identical_to_old_parser",
+      "phase": "normalization",
+      "categories": ["independent_differential"],
+      "basis": "parameterized structural back-reference clauses are compared at the helper anchor against the incumbent parser's SurfaceBackRef",
+      "source_or_reviewer": "E1 FI back-reference grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "back-reference recognition preserves incumbent arity, subreferences, witness rule, and span across singular/plural and scoped forms",
+      "independence": "the incumbent parser is a separate observation-only reference and expected nodes are compared canonically without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_backrefs.py::test_singular_momentti_subref_shape",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a singular structural back-reference with a momentti subreference is lowered through the typed recognizer/emitter",
+      "source_or_reviewer": "E1 FI back-reference grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "singular back-reference shape retains its typed arity, rule id, and momentti subreference",
+      "independence": "the expected carrier fields follow the recognizer contract and do not depend on replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_backrefs.py::test_plural_heading_subref_shape",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a plural structural back-reference with a heading subreference is lowered through the typed recognizer/emitter",
+      "source_or_reviewer": "E1 FI back-reference grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "plural back-reference shape retains its typed arity, rule id, and heading subreference",
+      "independence": "the expected carrier fields follow the recognizer contract and do not depend on replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_backrefs.py::test_emit_carries_no_scope_context",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "scope context is supplied to the emitter while constructing a structural back-reference",
+      "source_or_reviewer": "E1 FI back-reference grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "back-reference emission remains scope-free and does not smuggle chapter or part context into the surface carrier",
+      "independence": "the inert context behavior follows the typed phase boundary without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_backrefs.py::test_declines_plain_section_ref",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a plain section reference enters the structural back-reference recognizer and must be declined without cursor movement",
+      "source_or_reviewer": "E1 FI back-reference grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "back-reference recognition does not consume ordinary section syntax and rewinds its cursor on refusal",
+      "independence": "the explicit decline and cursor conservation follow the recognizer-family contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grammar_backrefs.py::test_declines_backref_not_followed_by_pykala",
+      "phase": "normalization",
+      "categories": ["independent_semantic"],
+      "basis": "a document anaphor with a BACKREF token not followed by pykala enters the structural back-reference recognizer",
+      "source_or_reviewer": "E1 FI back-reference grammar differential review inspected by complexity-reduction/test-evidence",
+      "proposition": "structural back-reference recognition declines a document anaphor and rewinds before any partial consumption",
+      "independence": "the fail-closed cursor behavior follows the typed anaphora boundary without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
