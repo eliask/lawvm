@@ -1417,6 +1417,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_payload_realization.py",
         # Stage CAS artifacts are compile/projection-plane commitments; their
         # canonical round-trip and identity firewall belong with this shard.
+        "test_compiled_source_artifact.py",
         "test_stage_artifact_store.py",
         # Performance manifests, dossiers, and runtime artifact wiring are
         # likewise typed compile/projection accounting surfaces.  Keep their
@@ -1425,6 +1426,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_performance_manifest.py",
         "test_performance_dossier.py",
         "test_stage_artifact_runtime.py",
+        "test_transition_artifact.py",
+        "test_transition_artifact_compare.py",
         # Read-only CNF projection and independent expected-universe checks.
         "test_cnf_checker.py",
         "test_cnf_congruence.py",
@@ -3584,6 +3587,159 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
     return exit_code
 
 
+@dataclass(frozen=True, slots=True)
+class ParallelShardResult:
+    """Complete result account for one child in a bounded shard batch."""
+
+    shard: str
+    file_count: int
+    elapsed_seconds: float
+    exit_code: int
+    output: str
+
+    @property
+    def status(self) -> str:
+        return "passed" if self.exit_code == 0 else "failed"
+
+
+def parallel_shard_batches(
+    shards: list[str],
+    *,
+    max_parallel: int,
+) -> tuple[tuple[str, ...], ...]:
+    """Return deterministic, disjoint batches for bounded shard execution.
+
+    Group expansion happens before batching and duplicate concrete shards are
+    rejected rather than silently running the same tests twice.  ``all`` is
+    expanded to the current explicit assignment table, including ``misc``;
+    this mirrors ``run_shard all`` while still allowing bounded concurrency.
+    """
+
+    if type(max_parallel) is not int or max_parallel < 1:
+        raise ValueError("max_parallel must be a positive integer")
+    if not shards:
+        raise ValueError("at least one shard is required")
+    requested_parts = [expand_shard_names([shard]) for shard in shards]
+    if any(part == ["all"] for part in requested_parts) and len(requested_parts) > 1:
+        raise ValueError("the all shard cannot be combined with other shards")
+    requested_flat = [item for part in requested_parts for item in part]
+    if len(requested_flat) != len(set(requested_flat)):
+        raise ValueError("parallel shard batches must not contain duplicates")
+    expanded = expand_shard_names(shards)
+    if expanded == ["all"]:
+        expanded = sorted(shard_assignments())
+    assignments = shard_assignments()
+    unknown = sorted(set(expanded) - set(assignments))
+    if unknown:
+        raise ValueError(
+            "unknown concrete shard(s): " + ", ".join(unknown)
+        )
+    return tuple(
+        tuple(expanded[index : index + max_parallel])
+        for index in range(0, len(expanded), max_parallel)
+    )
+
+
+def run_shard_batch(
+    shards: list[str],
+    *,
+    max_parallel: int,
+    timing_jsonl: str | None = None,
+) -> int:
+    """Run concrete shards in bounded parallel batches with stable reporting.
+
+    Each child invokes the normal ``run`` command, so shard-level pytest
+    worker limits, native-thread limits, source-root lifetimes, and optional
+    systemd memory scopes remain owned by the existing path.  The parent
+    captures output and timing, then emits it in lexical shard order; timing
+    records are appended only after a batch completes, avoiding concurrent
+    JSONL writes and preserving deterministic reports.
+    """
+
+    if max_parallel > 1 and not os.environ.get("LAWVM_CI_MEMCAP", "").strip():
+        raise ValueError("max_parallel > 1 requires LAWVM_CI_MEMCAP")
+    batches = parallel_shard_batches(shards, max_parallel=max_parallel)
+    assignments = shard_assignments()
+    child_environment = _native_thread_env()
+    # The batch parent owns timing records.  Do not let children append to the
+    # same file concurrently, even when the caller exported the legacy env.
+    child_environment.pop("LAWVM_SHARD_TIMING_JSONL", None)
+    child_script = Path(__file__).resolve()
+
+    for batch in batches:
+        processes: list[tuple[str, subprocess.Popen[str], float]] = []
+        try:
+            for shard in batch:
+                command = [sys.executable, str(child_script), "run", shard]
+                started = time.perf_counter()
+                process = subprocess.Popen(
+                    command,
+                    cwd=REPO_ROOT,
+                    env=child_environment,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                )
+                processes.append((shard, process, started))
+        except OSError:
+            for _, process, _ in processes:
+                process.terminate()
+            for _, process, _ in processes:
+                process.communicate()
+            raise
+
+        results: list[ParallelShardResult] = []
+        for shard, process, started in processes:
+            output, _ = process.communicate()
+            exit_code = process.returncode
+            if exit_code is None:
+                raise RuntimeError(
+                    f"parallel shard {shard!r} completed without an exit code"
+                )
+            results.append(
+                ParallelShardResult(
+                    shard=shard,
+                    file_count=len(assignments[shard]),
+                    elapsed_seconds=time.perf_counter() - started,
+                    exit_code=exit_code,
+                    output=output,
+                )
+            )
+        results.sort(key=lambda result: result.shard)
+
+        for result in results:
+            print(
+                f"=== parallel shard {result.shard}: "
+                f"{result.file_count} files; status={result.status} ===",
+                flush=True,
+            )
+            if result.output:
+                print(result.output, end="" if result.output.endswith("\n") else "\n")
+            print(
+                f"=== parallel shard {result.shard} {result.status}: "
+                f"{result.elapsed_seconds:.3f}s ===",
+                flush=True,
+            )
+            if timing_jsonl:
+                append_shard_timing_record(
+                    Path(timing_jsonl),
+                    shard_timing_record(
+                        shard=result.shard,
+                        file_count=result.file_count,
+                        elapsed_seconds=result.elapsed_seconds,
+                        exit_code=result.exit_code,
+                        run_id=os.environ.get("LAWVM_SHARD_TIMING_RUN_ID"),
+                    ),
+                )
+
+        failed = [result for result in results if result.exit_code != 0]
+        if failed:
+            # All children in the batch have completed; report the first
+            # lexical failure while retaining every sibling's output above.
+            return failed[0].exit_code
+    return 0
+
+
 def list_shards() -> int:
     assignments = shard_assignments()
     print("all")
@@ -3930,6 +4086,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     run_parser.add_argument("shard")
     run_parser.add_argument("pytest_args", nargs=argparse.REMAINDER)
+    batch_parser = subparsers.add_parser(
+        "run-batch",
+        help="run named shards in bounded parallel batches",
+    )
+    batch_parser.add_argument(
+        "--max-parallel",
+        type=int,
+        default=os.environ.get("LAWVM_CI_PARALLEL_SHARDS", "1"),
+        help="maximum concurrent shard processes",
+    )
+    batch_parser.add_argument(
+        "--timing-jsonl",
+        default=os.environ.get("LAWVM_SHARD_TIMING_JSONL"),
+        help="append deterministic batch timing records",
+    )
+    batch_parser.add_argument("shards", nargs="+")
     args = parser.parse_args(argv)
 
     if args.command == "validate":
@@ -3959,6 +4131,16 @@ def main(argv: list[str] | None = None) -> int:
         )
     if args.command == "run":
         return run_shard(args.shard, pytest_args=args.pytest_args, timing_jsonl=args.timing_jsonl)
+    if args.command == "run-batch":
+        try:
+            return run_shard_batch(
+                args.shards,
+                max_parallel=args.max_parallel,
+                timing_jsonl=args.timing_jsonl,
+            )
+        except ValueError as exc:
+            print(f"Invalid parallel shard batch: {exc}", file=sys.stderr)
+            return 2
     raise AssertionError(args.command)
 
 

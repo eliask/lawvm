@@ -823,6 +823,63 @@ def test_test_shard_timings_cli_outputs_json(tmp_path: Path) -> None:
     assert payload["shards"][0]["shard"] == "tools"
 
 
+def test_parallel_shard_batches_expand_deterministically_without_duplicates() -> None:
+    module = _load_test_shard_module()
+
+    assert module.parallel_shard_batches(
+        ["norway", "sweden_fetch", "eu"],
+        max_parallel=2,
+    ) == (("norway", "sweden_fetch"), ("eu",))
+    assert module.parallel_shard_batches(
+        ["new_zealand"],
+        max_parallel=2,
+    ) == (("new_zealand_sources", "new_zealand_effects"), ("new_zealand_reports",))
+    with pytest.raises(ValueError, match="duplicates"):
+        module.parallel_shard_batches(["norway", "norway"], max_parallel=2)
+
+
+def test_parallel_shard_batch_runs_children_and_merges_timing_in_order(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_test_shard_module()
+    commands: list[list[str]] = []
+
+    class _FakeProcess:
+        def __init__(self, command: list[str]) -> None:
+            self.command = command
+            self.returncode = 0
+
+        def communicate(self) -> tuple[str, None]:
+            return (f"output:{self.command[-1]}\n", None)
+
+        def terminate(self) -> None:
+            self.returncode = 143
+
+    def _fake_popen(command: list[str], **_: object) -> _FakeProcess:
+        commands.append(command)
+        return _FakeProcess(command)
+
+    monkeypatch.setattr(module.subprocess, "Popen", _fake_popen)
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "2G")
+    timing_path = tmp_path / "parallel-timings.jsonl"
+    assert (
+        module.run_shard_batch(
+            ["sweden_fetch", "norway"],
+            max_parallel=2,
+            timing_jsonl=str(timing_path),
+        )
+        == 0
+    )
+    assert [command[-1] for command in commands] == ["sweden_fetch", "norway"]
+    records = [
+        json.loads(line)
+        for line in timing_path.read_text(encoding="utf-8").splitlines()
+    ]
+    assert [record["shard"] for record in records] == ["norway", "sweden_fetch"]
+    assert all(record["status"] == "passed" for record in records)
+
+
 def test_test_shard_filters_files_when_pytest_selectors_are_supplied() -> None:
     module = _load_test_shard_module()
 

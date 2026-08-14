@@ -17,6 +17,7 @@
 #   LAWVM_CI_TIMING_JSONL=0 ./scripts/ci_sharded.sh   # disable timing capture
 #   LAWVM_CI_TIMING_HISTORY_JSONL=.tmp/ci-shard-timings/history.jsonl ./scripts/ci_sharded.sh
 #   LAWVM_CI_TIMING_RUN_ID=local-full-1 ./scripts/ci_sharded.sh
+#   LAWVM_CI_PARALLEL_SHARDS=2 LAWVM_CI_MEMCAP=8G ./scripts/ci_sharded.sh
 
 set -euo pipefail
 
@@ -40,6 +41,18 @@ export BLIS_NUM_THREADS="$LAWVM_NATIVE_THREADS"
 export GOTO_NUM_THREADS="$LAWVM_NATIVE_THREADS"
 export NUMEXPR_NUM_THREADS="$LAWVM_NATIVE_THREADS"
 export VECLIB_MAXIMUM_THREADS="$LAWVM_NATIVE_THREADS"
+
+LAWVM_CI_PARALLEL_SHARDS="${LAWVM_CI_PARALLEL_SHARDS:-1}"
+if [[ ! "$LAWVM_CI_PARALLEL_SHARDS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "LAWVM_CI_PARALLEL_SHARDS must be a positive integer" >&2
+    exit 2
+fi
+if [[ "$LAWVM_CI_PARALLEL_SHARDS" -gt 1 && -z "${LAWVM_CI_MEMCAP:-}" ]]; then
+    echo "LAWVM_CI_PARALLEL_SHARDS>1 requires LAWVM_CI_MEMCAP" >&2
+    echo "Set a per-shard cap explicitly (for example LAWVM_CI_MEMCAP=8G)." >&2
+    exit 2
+fi
+export LAWVM_CI_PARALLEL_SHARDS
 
 DEFAULT_SHARD_GROUPS="frontends modules"
 # Static-check the WHOLE tree, not a drift-prone script allowlist. An earlier
@@ -238,20 +251,39 @@ if [[ ${#AFFECTED_PATHS[@]} -gt 0 ]]; then
         echo "Selected shards: (none)"
     fi
 fi
-for shard in $SHARDS; do
-    echo ""
-    if [[ ${#PYTEST_SELECTORS[@]} -gt 0 ]]; then
-        ./scripts/test_shard.sh run "$shard" -- "${PYTEST_SELECTORS[@]}" || {
+if [[ "$LAWVM_CI_PARALLEL_SHARDS" -gt 1 && "$SHARDS" == *" "* && ${#PYTEST_SELECTORS[@]} -eq 0 ]]; then
+    if [[ -n "$TIMING_JSONL" ]]; then
+        ./scripts/test_shard.sh run-batch \
+            --max-parallel "$LAWVM_CI_PARALLEL_SHARDS" \
+            --timing-jsonl "$TIMING_JSONL" \
+            $SHARDS || {
+                echo "FAIL: parallel shard batch failed."
+                exit 1
+            }
+    else
+        ./scripts/test_shard.sh run-batch \
+            --max-parallel "$LAWVM_CI_PARALLEL_SHARDS" \
+            $SHARDS || {
+                echo "FAIL: parallel shard batch failed."
+                exit 1
+            }
+    fi
+else
+    for shard in $SHARDS; do
+        echo ""
+        if [[ ${#PYTEST_SELECTORS[@]} -gt 0 ]]; then
+            ./scripts/test_shard.sh run "$shard" -- "${PYTEST_SELECTORS[@]}" || {
+                echo "FAIL: shard $shard failed."
+                exit 1
+            }
+            continue
+        fi
+        ./scripts/test_shard.sh run "$shard" || {
             echo "FAIL: shard $shard failed."
             exit 1
         }
-        continue
-    fi
-    ./scripts/test_shard.sh run "$shard" || {
-        echo "FAIL: shard $shard failed."
-        exit 1
-    }
-done
+    done
+fi
 echo "PASS: bounded pytest shards"
 
 echo ""
