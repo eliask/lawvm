@@ -16967,6 +16967,266 @@
       "proposition": "seeded chapter drops are preserved on the elaboration-observation ledger rather than silently removed",
       "independence": "the consumer source witness is checked directly and does not use replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineSetIntegrity::test_spine_modules_exist",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the LS-32/LS-33 deterministic-spine registry is checked for missing source modules",
+      "source_or_reviewer": "Python-audit L7 determinism review inspected by complexity-reduction/test-evidence",
+      "proposition": "the determinism guard cannot silently lose a spine module from its scan population",
+      "independence": "the registry/source existence check follows the static contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineSetIntegrity::test_spine_modules_are_in_core",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the LS-32/LS-33 spine registry is checked to remain scoped to core modules",
+      "source_or_reviewer": "Python-audit L7 determinism review inspected by complexity-reduction/test-evidence",
+      "proposition": "the deterministic legal-state cone is explicit and cannot be widened by an accidental path",
+      "independence": "the registry scope check follows the static contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineSetIntegrity::test_spine_set_is_nonempty",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the deterministic-spine guard is required to observe a nonempty real module population",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "LS-32/LS-33 cannot pass vacuously after its source population is erased",
+      "independence": "the liveness witness follows the registry contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestDeterminismSpineRatchet::test_no_new_wallclock_or_random_on_spine",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the LS-32 wall-clock/random/UUID source ratchet scans every deterministic-spine module",
+      "source_or_reviewer": "Python-audit L7 determinism review inspected by complexity-reduction/test-evidence",
+      "proposition": "stored legal-state, address, hash, and projection producers cannot acquire hidden time or randomness inputs",
+      "independence": "the AST source count is compared with its monotone baseline and not with replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestDeterminismSpineRatchet::test_no_new_order_dependent_iteration_into_sink",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the LS-33 set/frozenset iteration-to-sink ratchet scans order-sensitive stored-output paths",
+      "source_or_reviewer": "Python-audit L7 determinism review inspected by complexity-reduction/test-evidence",
+      "proposition": "unordered collection iteration cannot silently choose hash/root/address/serialization order",
+      "independence": "the narrowed AST heuristic is compared with its baseline and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestDeterminismSpineRatchet::test_ratchet_only_tightens",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a determinism-spine offender reduction must lower the committed LS-32/LS-33 baseline",
+      "source_or_reviewer": "Python-audit L7 determinism review inspected by complexity-reduction/test-evidence",
+      "proposition": "determinism gains remain accounted for and cannot disappear through stale evidence",
+      "independence": "the one-way count contract is derived from source scans and baseline rows, not an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineRatchetTripProof::test_an_injected_offender_exceeds_baseline",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic datetime.now injection into a real spine module is routed through the LS-32 scan",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production determinism ratchet would reject a newly introduced clock read",
+      "independence": "the injected source witness follows the AST guard contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineRatchetTripProof::test_clean_spine_is_at_baseline",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the unmodified deterministic spine is checked against both committed wall-clock and iteration baselines",
+      "source_or_reviewer": "Python-audit L7 determinism review inspected by complexity-reduction/test-evidence",
+      "proposition": "the current spine has no unreviewed determinism increase above its banked account",
+      "independence": "the result comes from source scans and explicit baseline rows, not replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_datetime_now_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic datetime.now call is sent through the deterministic-spine AST scanner",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "wall-clock reads are recognized as nondeterministic spine inputs",
+      "independence": "the expected hit follows the AST guard contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_date_today_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic date.today call is sent through the deterministic-spine AST scanner",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "calendar-today reads are recognized as nondeterministic spine inputs",
+      "independence": "the expected hit follows the AST guard contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_time_time_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic time.time call is sent through the deterministic-spine AST scanner",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "wall-clock time reads are visible as nondeterministic spine inputs",
+      "independence": "the expected hit follows the AST guard contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_random_and_secrets_and_uuid_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "synthetic random, secrets, and UUID calls are sent through the deterministic-spine AST scanner",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "randomness and fresh identity generation are recognized as nondeterministic spine inputs",
+      "independence": "the expected hits follow the AST guard contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_os_urandom_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic os.urandom call is sent through the deterministic-spine AST scanner",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "raw entropy reads are recognized as nondeterministic spine inputs",
+      "independence": "the expected hit follows the AST guard contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_comment_and_docstring_are_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "synthetic prose mentioning forbidden time/random calls exercises the scanner’s AST false-positive boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "comments and docstrings remain witnesses, not nondeterministic source hits",
+      "independence": "the negative expectation follows the AST contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_string_literal_mention_is_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic string containing a forbidden call name exercises the scanner’s literal boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "surface text inside a string cannot become a nondeterminism finding",
+      "independence": "the negative expectation follows the AST contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_caller_supplied_timestamp_param_is_clean",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic caller-supplied timestamp parameter exercises the deterministic input boundary",
+      "source_or_reviewer": "Python-audit L7 determinism review inspected by complexity-reduction/test-evidence",
+      "proposition": "caller-owned time values are not mistaken for hidden spine clock reads",
+      "independence": "the negative expectation follows the AST source contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_set_iteration_into_root_sink_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic set iteration feeding a root sink exercises the LS-33 order-dependent iteration guard",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unordered set iteration into a stored root is visible as determinism debt",
+      "independence": "the expected hit follows the narrowed AST heuristic and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_frozenset_iteration_into_hash_update_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic frozenset iteration feeding a hash update exercises the LS-33 sink guard",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unordered frozenset iteration into a stored hash is visible as determinism debt",
+      "independence": "the expected hit follows the narrowed AST heuristic and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_set_iteration_for_membership_only_is_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic set iteration used only for counting exercises the LS-33 sink negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "set membership/counting without a stored-output sink is outside the narrowed debt rule",
+      "independence": "the negative expectation follows the heuristic scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_sorted_iteration_into_sink_is_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic sorted iteration feeding a root sink exercises the stable-order negative boundary",
+      "source_or_reviewer": "Python-audit L7 determinism review inspected by complexity-reduction/test-evidence",
+      "proposition": "explicit sorted order is not misclassified as nondeterministic sink input",
+      "independence": "the negative expectation follows the heuristic scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_local_bound_set_iteration_into_sink_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic set bound to a local before root iteration exercises the LS-33 completer",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the guard sees unordered locals rather than only direct set(...) loop expressions",
+      "independence": "the expected hit follows the intra-procedural taint heuristic and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_local_bound_frozenset_iteration_into_hash_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic frozenset bound to a local before hash iteration exercises the LS-33 completer",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the guard sees unordered frozenset locals feeding stored hashes",
+      "independence": "the expected hit follows the intra-procedural taint heuristic and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_local_bound_set_iteration_for_nonsink_is_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic set local feeding only a counter exercises the LS-33 non-sink boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unordered local iteration without a stored-output sink remains outside the narrowed rule",
+      "independence": "the negative expectation follows the heuristic scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_local_bound_set_in_other_function_does_not_leak",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "synthetic sibling functions exercise the LS-33 intra-procedural scope boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "set taint does not leak between functions to invent an order-dependent sink finding",
+      "independence": "the negative expectation follows the scoped AST contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_list_bound_local_iteration_is_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic list-bound local feeding a root exercises the ordered-container negative boundary",
+      "source_or_reviewer": "Python-audit L7 determinism review inspected by complexity-reduction/test-evidence",
+      "proposition": "insertion-ordered list iteration is not misclassified as unordered sink input",
+      "independence": "the negative expectation follows the heuristic scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_determinism_spine_ratchet.py::TestSpineGuardLiveness::test_dict_iteration_is_residual_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic dict iteration exercises the explicitly documented LS-33 dict-provenance residual",
+      "source_or_reviewer": "Python-audit L7 determinism review inspected by complexity-reduction/test-evidence",
+      "proposition": "the bounded heuristic does not overclaim sound dict-order provenance and retains its named residual",
+      "independence": "the negative expectation follows the documented AST limitation and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
