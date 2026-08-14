@@ -205,9 +205,10 @@ in parallel, but shared semantic owners retain one serialized writer.
   availability/qualification limits for the evidence-only FI 2026/87 pair.
 
 - [STORE0_SEMANTIC_STREAM_BOUNDARY_ADR_2026-08-12.md](STORE0_SEMANTIC_STREAM_BOUNDARY_ADR_2026-08-12.md) —
-  documentation-only storage boundary proposal; inventories immutable stage,
-  source, claim, provenance, API/SQLite, and performance stores and defines
-  the reviewed CAS/crash/reopen/idempotency requirements without adding a
+  landed documentation decision; inventories immutable stage, source, claim,
+  provenance, API/SQLite, and performance stores; records the reviewed SM1 NZ
+  manifestation-history and GB5 FI verification-observation consumers; and
+  defines the CAS/crash/reopen/idempotency requirements without adding a
   semantic store or authority.
 - [FI_R6B_ARCHIVE_HISTORY_CENSUS_2026-08-12.md](FI_R6B_ARCHIVE_HISTORY_CENSUS_2026-08-12.md) —
   archive-backed FI source-history census; records the available source spans
@@ -216,8 +217,9 @@ in parallel, but shared semantic owners retain one serialized writer.
   public-claim transition decision; banks the no-named-consumer result without
   introducing a public atom or transition authority.
 - [STORE_R8A_TWO_CONSUMER_REQUIREMENTS_2026-08-12.md](STORE_R8A_TWO_CONSUMER_REQUIREMENTS_2026-08-12.md) —
-  two-real-consumer storage requirement packet for manual claims and NZ source
-  history; codecs/backend remain conditional on reviewed compatibility.
+  superseded two-real-consumer requirement packet; its manual-claim/NZ wording
+  is retained as design history, while STORE0 now records SM1 NZ source-history
+  and GB5 FI verification-observation consumers as the reviewed pair.
 - [UK_R9A_PRODUCTION_OPERATION_WITNESS_CENSUS_2026-08-12.md](UK_R9A_PRODUCTION_OPERATION_WITNESS_CENSUS_2026-08-12.md) —
   archive-backed UK landed/no-write witness census; source/effect-to-actual
   operation ownership remains blocked and no R9b adapter is authorized.
