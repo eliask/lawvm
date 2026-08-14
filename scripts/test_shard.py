@@ -742,6 +742,59 @@ class WorkDisposition:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class TimingDispositionRejection:
+    """A typed reason why one timing record cannot calibrate scheduling."""
+
+    record_index: int
+    reason: str
+
+    def __post_init__(self) -> None:
+        if type(self.record_index) is not int or self.record_index < 0:
+            raise ValueError("TimingDispositionRejection.record_index must be non-negative")
+        if type(self.reason) is not str or not self.reason.strip():
+            raise ValueError("TimingDispositionRejection.reason must be non-empty text")
+
+
+@dataclass(frozen=True, slots=True)
+class WorkDispositionHistory:
+    """Complete typed view of one JSONL timing-history selection.
+
+    A history with any rejection is deliberately incomplete.  Callers may
+    inspect its accepted dispositions for diagnostics, but the memory-cap
+    adapter below refuses to derive a worker limit from it.  This keeps a
+    malformed or partially migrated timing file from becoming implicit
+    scheduling authority.
+    """
+
+    source: str
+    run_id: str | None
+    dispositions: tuple[WorkDisposition, ...]
+    rejections: tuple[TimingDispositionRejection, ...] = ()
+
+    def __post_init__(self) -> None:
+        if type(self.source) is not str or not self.source.strip():
+            raise ValueError("WorkDispositionHistory.source must be non-empty text")
+        if self.run_id is not None and (
+            type(self.run_id) is not str or not self.run_id.strip()
+        ):
+            raise ValueError("WorkDispositionHistory.run_id must be non-empty text or None")
+        if type(self.dispositions) is not tuple or not all(
+            isinstance(item, WorkDisposition) for item in self.dispositions
+        ):
+            raise TypeError("WorkDispositionHistory.dispositions must be typed values")
+        if type(self.rejections) is not tuple or not all(
+            isinstance(item, TimingDispositionRejection) for item in self.rejections
+        ):
+            raise TypeError("WorkDispositionHistory.rejections must be typed values")
+
+    @property
+    def complete(self) -> bool:
+        """Whether every selected record was a valid typed disposition."""
+
+        return not self.rejections
+
+
 @dataclass(slots=True)
 class _PeakRssState:
     """Mutable observation cell owned by one short-lived sampler thread."""
@@ -973,6 +1026,35 @@ def memory_derived_worker_cap_from_dispositions(
         reserve_cores=reserve_cores,
         memory_budget_bytes=memory_budget_bytes,
         measured_p95_worker_rss_bytes=p95_peak_rss_bytes(dispositions),
+        conservative_fallback_rss_bytes=conservative_fallback_rss_bytes,
+    )
+
+
+def memory_derived_worker_cap_from_history(
+    *,
+    configured_max: int,
+    available_cores: int,
+    reserve_cores: int,
+    memory_budget_bytes: int,
+    history: WorkDispositionHistory,
+    conservative_fallback_rss_bytes: int,
+) -> int:
+    """Derive a cap only from a complete, explicitly selected history."""
+
+    if not isinstance(history, WorkDispositionHistory):
+        raise TypeError("history must be WorkDispositionHistory")
+    if not history.complete:
+        first = history.rejections[0]
+        raise ValueError(
+            "timing disposition history is incomplete; "
+            f"record {first.record_index}: {first.reason}"
+        )
+    return memory_derived_worker_cap_from_dispositions(
+        configured_max=configured_max,
+        available_cores=available_cores,
+        reserve_cores=reserve_cores,
+        memory_budget_bytes=memory_budget_bytes,
+        dispositions=history.dispositions,
         conservative_fallback_rss_bytes=conservative_fallback_rss_bytes,
     )
 

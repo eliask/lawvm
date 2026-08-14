@@ -649,6 +649,109 @@ def test_work_disposition_wire_roundtrip_and_p95_cap_are_strict() -> None:
         )
 
 
+def test_timing_history_is_typed_and_fail_closed_on_partial_records(
+    tmp_path: Path,
+) -> None:
+    module = _load_test_shard_module()
+    timings = tmp_path / "history.jsonl"
+    first = module.WorkDisposition(
+        work_id="pytest-shard:core",
+        output_ordinal=0,
+        status="completed",
+        elapsed_seconds=2.0,
+        peak_rss_bytes=100,
+    )
+    duplicate = module.WorkDisposition(
+        work_id="pytest-shard:core",
+        output_ordinal=0,
+        status="completed",
+        elapsed_seconds=3.0,
+        peak_rss_bytes=200,
+    )
+    for record in (
+        module.shard_timing_record(
+            shard="core",
+            file_count=10,
+            elapsed_seconds=2.0,
+            exit_code=0,
+            run_id="run-a",
+            disposition=first,
+        ),
+        module.shard_timing_record(
+            shard="tools",
+            file_count=5,
+            elapsed_seconds=1.0,
+            exit_code=0,
+            run_id="run-a",
+        ),
+        {
+            "kind": "lawvm_pytest_shard_timing",
+            "shard": "uk",
+            "file_count": 1,
+            "elapsed_seconds": 1.0,
+            "exit_code": 1,
+            "run_id": "run-a",
+            "work_disposition": {"status": "broken"},
+        },
+        module.shard_timing_record(
+            shard="core",
+            file_count=10,
+            elapsed_seconds=3.0,
+            exit_code=0,
+            run_id="run-a",
+            disposition=duplicate,
+        ),
+        module.shard_timing_record(
+            shard="other",
+            file_count=2,
+            elapsed_seconds=4.0,
+            exit_code=0,
+            run_id="run-b",
+            disposition=module.WorkDisposition(
+                work_id="pytest-shard:other",
+                output_ordinal=0,
+                status="completed",
+                elapsed_seconds=4.0,
+                peak_rss_bytes=400,
+            ),
+        ),
+    ):
+        module.append_shard_timing_record(timings, record)
+
+    history = module.load_work_disposition_history(timings, run_id="run-a")
+    assert history.source == str(timings)
+    assert history.run_id == "run-a"
+    assert history.dispositions == (first,)
+    assert history.complete is False
+    assert [item.record_index for item in history.rejections] == [1, 2, 3]
+    assert "no typed work_disposition" in history.rejections[0].reason
+    assert history.rejections[1].reason.startswith("work_disposition:ValueError:")
+    assert "duplicate work disposition attempt" in history.rejections[2].reason
+    with pytest.raises(ValueError, match="history is incomplete"):
+        module.memory_derived_worker_cap_from_history(
+            configured_max=4,
+            available_cores=8,
+            reserve_cores=1,
+            memory_budget_bytes=8_000,
+            history=history,
+            conservative_fallback_rss_bytes=10_000,
+        )
+
+    complete = module.WorkDispositionHistory(
+        source="synthetic",
+        run_id="run-a",
+        dispositions=(first,),
+    )
+    assert module.memory_derived_worker_cap_from_history(
+        configured_max=4,
+        available_cores=8,
+        reserve_cores=1,
+        memory_budget_bytes=200,
+        history=complete,
+        conservative_fallback_rss_bytes=10_000,
+    ) == 2
+
+
 def test_peak_rss_observer_is_root_free_and_typed() -> None:
     module = _load_test_shard_module()
 
