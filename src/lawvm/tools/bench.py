@@ -1543,41 +1543,13 @@ def _effect_target_matches_event(
         return False
     effect_section = _terminal_section_key(target_address)
     if section_key:
-        same_wrapped_section = (
+        if not (
             effect_section == section_key
             or effect_section.endswith("/" + section_key)
             or section_key.endswith("/" + effect_section)
-        )
-        if not same_wrapped_section:
-            # The source expression can carry a chapter wrapper whose label
-            # is not present (or is differently numbered) in the live
-            # semantic event.  Admit only an exact section-relative suffix;
-            # child/sibling labels still have to pass the ancestor test below.
-            target_section = next(
-                (label for kind, label in target_path if kind == "section"),
-                None,
-            )
-            event_section = next(
-                (label for kind, label in _comparison_section_path(section_key) if kind == "section"),
-                None,
-            )
-            if target_section is None or event_section != target_section:
-                return False
+        ):
             return False
-    if len(target_path) <= len(event_path) and event_path[: len(target_path)] == target_path:
-        return True
-    # Semantic event paths may omit a chapter/part wrapper that remains on a
-    # typed effect address.  Align only at the first section boundary; this
-    # preserves the ancestor rule without allowing a child effect to claim a
-    # parent heading or sibling.
-    section_index = next(
-        (index for index, (kind, _label) in enumerate(target_path) if kind == "section"),
-        None,
-    )
-    if section_index is None:
-        return False
-    target_suffix = target_path[section_index:]
-    return len(target_suffix) <= len(event_path) and event_path[: len(target_suffix)] == target_suffix
+    return len(target_path) <= len(event_path) and event_path[: len(target_path)] == target_path
 
 
 def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str]:
@@ -1610,7 +1582,7 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
         status = "MIXED_BLOCKED_SV_SOURCE_MISSING"
     else:
         status = next(iter(statuses))
-    evidence = {
+    return {
         "fi_effect_occurrence_id": "|".join(
             sorted({str(getattr(row, "op_id", "")) for row in rows if str(getattr(row, "op_id", ""))})
         ),
@@ -1635,14 +1607,6 @@ def _terminal_evidence_for_event_rows(rows: tuple[object, ...]) -> dict[str, str
         ),
         "operation_terminal_status": status,
     }
-    action_types = {
-        str(getattr(row, "action_type", "") or "").strip().lower()
-        for row in rows
-        if str(getattr(row, "action_type", "") or "").strip()
-    }
-    if len(action_types) == 1:
-        evidence["operation_action_type"] = next(iter(action_types))
-    return evidence
 
 
 def _source_effect_witnesses_for_event(
