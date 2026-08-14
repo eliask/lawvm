@@ -31267,6 +31267,16 @@
       "proposition": "chapter-seed filtering derives chapter ownership from the stored TargetSelector focus and scope without the legacy target_cols projection",
       "independence": "the predicate is exercised at its production structural-prepare seam and the expected match is determined from the typed selector, not replay output or oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_body_coverage.py::test_collect_claims_uses_typed_selector_without_legacy_projection",
+      "phase": "elaboration",
+      "categories": ["production_path_liveness"],
+      "basis": "the production coverage-claim partition is driven while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "coverage claims derive focus kind, label, and chapter scope from the stored TargetSelector while preserving the typed claim output",
+      "independence": "the partition is exercised at its production coverage seam and the expected unit id follows the typed selector, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

@@ -13,6 +13,7 @@ import pytest
 from lxml import etree
 
 from lawvm.core.coverage import CoverageClaim, CoverageGap, CoverageReport, CoverageUnit
+from lawvm.core.target_selector import AddressSegment, ScopeStatus, TargetScope, TargetSelector
 from lawvm.finland.body_coverage import (
     BodyCoveragePayloadRef,
     analyze_coverage,
@@ -76,12 +77,11 @@ class _CoverageOpShim:
     """Minimal duck-typed ``AmendmentOp`` stand-in for coverage-partition tests.
 
     ``collect_coverage_claims_partition`` reads the op's target through the
-    typed ``op.target_cols`` projection (W6 Phase C: the 8 legacy columns are no
-    longer stored). This shim exposes the same ``target_cols`` accessor over its
-    raw fields so the partition's raw-validators — the empty ``target_section``
-    rejection and the ``unsupported_target_unit_kind`` rejection (this shim can
-    inject a kind outside the typed {section,chapter,part} literal to exercise
-    that defensive branch) — stay testable.
+    stored typed ``op.target_selector`` (W6 Phase C). This shim exposes the
+    selector over its raw fields so the partition's raw validators — the empty
+    focus rejection and the ``unsupported_target_unit_kind`` rejection (this
+    shim can inject a kind outside the typed {section,chapter,part} literal to
+    exercise that defensive branch) — stay testable.
     """
 
     op_id: str
@@ -116,18 +116,18 @@ class _CoverageOpShim:
         )
 
     @property
-    def target_cols(self) -> Any:
-        from lawvm.finland.target_selector_codec import AmendmentOpV1Record
-
-        return AmendmentOpV1Record(
-            target_unit_kind=cast(Any, self.target_unit_kind),
-            target_section=self.target_section,
-            target_chapter=self.target_chapter,
-            target_part=None,
-            target_paragraph=None,
-            target_item=None,
-            target_subitem=None,
-            target_special=None,
+    def target_selector(self) -> TargetSelector:
+        scope = (
+            TargetScope(
+                scope_status=ScopeStatus.EXPLICIT_SCOPE,
+                path=(AddressSegment("chapter", self.target_chapter),),
+            )
+            if self.target_chapter is not None
+            else TargetScope(scope_status=ScopeStatus.UNSPECIFIED)
+        )
+        return TargetSelector(
+            relative_path=(AddressSegment(self.target_unit_kind, self.target_section),),
+            scope=scope,
         )
 
 
@@ -724,6 +724,22 @@ def test_collect_claims_prefers_target_unit_kind_over_target_kind() -> None:
     assert {next(ev.split("=")[1] for ev in c.evidence if ev.startswith("op_id=")): c for c in claims}[
         "op_part"
     ].covered_unit_ids == frozenset({"part_3"})
+
+
+def test_collect_claims_uses_typed_selector_without_legacy_projection(monkeypatch: Any) -> None:
+    op = _op("op_section", target_section="4", target_chapter="11")
+
+    def _forbidden_projection(_selector: Any) -> Any:
+        raise AssertionError("coverage claims must not project target_cols")
+
+    monkeypatch.setattr(
+        "lawvm.finland.target_selector_codec.TargetSelectorCodecV1.to_legacy",
+        staticmethod(_forbidden_projection),
+    )
+
+    claims = collect_coverage_claims([op])
+
+    assert [claim.covered_unit_ids for claim in claims] == [frozenset({"section_11_4"})]
 
 
 def test_extract_body_coverage_records_ignored_units_for_missing_or_unusable_num() -> None:
