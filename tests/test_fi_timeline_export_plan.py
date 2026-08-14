@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, replace as dc_replace
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -104,6 +105,7 @@ from lawvm.finland.replay_history_emission import (
     _has_unproved_semantic_projection_attrs,
     _has_unproved_native_positional_witness,
     _exact_recovery_semantic_failure_reason,
+    _exact_export_evidence_failure_reason,
     _exact_idempotent_facet_noop_is_proved,
     _exact_idempotent_heading_noop_is_proved,
     _exact_idempotent_subsection_noop_is_proved,
@@ -179,7 +181,7 @@ def test_timeline_bound_target_accepts_explicit_chapter_wrapper() -> None:
         resolved_scope_confidence=None,
     )
     assert _timeline_bound_target_matches(
-        rop,
+        cast(ResolvedOp, rop),
         bound_path=(
             ("chapter", "1"),
             ("section", "48"),
@@ -191,7 +193,7 @@ def test_timeline_bound_target_accepts_explicit_chapter_wrapper() -> None:
         ),
     )
     assert not _timeline_bound_target_matches(
-        rop,
+        cast(ResolvedOp, rop),
         bound_path=(
             ("chapter", "1"),
             ("section", "49"),
@@ -213,7 +215,7 @@ def test_timeline_bound_target_accepts_explicit_chapter_wrapper() -> None:
         resolved_scope_confidence=None,
     )
     assert not _timeline_bound_target_matches(
-        part_wrapped,
+        cast(ResolvedOp, part_wrapped),
         bound_path=(
             ("part", "1"),
             ("section", "48"),
@@ -6780,6 +6782,125 @@ def test_landed_recovery_export_preserves_exact_repeal_action() -> None:
     assert pathologies[0].detail["reason_code"] == (
         "landed_recovery_landed_write_post_hash_mismatch"
     )
+
+
+def test_scope_fallback_item_export_uses_canonical_leaf_payload() -> None:
+    """A scoped fallback proves the authored item, not its subsection shell."""
+
+    target = (
+        ("section", "35"),
+        ("subsection", "1"),
+        ("paragraph", "12"),
+    )
+    before = _item("12", "old")
+    after = _item("12", "new")
+    source = OperationSource(
+        statute_id="2099/35",
+        effective="2099-01-01",
+        raw_text="35 §:n 1 momentin 12 kohta muutetaan",
+    )
+    op = AmendmentOp(
+        op_id="scope-fallback-item",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="35",
+        target_chapter="7",
+        target_paragraph=1,
+        target_item="12",
+        scope_confidence=ScopeConfidence(
+            tag="chapter_scope_carry_forward",
+            source=ScopeResolutionSource.CARRY_FORWARD,
+            confidence=ScopeResolutionConfidence.INFERRED,
+            resolved_chapter="7",
+        ),
+        source_statute=source.statute_id,
+    )
+    op.lo = LegalOperation(
+        op_id=op.op_id,
+        sequence=0,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(
+            path=(
+                ("chapter", "7"),
+                ("section", "35"),
+                ("subsection", "1"),
+                ("item", "12"),
+            )
+        ),
+        source=source,
+        parse_witness=ParseWitness(rule_id="fi.section_ref"),
+        witness_rule_id="fi.section_ref",
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_section("35", _subsection("1", after)),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="35",
+        target_chapter="7",
+        target_address=op.lo.target,
+        op_source=source,
+    )
+    rop = dc_replace(rop, amend_sub_ir=_subsection("1", after))
+    fallback_rule = SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK.value
+    receipt = WriteReceipt(
+        op_id=op.op_id,
+        helper="fi.apply.resolved_op_write",
+        action="replace",
+        bound_target_path=target,
+        landed_primary_path=target,
+        replaced_paths=(target,),
+        recovery_rule_ids=(fallback_rule,),
+        pre_hashes={receipt_address_string(target): structural_subtree_hash(before)},
+        post_hashes={receipt_address_string(target): structural_subtree_hash(after)},
+        divergence_kind=DivergenceKind.EXACT_MATCH,
+    )
+    evidence = AppliedGroupMemberEvidence(
+        rop=rop,
+        disposition="APPLIED",
+        boundary_account=_CLEAR_BOUNDARY,
+        write_receipt=receipt,
+        write_audit=ObservedWriteAudit(
+            op_id=op.op_id,
+            observed_changed_paths=(target,),
+            receipt_declared_paths=(target,),
+            undeclared_paths=(),
+            unobserved_declared_paths=(),
+            audit_status="clean",
+        ),
+        path_states=(AppliedPathState(target, before, after),),
+        exact_target_state=AppliedPathState(target, before, after),
+    )
+
+    assert _exact_export_evidence_failure_reason(
+        rop,
+        target_path=target,
+        matching_evidence=(evidence,),
+        source=source,
+        amendment_id=source.statute_id,
+        path_hint=(("section", "35"),),
+    ) is None
+
+    forged = _item("12", "forged")
+    hostile = dc_replace(
+        evidence,
+        write_receipt=dc_replace(
+            receipt,
+            post_hashes={
+                receipt_address_string(target): structural_subtree_hash(forged)
+            },
+        ),
+        exact_target_state=AppliedPathState(target, before, forged),
+        path_states=(AppliedPathState(target, before, forged),),
+    )
+    assert _exact_export_evidence_failure_reason(
+        rop,
+        target_path=target,
+        matching_evidence=(hostile,),
+        source=source,
+        amendment_id=source.statute_id,
+        path_hint=(("section", "35"),),
+    ) == "exact_scope_fallback_payload_not_canonical"
 
 
 def test_landed_recovery_exports_unique_substantive_target_past_tombstone() -> None:

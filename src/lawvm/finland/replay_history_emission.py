@@ -10254,12 +10254,35 @@ def _exact_export_evidence_failure_reason(
                     )
                 ):
                     return "exact_scope_fallback_repeal_state_invalid"
-            elif (
-                rop.resolved_amend_sub_ir() is None
-                or exact_target_state.after_node
-                != rop.resolved_amend_sub_ir()
-            ):
-                return "exact_scope_fallback_payload_not_canonical"
+            else:
+                # An item operation carries its authored Swedish payload in
+                # the typed subsection carrier, while the receipt proves the
+                # paragraph leaf that actually changed.  Comparing those
+                # unlike granularities used to reject an otherwise exact
+                # live-unique fallback and strand the transition.  Resolve
+                # the source-owned leaf through the canonical item resolver;
+                # do not recover it from rendered text or a live search.
+                fallback_payload = rop.resolved_amend_sub_ir()
+                if exact_target_state.path[-1][0] == "paragraph":
+                    fallback_payload = _canonical_exact_item_payload(
+                        rop,
+                        exact_target_state.path,
+                    )
+                elif exact_target_state.path[-1][0] == "subparagraph":
+                    fallback_payload = _canonical_exact_subitem_payload(
+                        rop,
+                        exact_target_state.path,
+                    )
+                elif exact_target_state.path[-1][0] == "subsection":
+                    fallback_payload = _canonical_exact_subsection_payload(
+                        rop,
+                        exact_target_state.path,
+                    )
+                if (
+                    fallback_payload is None
+                    or exact_target_state.after_node != fallback_payload
+                ):
+                    return "exact_scope_fallback_payload_not_canonical"
         if (
             not root_level_scope_fallback
             and recovery_kind in _EXACT_ANCESTOR_PROJECTION_RECOVERY_KINDS

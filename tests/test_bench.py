@@ -15,6 +15,7 @@ from lxml import etree
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef, SourceProvisionRef
 from lawvm.core.bench_diff_events import BenchSemanticDiffEventRow
 from lawvm.core.semantic_types import IRNodeKind
@@ -2505,10 +2506,30 @@ def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
         and row.semantic_path[-1] == "subsection:1"
         for row in score.event_rows
     )
+    assert not any(
+        row.section_key == "chapter:7/section:35"
+        and row.semantic_path[-1] == "item:12"
+        for row in score.event_rows
+    )
     subsection_timeline = master.timelines[
         LegalAddress(path=(("section", "48"), ("subsection", "1")))
     ]
     assert "2011-01-13" in {version.effective for version in subsection_timeline.versions}
+    item_timeline = master.timelines[
+        LegalAddress(
+            path=(
+                ("section", "35"),
+                ("subsection", "1"),
+                ("paragraph", "12"),
+            )
+        )
+    ]
+    item_versions = {
+        version.effective: irnode_to_text(version.content)
+        for version in item_timeline.versions
+    }
+    assert "2011-01-13" in item_versions
+    assert "kravnivå 8.1." in item_versions["2011-01-13"]
 @pytest.mark.skipif(
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",
