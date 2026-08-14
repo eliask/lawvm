@@ -20,7 +20,7 @@ from enum import StrEnum
 import hashlib
 from pathlib import Path
 import sqlite3
-from typing import ClassVar, Protocol
+from typing import ClassVar, Protocol, TypeVar
 
 from lawvm.core.promotion_chain_carriers.hashing import (
     JsonValue,
@@ -34,6 +34,8 @@ SEMANTIC_STREAM_STORE_SCHEMA = "lawvm.semantic_stream_store.v1"
 SEMANTIC_STREAM_OBJECT_SCHEMA = "lawvm.semantic_stream_object.v1"
 SEMANTIC_STREAM_EVENT_SCHEMA = "lawvm.semantic_stream_event.v1"
 SEMANTIC_STREAM_RECEIPT_SCHEMA = "lawvm.semantic_stream_commit_receipt.v1"
+
+CodecValueT = TypeVar("CodecValueT")
 
 class SemanticStoreErrorCode(StrEnum):
     """Registered storage-boundary failure families."""
@@ -364,14 +366,14 @@ class SemanticStreamCommitReceipt:
         }
 
 
-class SemanticObjectCodec(Protocol):
+class SemanticObjectCodec(Protocol[CodecValueT]):
     """Domain-owned codec protocol; the store sees only bytes."""
 
     schema_id: ClassVar[str]
 
-    def encode(self, value: object) -> bytes: ...
+    def encode(self, value: CodecValueT) -> bytes: ...
 
-    def decode(self, payload: bytes) -> object: ...
+    def decode(self, payload: bytes) -> CodecValueT: ...
 
 
 def _sqlite_text(value: object, field_name: str) -> str:
