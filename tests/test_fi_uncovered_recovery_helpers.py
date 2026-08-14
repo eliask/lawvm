@@ -28,6 +28,7 @@ from lawvm.finland.uncovered_recovery_support import (
     _evaluate_pre_guards,
     _next_letter_label,
     _part_label_from_path,
+    merge_group_ops_for_section,
     _section_heading_text,
     _uncovered_disposition_for_op_id,
 )
@@ -134,6 +135,41 @@ def test_peg_covered_sets_uses_typed_selector_without_legacy_projection(
     assert _build_peg_covered_sets([op], [], source_model) == {
         _uncovered_section_key(part="2", chapter="3", section="28")
     }
+
+
+def test_section_scoped_group_ops_uses_typed_selector_without_legacy_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The omission-merge group selector owns target scope on ``TargetSelector``."""
+
+    matching = AmendmentOp(
+        op_id="replace_4_moment_1",
+        op_type=OpType.REPLACE,
+        **fi_section_target("4", part="2", chapter="11", subsection=1),
+    )
+    wrong_chapter = AmendmentOp(
+        op_id="replace_4_other_chapter",
+        op_type=OpType.REPLACE,
+        **fi_section_target("4", part="2", chapter="12", subsection=1),
+    )
+    item_scoped = AmendmentOp(
+        op_id="replace_4_item_1",
+        op_type=OpType.REPLACE,
+        **fi_section_target("4", part="2", chapter="11", subsection=1, item="1"),
+    )
+
+    def _forbidden_legacy_projection(_: object) -> object:
+        raise AssertionError("section-scoped group selection must not project target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    assert merge_group_ops_for_section(
+        [matching, wrong_chapter, item_scoped],
+        label="4",
+        amend_chapter_label="11",
+        amend_part_label="2",
+        johto_moment_targets={},
+    ) == [matching]
 
 
 def test_section_heading_text_normalizes_and_lowercases() -> None:

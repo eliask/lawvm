@@ -31357,6 +31357,16 @@
       "proposition": "fallback operation identity preserves distinct item discriminators from the stored TargetSelector without reading target_cols",
       "independence": "the identity helper is exercised directly at the production fallback seam and the distinct IDs follow typed selector structure, not replay output or oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_recovery_helpers.py::test_section_scoped_group_ops_uses_typed_selector_without_legacy_projection",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "uncovered-recovery omission-merge grouping is driven while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "section-scoped group operations derive focus, explicit scope, subsection, item, and special filtering from the stored TargetSelector without reading target_cols",
+      "independence": "the merge-group production seam is exercised with matching and rejected targets and the accepted operation follows typed selector structure, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

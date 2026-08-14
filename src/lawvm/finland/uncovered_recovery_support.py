@@ -329,14 +329,31 @@ def section_scoped_group_ops(
     part_norm = _norm_num_token(amend_part_label) if amend_part_label else None
     scoped: list[AmendmentOp] = []
     for op in ops:
-        cols = op.target_cols
-        if _norm_num_token(cols.target_section) != label_norm:
+        selector = op.target_selector
+        focus = selector.relative_path[0]
+        target_section = focus.label
+        target_chapter: str | None = None
+        target_part: str | None = None
+        target_paragraph: int | None = None
+        target_item: str | None = None
+        for segment in selector.scope.path:
+            if segment.kind == "chapter":
+                target_chapter = segment.label
+            elif segment.kind == "part":
+                target_part = segment.label
+        for segment in selector.relative_path[1:]:
+            if segment.kind == "subsection":
+                target_paragraph = int(segment.label)
+            elif segment.kind == "item":
+                target_item = segment.label
+        target_special = selector.special_raw
+        if _norm_num_token(target_section) != label_norm:
             continue
-        if chapter_norm and cols.target_chapter and _norm_num_token(cols.target_chapter) != chapter_norm:
+        if chapter_norm and target_chapter and _norm_num_token(target_chapter) != chapter_norm:
             continue
-        if part_norm and cols.target_part and _norm_num_token(cols.target_part) != part_norm:
+        if part_norm and target_part and _norm_num_token(target_part) != part_norm:
             continue
-        if cols.target_paragraph is None or cols.target_item or cols.target_special:
+        if target_paragraph is None or target_item or target_special:
             continue
         if op.op_type not in (OpType.REPLACE, OpType.INSERT, OpType.REPEAL):
             continue
