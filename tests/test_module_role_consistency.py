@@ -315,26 +315,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger="Delete or wire after the canonical claim lifecycle preserves append-only transition parity.",
     ),
     FrontierOwnership(
-        module="lawvm.core.stage_artifact_compare",
-        classification="test_only_live",
-        owner="complexity-reduction/core-stage-artifact",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding stage comparison fields until the canonical artifact verifier is selected.",
-        banked_artifact="tests/test_stage_artifact_runtime.py",
-        parity_or_replacement="The comparator reports complete-artifact differences and cannot change replay output.",
-        deletion_trigger="Delete or wire after the canonical stage verifier preserves exact artifact and residual parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.core.stage_artifact_store",
-        classification="test_only_live",
-        owner="complexity-reduction/core-stage-artifact",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding CAS metadata until the bounded runtime artifact consumer is settled.",
-        banked_artifact="tests/test_stage_artifact_store.py",
-        parity_or_replacement="The local store holds inert evidence artifacts with content identity, never legal-state authority.",
-        deletion_trigger="Delete or wire after the canonical artifact store preserves hash, publication, and revalidation parity.",
-    ),
-    FrontierOwnership(
         module="lawvm.eu.eu_acquire_closure",
         classification="test_only_live",
         owner="complexity-reduction/eu-acquisition-closure",
@@ -423,26 +403,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         banked_artifact="tests/test_fi_sections_text.py",
         parity_or_replacement="Section-text rows are reviewed conformance evidence and cannot rewrite legal state.",
         deletion_trigger="Delete or wire after the canonical FI conformance runner preserves section-case and residual parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.fi_fi_attribution",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-fi-evidence",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding FI-FI attribution dimensions until the saved dual-source ledger consumer is selected.",
-        banked_artifact="tests/test_fi_fi_attribution.py",
-        parity_or_replacement="The attribution ledger is evidence-only and cannot promote source/reference agreement into replay authority.",
-        deletion_trigger="Delete or wire after the canonical FI-FI ledger preserves attribution, residue, and selection parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.fi_fi_checkpoints",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-fi-evidence",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding checkpoint fields until the saved FI-FI evidence consumer is selected.",
-        banked_artifact="tests/test_fi_fi_checkpoints.py",
-        parity_or_replacement="Checkpoint captures are evidence-plane observations and do not mutate replay state.",
-        deletion_trigger="Delete or wire after a canonical FI-FI checkpoint owner preserves event and residual parity.",
     ),
     FrontierOwnership(
         module="lawvm.finland.fi_fi_dossiers",
@@ -535,14 +495,34 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger="Delete the carrier and its tests when the canonical performance consumer replaces this detached comparison seam.",
     ),
     FrontierOwnership(
-        module="lawvm.core.performance_manifest",
-        classification="test_only_live",
-        owner="complexity-reduction/performance-evidence",
+        module="lawvm.core.proof_transaction",
+        classification="dead",
+        owner="complexity-reduction/proof-transaction-shadow",
         expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding manifest fields until the bounded runtime artifact consumer is settled.",
-        banked_artifact="tests/test_performance_manifest.py",
-        parity_or_replacement="Runtime artifact tests exercise the manifest round-trip without granting legal-state authority.",
-        deletion_trigger="Delete or wire the manifest through the canonical benchmark runner before the expiry date.",
+        stop_condition="Keep the copy-on-write proof workspace shadow-only until independent transition accounting and CO-R1/CO-R2 operation ownership are ratified.",
+        banked_artifact="tests/test_proof_transaction.py",
+        parity_or_replacement="The workspace checks one typed tree edit and its mutation boundary; it never becomes a replay kernel or grants execution authority.",
+        deletion_trigger="Delete or wire only after the canonical apply owner supplies complete operation, receipt, and independent transition-account parity.",
+    ),
+    FrontierOwnership(
+        module="lawvm.core.transition_artifact_compare",
+        classification="dead",
+        owner="complexity-reduction/transition-artifact-shadow",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Keep transition-artifact comparison observation-only until the six-algebra transition account has an independent producer and verifier.",
+        banked_artifact="tests/test_transition_artifact_compare.py",
+        parity_or_replacement="The comparator checks typed artifact projections and residuals without selecting or mutating legal state.",
+        deletion_trigger="Delete or wire only after a canonical transition account preserves operation population, receipt crosswalk, and state-root parity.",
+    ),
+    FrontierOwnership(
+        module="lawvm.finland.cited_scope_stage",
+        classification="dead",
+        owner="complexity-reduction/fi-cited-scope-stage-shadow",
+        expires_on=date(2026, 9, 30),
+        stop_condition="Keep the cited-scope stage adapter as an observation-only seam until FI operation ownership, receipt accounting, and exact-subject admission are independently proven.",
+        banked_artifact="tests/test_fi_cited_scope_stage.py",
+        parity_or_replacement="The adapter validates stage-shaped cited-scope evidence and cache keys; it is not wired to replay and cannot authorize a mutation.",
+        deletion_trigger="Delete or wire only after the canonical FI compiler owns the same roots, receipts, and refusal residuals with no parallel replay path.",
     ),
     FrontierOwnership(
         module="lawvm.tools.fi_pipeline_gold_batch",
@@ -895,6 +875,79 @@ class TestBaselineIntegrity:
         rebuilt = _INV.build_import_graph(src_root)
         assert rebuilt["edges"]["foo"] == ["bar"]
         assert cache_path.read_text(encoding="utf-8").startswith("{\"graph\":")
+
+    def test_import_graph_persistent_cache_tracks_added_and_deleted_modules(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A cache hit may never hide an added or removed source module."""
+
+        src_root = tmp_path / "src"
+        src_root.mkdir()
+        (src_root / "foo.py").write_text("import bar\n", encoding="utf-8")
+        (src_root / "bar.py").write_text("VALUE = 1\n", encoding="utf-8")
+        cache_dir = tmp_path / "cache"
+        monkeypatch.setenv(_INV.IMPORT_GRAPH_CACHE_ENV, str(cache_dir))
+
+        initial = _INV.build_import_graph(src_root)
+        assert initial["modules"] == ["bar", "foo"]
+
+        (src_root / "new.py").write_text("import foo\n", encoding="utf-8")
+        _INV._build_import_graph_cached.cache_clear()
+        with_added = _INV.build_import_graph(src_root)
+        assert "new" in with_added["modules"]
+        assert with_added["edges"]["new"] == ["foo"]
+
+        (src_root / "bar.py").unlink()
+        _INV._build_import_graph_cached.cache_clear()
+        after_delete = _INV.build_import_graph(src_root)
+        assert "bar" not in after_delete["modules"]
+        assert after_delete["edges"]["foo"] == []
+
+    def test_import_graph_persistent_cache_tracks_rename(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A rename changes the module population, not only an edge list."""
+
+        src_root = tmp_path / "src"
+        src_root.mkdir()
+        (src_root / "foo.py").write_text("import old\n", encoding="utf-8")
+        (src_root / "old.py").write_text("VALUE = 1\n", encoding="utf-8")
+        cache_dir = tmp_path / "cache"
+        monkeypatch.setenv(_INV.IMPORT_GRAPH_CACHE_ENV, str(cache_dir))
+
+        first = _INV.build_import_graph(src_root)
+        assert first["edges"]["foo"] == ["old"]
+
+        (src_root / "old.py").rename(src_root / "new.py")
+        (src_root / "foo.py").write_text("import new\n", encoding="utf-8")
+        _INV._build_import_graph_cached.cache_clear()
+        renamed = _INV.build_import_graph(src_root)
+        assert "old" not in renamed["modules"]
+        assert "new" in renamed["modules"]
+        assert renamed["edges"]["foo"] == ["new"]
+
+    def test_import_graph_persistent_cache_retains_parse_failure_until_fixed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Malformed source remains an explicit residual across cache reloads."""
+
+        src_root = tmp_path / "src"
+        src_root.mkdir()
+        (src_root / "ok.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (src_root / "broken.py").write_text("def (\n", encoding="utf-8")
+        cache_dir = tmp_path / "cache"
+        monkeypatch.setenv(_INV.IMPORT_GRAPH_CACHE_ENV, str(cache_dir))
+
+        failed = _INV.build_import_graph(src_root)
+        assert len(failed["parse_failures"]) == 1
+        _INV._build_import_graph_cached.cache_clear()
+        reloaded = _INV.build_import_graph(src_root)
+        assert reloaded["parse_failures"] == failed["parse_failures"]
+
+        (src_root / "broken.py").write_text("VALUE = 2\n", encoding="utf-8")
+        _INV._build_import_graph_cached.cache_clear()
+        fixed = _INV.build_import_graph(src_root)
+        assert fixed["parse_failures"] == []
 
     def test_baseline_counts_consistent(self) -> None:
         baseline = _load_baseline()

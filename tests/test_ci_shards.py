@@ -510,6 +510,102 @@ def test_test_shard_timing_record_is_jsonable() -> None:
     json.dumps(record)
 
 
+def test_work_estimates_are_typed_and_order_longest_first() -> None:
+    module = _load_test_shard_module()
+
+    estimates = (
+        module.WorkEstimate(
+            work_id="short",
+            output_ordinal=2,
+            wall_seconds_p95=1.0,
+            rss_bytes_p95=20,
+            required_resources=("archive",),
+        ),
+        module.WorkEstimate(
+            work_id="unknown",
+            output_ordinal=3,
+            resource_class="source_root",
+        ),
+        module.WorkEstimate(
+            work_id="long",
+            output_ordinal=1,
+            wall_seconds_p95=10.0,
+            rss_bytes_p95=100,
+            required_resources=("archive", "source"),
+            cache_locality_key="fi:source-1",
+        ),
+    )
+
+    assert [item.work_id for item in module.order_work_estimates(estimates)] == [
+        "long",
+        "short",
+        "unknown",
+    ]
+    with pytest.raises(ValueError, match="sorted and unique"):
+        module.WorkEstimate(
+            work_id="bad",
+            output_ordinal=0,
+            required_resources=("z", "a"),
+        )
+
+
+def test_memory_derived_worker_cap_is_conservative_and_fail_closed() -> None:
+    module = _load_test_shard_module()
+
+    assert module.memory_derived_worker_cap(
+        configured_max=8,
+        available_cores=12,
+        reserve_cores=2,
+        memory_budget_bytes=8 * 1024**3,
+        measured_p95_worker_rss_bytes=2 * 1024**3,
+        conservative_fallback_rss_bytes=3 * 1024**3,
+    ) == 4
+    assert module.memory_derived_worker_cap(
+        configured_max=8,
+        available_cores=12,
+        reserve_cores=2,
+        memory_budget_bytes=8 * 1024**3,
+        measured_p95_worker_rss_bytes=None,
+        conservative_fallback_rss_bytes=3 * 1024**3,
+    ) == 2
+    with pytest.raises(ValueError, match="cannot fit one"):
+        module.memory_derived_worker_cap(
+            configured_max=2,
+            available_cores=4,
+            reserve_cores=1,
+            memory_budget_bytes=1,
+            measured_p95_worker_rss_bytes=None,
+            conservative_fallback_rss_bytes=2,
+        )
+
+
+def test_parallel_result_exposes_complete_oom_disposition() -> None:
+    module = _load_test_shard_module()
+
+    result = module.ParallelShardResult(
+        shard="finland_replay_compile",
+        file_count=12,
+        elapsed_seconds=3.5,
+        exit_code=137,
+        output="",
+        output_ordinal=4,
+    )
+    disposition = result.disposition
+    assert disposition.work_id == "pytest-shard:finland_replay_compile"
+    assert disposition.output_ordinal == 4
+    assert disposition.status == "oom"
+    assert disposition.diagnostic == "child exited 137 (likely cgroup OOM)"
+    assert disposition.exit_code == 137
+    record = module.shard_timing_record(
+        shard=result.shard,
+        file_count=result.file_count,
+        elapsed_seconds=result.elapsed_seconds,
+        exit_code=result.exit_code,
+        disposition=disposition,
+    )
+    assert record["work_disposition"] == disposition.to_wire()
+
+
 def test_test_shard_uses_explicit_worker_budget_for_heavy_finland_source_shard(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

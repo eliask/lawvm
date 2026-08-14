@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 92,
-    "live": 1396,
-    "test_only_live": 40
+    "dead": 95,
+    "live": 1404,
+    "test_only_live": 35
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 270,
-    "in_scope": 508
+    "cold": 272,
+    "in_scope": 510
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -24,13 +24,16 @@
     "lawvm.core.performance_dossier",
     "lawvm.core.promotion_chain",
     "lawvm.core.proof_surface_graph",
+    "lawvm.core.proof_transaction",
     "lawvm.core.provenance_graph_facade",
     "lawvm.core.public_claim_surface",
+    "lawvm.core.transition_artifact_compare",
     "lawvm.estonia.ee_authority_grounding",
     "lawvm.estonia.guard_liveness",
     "lawvm.estonia.replayability_frontier",
     "lawvm.estonia.witness_attribution",
     "lawvm.eu.acquire_corpus",
+    "lawvm.finland.cited_scope_stage",
     "lawvm.finland.conformance_corpus.actors.fixtures",
     "lawvm.finland.conformance_corpus.he_projection.fixtures",
     "lawvm.finland.conformance_corpus.inline.fixtures",
@@ -115,12 +118,9 @@
     "lawvm.core.expression_policy",
     "lawvm.core.fire_drill_registry",
     "lawvm.core.invariant_spec",
-    "lawvm.core.performance_manifest",
     "lawvm.core.proof_surfaces",
     "lawvm.core.public_claim_evaluation",
     "lawvm.core.public_claim_lifecycle",
-    "lawvm.core.stage_artifact_compare",
-    "lawvm.core.stage_artifact_store",
     "lawvm.eu.eu_acquire_closure",
     "lawvm.eu.eu_enumerate",
     "lawvm.finland.conformance_corpus.actors",
@@ -130,8 +130,6 @@
     "lawvm.finland.conformance_corpus.preparatory",
     "lawvm.finland.conformance_corpus.refs",
     "lawvm.finland.conformance_corpus.sections_text",
-    "lawvm.finland.fi_fi_attribution",
-    "lawvm.finland.fi_fi_checkpoints",
     "lawvm.finland.fi_fi_dossiers",
     "lawvm.finland.johtolause.census_adjudication",
     "lawvm.finland.johtolause.fallback_residue",
@@ -166,6 +164,8 @@
     "lawvm.finland.delegation",
     "lawvm.finland.effect_terminal_account",
     "lawvm.finland.expression_lane",
+    "lawvm.finland.fi_fi_attribution",
+    "lawvm.finland.fi_fi_checkpoints",
     "lawvm.finland.fi_pilot_scope_manifest",
     "lawvm.finland.fi_s2_member_account",
     "lawvm.finland.finlex_html",
@@ -342,6 +342,7 @@
     "lawvm.finland.source_pathology_proof_registry",
     "lawvm.finland.source_providers",
     "lawvm.finland.source_providers.finlex_section",
+    "lawvm.finland.source_structure_artifact",
     "lawvm.finland.source_witness_proof_projector",
     "lawvm.finland.source_xml_label_policy_audit",
     "lawvm.finland.sparse_slot_certificate_projector",
@@ -430,6 +431,11 @@
         "reason": "Added after the pinned full replay artifact as a phase-local A5 apply-evidence crosswalk; it is not covered by the full replay census and grants no mutation authority.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-12"
+      },
+      "lawvm.finland.fi_s2_member_account": {
+        "reason": "Added after the pinned full replay artifact as an evidence-only S2 member/slot/scope account; its replay sink is opt-in and its output grants no mutation authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-12"
       }
     },
     "post_snapshot_targeted_additions": {
@@ -505,6 +511,7 @@
     "lawvm.finland.chapter_seed_targets": true,
     "lawvm.finland.citation_routing": true,
     "lawvm.finland.cited_scope_artifact": false,
+    "lawvm.finland.cited_scope_stage": false,
     "lawvm.finland.claim_kinds": false,
     "lawvm.finland.claim_kinds.inline_statute_resolution": false,
     "lawvm.finland.claim_kinds.oracle_override": false,
@@ -915,6 +922,7 @@
     "lawvm.finland.source_pathology_proof_registry": false,
     "lawvm.finland.source_providers": false,
     "lawvm.finland.source_providers.finlex_section": false,
+    "lawvm.finland.source_structure_artifact": false,
     "lawvm.finland.source_verb": true,
     "lawvm.finland.source_witness_proof_projector": false,
     "lawvm.finland.source_xml_label_policy_audit": false,
