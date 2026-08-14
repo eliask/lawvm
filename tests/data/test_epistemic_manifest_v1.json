@@ -19547,6 +19547,206 @@
       "proposition": "async definitions cannot evade the distinction between declaration and invocation",
       "independence": "negative syntax evidence does not authorize fallback replay",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_notes_wire_rx_language_ratchet.py::test_no_tracked_prose_overstates_the_wire_rx",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "tracked notes contain no unqualified prose claiming a projection is canonical wire truth",
+      "source_or_reviewer": "Python-audit wire-language review inspected by complexity-reduction/test-evidence",
+      "proposition": "documentation cannot collapse projection evidence into source or legal-state authority",
+      "independence": "prose census evidence does not authorize replay or schema meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_notes_wire_rx_language_ratchet.py::test_census_carries_the_explicit_wire_projection_scope_disclaimer",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the wire-language census carries an explicit projection-scope disclaimer",
+      "source_or_reviewer": "Python-audit wire-language review inspected by complexity-reduction/test-evidence",
+      "proposition": "the prose guard states its non-authoritative scope rather than implying a wire contract",
+      "independence": "documentation metadata evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_notes_wire_rx_language_ratchet.py::TestDetectorLiveness::test_bare_operation_tuple_claim_is_flagged",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic bare operation-tuple wire claim drives the production prose detector",
+      "source_or_reviewer": "Python-audit wire-language guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unqualified operation-tuple claims remain visible as projection-language residuals",
+      "independence": "guard liveness is structural evidence and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_notes_wire_rx_language_ratchet.py::TestDetectorLiveness::test_bare_visible_pdf_claim_is_flagged",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic bare visible-PDF wire claim is flagged by the production detector",
+      "source_or_reviewer": "Python-audit wire-language guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "rendered or visible artifacts cannot be described as canonical wire truth without a disclaimer",
+      "independence": "surface-language evidence does not authorize replay or source identity",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_notes_wire_rx_language_ratchet.py::TestDetectorLiveness::test_bare_full_document_claim_is_flagged",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic bare full-document wire claim is flagged by the production detector",
+      "source_or_reviewer": "Python-audit wire-language guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a full-document projection claim cannot silently become source authority",
+      "independence": "prose-pattern evidence does not authorize replay or publication truth",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_notes_wire_rx_language_ratchet.py::TestDetectorLiveness::test_negated_disclaimer_is_allowed",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an explicit negated disclaimer is accepted as the correct projection boundary",
+      "source_or_reviewer": "Python-audit wire-language guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "properly scoped projection prose is not overclassified as an authority violation",
+      "independence": "negative language evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_notes_wire_rx_language_ratchet.py::TestDetectorLiveness::test_non_wire_sentence_with_predicate_is_ignored",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a non-wire sentence containing a predicate term is excluded from the detector",
+      "source_or_reviewer": "Python-audit wire-language guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the prose guard remains subject-aware rather than a raw substring authority rule",
+      "independence": "negative classifier evidence does not authorize replay or projection semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_notes_wire_rx_language_ratchet.py::TestDetectorLiveness::test_internal_promotion_operation_tuple_without_wire_subject_is_ignored",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an internal promotion operation-tuple sentence without a wire subject is excluded",
+      "source_or_reviewer": "Python-audit wire-language guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "internal evidence-plane terminology is not overclassified as a public wire claim",
+      "independence": "negative scope evidence does not authorize replay or schema meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_vocab_namespaced_status_ratchet.py::TestVocab02StatusArmImplByExistingGate::test_bare_status_scan_is_present_and_wired",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "VOCAB-02 pins the existing Gate-46a bare-status scanner and its totality",
+      "source_or_reviewer": "Python-audit VOCAB-02 review inspected by complexity-reduction/test-evidence",
+      "proposition": "status vocabulary remains owned by the canonical naming gate rather than a duplicate authority spine",
+      "independence": "scanner wiring evidence does not authorize replay or schema control flow",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_vocab_namespaced_status_ratchet.py::TestVocab02StatusArmImplByExistingGate::test_namespaced_status_kinds_clear_the_gate",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "all sanctioned namespaced status kinds are excluded from the bare-status violation set",
+      "source_or_reviewer": "Python-audit VOCAB-02 review inspected by complexity-reduction/test-evidence",
+      "proposition": "namespacing distinguishes phase-specific status from ambiguous cross-plane status",
+      "independence": "negative vocabulary evidence does not authorize replay or projection meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_vocab_namespaced_status_ratchet.py::TestVocab02StatusArmImplByExistingGate::test_bare_status_still_trips",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic bare status field remains caught by the canonical naming scanner",
+      "source_or_reviewer": "Python-audit VOCAB-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the namespaced-status guard is live against a new ambiguous field",
+      "independence": "guard liveness is structural evidence and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_vocab_namespaced_status_ratchet.py::TestVocab02ConfidenceArm::test_no_new_bare_confidence_surface",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the VOCAB-02 confidence surface remains bounded by its frozen per-file baseline",
+      "source_or_reviewer": "Python-audit VOCAB-02 review inspected by complexity-reduction/test-evidence",
+      "proposition": "bare confidence fields cannot silently grow into cross-phase schema surfaces",
+      "independence": "surface-proxy evidence does not authorize replay or confidence control flow",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_vocab_namespaced_status_ratchet.py::TestVocab02ConfidenceArm::test_ratchet_only_tightens",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a reduced bare-confidence surface count requires a committed lower VOCAB-02 baseline",
+      "source_or_reviewer": "Python-audit VOCAB-02 review inspected by complexity-reduction/test-evidence",
+      "proposition": "confidence-schema cleanup gains remain explicitly accounted",
+      "independence": "monotone surface evidence does not authorize replay or selection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_vocab_namespaced_status_ratchet.py::TestVocab02ConfidenceArm::test_total_consistent_and_upper_bounded",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the VOCAB-02 bare-confidence total is arithmetically consistent and upper-bounded",
+      "source_or_reviewer": "Python-audit VOCAB-02 review inspected by complexity-reduction/test-evidence",
+      "proposition": "confidence surface accounting remains conserved in the evidence ledger",
+      "independence": "aggregate surface evidence does not authorize replay or legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_vocab_namespaced_status_ratchet.py::TestVocab02ConfidenceGuardLiveness::test_confidence_dict_key_is_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic serialized confidence key reaches the production surface scanner",
+      "source_or_reviewer": "Python-audit VOCAB-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "bare confidence schema keys remain visible as diagnostic-only residuals",
+      "independence": "guard liveness is structural evidence and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_vocab_namespaced_status_ratchet.py::TestVocab02ConfidenceGuardLiveness::test_annotated_confidence_field_is_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "an annotated confidence field is detected as a bare surface site",
+      "source_or_reviewer": "Python-audit VOCAB-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed annotation syntax alone cannot launder confidence into public schema authority",
+      "independence": "AST evidence does not authorize replay or confidence selection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_vocab_namespaced_status_ratchet.py::TestVocab02ConfidenceGuardLiveness::test_annotated_confidence_param_is_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "an annotated confidence parameter is detected by the production surface scanner",
+      "source_or_reviewer": "Python-audit VOCAB-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "confidence entering a function boundary remains visible for authority review",
+      "independence": "parameter-surface evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_vocab_namespaced_status_ratchet.py::TestVocab02ConfidenceGuardLiveness::test_namespaced_confidence_not_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a namespaced match_confidence field is excluded from the bare-confidence violation",
+      "source_or_reviewer": "Python-audit VOCAB-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "explicit diagnostic namespacing avoids ambiguous confidence authority",
+      "independence": "negative vocabulary evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_vocab_namespaced_status_ratchet.py::TestVocab02ConfidenceGuardLiveness::test_unannotated_confidence_local_not_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "an unannotated local confidence variable is outside the schema-surface proxy",
+      "source_or_reviewer": "Python-audit VOCAB-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the surface guard does not overclaim ordinary local computation as public authority",
+      "independence": "negative scope evidence does not authorize replay or confidence control",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_vocab_namespaced_status_ratchet.py::TestVocab02ConfidenceGuardLiveness::test_confidence_in_comment_not_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a comment mentioning confidence is excluded from schema-surface accounting",
+      "source_or_reviewer": "Python-audit VOCAB-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "comments remain witnesses, not confidence-bearing schema fields",
+      "independence": "negative syntax evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
