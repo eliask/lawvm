@@ -113,6 +113,7 @@ from lawvm.finland.apply_subsection_ops import (
 from lawvm.finland.apply_policy import (
     FiSectionResolutionPreparation,
     FiSectionResolverAttempt,
+    _observe_occupancy_transition,
     _resolve_section_path_with_fallbacks,
     section_resolver_binding,
 )
@@ -256,6 +257,27 @@ def test_resolved_target_path_for_event_uses_typed_selector_without_legacy_proje
         ("subsection", "2"),
         ("paragraph", "3"),
         ("special", "otsikko"),
+    )
+
+
+def test_occupancy_transition_uses_typed_selector_without_legacy_projection(monkeypatch) -> None:
+    op = AmendmentOp(
+        op_id="typed_occupancy_target",
+        op_type=OpType.REPLACE,
+        target_section="23",
+        target_unit_kind="section",
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("occupancy transition must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    _observe_occupancy_transition(
+        op,
+        None,
+        ReplayState(ir=_body()),
+        "typed occupancy witness",
     )
 
 

@@ -66,6 +66,40 @@ _OP_TYPE_TO_ACTION: dict[str, str] = {
 
 
 @dataclass(frozen=True, slots=True)
+class _SectionOccupancyTargetView:
+    """Selector-owned fields needed by the observational occupancy check."""
+
+    target_unit_kind: str
+    target_section: str | None
+    target_paragraph: str | None
+    target_item: str | None
+
+
+def _section_occupancy_target_view(op: AmendmentOp) -> _SectionOccupancyTargetView:
+    """Project only the occupancy fields from the stored typed selector."""
+
+    target_section: str | None = None
+    target_paragraph: str | None = None
+    target_item: str | None = None
+    target_subitem: str | None = None
+    for segment in op.target_selector.relative_path:
+        if segment.kind == "section":
+            target_section = segment.label
+        elif segment.kind == "subsection":
+            target_paragraph = segment.label
+        elif segment.kind == "item":
+            target_item = segment.label
+        elif segment.kind == "subitem":
+            target_subitem = segment.label
+    return _SectionOccupancyTargetView(
+        target_unit_kind=op.target_selector.major_kind,
+        target_section=target_section,
+        target_paragraph=target_paragraph,
+        target_item=target_item or target_subitem,
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class FiSectionResolverAttempt:
     """One canonical resolver result and its single binding projection.
 
@@ -268,7 +302,8 @@ def _observe_occupancy_transition(
     action = _OP_TYPE_TO_ACTION.get(op.op_type or "")
     if action is None:
         return
-    if op.target_cols.target_unit_kind != "section" or op.target_cols.target_paragraph or op.target_cols.target_item:
+    target = _section_occupancy_target_view(op)
+    if target.target_unit_kind != "section" or target.target_paragraph or target.target_item:
         return
 
     current = observe_fi_section_occupancy(state, sec_path)
@@ -278,7 +313,7 @@ def _observe_occupancy_transition(
         logger.debug(
             "  %s → occupancy violation: §%s is %s but action is %r — %s",
             ctx_label,
-            op.target_cols.target_section,
+            target.target_section,
             current.value,
             action,
             exc,
