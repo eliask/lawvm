@@ -14867,6 +14867,216 @@
       "proposition": "pending amendment routing preserves the target amendment identity and refuses direct apply rather than silently replaying against the wrong parent",
       "independence": "the target id and skip reason follow the typed citation-routing result and do not use a broad live lookup or oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_ambiguous_binding_observation_registered",
+      "phase": "elaboration",
+      "categories": ["static_implementation_pin"],
+      "basis": "the observation registry is inspected for the named ELAB.AMBIGUOUS_BINDING code, role, and sparse-subsection phase",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "ambiguous subsection binding has one registered observation identity and cannot disappear as an untyped internal branch",
+      "independence": "the registry fields are a static owner contract and do not derive legal state from replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_ambiguous_binding_finding_registered",
+      "phase": "elaboration",
+      "categories": ["static_implementation_pin", "public_contract"],
+      "basis": "the finding registry metadata for ELAB.AMBIGUOUS_BINDING is checked for ambiguity family, strict enforcement, owner, and proof category",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "ambiguous binding has an explicit typed finding policy and cannot be silently resolved by a default enforcement or owner",
+      "independence": "the expected registry metadata follows the named finding contract and does not use replay state, oracle text, or confidence",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_ambiguous_binding_finding_lookup",
+      "phase": "elaboration",
+      "categories": ["static_implementation_pin", "public_contract"],
+      "basis": "the public finding-spec lookup resolves the registered ELAB.AMBIGUOUS_BINDING code",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "consumers resolve the ambiguity diagnostic through the canonical registry rather than reconstructing a string code or fallback",
+      "independence": "the lookup result follows the registry API and does not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_positional_fallback_binding_finding_registered",
+      "phase": "elaboration",
+      "categories": ["static_implementation_pin", "public_contract"],
+      "basis": "the calm positional-fallback observation is checked for its distinct code, sparse-elaboration phase, owner, warning enforcement, and observation role",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "safe positional fallback is named separately from genuine ambiguity and remains an auditable observation rather than an invisible conversion",
+      "independence": "the registry distinction is static evidence and does not use oracle overlap or list order as legal authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_positional_fallback_order_mismatch_finding_registered",
+      "phase": "elaboration",
+      "categories": ["static_implementation_pin", "public_contract"],
+      "basis": "the defect-grade positional-fallback order-mismatch finding is checked for strict enforcement and canonical ownership",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "a fallback-order inversion has a named strict-fail diagnostic rather than being hidden by the ordinary fallback observation",
+      "independence": "the finding metadata follows the registry contract and does not infer correctness from a rendered oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_admissible_binding_coverage_single",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a typed AdmissibleBindingCoverage carrier is constructed for a one-candidate slot",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "single-candidate admissibility retains explicit slot, amendment, candidate-count, and status fields in a named carrier",
+      "independence": "the expected carrier values follow the dataclass contract and do not use replay output or positional tuple semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_admissible_binding_coverage_ambiguous",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a typed AdmissibleBindingCoverage carrier is constructed for a three-candidate ambiguous slot",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "ambiguous admissibility preserves candidate cardinality and status as explicit typed evidence",
+      "independence": "the expected fields follow the carrier contract and do not become a replay permit or oracle-derived choice",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_admissible_binding_coverage_fallback",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a typed AdmissibleBindingCoverage carrier is constructed for a positional fallback slot",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "fallback admissibility is retained as a distinct typed status instead of being relabeled as deterministic single binding",
+      "independence": "the status field follows the named carrier contract and does not depend on oracle text or Python order",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_admissible_binding_coverage_frozen",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a deliberate assignment attempt is applied to an AdmissibleBindingCoverage instance",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "binding-certification evidence is immutable at the Python waist and cannot be rewritten by a downstream consumer",
+      "independence": "the frozen-carrier failure follows the public dataclass contract and does not use replay or oracle state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_single_candidate_slot_gets_single_admissibility",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the production subsection-slot assignment receives one matching payload slot and emits one single-admissibility certificate",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "a unique label match yields exactly one explicit single certificate without broadening the target or dropping the binding account",
+      "independence": "slot labels and candidate count are supplied by the typed assignment inputs and do not use oracle agreement",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_multiple_same_label_slots_gets_ambiguous",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the production subsection-slot assignment receives two same-label slots and records ambiguity with both candidates",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate candidate labels remain ambiguous and cannot be collapsed by sibling deletion, last-one-wins order, or oracle text",
+      "independence": "the candidate count follows the assignment certificate and does not authorize replay mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_fallback_binding_when_labels_dont_match",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the production subsection-slot assignment receives visible slots whose labels do not match a later target and emits fallback status",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "label mismatch is preserved as an explicit fallback binding rather than silently promoted to a deterministic match",
+      "independence": "the fallback status follows typed slot-assignment evidence and does not use oracle overlap as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_mixed_single_and_fallback",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "two production slot assignments exercise one exact match and one remaining positional fallback in the same result",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the assignment account keeps single and fallback classifications separate per slot instead of collapsing the whole batch to one status",
+      "independence": "slot ids and statuses follow the typed result and do not derive authority from iteration order or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_no_ops_produces_empty_certificates",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "an assignment input with no payload operations is passed through the certificate-producing seam",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "no-op input produces an explicit empty certificate tuple rather than a fabricated binding or hidden default",
+      "independence": "the empty result follows the typed assignment contract and does not use replay or oracle state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_fallback_order_mismatch_none_when_slots_in_declared_order",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "monotone fallback target and slot order supplies the negative witness for order-mismatch detection",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "a declared-order fallback remains unflagged and is not over-rejected by the mismatch detector",
+      "independence": "the monotonicity predicate is checked on typed fallback tuples and does not use oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_fallback_order_mismatch_detected_when_slots_inverted",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "an inverted fallback target/slot order supplies a defect witness and its typed mismatch fields",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "a fallback inversion is explicitly detected with both target and payload-slot coordinates instead of silently replaying the wrong child",
+      "independence": "the mismatch carrier follows the named detector contract and does not choose a correction from oracle overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_fallback_order_mismatch_empty_for_single_binding",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a single fallback binding supplies the negative witness that no pairwise order mismatch can exist",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the detector does not invent an order defect when there is no comparison pair",
+      "independence": "the empty tuple follows the pure detector contract and does not depend on replay or oracle state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_admissible_binding.py::test_empty_assignment_result_has_empty_certificates",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a default SubsectionSlotAssignmentResult is constructed and its binding certificate field is inspected",
+      "source_or_reviewer": "E1 FI admissible-binding/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the public assignment carrier exposes an explicit empty certificate collection rather than a missing or dynamically shaped field",
+      "independence": "the carrier default follows the named public contract and does not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_alignment_residual.py::test_ordinal_alignment_witness_owns_punctuation_residual",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a synthetic ordinal-alignment wording change is attributed to a typed source-footing witness with an explicit safe default and missing proof",
+      "source_or_reviewer": "E1 FI alignment-residual/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "punctuation-only alignment residuals retain a named non-authorizing owner and cannot be silently treated as legal-state divergence resolution",
+      "independence": "the witness rule id, change profile, and missing proof follow the attribution contract and do not use oracle text as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_alignment_residual.py::test_ordinal_alignment_witness_distinguishes_citation_digits",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a synthetic citation-digit difference is passed through ordinal alignment attribution and checked for a distinct change profile and digit sequences",
+      "source_or_reviewer": "E1 FI alignment-residual/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "citation-digit discrepancies remain distinguishable typed residuals rather than being collapsed into generic wording change",
+      "independence": "the profile and digit witnesses follow source-footing attribution and do not authorize replay or depend on oracle overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_alignment_residual.py::test_real_alignment_rows_have_typed_owners",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "real 1972/572 and 1974/970 structural comparisons are attributed and every sequence-alignment row is checked for a typed owner, missing proof, and safe default",
+      "source_or_reviewer": "E1 FI alignment-residual/Python-waist historical witness review inspected by complexity-reduction/test-evidence",
+      "proposition": "production FI-FI alignment residuals remain source-footed, explicitly non-authorizing, and conserved through the comparison attribution seam",
+      "independence": "the real-statute rows and typed owner fields provide the witness; no oracle score or confidence string grants replay authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
