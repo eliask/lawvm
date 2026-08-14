@@ -204,15 +204,36 @@ def drop_payloadless_source_replace_shadowed_by_same_group_relabel(
     kept_ops: list[AmendmentOp] = []
     rejected_ops: list[FailedOp] = []
     for op in group_ops:
+        selector = op.target_selector
+        focus = selector.relative_path[0]
+        target_chapter_from_selector = next(
+            (
+                segment.label
+                for segment in selector.scope.path
+                if segment.kind == "chapter"
+            ),
+            None,
+        )
+        target_part_from_selector = next(
+            (
+                segment.label
+                for segment in selector.scope.path
+                if segment.kind == "part"
+            ),
+            None,
+        )
+        has_descendant = any(
+            segment.kind in {"subsection", "item", "subitem"}
+            for segment in selector.relative_path
+        )
         if (
             op.op_type == OpType.REPLACE
-            and op.target_cols.target_unit_kind == "section"
-            and _norm_num_token(op.target_cols.target_section or "") == target_norm
-            and op.target_cols.target_paragraph is None
-            and not op.target_cols.target_item
-            and not op.target_cols.target_special
-            and op.target_cols.target_chapter == target_chapter
-            and op.target_cols.target_part == target_part
+            and focus.kind == "section"
+            and _norm_num_token(focus.label) == target_norm
+            and not has_descendant
+            and selector.special_raw is None
+            and target_chapter_from_selector == target_chapter
+            and target_part_from_selector == target_part
         ):
             rejected_ops.append(
                 FailedOp.from_scope(

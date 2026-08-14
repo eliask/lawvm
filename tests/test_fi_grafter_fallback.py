@@ -7022,7 +7022,7 @@ def test_extract_johtolause_legal_ops_direct_relabel_accepts_plain_source_sectio
     assert dict(relabel.destination.path) == {"chapter": "7", "section": "61"}
 
 
-def test_drop_payloadless_source_replace_shadowed_by_same_group_relabel() -> None:
+def test_drop_payloadless_source_replace_shadowed_by_same_group_relabel(monkeypatch) -> None:
     replace_op = AmendmentOp(
         op_id="replace_73",
         op_type=OpType.REPLACE,
@@ -7047,6 +7047,11 @@ def test_drop_payloadless_source_replace_shadowed_by_same_group_relabel() -> Non
             source=OperationSource(statute_id="1994/318"),
         ),
     )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("relabel shadow pruning must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
 
     kept, rejected = _drop_payloadless_source_replace_shadowed_by_same_group_relabel(
         [replace_op, renumber_op],
