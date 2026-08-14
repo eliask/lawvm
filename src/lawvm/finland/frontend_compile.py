@@ -229,6 +229,7 @@ from lawvm.finland.cited_scope_artifact import (
     CitedScopeSourceAccountResidual,
     CitedScopeTopologyDigest,
     CitedVersionScopeArtifact,
+    cited_scope_topology_digest,
     project_cited_scope_artifact,
 )
 from lawvm.finland.scoped_section_resolver import section_paths_for_label
@@ -2366,6 +2367,12 @@ _CITED_SCOPE_QUERY_PRODUCTS: contextvars.ContextVar[
     "lawvm_cited_scope_query_products",
     default=None,
 )
+_CITED_SCOPE_QUERY_PRODUCT_CACHE: contextvars.ContextVar[
+    "CitedScopeQueryProductCache | None"
+] = contextvars.ContextVar(
+    "lawvm_cited_scope_query_product_cache",
+    default=None,
+)
 
 
 @contextmanager
@@ -2405,6 +2412,30 @@ def cited_scope_query_product_capture(
         yield
     finally:
         _CITED_SCOPE_QUERY_PRODUCTS.reset(token)
+
+
+@contextmanager
+def cited_scope_query_product_cache_scope(
+    cache: "CitedScopeQueryProductCache",
+) -> Iterator[None]:
+    """Enable the explicit, root-free cited-scope product cache lane.
+
+    The cache is deliberately opt-in.  A hit is admitted only by the
+    phase-local validator in ``_admit_cited_scope_query_product``; the
+    incumbent parser/compiler remains the fallback for every miss, stale
+    topology, incomplete source account, or receipt mismatch.  The cache
+    stores detached products only and therefore never retains an IR/XML root.
+    """
+
+    if type(cache) is not CitedScopeQueryProductCache:
+        raise TypeError(
+            "cited scope query product cache scope requires an exact cache"
+        )
+    token = _CITED_SCOPE_QUERY_PRODUCT_CACHE.set(cache)
+    try:
+        yield
+    finally:
+        _CITED_SCOPE_QUERY_PRODUCT_CACHE.reset(token)
 
 
 def _cited_scope_source_account(
@@ -2942,6 +2973,171 @@ class _CitedScopeCacheKey:
     master_identity: int
     parse_totality_policy_key: str
     required_sections: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CitedScopeQueryProductCacheKey:
+    """Exact detached identity for one cited-scope query product.
+
+    The key contains source content, parser policy, the exact requested
+    subjects, and the complete topology dependency digest.  It intentionally
+    contains no live tree or positional identity.  ``None`` means the
+    product was built for the complete projection subject set; it is not a
+    wildcard for a narrower query.
+    """
+
+    parent_id: str
+    cited_id: str
+    source_sha256: str
+    topology_digest: str
+    parse_totality_policy_key: str
+    required_sections: tuple[str, ...] | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.parent_id) is not str or not self.parent_id:
+            raise ValueError("cited scope query cache key requires parent_id")
+        if type(self.cited_id) is not str or not self.cited_id:
+            raise ValueError("cited scope query cache key requires cited_id")
+        if (
+            type(self.source_sha256) is not str
+            or not self.source_sha256.startswith("sha256:")
+            or len(self.source_sha256.removeprefix("sha256:")) != 64
+        ):
+            raise ValueError("cited scope query cache key source digest is malformed")
+        if type(self.topology_digest) is not str or len(self.topology_digest) != 64:
+            raise ValueError("cited scope query cache key topology digest is malformed")
+        try:
+            int(self.topology_digest, 16)
+            int(self.source_sha256.removeprefix("sha256:"), 16)
+        except ValueError as exc:
+            raise ValueError("cited scope query cache key digest is malformed") from exc
+        if (
+            type(self.parse_totality_policy_key) is not str
+            or not self.parse_totality_policy_key
+        ):
+            raise ValueError(
+                "cited scope query cache key parse policy must be non-empty"
+            )
+        if self.required_sections is not None:
+            if type(self.required_sections) is not tuple or not self.required_sections:
+                raise ValueError(
+                    "cited scope query cache key required sections must be non-empty"
+                )
+            normalized = tuple(_norm_num_token(section) for section in self.required_sections)
+            if any(not section for section in normalized):
+                raise ValueError(
+                    "cited scope query cache key contains an empty section"
+                )
+            if normalized != tuple(sorted(set(normalized))):
+                raise ValueError(
+                    "cited scope query cache key required sections must be sorted"
+                )
+            object.__setattr__(self, "required_sections", normalized)
+
+
+@dataclass(slots=True)
+class CitedScopeQueryProductCache:
+    """Bounded root-free cache for explicitly qualified cited-scope products.
+
+    ``put`` accepts only a complete source account and a complete query
+    receipt.  A cache entry is therefore a performance observation with a
+    conservative admission envelope, not an alternate parser or replay
+    authority.  Callers must still use the context manager above so serving is
+    an explicit mode at the phase boundary.
+    """
+
+    entries: OrderedDict[
+        CitedScopeQueryProductCacheKey,
+        CitedScopeQueryProduct,
+    ] = field(default_factory=OrderedDict)
+    max_entries: int = 1024
+
+    def __post_init__(self) -> None:
+        if type(self.entries) is not OrderedDict:
+            raise TypeError("cited scope query product cache entries must be OrderedDict")
+        if type(self.max_entries) is not int or self.max_entries <= 0:
+            raise ValueError("cited scope query product cache max_entries must be positive")
+        if len(self.entries) > self.max_entries:
+            raise ValueError("cited scope query product cache starts over capacity")
+        for key, product in self.entries.items():
+            if type(key) is not CitedScopeQueryProductCacheKey:
+                raise TypeError("cited scope query product cache key is untyped")
+            if type(product) is not CitedScopeQueryProduct:
+                raise TypeError("cited scope query product cache value is untyped")
+
+    def get(
+        self,
+        *,
+        parent_id: str,
+        cited_id: str,
+        source_sha256: str,
+        topology_digest: str,
+        parse_totality_policy_key: str,
+        required_sections: tuple[str, ...] | None,
+    ) -> CitedScopeQueryProduct | None:
+        key = CitedScopeQueryProductCacheKey(
+            parent_id=parent_id,
+            cited_id=cited_id,
+            source_sha256=source_sha256,
+            topology_digest=topology_digest,
+            parse_totality_policy_key=parse_totality_policy_key,
+            required_sections=required_sections,
+        )
+        product = self.entries.get(key)
+        if product is not None:
+            self.entries.move_to_end(key)
+        return product
+
+    def put(
+        self,
+        *,
+        parent_id: str,
+        parse_totality_policy_key: str,
+        required_sections: tuple[str, ...] | None,
+        product: CitedScopeQueryProduct,
+    ) -> None:
+        if type(product) is not CitedScopeQueryProduct:
+            raise TypeError("cited scope query product cache accepts exact products")
+        if product.source_account is None or not product.source_account.complete:
+            raise ValueError(
+                "cited scope query product cache requires a complete source account"
+            )
+        if product.source_account_residual is not None:
+            raise ValueError(
+                "cited scope query product cache rejects source-account residuals"
+            )
+        projection = product.projection
+        if projection.status != "complete" or projection.topology_digest is None:
+            raise ValueError(
+                "cited scope query product cache requires a complete topology projection"
+            )
+        query_batch = product.query_batch
+        if not query_batch.all_resolved:
+            raise ValueError(
+                "cited scope query product cache requires an all-resolved receipt"
+            )
+        if required_sections is not None:
+            requested = tuple(row.section for row in query_batch.rows)
+            normalized = tuple(_norm_num_token(section) for section in required_sections)
+            if requested != normalized:
+                raise ValueError(
+                    "cited scope query product cache subjects disagree with receipt"
+                )
+        key = CitedScopeQueryProductCacheKey(
+            parent_id=parent_id,
+            cited_id=product.artifact.cited_id,
+            source_sha256=product.artifact.source_sha256,
+            topology_digest=projection.topology_digest,
+            parse_totality_policy_key=parse_totality_policy_key,
+            required_sections=required_sections,
+        )
+        self.entries[key] = product
+        self.entries.move_to_end(key)
+        while len(self.entries) > self.max_entries:
+            self.entries.popitem(last=False)
+
+    def clear(self) -> None:
+        self.entries.clear()
 
 
 @dataclass(frozen=True, slots=True)
@@ -3661,7 +3857,10 @@ def _cited_scope_artifact_projection(
         )
     source_account: CitedScopeSourceAccount | None = None
     source_account_residual: CitedScopeSourceAccountResidual | None = None
-    if _CITED_SCOPE_QUERY_PRODUCTS.get() is not None:
+    if (
+        _CITED_SCOPE_QUERY_PRODUCTS.get() is not None
+        or _CITED_SCOPE_QUERY_PRODUCT_CACHE.get() is not None
+    ):
         # Account construction is a qualification aid only.  A malformed or
         # not-yet-projectable diagnostic shape declines the detached account;
         # it must never change the incumbent scope result or replay path.
@@ -3687,17 +3886,45 @@ def _cited_scope_artifact_projection(
         query_batch: CitedScopeQueryBatch,
     ) -> None:
         products_out = _CITED_SCOPE_QUERY_PRODUCTS.get()
-        if products_out is None:
+        product_cache = _CITED_SCOPE_QUERY_PRODUCT_CACHE.get()
+        if products_out is None and product_cache is None:
             return
-        products_out.append(
-            CitedScopeQueryProduct(
-                artifact=artifact,
-                projection=projection,
-                query_batch=query_batch,
-                source_account=source_account,
-                source_account_residual=source_account_residual,
-            )
+        product = CitedScopeQueryProduct(
+            artifact=artifact,
+            projection=projection,
+            query_batch=query_batch,
+            source_account=source_account,
+            source_account_residual=source_account_residual,
         )
+        if products_out is not None:
+            products_out.append(product)
+        cache_eligible = (
+            product_cache is not None
+            and source_account is not None
+            and source_account.complete
+            and projection.status == "complete"
+            and query_batch.all_resolved
+        )
+        if cache_eligible and required_sections is not None:
+            # ``put`` is intentionally fail-closed for incomplete source
+            # accounts/residuals.  Do not turn a qualification-only product
+            # into a serving entry; the capture list above still preserves it
+            # for the evidence lane.
+            product_cache.put(
+                parent_id=parent_id,
+                parse_totality_policy_key=parse_totality_policy_key,
+                required_sections=tuple(
+                    _norm_num_token(section) for section in required_sections
+                ),
+                product=product,
+            )
+        elif cache_eligible:
+            product_cache.put(
+                parent_id=parent_id,
+                parse_totality_policy_key=parse_totality_policy_key,
+                required_sections=None,
+                product=product,
+            )
 
     if projection.status == "declined":
         # A declined projection normally has no admission path.  The opt-in
@@ -3777,6 +4004,74 @@ def _cited_scope_artifact_projection(
     if not query_batch.all_resolved:
         return None
     return projection.scope_map
+
+
+def _cited_scope_query_topology_digest(
+    *,
+    master: "ReplayState",
+    topology_cache: _CitedScopeTopologyCache | None,
+) -> CitedScopeTopologyDigest:
+    """Build the current topology proof used by query-product admission."""
+
+    if topology_cache is not None:
+        return topology_cache.topology_digest_for(master)
+    return CitedScopeTopologyDigest(
+        digest=cited_scope_topology_digest(master.provision_index),
+        provision_index_identity=id(master.provision_index),
+    )
+
+
+def _admit_cited_scope_query_product(
+    *,
+    product: CitedScopeQueryProduct,
+    cited_id: str,
+    master: "ReplayState",
+    topology_digest: CitedScopeTopologyDigest,
+    required_sections: tuple[str, ...] | None,
+) -> _CitedScopeMap | None:
+    """Revalidate one cached product against the exact current live index.
+
+    The product is evidence, not authority.  Admission re-runs the typed
+    artifact projection and rebuilds the exact subject receipt; any mismatch
+    declines to the incumbent recursive compiler.  Only complete, all-
+    resolved products with a complete source account are eligible, so serving
+    cannot hide parser/lowering residuals from a prior qualification run.
+    """
+
+    if type(product) is not CitedScopeQueryProduct:
+        raise TypeError("cited scope query admission requires an exact product")
+    if product.artifact.cited_id != cited_id:
+        return None
+    if product.source_account is None or not product.source_account.complete:
+        return None
+    if product.source_account_residual is not None:
+        return None
+    if product.projection.status != "complete":
+        return None
+    certificate = product.query_batch.dependency_certificate
+    if certificate is None or certificate.topology_digest != topology_digest.digest:
+        return None
+    requested = tuple(row.section for row in product.query_batch.rows)
+    if required_sections is not None and requested != required_sections:
+        return None
+    try:
+        projection = project_cited_scope_artifact(
+            product.artifact,
+            provision_index=master.provision_index,
+            topology_digest=topology_digest,
+        )
+        query_batch = CitedScopeQueryBatch.from_projection(
+            product.artifact,
+            projection,
+            requested,
+        )
+    except (TypeError, ValueError):
+        return None
+    if projection != product.projection or query_batch != product.query_batch:
+        return None
+    if not query_batch.all_resolved:
+        return None
+    return query_batch.scope_map
 
 
 def _cached_cited_scope_source_artifact(
@@ -3905,6 +4200,39 @@ def _compiled_cited_section_scopes(
         if not reference_only:
             _store_cited_scope_cache(cache_key, {})
         return {}
+
+    # Explicit incremental qualification lane: a detached query product may
+    # skip source parsing only after the current source digest and complete
+    # live-topology digest identify the exact cached entry.  Admission still
+    # re-projects the artifact and reconstructs its conservation receipt; a
+    # miss or any typed mismatch falls through to the incumbent compiler.
+    query_product_cache = (
+        None if reference_only else _CITED_SCOPE_QUERY_PRODUCT_CACHE.get()
+    )
+    if query_product_cache is not None and query_product_cache.entries:
+        current_topology_digest = _cited_scope_query_topology_digest(
+            master=master,
+            topology_cache=topology_cache,
+        )
+        cached_product = query_product_cache.get(
+            parent_id=parent_id,
+            cited_id=cited_id,
+            source_sha256=f"sha256:{hashlib.sha256(xml_bytes).hexdigest()}",
+            topology_digest=current_topology_digest.digest,
+            parse_totality_policy_key=parse_totality_policy.cache_key_fragment(),
+            required_sections=required_sections_key,
+        )
+        if cached_product is not None:
+            admitted_scopes = _admit_cited_scope_query_product(
+                product=cached_product,
+                cited_id=cited_id,
+                master=master,
+                topology_digest=current_topology_digest,
+                required_sections=required_sections_key,
+            )
+            if admitted_scopes is not None:
+                _store_cited_scope_cache(cache_key, admitted_scopes)
+                return admitted_scopes
 
     cited_johto = _normalize_fi_parse_text(get_johtolause(xml_bytes))
     cited_parse_result = _cached_cited_parse_result(
