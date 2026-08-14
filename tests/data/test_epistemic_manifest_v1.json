@@ -18737,6 +18737,306 @@
       "proposition": "public schema growth cannot evade the primary naming registry ratchet",
       "independence": "the live-tree comparison is static projection evidence and does not grant wire or replay authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestCategoryMapIntegrity::test_entries_are_real_files",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "regex pre-clear entries resolve to real source files",
+      "source_or_reviewer": "Python-audit regex-ratchet review inspected by complexity-reduction/test-evidence",
+      "proposition": "owning-parser exemptions remain attached to concrete files",
+      "independence": "static path evidence does not authorize replay or regex semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestCategoryMapIntegrity::test_categories_are_known",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "regex pre-clear categories are validated against the declared vocabulary",
+      "source_or_reviewer": "Python-audit regex-ratchet review inspected by complexity-reduction/test-evidence",
+      "proposition": "unknown exemption categories cannot suppress semantic regex accounting",
+      "independence": "vocabulary evidence does not authorize replay or parser meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestCategoryMapIntegrity::test_precleared_files_are_in_scan_roots",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "pre-cleared regex files must lie under declared scan roots",
+      "source_or_reviewer": "Python-audit regex-ratchet review inspected by complexity-reduction/test-evidence",
+      "proposition": "out-of-scope modules cannot smuggle a parser exemption",
+      "independence": "root-membership evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestCategoryMapIntegrity::test_precleared_files_are_excluded_from_scan",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "pre-cleared files are excluded from semantic use-site scanning",
+      "source_or_reviewer": "Python-audit regex-ratchet review inspected by complexity-reduction/test-evidence",
+      "proposition": "owning-parser files cannot be silently double-counted or omitted by scan drift",
+      "independence": "scan-set evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRegexRatchet::test_no_new_unwaived_semantic_regex",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the post-parse regex ratchet fences new unwaived search/match/finditer sites",
+      "source_or_reviewer": "Python-audit regex-ratchet review inspected by complexity-reduction/test-evidence",
+      "proposition": "semantic regex growth remains visible beyond typed parser or named waiver ownership",
+      "independence": "the reviewed cross-frontend frontier is an explicit xfail and grants no replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRegexRatchet::test_ratchet_only_tightens",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "semantic regex counts may only fall through an explicit baseline reduction",
+      "source_or_reviewer": "Python-audit regex-ratchet review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex seam improvements remain conserved",
+      "independence": "monotone source counts do not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRegexRatchet::test_legacy_escape_hatch_does_not_grow",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the reviewed raw-text reach-back ceiling may not grow",
+      "source_or_reviewer": "Python-audit regex-ratchet review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex over raw_text/source_text/irnode_to_text/description remains an explicit residual",
+      "independence": "the frontier xfail is static evidence and does not authorize raw-text replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRegexRatchet::test_legacy_escape_hatch_waivers_cite_a_rank",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "legacy_escape_hatch waivers must cite a leak-ledger rank",
+      "source_or_reviewer": "Python-audit regex-ratchet review inspected by complexity-reduction/test-evidence",
+      "proposition": "raw-text allowances retain named evidence ownership",
+      "independence": "waiver metadata does not authorize semantic replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRegexRatchet::test_total_unwaived_matches_baseline_invariant",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "total semantic regex counts equal per-file accounting and remain bounded",
+      "source_or_reviewer": "Python-audit regex-ratchet review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex residuals remain conserved in the parser-boundary ledger",
+      "independence": "arithmetic source evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRatchetGuardLiveness::test_new_unwaived_use_site_is_counted",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic re.search in a real scanned file drives the production sensor",
+      "source_or_reviewer": "Python-audit regex guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "new unwaived semantic regex use is visible",
+      "independence": "scanner liveness is structural evidence and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRatchetGuardLiveness::test_inline_waiver_clears_a_use_site",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an inline prefilter waiver owns a semantic regex site",
+      "source_or_reviewer": "Python-audit regex guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "named waivers keep intentional regex use visible",
+      "independence": "waiver syntax evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRatchetGuardLiveness::test_waiver_on_line_above_clears_a_use_site",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a preceding owning_parser waiver binds to the next regex use-site",
+      "source_or_reviewer": "Python-audit regex guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "supported waiver placement remains local and auditable",
+      "independence": "metadata binding does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRatchetGuardLiveness::test_unknown_waiver_category_does_not_clear",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an unknown regex waiver category fails closed",
+      "source_or_reviewer": "Python-audit regex guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unregistered waivers cannot suppress semantic residuals",
+      "independence": "vocabulary validation does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRatchetGuardLiveness::test_compiled_constant_call_site_is_a_hit",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a compiled-pattern finditer over raw_text is classified by the production sensor",
+      "source_or_reviewer": "Python-audit regex guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "compiled constants cannot hide semantic raw-text regex use",
+      "independence": "receiver/accessor evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRatchetGuardLiveness::test_re_compile_alone_is_not_a_use_site",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a compile declaration exercises the construction-vs-use boundary",
+      "source_or_reviewer": "Python-audit regex guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "compile construction alone is not a semantic search use-site",
+      "independence": "method taxonomy evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRatchetGuardLiveness::test_commented_out_call_is_not_a_use_site",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a commented regex call exercises the prose false-positive boundary",
+      "source_or_reviewer": "Python-audit regex guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "comments remain witnesses, not semantic regex residuals",
+      "independence": "AST evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRatchetGuardLiveness::test_match_on_arbitrary_object_is_not_a_hit",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a non-regex receiver match call exercises receiver-identity protection",
+      "source_or_reviewer": "Python-audit regex guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "arbitrary methods are not regex residuals by name alone",
+      "independence": "receiver taxonomy evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRatchetGuardLiveness::test_raw_text_use_site_is_legacy_escape_hatch_shape",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a regex over source_text drives the legacy_escape_hatch classification",
+      "source_or_reviewer": "Python-audit regex guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "raw-text reach-back remains visible as a structural residual",
+      "independence": "accessor classification does not authorize replay from raw text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRenamedLocalReachBack::test_one_hop_renamed_local_from_raw_text_is_flagged",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a one-hop raw-text-to-local assignment drives hardened taint detection",
+      "source_or_reviewer": "Python-audit regex reach-back review inspected by complexity-reduction/test-evidence",
+      "proposition": "renaming raw text cannot launder a semantic regex use-site",
+      "independence": "taint evidence does not authorize replay or text semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRenamedLocalReachBack::test_multi_hop_transitive_rename_is_flagged",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "multi-hop local normalization preserves raw-text taint",
+      "source_or_reviewer": "Python-audit regex reach-back review inspected by complexity-reduction/test-evidence",
+      "proposition": "transitive renames cannot hide representation regression",
+      "independence": "taint evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRenamedLocalReachBack::test_wrapped_normalizer_call_preserves_taint",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a normalizer wrapper preserves raw-text taint",
+      "source_or_reviewer": "Python-audit regex reach-back review inspected by complexity-reduction/test-evidence",
+      "proposition": "helper wrappers cannot become representation-regression escape hatches",
+      "independence": "source-flow evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRenamedLocalReachBack::test_raw_text_named_parameter_is_seeded",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a raw_text-named parameter seeds intra-procedural taint",
+      "source_or_reviewer": "Python-audit regex reach-back review inspected by complexity-reduction/test-evidence",
+      "proposition": "raw-text parameter ownership remains visible to the detector",
+      "independence": "taint evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRenamedLocalReachBack::test_for_loop_target_from_accessor_is_tainted",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a loop target derived from irnode_to_text propagates raw-text taint",
+      "source_or_reviewer": "Python-audit regex reach-back review inspected by complexity-reduction/test-evidence",
+      "proposition": "loop binding cannot hide raw-text semantic regex use",
+      "independence": "taint evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRenamedLocalReachBack::test_local_from_non_raw_text_source_is_not_flagged",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "ordinary child.text input exercises the non-raw source boundary",
+      "source_or_reviewer": "Python-audit regex reach-back review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed text is not overclassified as raw-text representation regression",
+      "independence": "accessor taxonomy evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRenamedLocalReachBack::test_plain_parameter_not_named_raw_text_is_not_flagged",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a generic parameter exercises the non-raw parameter boundary",
+      "source_or_reviewer": "Python-audit regex reach-back review inspected by complexity-reduction/test-evidence",
+      "proposition": "generic parameters are not raw-text residuals by regex use alone",
+      "independence": "parameter taxonomy evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRenamedLocalReachBack::test_taint_does_not_leak_across_function_scopes",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "dirty and clean sibling functions exercise taint scope isolation",
+      "source_or_reviewer": "Python-audit regex reach-back review inspected by complexity-reduction/test-evidence",
+      "proposition": "raw-text taint remains owned by its function scope",
+      "independence": "scope evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRenamedLocalReachBack::test_nested_function_local_does_not_taint_enclosing",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "nested dirty and clean locals exercise nested scope isolation",
+      "source_or_reviewer": "Python-audit regex reach-back review inspected by complexity-reduction/test-evidence",
+      "proposition": "nested raw-text evidence cannot leak into an enclosing function",
+      "independence": "scope evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRenamedLocalReachBack::test_module_scope_does_not_pull_in_function_locals",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "function-local raw text and a clean function use exercise module/function separation",
+      "source_or_reviewer": "Python-audit regex reach-back review inspected by complexity-reduction/test-evidence",
+      "proposition": "module scope cannot absorb function-local raw-text taint",
+      "independence": "scope evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRenamedLocalReachBack::test_unparseable_text_falls_back_to_line_local_only",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "malformed source exercises the bounded line-local fallback without AST overclaim",
+      "source_or_reviewer": "Python-audit regex reach-back review inspected by complexity-reduction/test-evidence",
+      "proposition": "unparseable input remains a typed bounded residue rather than guessed cross-scope semantics",
+      "independence": "fallback evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_ratchet.py::TestRenamedLocalReachBack::test_former_merge_blind_spot_reach_back_is_migrated_out",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the real merge.py blind spot remains migrated into the owning scope recognizer",
+      "source_or_reviewer": "Python-audit regex reach-back review inspected by complexity-reduction/test-evidence",
+      "proposition": "a retired raw-text recognizer cannot remain duplicated in a later semantic module",
+      "independence": "source absence evidence does not authorize replay or oracle meaning",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
