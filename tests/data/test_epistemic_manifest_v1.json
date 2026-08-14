@@ -16197,6 +16197,226 @@
       "proposition": "projection guard evidence is independent across bundles and cannot be changed by shared mutable fixture state",
       "independence": "the fresh/deep-copied bundle witnesses follow the checker contract and do not use replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestTypedCarrierBoundaryRatchet::test_no_new_untyped_carrier_crossing",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the committed FW-09 AST ratchet scans public core/Finland phase-boundary signatures for newly untyped carriers",
+      "source_or_reviewer": "Python-audit L2/L6 boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "new dict/object/positional-carrier signatures crossing a public semantic seam are rejected without changing legal state",
+      "independence": "static source evidence is compared with the monotone baseline, not a rendered oracle or rival compiler",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestTypedCarrierBoundaryRatchet::test_ratchet_only_tightens",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a reduction in the FW-09 source count must be banked rather than silently disappearing from the baseline",
+      "source_or_reviewer": "Python-audit L2/L6 boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed-carrier gains remain accounted for and cannot be hidden by a stale ratchet baseline",
+      "independence": "the one-way count contract is stated from the source inventory and does not depend on replay or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestTypedCarrierBoundaryRatchet::test_total_is_consistent_upper_bound",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "per-file FW-09 counts and the committed aggregate are checked as a conservation bound",
+      "source_or_reviewer": "Python-audit L2/L6 boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "the boundary debt total equals its per-file account and the live count cannot exceed the committed ceiling",
+      "independence": "the arithmetic is derived from the source scan and baseline contract, not from an oracle projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestTypedCarrierBoundaryRatchet::test_scan_is_not_blind",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the FW-09 scanner must observe the current residual population instead of passing vacuously at zero",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the ratchet remains live against real core/Finland source and cannot be disabled by an empty scan",
+      "independence": "the witness exercises the scanner over repository source and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierRatchetTripProof::test_injected_untyped_carrier_exceeds_file_baseline",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "an injected public dict[str, object] signature is routed through the real FW-09 scan and exceeds the file baseline",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production ratchet would reject a newly introduced untyped boundary carrier",
+      "independence": "the synthetic source mutation is checked against the static guard contract and not against a second compiler",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierRatchetTripProof::test_clean_tree_is_at_or_below_baseline",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the unmodified repository scan is checked against every committed FW-09 file-local ceiling",
+      "source_or_reviewer": "Python-audit L2/L6 boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "the current tree has no unreviewed typed-carrier increase above the banked baseline",
+      "independence": "the result comes from the source scan and explicit baseline rows, not an oracle or replay product",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestPlaneNonCollapse::test_no_plane_field_default_collapses",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the XP-01 AST check inspects default directions for surface-only and execution-authorization fields",
+      "source_or_reviewer": "Python-audit L2 plane-separation review inspected by complexity-reduction/test-evidence",
+      "proposition": "surface carriers cannot default their fields toward legal-state authority",
+      "independence": "the default-direction invariant is stated from the plane contract and does not infer meaning from rendered output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestPlaneNonCollapse::test_plane_fields_are_actually_present",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "XP-01 guard liveness requires real plane-marking fields in the scanned core/Finland source",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the plane-noncollapse check cannot pass vacuously after its scanned field population disappears",
+      "independence": "the witness is a source-shape liveness assertion, not a replay or oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestPlaneNonCollapse::test_xp01_construction_arm_is_residual",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the named XP-01 construction-site sweep records its type-resolution limitation and pins the small candidate set",
+      "source_or_reviewer": "Python-audit L2 plane-separation review inspected by complexity-reduction/test-evidence",
+      "proposition": "the bounded default check does not silently claim sound whole-program construction-site authority",
+      "independence": "the residual is reviewed from the AST/type-plane limitation and does not promote a surface observation into replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierGuardLiveness::test_dict_str_object_param_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic public dict[str, object] parameter is sent through the FW-09 classifier",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the scanner recognizes dict[str, object] as an untyped semantic carrier",
+      "independence": "the expected count follows the scanner contract and is not copied from runtime or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierGuardLiveness::test_dict_str_any_return_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic public dict[str, Any] return is sent through the FW-09 classifier",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the scanner recognizes dict[str, Any] as an untyped semantic carrier",
+      "independence": "the expected count follows the scanner contract and is not copied from runtime or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierGuardLiveness::test_bare_object_param_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic public bare-object parameter is sent through the FW-09 classifier",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the scanner recognizes a bare object at a public seam as an untyped carrier",
+      "independence": "the expected count follows the scanner contract and is not copied from runtime or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierGuardLiveness::test_tuple_return_arity_three_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic fixed three-member tuple return is sent through the FW-09 classifier",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a positional semantic record wider than a pair is recognized as a carrier debt",
+      "independence": "the expected count follows the AST rule and does not use a rival implementation or oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierGuardLiveness::test_tuple_return_arity_two_is_clean",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic two-member tuple return exercises the FW-09 negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the bounded tuple rule does not reject a pair that remains within its declared static scope",
+      "independence": "the negative expectation is stated from the guard contract and not from replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierGuardLiveness::test_variadic_tuple_return_is_clean",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic variadic tuple return exercises the FW-09 negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the scanner leaves variadic tuple semantics outside the fixed-arity residue it claims to measure",
+      "independence": "the negative expectation is stated from the guard contract and not from replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierGuardLiveness::test_getattr_in_public_fn_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic public function containing getattr is sent through the FW-09 classifier",
+      "source_or_reviewer": "Python-audit L2/L6 boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "dynamic attribute access at a public semantic seam remains visible as typed-carrier debt",
+      "independence": "the expected count follows the AST guard and does not infer legal meaning from raw output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierGuardLiveness::test_private_fn_signature_is_not_scanned",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "private and named-carrier synthetic functions exercise the FW-09 scope and non-residue negatives",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the public-boundary ratchet does not broaden into private helpers or reject an explicitly named carrier",
+      "independence": "the negative expectations follow the scanner scope contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierGuardLiveness::test_dict_str_str_is_clean",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic dict[str, str] parameter exercises the FW-09 typed-value negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a string-valued mapping is not misclassified as the banned arbitrary-object carrier",
+      "independence": "the negative expectation follows the AST rule and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierGuardLiveness::test_effect_execution_authorization_true_default_is_a_collapse",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic effect_execution_authorization=True field is sent through the XP-01 default-direction check",
+      "source_or_reviewer": "Python-audit L2 plane-separation review inspected by complexity-reduction/test-evidence",
+      "proposition": "an authorization-true default is visible as a surface/legal-state plane collapse",
+      "independence": "the expected violation follows the plane contract and does not derive authority from the test fixture",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierGuardLiveness::test_effect_execution_authorization_false_default_is_clean",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic effect_execution_authorization=False field exercises the XP-01 safe default",
+      "source_or_reviewer": "Python-audit L2 plane-separation review inspected by complexity-reduction/test-evidence",
+      "proposition": "surface-facing authorization fields default to non-authorizing state",
+      "independence": "the clean result follows the plane contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierGuardLiveness::test_surface_only_false_default_is_a_collapse",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic surface_only=False field is sent through the XP-01 default-direction check",
+      "source_or_reviewer": "Python-audit L2 plane-separation review inspected by complexity-reduction/test-evidence",
+      "proposition": "a surface carrier cannot default itself out of the surface-only plane",
+      "independence": "the expected violation follows the plane contract and does not derive authority from the test fixture",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_typed_carrier_boundary_ratchet.py::TestCarrierGuardLiveness::test_non_literal_default_is_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic non-literal authorization default exercises XP-01's fail-closed static ceiling",
+      "source_or_reviewer": "Python-audit L2 plane-separation review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unproven plane default remains visible instead of being treated as safe by accident",
+      "independence": "the expected residual follows the bounded AST contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
