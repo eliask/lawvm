@@ -31289,6 +31289,16 @@
       "reviewed_on": "2026-08-14"
     },
     {
+      "test_id": "tests/test_fi_uncovered_recovery_helpers.py::test_peg_covered_sets_uses_typed_selector_without_legacy_projection",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the PEG covered-set preparation helper is driven while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "uncovered-recovery covered-section guards derive section focus and explicit part/chapter scope from the stored TargetSelector without the legacy target_cols projection",
+      "independence": "the helper is exercised at the production preparation seam and the expected ownership key follows the typed selector, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
       "test_id": "tests/test_fi_uncovered_recovery_helpers.py::test_uncovered_recovery_context_collects_part_insert_labels",
       "phase": "apply",
       "categories": ["production_path_liveness"],

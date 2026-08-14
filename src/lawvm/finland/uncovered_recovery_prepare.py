@@ -192,14 +192,31 @@ def _build_peg_covered_sets(
                 failed_sections.add(_norm_num_token(fop.target_section))
     covered_labels: set[UncoveredSectionKey] = set()
     for op in ops:
-        cols = op.target_cols
-        if cols.target_unit_kind == "section" and cols.target_section:
-            label = _norm_num_token(cols.target_section)
+        selector = op.target_selector
+        focus = selector.relative_path[0] if selector.relative_path else None
+        if focus is not None and focus.kind == "section" and focus.label:
+            label = _norm_num_token(focus.label)
+            part = next(
+                (
+                    segment.label
+                    for segment in selector.scope.path
+                    if segment.kind == "part"
+                ),
+                None,
+            )
+            chapter = next(
+                (
+                    segment.label
+                    for segment in selector.scope.path
+                    if segment.kind == "chapter"
+                ),
+                None,
+            )
             if label not in failed_sections:
                 covered_labels.add(
                     uncovered_section_key(
-                        part=cols.target_part,
-                        chapter=cols.target_chapter,
+                        part=part,
+                        chapter=chapter,
                         section=label,
                     )
                 )

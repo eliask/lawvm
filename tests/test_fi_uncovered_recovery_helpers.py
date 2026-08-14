@@ -62,6 +62,7 @@ from lawvm.finland.uncovered_recovery_context import build_uncovered_recovery_co
 from lawvm.finland.uncovered_recovery_context import UncoveredRecoveryContext
 from lawvm.finland.uncovered_recovery_prepare import (
     UncoveredRecoveryPreparationRequest,
+    _build_peg_covered_sets,
     prepare_uncovered_body_recovery,
 )
 from lawvm.finland.body_coverage import BodyCoveragePayloadRef
@@ -72,7 +73,8 @@ from lawvm.finland.uncovered_recovery_iteration import (
     run_uncovered_candidate_iteration,
 )
 from lawvm.finland.ops import OpType, AmendmentOp
-from lawvm.finland.target_selector_codec import AmendmentOpV1Record
+from lawvm.finland.target_selector_codec import AmendmentOpV1Record, TargetSelectorCodecV1
+from lawvm.finland.target_selector_facades import fi_section_target
 from lawvm.finland.target_version_recovery import TargetVersionRecoveryBinding
 
 
@@ -108,6 +110,30 @@ def _op_cols(
 def _section_with_heading(text: str) -> IRNode:
     heading = IRNode(kind=IRNodeKind.HEADING, text=text)
     return IRNode(kind=IRNodeKind.SECTION, label="1", children=(heading,))
+
+
+def test_peg_covered_sets_uses_typed_selector_without_legacy_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production PEG coverage guard owns target scope on ``TargetSelector``."""
+
+    source_model = AmendmentSourceModel.from_tree(
+        etree.fromstring(b"<akomaNtoso><act><body/></act></akomaNtoso>")
+    )
+    op = AmendmentOp(
+        op_id="replace_28",
+        op_type=OpType.REPLACE,
+        **fi_section_target("28", part="2", chapter="3"),
+    )
+
+    def _forbidden_legacy_projection(_: object) -> object:
+        raise AssertionError("PEG covered-set guard must not project target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    assert _build_peg_covered_sets([op], [], source_model) == {
+        _uncovered_section_key(part="2", chapter="3", section="28")
+    }
 
 
 def test_section_heading_text_normalizes_and_lowercases() -> None:
