@@ -36,7 +36,7 @@ from lawvm.core.tree_ops import (
     replace_at,
     resolve,
 )
-from lawvm.core.timeline import select_active_version
+from lawvm.core.timeline import select_active_version_ex
 from lawvm.core.phase_result import PhaseResult, PhaseBuilder
 from lawvm.core.observation_registry import finding_codes_by_role
 
@@ -283,7 +283,12 @@ class TimelineStateMachine(RuleBasedStateMachine):
             return
         tl = ProvisionTimeline(address=self.address, versions=list(self.versions))
         test_date = "2015-01-01"
-        result = select_active_version(tl, test_date)
+        selection = select_active_version_ex(tl, test_date)
+        if selection.selection_status == "ambiguous_equal_rank":
+            assert selection.version is None
+            assert "same_source_equal_rank" in selection.precedence_conflicts
+            return
+        result = selection.version
         if result is not None:
             assert result.effective <= test_date, (
                 f"Active version effective {result.effective} > query date {test_date}"
@@ -298,7 +303,12 @@ class TimelineStateMachine(RuleBasedStateMachine):
             return
         tl = ProvisionTimeline(address=self.address, versions=list(self.versions))
         test_date = "2015-01-01"
-        result = select_active_version(tl, test_date)
+        selection = select_active_version_ex(tl, test_date)
+        if selection.selection_status == "ambiguous_equal_rank":
+            assert selection.version is None
+            assert "same_source_equal_rank" in selection.precedence_conflicts
+            return
+        result = selection.version
         if result is not None:
             assert any(v is result for v in self.versions), "Active version not found in timeline versions"
 
