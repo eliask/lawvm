@@ -29117,6 +29117,18 @@
       "proposition": "the transport-only normalization is deterministic, named, and bounded to a 2048-entry memo",
       "independence": "exact carrier output and cache_info fields are asserted directly without granting parser or replay authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_r6b_archive_history_census.py::test_real_fi_work_rows_have_observed_spans_but_no_closed_revision_owner",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "the canonical Finlex archive is queried for observed history spans and the explicit absence of a closed revision owner",
+      "source_or_reviewer": "Python-audit source-history review inspected by complexity-reduction/test-evidence",
+      "proposition": "archive history remains an observed source witness and does not silently become a keeper-current revision authority",
+      "independence": "the witness checks archive metadata and lifecycle fields directly; it does not derive legal state, replay precedence, or oracle truth",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
