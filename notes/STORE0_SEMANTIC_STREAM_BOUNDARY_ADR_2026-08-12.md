@@ -1,6 +1,7 @@
 # STORE0 — semantic stream boundary and storage requirements ADR
 
-**Status:** proposal for Sol/human review; documentation only.
+**Status:** documentation decision landed after the bounded consumer review;
+backend implementation remains conditional and is not authorized by this ADR.
 
 **Scope:** inventory the existing persistence surfaces and define the smallest
 future storage-neutral contract for source and claim lifecycle streams. This
@@ -138,13 +139,32 @@ SQLite transaction, or another reviewed primitive). POSIX `flock`, an
 
 ## Domain consumers and sequencing
 
+### Bounded consumer gate (reviewed, still evidence-only)
+
+The two real consumers that now make a future storage-neutral substrate worth
+reviewing are deliberately different and remain domain-owned:
+
+| Consumer | Owning codec/producer | What a future record would carry | Explicit nonclaim |
+| --- | --- | --- | --- |
+| SM1 New Zealand manifestation-history observations | `src/lawvm/new_zealand/source_history_adapter.py`, `NZSourceHistoryTransitionCodec` | One typed adjacent-version source transition, its manifestation/witness references, diff evidence, and residuals | no official correction, keeper-currentness, selected source, or replay authority |
+| GB5 FI verification-run observations | `src/lawvm/finland/bench_run_manifest.py`, consumed passively by `src/lawvm/tools/bench.py` | Recomputed run identity components and a match/mismatch/missing binding with typed residuals | no validity/currentness/finality, release claim, replay authority, or mutation permit |
+
+These are the STORE0 consumer gate, not a public-claim or institutional-
+authority decision. The existing manual-claim store remains the owner of
+manual claim semantics; GB5 is a verification-observation consumer, not a
+second claim schema. Each codec already has a strict shape/integrity boundary
+or a typed passive binding and must be reviewed independently before any
+generic append implementation is started. The old “NZ + manual claims” wording
+in earlier plans is superseded by this matrix.
+
 ### Source-history consumer (first required real consumer)
 
 The source owner must provide a real bounded population before storage code is
 started: exact source bytes/manifests, typed manifestation identities, source
 locator/observation metadata, and residuals for unavailable or conflicting
-history. It must be able to rebuild a historical view from its own event
-records without deriving correction kind or currentness from a text diff.
+history. SM1 supplies the bounded observation/codec surface, but it must still
+be able to rebuild a historical view from its own event records without
+deriving correction kind or currentness from a text diff.
 
 The FI official-correction/currentness lane is currently externally blocked;
 that blocker is not satisfied by adding a stream. Until an official/keeper
@@ -160,8 +180,9 @@ current reliance and authority. A persisted claim row is not a permit and no
 generic stream may import the authority/finality plane.
 
 The existing manual-claim storage and provenance graph stores are evidence for
-this design, not proof that a new generic claim stream is ready. Do not create
-a second claim schema or silently reinterpret their events.
+this design, not proof that a new generic public-claim stream is ready. GB5 is
+not that stream and must not be relabelled as one. Do not create a second claim
+schema or silently reinterpret existing manual-claim events.
 
 ### Performance/compiler consumers
 
@@ -201,7 +222,8 @@ Sol/human review is required before implementation. Stop and bank this ADR if:
 - the design would require AF imports, public-schema changes, or authority
   terminology.
 
-**Next admissible step:** qualify the source and claim lifecycle consumers,
-write their typed codec/stream requirements and falsifiers, then return to this
-ADR for a reviewed backend decision. No storage implementation is part of
-STORE0.
+**Next admissible step:** review the SM1 and GB5 codecs against this envelope,
+then specify the smallest backend and its crash/CAS/fault-injection tests.
+That review may reject the generic substrate if their ordering or retention
+needs diverge. No storage implementation, public claim, currentness result, or
+authority transition is part of STORE0.
