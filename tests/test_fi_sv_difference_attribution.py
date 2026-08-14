@@ -48,6 +48,29 @@ def test_attribution_charges_raw_and_cnf_mass_without_authorizing_replay() -> No
     assert row.to_dict()["cause"] == "SV_PAYLOAD_BINDING_GAP"
 
 
+def test_source_pair_contradiction_owns_payload_missing_terminal() -> None:
+    """A typed FI/SV source contradiction outranks its payload-gap consequence."""
+
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1988/460",
+            address="section:4",
+            operation_terminal_status="BLOCKED_PAYLOAD_MISSING",
+            source_pathology_codes=("SOURCE.EXPRESSION_PAIR_CONTRADICTION",),
+        ),
+        events=(
+            {
+                "kind": "facet_removed",
+                "semantic_path": ["section:4", "heading"],
+                "left_text": "Budgeten och dess verkställighet",
+                "right_text": "",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
+
+
 def test_attribution_output_rejects_source_shaped_structural_address() -> None:
     with pytest.raises(ValueError, match="canonical structural labels"):
         SvDifferenceAttribution(

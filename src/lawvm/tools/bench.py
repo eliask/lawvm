@@ -1816,6 +1816,7 @@ def _source_pathology_finding_projection(
         or kind == "SOURCE.ABRIDGED_BASE_CHAPTER_UNRECONSTRUCTABLE"
         or kind
         in {
+            "SOURCE.EXPRESSION_PAIR_CONTRADICTION",
             "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
             "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
             "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
@@ -1991,6 +1992,40 @@ def _source_pathology_codes_for_event(
         # Some typed pathology findings carry only the exact operation owner.
         # Admit those only when both source identity and op identity match a
         # terminal row already joined to this event's ancestor target.
+        if str(getattr(finding, "kind", "")).strip() == (
+            "SOURCE.EXPRESSION_PAIR_CONTRADICTION"
+        ):
+            # A paired-expression contradiction is section-scoped by the
+            # typed ``missing_payload_section_labels`` carrier rather than by
+            # one operation path: one source finding may cover several
+            # Finnish operations.  Join only the event's canonical section
+            # label, and only after the exact source-owner check above.  The
+            # resulting code explains why a payload-missing terminal exists;
+            # it does not grant the absent Swedish payload replay authority.
+            missing_labels: set[str] = set()
+            detail = getattr(finding, "detail", {})
+            detail_mappings: list[Mapping[str, object]] = []
+            if isinstance(detail, Mapping):
+                detail_mappings.append(cast(Mapping[str, object], detail))
+                nested = detail.get("detail")
+                if isinstance(nested, Mapping):
+                    detail_mappings.append(cast(Mapping[str, object], nested))
+            for mapping in detail_mappings:
+                raw_labels = mapping.get("missing_payload_section_labels")
+                if isinstance(raw_labels, (tuple, list)):
+                    for raw_label in raw_labels:
+                        label = _strict_bench_label("section", raw_label)
+                        if label is not None:
+                            missing_labels.add(label)
+            section_labels = {
+                label for kind_name, label in section_path if kind_name == "section"
+            }
+            event_sections = {
+                label for kind_name, label in event_path if kind_name == "section"
+            }
+            if missing_labels & section_labels & event_sections:
+                codes.add(code)
+                continue
         if op_ids and any((op_id, source_statute) in row_keys for op_id in op_ids):
             codes.add(code)
     return tuple(sorted(codes))
@@ -2150,6 +2185,7 @@ def _semantic_section_score(
                     "SOURCE.EXPRESSION_PAIR_STRUCTURE_DIVERGENCE",
                     "SOURCE.EXPRESSION_PAIR_STRUCTURE_RECONCILED",
                     "SOURCE.EXPRESSION_BASE_STRUCTURE_DIVERGENCE",
+                    "SOURCE.EXPRESSION_PAIR_CONTRADICTION",
                     "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION",
                 }
             )

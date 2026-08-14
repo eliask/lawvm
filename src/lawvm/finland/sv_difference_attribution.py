@@ -639,6 +639,16 @@ def _classify_event(
         return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
     if correction in {"corrigendum", "official_corrigendum"}:
         return SvDifferenceCause.SV_OFFICIAL_CORRIGENDUM_MISSING
+    # A paired-expression contradiction is the source-level proof that the
+    # Finnish operation expression has no corresponding Swedish payload for
+    # this exact section.  It therefore explains a downstream
+    # ``BLOCKED_PAYLOAD_MISSING`` terminal; do not misreport that consequence
+    # as a Swedish payload-binding defect.
+    if any(
+        "EXPRESSION_PAIR_CONTRADICTION" in code.upper()
+        for code in evidence.source_pathology_codes
+    ):
+        return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
     terminal_cause = _cause_from_terminal(evidence.operation_terminal_status)
     if terminal_cause is not None:
         return terminal_cause
