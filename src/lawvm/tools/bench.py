@@ -70,6 +70,10 @@ from lawvm.core.bench_diff_events import (
     BenchSemanticDiffEventRow,
     write_bench_semantic_event_rows,
 )
+from lawvm.tools.fi_sv_event_tally import (
+    FiSvEventTallyRow,
+    tally_fi_sv_events,
+)
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
 from lawvm.finland.sv_difference_attribution import (
     SvBaseSourceOracleCandidate,
@@ -4682,6 +4686,32 @@ def _save_bench_semantic_events_sidecar(
     return (out_path if row_count else None), row_count
 
 
+def _fi_sv_semantic_event_tally(
+    *,
+    language: str,
+    event_rows: Mapping[str, tuple[BenchSemanticDiffEventRow, ...]],
+) -> dict[str, Any] | None:
+    """Build the passive FI–SV external-diff tally for a saved run.
+
+    The tally is derived from the same typed producer rows that are written to
+    the JSONL sidecar.  It is deliberately computed only for the Swedish lane;
+    an absent/empty sidecar is represented by ``None`` rather than by a false
+    zero.  This remains an evidence projection and never participates in
+    scoring, target resolution, or replay.
+    """
+
+    if language != "sv":
+        return None
+    rows = tuple(row for sid in sorted(event_rows) for row in event_rows[sid])
+    if not rows:
+        return None
+    tally = tally_fi_sv_events(
+        (FiSvEventTallyRow.from_event_row(row) for row in rows),
+        language=language,
+    )
+    return tally.to_dict()
+
+
 def _bench_manifest_path(run_path: Path) -> Path:
     return run_path.with_suffix(".manifest.json")
 
@@ -4900,6 +4930,7 @@ def _write_bench_evidence_surface(
     dispositions: tuple[FinlandBenchRunDisposition, ...] = (),
     semantic_event_sidecar_path: Optional[Path] = None,
     semantic_event_row_count: int = 0,
+    semantic_event_tally: Optional[Mapping[str, Any]] = None,
 ) -> Path:
     diagnostic_summary_counts: Counter[str] = Counter(
         summary for summary in diagnostic_summaries.values() if summary
@@ -4947,6 +4978,7 @@ def _write_bench_evidence_surface(
                 else ""
             ),
             "semantic_event_row_count": semantic_event_row_count,
+            "semantic_event_tally": dict(semantic_event_tally or {}),
             "dispositions": [row.to_dict() for row in dispositions],
         }
     )
@@ -6978,6 +7010,10 @@ def main(args) -> None:
                 event_rows=semantic_event_rows or {},
             )
         )
+        semantic_event_tally = _fi_sv_semantic_event_tally(
+            language=lang,
+            event_rows=semantic_event_rows or {},
+        )
         if runtime_decision.gate_status == "pass":
             _append_history(timestamp, label, stats)
         evidence_report_path = _write_bench_evidence_surface(
@@ -7009,6 +7045,7 @@ def main(args) -> None:
             dispositions=dispositions,
             semantic_event_sidecar_path=semantic_events_sidecar_path,
             semantic_event_row_count=semantic_event_row_count,
+            semantic_event_tally=semantic_event_tally,
         )
 
         diagnostics_sidecar_path = _save_bench_diagnostic_sidecar(

@@ -2011,6 +2011,47 @@ def test_save_bench_semantic_events_sidecar_preserves_typed_event_identity(
     assert "__ord_1" not in path.read_text(encoding="utf-8")
 
 
+def test_fi_sv_semantic_event_tally_is_derived_from_typed_rows() -> None:
+    row = BenchSemanticDiffEventRow(
+        work_id="2000/1",
+        language="sv",
+        state_coordinate="2026-08-10",
+        section_key="section:7",
+        event_id="e" * 64,
+        left_root_digest="a" * 64,
+        right_root_digest="b" * 64,
+        kind="unit_missing_left",
+        semantic_path=("section:7",),
+        match_basis="sequence_alignment",
+        unit_kind="subsection",
+        unit_label="1",
+        facet_kind="",
+        left_text="",
+        right_text="sv body",
+        left_badge="",
+        right_badge="1 §",
+        oracle_diagnosis="",
+        comparison_disposition="neutralized",
+        attribution_causes=("SV_SEGMENTATION_ONLY",),
+        event_multiplicity=2,
+    )
+
+    tally = bench._fi_sv_semantic_event_tally(
+        language="sv",
+        event_rows={"2000/1": (row,)},
+    )
+
+    assert tally is not None
+    assert tally["schema"] == "fi_sv.external_diff_tally.v1"
+    assert tally["weighted_event_count"] == 2
+    assert tally["event_kinds"][0]["key"] == "unit_missing_left"
+    assert tally["event_kinds"][0]["count"] == 2
+    assert tally["consult_categories"][0]["key"] == "one_sided_unit_or_address"
+    assert tally["consult_categories"][0]["count"] == 2
+
+    assert bench._fi_sv_semantic_event_tally(language="fi", event_rows={}) is None
+
+
 def test_merge_sv_attribution_diagnostics_counts_candidate_rules() -> None:
     score = bench._BenchSemanticScore(
         structural_similarity=0.5,
@@ -3186,6 +3227,69 @@ def test_fi_bench_main_no_save_skips_persistence(tmp_path, monkeypatch, capsys) 
     )
 
     assert "Run not saved (--no-save)" in capsys.readouterr().out
+
+
+def test_fi_bench_main_embeds_sv_semantic_event_tally(tmp_path, monkeypatch) -> None:
+    corpus = tmp_path / "corpus.csv"
+    corpus.write_text("amendments,statute_id\n1,2000/1\n", encoding="utf-8")
+    run_path = tmp_path / "run.csv"
+    captured: dict[str, object] = {}
+    row = BenchSemanticDiffEventRow(
+        work_id="2000/1",
+        language="sv",
+        state_coordinate="2026-08-10",
+        section_key="section:7",
+        event_id="e" * 64,
+        left_root_digest="a" * 64,
+        right_root_digest="b" * 64,
+        kind="unit_missing_left",
+        semantic_path=("section:7",),
+        match_basis="sequence_alignment",
+        unit_kind="subsection",
+        unit_label="1",
+        facet_kind="",
+        left_text="",
+        right_text="sv body",
+        left_badge="",
+        right_badge="1 §",
+        oracle_diagnosis="",
+        comparison_disposition="neutralized",
+    )
+
+    def fake_run(*_args, **kwargs):
+        kwargs["semantic_event_rows_out"]["2000/1"] = (row,)
+        kwargs["replay_elapsed_out"]["2000/1"] = 0.1
+        return ([(1, "2000/1", 0.9, "OK", 0.1)], None)
+
+    def capture_evidence(**kwargs):
+        captured.update(kwargs)
+        return tmp_path / "run.evidence.json"
+
+    monkeypatch.setattr(bench, "_run_benchmark", fake_run)
+    monkeypatch.setattr(bench, "_show_summary", lambda *args, **kwargs: None)
+    monkeypatch.setattr(bench, "_show_worst", lambda *args, **kwargs: None)
+    monkeypatch.setattr(bench, "_show_errors", lambda *args, **kwargs: None)
+    monkeypatch.setattr(bench, "_load_verified_statutes", lambda: {})
+    monkeypatch.setattr(bench, "_save_run", lambda *args, **kwargs: run_path)
+    monkeypatch.setattr(bench, "_append_history", lambda *args, **kwargs: None)
+    monkeypatch.setattr(bench, "_write_bench_evidence_surface", capture_evidence)
+    monkeypatch.setattr(bench, "_save_bench_diagnostic_sidecar", lambda *args, **kwargs: None)
+
+    bench.main(
+        argparse.Namespace(
+            corpus=str(corpus),
+            label="sv-tally",
+            top=5,
+            no_save=False,
+            no_text_scores=True,
+            parallel=None,
+            lang="sv",
+        )
+    )
+
+    tally = cast(dict[str, object], captured["semantic_event_tally"])
+    assert tally["language"] == "sv"
+    assert tally["weighted_event_count"] == 1
 
 
 @pytest.mark.parametrize(
