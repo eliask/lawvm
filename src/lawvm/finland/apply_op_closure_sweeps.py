@@ -1100,11 +1100,13 @@ def _op_declares_descendant_granularity(rop: ResolvedOp) -> bool:
     amendment_op = rop.op
     if amendment_op is None:
         return False
+    selector = amendment_op.target_selector
     return (
-        amendment_op.target_cols.target_paragraph is not None
-        or bool(amendment_op.target_cols.target_item)
-        or bool(amendment_op.target_cols.target_subitem)
-        or bool(amendment_op.target_cols.target_special)
+        any(
+            segment.kind in {"subsection", "item", "subitem"}
+            for segment in selector.relative_path
+        )
+        or selector.special_raw is not None
     )
 
 
@@ -1138,6 +1140,19 @@ def _sweep_granularity_escalation(
     if has_descendant_step:
         return
     amendment_op = rop.op
+    selector = amendment_op.target_selector
+    declared_paragraph = next(
+        (
+            int(segment.label)
+            for segment in selector.relative_path
+            if segment.kind == "subsection"
+        ),
+        None,
+    )
+    declared_item = next(
+        (segment.label for segment in selector.relative_path if segment.kind == "item"),
+        "",
+    )
     findings_out.append(
         Finding(
             kind=GRANULARITY_ESCALATION_AT_OP_CODE,
@@ -1152,9 +1167,9 @@ def _sweep_granularity_escalation(
                     "would overwrite its host whole-unit (LS-07)."
                 ),
                 "op_id": rop.op_id or "",
-                "declared_paragraph": amendment_op.target_cols.target_paragraph if amendment_op else None,
-                "declared_item": (amendment_op.target_cols.target_item or "") if amendment_op else "",
-                "declared_special": (amendment_op.target_cols.target_special or "") if amendment_op else "",
+                "declared_paragraph": declared_paragraph,
+                "declared_item": declared_item,
+                "declared_special": selector.special_raw or "",
                 "resolved_path": [
                     [str(kind), str(label)] for kind, label in address.path
                 ],
@@ -1186,10 +1201,10 @@ def _sweep_payload_smuggling(
     risk for ANY profile, tag-don't-guess).
     """
     amendment_op = rop.op
-    declared_descendant = amendment_op is not None and (
-        amendment_op.target_cols.target_paragraph is not None
-        or bool(amendment_op.target_cols.target_item)
-        or bool(amendment_op.target_cols.target_subitem)
+    selector = amendment_op.target_selector if amendment_op is not None else None
+    declared_descendant = selector is not None and any(
+        segment.kind in {"subsection", "item", "subitem"}
+        for segment in selector.relative_path
     )
     if not declared_descendant:
         return
@@ -1201,6 +1216,18 @@ def _sweep_payload_smuggling(
     )
     if has_descendant_step:
         return
+    declared_paragraph = next(
+        (
+            int(segment.label)
+            for segment in selector.relative_path
+            if segment.kind == "subsection"
+        ),
+        None,
+    )
+    declared_item = next(
+        (segment.label for segment in selector.relative_path if segment.kind == "item"),
+        "",
+    )
     findings_out.append(
         Finding(
             kind=PAYLOAD_SMUGGLING_AT_OP_CODE,
@@ -1216,8 +1243,8 @@ def _sweep_payload_smuggling(
                     "LS-09)."
                 ),
                 "op_id": rop.op_id or "",
-                "declared_paragraph": amendment_op.target_cols.target_paragraph if amendment_op else None,
-                "declared_item": (amendment_op.target_cols.target_item or "") if amendment_op else "",
+                "declared_paragraph": declared_paragraph,
+                "declared_item": declared_item,
                 "resolved_path": [
                     [str(kind), str(label)] for kind, label in address.path
                 ],

@@ -4402,6 +4402,53 @@ def drill_payload_smuggling_at_op_apply_lane() -> None:
     )
 
 
+def test_apply_descendant_closure_sweeps_use_typed_selector_without_legacy_projection(
+    monkeypatch,
+) -> None:
+    from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+
+    granularity_rop = _closure_rop(
+        op_id="op_ls07_codec_free",
+        target_paragraph=2,
+        target_address=LegalAddress(path=(("section", "1"),)),
+    )
+    payload_smuggle_rop = _closure_rop(
+        op_id="op_ls09_codec_free",
+        target_paragraph=3,
+        target_address=LegalAddress(path=(("section", "1"),)),
+    )
+    landed = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1"),),
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("apply closure sweeps must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    granularity_findings = _drive_per_op_apply_gate(
+        rop=granularity_rop,
+        new_ir=landed,
+        state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
+        strict=True,
+    )
+    assert any(
+        finding.kind == "APPLY.GRANULARITY_ESCALATION_AT_OP"
+        for finding in granularity_findings
+    )
+    payload_findings = _drive_per_op_apply_gate(
+        rop=payload_smuggle_rop,
+        new_ir=landed,
+        state=ReplayState(ir=IRNode(kind=IRNodeKind.BODY)),
+        strict=False,
+    )
+    assert any(
+        finding.kind == "APPLY.PAYLOAD_SMUGGLING_AT_OP"
+        for finding in payload_findings
+    )
+
+
 def drill_unstated_migration_at_op_apply_lane() -> None:
     """APPLY.UNSTATED_MIGRATION_AT_OP records from the production apply lane (LS-10)."""
     from lawvm.core.ir import LegalAddress
