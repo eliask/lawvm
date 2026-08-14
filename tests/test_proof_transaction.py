@@ -9,6 +9,7 @@ import pytest
 from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.proof_transaction import (
+    InsertNoCollisionEdit,
     InsertTreeEdit,
     RemoveTreeEdit,
     ReplaceNodeFieldsEdit,
@@ -134,6 +135,37 @@ def test_same_kind_label_checker_rejects_identity_drift() -> None:
 
     assert not report.valid
     assert any("label" in reason for reason in report.reasons)
+
+
+def test_no_collision_insert_accepts_free_kind_label_key() -> None:
+    before = IndexedTreeSnapshot.build(_root())
+    parent = LegalAddress(path=(("chapter", "1"),))
+    content = _section("4", "new")
+
+    workspace = TreeTransactionWorkspace(before)
+    workspace.apply(
+        InsertNoCollisionEdit(parent=parent, child_index=3, content=content)
+    )
+    report = check_frozen_tree_transaction(workspace.freeze())
+
+    report.require_valid()
+    children = workspace.current_root.children[0].children
+    assert [child.label for child in children] == ["2", "2", "3", "4"]
+
+
+def test_no_collision_insert_checker_rejects_occupied_kind_label_key() -> None:
+    before = IndexedTreeSnapshot.build(_root())
+    parent = LegalAddress(path=(("chapter", "1"),))
+    content = _section("2", "duplicate")
+
+    workspace = TreeTransactionWorkspace(before)
+    workspace.apply(
+        InsertNoCollisionEdit(parent=parent, child_index=1, content=content)
+    )
+    report = check_frozen_tree_transaction(workspace.freeze())
+
+    assert not report.valid
+    assert any("occupied" in reason for reason in report.reasons)
 
 
 def test_duplicate_target_requires_ordinal_and_preserves_sibling_identity() -> None:

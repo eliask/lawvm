@@ -24,11 +24,12 @@ from lawvm.core.indexed_tree_snapshot import (
     SnapshotEntry,
 )
 from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.ir_helpers import _kind_str
 from lawvm.core.mutation_boundary import (
     build_mutation_boundary_report,
     tree_path_from_legal_address,
 )
-from lawvm.core.tree_ops import with_children
+from lawvm.core.tree_ops import normalized_label_key, with_children
 
 
 EditKind: TypeAlias = Literal[
@@ -37,6 +38,7 @@ EditKind: TypeAlias = Literal[
     "replace_same_kind_label",
     "remove",
     "insert",
+    "insert_no_collision",
 ]
 ProofStatus: TypeAlias = Literal["valid", "invalid"]
 
@@ -162,16 +164,47 @@ class InsertTreeEdit:
             raise ValueError("InsertTreeEdit.kind must be 'insert'")
 
 
+@dataclass(frozen=True, slots=True)
+class InsertNoCollisionEdit:
+    """Insert at an explicit index only when the parent's label key is free.
+
+    ``no collision`` is deliberately a conservative mechanical claim: an
+    existing child with the same normalized kind/label rejects the candidate,
+    even where a jurisdiction could legally permit duplicate labels.  The
+    frontend's typed operation/occupancy owner must choose a different
+    primitive for those cases.
+    """
+
+    parent: LegalAddress
+    child_index: int
+    content: IRNode
+    operation_id: str = "tree.insert_no_collision"
+    kind: EditKind = "insert_no_collision"
+
+    def __post_init__(self) -> None:
+        if type(self.parent) is not LegalAddress:
+            raise TypeError("InsertNoCollisionEdit.parent must be LegalAddress")
+        if type(self.child_index) is not int or self.child_index < 0:
+            raise ValueError("InsertNoCollisionEdit.child_index must be non-negative")
+        if type(self.content) is not IRNode:
+            raise TypeError("InsertNoCollisionEdit.content must be IRNode")
+        _require_operation_id(self.operation_id)
+        if self.kind != "insert_no_collision":
+            raise ValueError("InsertNoCollisionEdit.kind must be 'insert_no_collision'")
+
+
 TreeTransactionEdit: TypeAlias = (
     ReplaceTreeEdit
     | ReplaceNodeFieldsEdit
     | ReplaceSameKindLabelEdit
     | RemoveTreeEdit
     | InsertTreeEdit
+    | InsertNoCollisionEdit
 )
 ReplaceTreeEditLike: TypeAlias = (
     ReplaceTreeEdit | ReplaceNodeFieldsEdit | ReplaceSameKindLabelEdit
 )
+InsertTreeEditLike: TypeAlias = InsertTreeEdit | InsertNoCollisionEdit
 
 
 def _is_replace_edit(edit: TreeTransactionEdit) -> TypeGuard[ReplaceTreeEditLike]:
@@ -182,6 +215,12 @@ def _is_replace_edit(edit: TreeTransactionEdit) -> TypeGuard[ReplaceTreeEditLike
         ReplaceNodeFieldsEdit,
         ReplaceSameKindLabelEdit,
     )
+
+
+def _is_insert_edit(edit: TreeTransactionEdit) -> TypeGuard[InsertTreeEditLike]:
+    """Narrow the closed insertion family without accepting subclasses."""
+
+    return type(edit) in (InsertTreeEdit, InsertNoCollisionEdit)
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,6 +241,7 @@ class FrozenTreeResult:
                 ReplaceSameKindLabelEdit,
                 RemoveTreeEdit,
                 InsertTreeEdit,
+                InsertNoCollisionEdit,
             ),
         ):
             raise TypeError("FrozenTreeResult.edit must be a typed tree edit")
@@ -377,7 +417,7 @@ class TreeTransactionWorkspace:
         elif type(edit) is RemoveTreeEdit:
             entry = _entry_for(self._before, edit.target, "remove target")
             self._current_root = _remove_exact(self._before, entry)
-        elif type(edit) is InsertTreeEdit:
+        elif _is_insert_edit(edit):
             parent = _entry_for(self._before, edit.parent, "insert parent")
             self._current_root = _insert_exact(
                 self._before,
@@ -446,7 +486,7 @@ def _declared_boundary_prefixes(edit: TreeTransactionEdit) -> tuple[tuple[tuple[
             if parent is not None
             else ((),)
         )
-    if type(edit) is InsertTreeEdit:
+    if _is_insert_edit(edit):
         return (tree_path_from_legal_address(edit.parent),)
     return ((),)
 
@@ -516,7 +556,7 @@ def _check_edit_semantics(
             old.sibling_index,
         ):
             reasons.append("removal after-child sequence disagrees with the candidate")
-    elif type(edit) is InsertTreeEdit:
+    elif _is_insert_edit(edit):
         try:
             before_parent = _entry_for(before, edit.parent, "insert parent")
             after_parent = _entry_for(after, edit.parent, "insert parent after")
@@ -529,6 +569,14 @@ def _check_edit_semantics(
         )
         if after_parent.node.children != expected:
             reasons.append("insertion after-child sequence disagrees with the candidate")
+        if type(edit) is InsertNoCollisionEdit:
+            content_key = (_kind_str(edit.content.kind), normalized_label_key(edit.content.label))
+            existing_keys = {
+                (_kind_str(child.kind), normalized_label_key(child.label))
+                for child in before_parent.node.children
+            }
+            if content_key in existing_keys:
+                reasons.append("no-collision insertion reuses an occupied kind/label key")
     else:
         reasons.append("unknown transaction edit family")
     return tuple(reasons)
@@ -580,6 +628,7 @@ def check_frozen_tree_transaction(result: FrozenTreeResult) -> TransactionProofR
 
 __all__ = [
     "FrozenTreeResult",
+    "InsertNoCollisionEdit",
     "InsertTreeEdit",
     "RemoveTreeEdit",
     "ReplaceNodeFieldsEdit",
