@@ -272,6 +272,51 @@ def test_resolve_replay_xml_preserves_canonical_stage_sink_identity() -> None:
     assert resolved.write_receipts_out is write_receipts
 
 
+def test_resolve_replay_xml_preserves_transition_artifact_boundary() -> None:
+    artifacts: list[Any] = []
+    residuals: list[Any] = []
+
+    def provider(_checkpoint: Any) -> Any:
+        return object()
+
+    resolved = resolve_replay_xml_request(
+        request=ReplayXmlRequest(
+            parent_id="2023/127",
+            fi_transition_account_root_provider=provider,
+        ),
+        sinks=ReplayXmlSinks(
+            fi_transition_artifacts_out=artifacts,
+            fi_transition_artifact_residuals_out=residuals,
+        ),
+    )
+
+    assert resolved.fi_transition_account_root_provider is provider
+    assert resolved.fi_transition_artifacts_out is artifacts
+    assert resolved.fi_transition_artifact_residuals_out is residuals
+
+
+def test_resolve_replay_xml_rejects_partial_transition_artifact_boundary() -> None:
+    with pytest.raises(TypeError, match="both typed output sinks"):
+        resolve_replay_xml_request(
+            request=ReplayXmlRequest(
+                parent_id="2023/127",
+                fi_transition_account_root_provider=(
+                    lambda _checkpoint: FiFiTransitionAccountRootResolution.incomplete(
+                        reason="test_incomplete",
+                        missing_proofs=("operation_root",),
+                    )
+                ),
+            ),
+            sinks=ReplayXmlSinks(fi_transition_artifacts_out=[]),
+        )
+
+    with pytest.raises(TypeError, match="complete typed root provider"):
+        resolve_replay_xml_request(
+            request=ReplayXmlRequest(parent_id="2023/127"),
+            sinks=ReplayXmlSinks(fi_transition_artifact_residuals_out=[]),
+        )
+
+
 def test_call_replay_xml_legacy_fallback_rejects_pilot_terminal_sink() -> None:
     def legacy_replay_xml(
         sid: str,
