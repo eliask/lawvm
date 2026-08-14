@@ -448,7 +448,9 @@ def _plain_subsection_payload_text(
     )
     if len(paragraphs) > 1:
         return None
-    text = " ".join("".join(carrier.itertext()).split())
+    text = " ".join(
+        "".join(str(fragment) for fragment in carrier.itertext()).split()
+    )
     if not text:
         return None
     return (paragraphs[0] if paragraphs else carrier, text)

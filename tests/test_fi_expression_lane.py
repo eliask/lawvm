@@ -2822,7 +2822,12 @@ def test_operation_structure_projection_restores_fi_subsection_run_from_sv_sente
         "sec_7__subsec_1",
         "sec_7__subsec_2",
     ]
-    assert [" ".join("".join(subsection.itertext()).split()) for subsection in subsections] == [
+    assert [
+        " ".join(
+            "".join(str(fragment) for fragment in subsection.itertext()).split()
+        )
+        for subsection in subsections
+    ] == [
         "Första svenska meningen.",
         "Andra svenska meningen.",
     ]
@@ -2867,7 +2872,12 @@ def test_operation_structure_projection_keeps_finlex_abbreviation_inside_sentenc
     subsections = [
         child for child in section if etree.QName(child).localname == "subsection"
     ]
-    assert [" ".join("".join(subsection.itertext()).split()) for subsection in subsections] == [
+    assert [
+        " ".join(
+            "".join(str(fragment) for fragment in subsection.itertext()).split()
+        )
+        for subsection in subsections
+    ] == [
         "Första svenska meningen.",
         "Vad i 4 § 3 mom. är stadgat.",
     ]
@@ -2916,7 +2926,7 @@ def test_operation_structure_projection_scaffolds_missing_sv_subsection_tail() -
         "sec_1__subsec_2",
         "sec_1__subsec_3",
     ]
-    assert "".join(subsections[-1].itertext()).strip() == ""
+    assert "".join(str(fragment) for fragment in subsections[-1].itertext()).strip() == ""
     assert witness.missing_payload_subsection_shell_labels == ("1",)
     assert witness.missing_payload_subsection_shell_eids == ("sec_1__subsec_3",)
     assert witness.as_detail()["missing_payload_subsection_shell_rule_id"] == (
@@ -2950,7 +2960,10 @@ def test_real_1972_572_projects_fi_subsection_structure_onto_sv_base() -> None:
             for element in projected.iter()
             if etree.QName(element).localname == "section"
             and any(
-                " ".join("".join(child.itertext()).split()) == "7 §"
+                " ".join(
+                    "".join(str(fragment) for fragment in child.itertext()).split()
+                )
+                == "7 §"
                 for child in element
                 if etree.QName(child).localname == "num"
             )
@@ -2962,7 +2975,9 @@ def test_real_1972_572_projects_fi_subsection_structure_onto_sv_base() -> None:
             "sec_7__subsec_1",
             "sec_7__subsec_2",
         ]
-        assert "3 mom." in " ".join("".join(subsections[1].itertext()).split())
+        assert "3 mom." in " ".join(
+            "".join(str(fragment) for fragment in subsections[1].itertext()).split()
+        )
         assert witness.subsection_structure_projection_labels == ("7",)
     finally:
         store.close()
@@ -2994,7 +3009,10 @@ def test_real_1997_199_projects_missing_fi_subsection_shell_onto_sv_base() -> No
             for element in projected.iter()
             if etree.QName(element).localname == "section"
             and any(
-                " ".join("".join(child.itertext()).split()) == "1 §"
+                " ".join(
+                    "".join(str(fragment) for fragment in child.itertext()).split()
+                )
+                == "1 §"
                 for child in element
                 if etree.QName(child).localname == "num"
             )
@@ -3007,7 +3025,7 @@ def test_real_1997_199_projects_missing_fi_subsection_shell_onto_sv_base() -> No
             "sec_1__subsec_2",
             "sec_1__subsec_3",
         ]
-        assert "".join(subsections[-1].itertext()).strip() == ""
+        assert "".join(str(fragment) for fragment in subsections[-1].itertext()).strip() == ""
         assert witness.missing_payload_subsection_shell_labels == ("1",)
     finally:
         store.close()
@@ -3058,7 +3076,10 @@ def test_expression_lane_preserves_sv_payload_subtree_shape() -> None:
     assert chapter.findtext("num") == "7 luku"
     subsections = chapter.findall(".//subsection")
     assert [sub.findtext("num") for sub in subsections] == ["1 mom.", "2 mom."]
-    assert ["".join(str(fragment) for fragment in sub.itertext()).strip() for sub in subsections] == [
+    assert [
+        "".join(str(fragment) for fragment in sub.itertext()).strip()
+        for sub in subsections
+    ] == [
         "1 mom.första svenska delen",
         "2 mom.andra svenska delen",
     ]
