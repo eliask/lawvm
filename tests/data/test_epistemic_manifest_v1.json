@@ -22675,6 +22675,654 @@
       "independence": "production builder liveness evidence is independent of oracle text and does not authorize replay",
       "source_or_reviewer": "Python-audit guard-liveness closure inspected by complexity-reduction/test-evidence",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_text_duplication_warnings_detects_duplicate_full_text",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_text_duplication_warnings_detects_duplicate_suffix_text",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_flattened_sublist_warnings_detects_interleaved_family",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_flattened_sublist_warnings_skips_mixed_family_for_definition_subsections",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_flattened_sublist_warnings_detects_mixed_alpha_digit_family",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_flattened_sublist_warnings_detects_interleaved_digit_runs_for_section_78_shape",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_flattened_sublist_warnings_skips_mixed_family_for_single_letter_introducer",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_flattened_sublist_warnings_ignores_monotonic_family",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_label_sequence_gap_warnings_detects_alakohta_starting_at_g",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_label_sequence_gap_warnings_counts_tombstone_slots_as_present",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_label_sequence_gap_warnings_detects_internal_section_gap",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_label_sequence_gap_warnings_bounds_enormous_ordinal_gap",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_label_sequence_gap_warnings_does_not_require_chapter_section_start_at_one",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_label_sequence_gap_warnings_skips_body_level_sections_with_parts",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_label_sequence_gap_warnings_ignores_single_internal_section_gap",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_replace_at_preserves_child_count",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_remove_at_reduces_child_count_by_one",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_insert_sorted_increases_child_count_by_one",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_replace_at_updates_only_first_matching_duplicate_branch",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_remove_at_updates_only_first_matching_duplicate_branch",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_insert_sorted_targets_only_first_matching_duplicate_parent",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_insert_sorted_maintains_sort_order",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_replace_at_empty_path_returns_replacement",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_well_formed_tree_passes_invariants",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_check_invariants_accepts_top_level_schedule_and_appendix",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_check_invariants_accepts_nested_schedule_shapes",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_insert_sorted_preserves_invariants",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_replace_at_preserves_invariants",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_remove_at_preserves_invariants",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_section_merge_no_omissions_in_result",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_section_merge_preserves_amendment_content",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_section_merge_no_omissions_returns_none",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_subsection_merge_no_omissions_in_result",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_subsection_merge_preserves_amendment_content",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_subsection_merge_no_omission_returns_none",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_section_merge_1_to_1_fills_all_slots",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_section_merge_inner_omission_falls_back_to_subsection_merge",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_item_replace_does_not_promote_content_only_target_subsection",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_resolve_finds_replaced_node",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_remove_insert_roundtrip_preserves_labels",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_replace_at_idempotent_with_same_content",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_insert_sorted_deep_path",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_indexed_find_matches_dfs",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_indexed_scoped_find_matches_dfs",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_sparse_provision_index_matches_dfs_for_sections",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_dfs_returns_actual_stored_label_not_query_label",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_dfs_returns_actual_label_in_nested_tree",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_find_dfs_and_indexed_return_same_label",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_check_invariants_detects_normalized_duplicate_labels",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_check_invariants_no_false_positive_for_distinct_normalized_labels",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_public_label_helpers_project_legacy_core_behavior",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_iter_tree_invariant_violations_projects_legacy_messages",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_tree_invariant_violation_dict_projection_is_stable",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_tree_ops_properties.py::test_iter_tree_invariant_violations_can_filter_families",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted Hypothesis regression witness banked from FI tree-operation analysis",
+      "source_or_reviewer": "Python-audit FI tree-ops property review inspected by complexity-reduction/test-evidence",
+      "proposition": "tree operations and omission merges preserve copy-on-write ownership, deterministic targeting, structural invariants, and payload conservation",
+      "independence": "direct generated structural evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
