@@ -4502,7 +4502,11 @@ def _fragmentary_section_shell_delta_is_proved(
         or after is None
         or before.kind is not IRNodeKind.SECTION
         or after.kind is not IRNodeKind.SECTION
-        or after != landed_payload
+        # The apply receipt retains native parser-order labels as source
+        # witnesses.  This helper is called from the semantic timeline seam;
+        # compare the landed state semantically while retaining the raw node
+        # as the returned evidence-bearing payload.
+        or not _semantic_ir_equal(after, landed_payload)
     ):
         return False
 
@@ -4542,9 +4546,18 @@ def _fragmentary_section_shell_delta_is_proved(
     source_without_markers = without_projection_markers(source_payload)
     before_without_markers = without_projection_markers(before)
     landed_without_markers = without_projection_markers(landed_payload)
+    source_semantic = strip_native_source_positional_witnesses(
+        source_without_markers
+    )
+    before_semantic = strip_native_source_positional_witnesses(
+        before_without_markers
+    )
+    landed_semantic = strip_native_source_positional_witnesses(
+        landed_without_markers
+    )
     if (
-        dc_replace(source_without_markers, children=())
-        != dc_replace(landed_without_markers, children=())
+        dc_replace(source_semantic, children=())
+        != dc_replace(landed_semantic, children=())
         or _has_unproved_semantic_projection_attrs(
             source_without_markers,
             proved_attrs=_COMPLETE_PAYLOAD_SOURCE_NORMALIZATION_ATTRS,
@@ -4556,8 +4569,8 @@ def _fragmentary_section_shell_delta_is_proved(
     ):
         return False
 
-    source_children = source_without_markers.children
-    landed_children = landed_without_markers.children
+    source_children = source_semantic.children
+    landed_children = landed_semantic.children
     if landed_children == source_children:
         # A fragmentary witness may be conservative when the live section has
         # no unstated descendants left to carry.  Exact equality is still a
@@ -4595,7 +4608,7 @@ def _fragmentary_section_shell_delta_is_proved(
     ):
         return False
 
-    before_children = before_without_markers.children
+    before_children = before_semantic.children
     tail_length = len(tail)
     if len(before_children) < tail_length:
         return False
@@ -7599,7 +7612,7 @@ def _source_complete_chapter_insert_projection(
         not source_payload.label
         or normalized_label_key(source_payload.label)
         != normalized_label_key(target_path[-1][1])
-        or template.payload != source_payload
+        or not _semantic_ir_equal(template.payload, source_payload)
     ):
         return None, "source_complete_chapter_insert_payload_invalid"
     binding_reason = _canonical_lo_binding_failure_reason(
@@ -7692,7 +7705,10 @@ def _source_complete_chapter_insert_projection(
         return None, "source_complete_chapter_insert_parent_occupancy_invalid"
     qualified_path = (*parent_path, target_path[-1])
     payload = after_matches[0]
-    if payload != source_payload or payload != template.payload:
+    if not _semantic_ir_equal(payload, source_payload) or not _semantic_ir_equal(
+        payload,
+        template.payload,
+    ):
         return None, "source_complete_chapter_insert_payload_mismatch"
     if not _proves_exact_full_tree_transition(
         evidence.full_tree_before,
