@@ -11901,6 +11901,16 @@ def test_resolve_section_path_with_fallbacks_does_not_pick_one_when_multiple_sub
 
     assert resolution.path == (("chapter", "2"), ("section", "8"))
     assert resolution.reason_code is None
+    assert resolution.candidate_set is not None
+    assert resolution.candidate_set.complete is True
+    assert resolution.candidate_set.paths == (
+        (("chapter", "2"), ("section", "8")),
+        (("chapter", "2a"), ("section", "8")),
+        (("chapter", "2b"), ("section", "8")),
+    )
+    binding = section_resolver_binding(rop, resolution, "[2018/1313] REPLACE 8 §")
+    assert binding.candidate_set == resolution.candidate_set
+    assert binding.candidate_count == 3
 
 
 def test_resolve_section_path_with_fallbacks_rejects_unique_global_section_in_wrong_part() -> None:

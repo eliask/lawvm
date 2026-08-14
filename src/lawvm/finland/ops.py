@@ -33,6 +33,7 @@ from lawvm.core.compile_result import StrictProfile
 from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.phase_result import Finding
 from lawvm.core.parse_witness import ParseWitness
+from lawvm.core.resolver_binding import ResolverCandidateSet
 from lawvm.core.scope_confidence import ScopeConfidence as _CoreScopeConfidenceProtocol
 from lawvm.core.semantic_types import (
     FacetKind,
@@ -384,6 +385,13 @@ class SectionPathResolution:
     reason_code: SectionPathResolutionReason | None = None
     rung_id: str | None = None
     global_candidate_count: int | None = None
+    candidate_set: ResolverCandidateSet | None = None
+
+    def __post_init__(self) -> None:
+        if self.candidate_set is not None and type(self.candidate_set) is not ResolverCandidateSet:
+            raise TypeError(
+                "candidate_set must be exactly ResolverCandidateSet or None"
+            )
 
     @property
     def used_live_unique_global_fallback(self) -> bool:

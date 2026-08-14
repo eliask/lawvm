@@ -317,7 +317,7 @@ def _path_projection(
 
 
 def _binding_projection(binding: ResolverBinding) -> dict[str, JsonValue]:
-    return {
+    projection: dict[str, JsonValue] = {
         "binding_id": binding.binding_id,
         "op_label": binding.op_label,
         "target_text": binding.target_text,
@@ -332,6 +332,15 @@ def _binding_projection(binding: ResolverBinding) -> dict[str, JsonValue]:
         "finding_refs": list(binding.finding_refs),
         "detail": dict(sorted(binding.detail.items())),
     }
+    if binding.candidate_set is not None:
+        projection["candidate_set"] = {
+            "paths": [
+                [[kind, label] for kind, label in path]
+                for path in binding.candidate_set.paths
+            ],
+            "complete": binding.candidate_set.complete,
+        }
+    return projection
 
 
 def _equivalence_projection(
