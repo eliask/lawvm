@@ -25063,6 +25063,1394 @@
       "proposition": "the finding registry and typed PhaseResult channels preserve registered-kind authority, role/enforcement projection, alias rejection, violation accumulation, blocking, and builder behavior without granting replay authority",
       "independence": "asserts the typed contract directly without a renderer, oracle, or rival implementation; this is a public core contract and not a legal-state mutation witness",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestRegexSanitySelf::test_adjacent_dot_plus_flagged",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestRegexSanitySelf::test_adjacent_grouped_dot_plus_flagged",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestRegexSanitySelf::test_nested_quantifiers_flagged",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestRegexSanitySelf::test_ambiguous_alternation_flagged",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestRegexSanitySelf::test_adjacent_dot_plus_with_word_boundary_flagged",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestRegexSanitySelf::test_adjacent_same_class_flagged",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestRegexSanitySelf::test_simple_anchored_safe",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestRegexSanitySelf::test_disjoint_classes_safe",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestRegexSanitySelf::test_simple_digit_safe",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_digit_then_lower_disjoint",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_digit_then_optional_lower_disjoint",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_digit_then_optional_any_case_letter_disjoint",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_digit_then_space_disjoint",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_space_then_lower_disjoint",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_word_then_space_disjoint",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_space_then_digit_disjoint",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_anchored_digit_suffix_clean",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_word_then_digit_overlaps",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_word_then_word_overlaps",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_digit_then_digit_overlaps",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_space_then_space_overlaps",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_dot_plus_still_flagged",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestCategoryFirstCharSets::test_nested_quantifiers_still_flagged",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regex-risk fixture checks the typed safety analyzer's risk and disjointness contract",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "regex-risk analysis distinguishes overlapping, nested, and provably disjoint pattern shapes according to the safety contract",
+      "independence": "expected classification follows the analyzer contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAstLintGate::test_no_new_violations",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "AST regex-safety gate scans production pattern constants and the reviewed allowlist",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "new regex-risk violations fail the static gate and the allowlist has no unknown entries",
+      "independence": "static implementation contract only; it reports source-shape risk and does not authorize legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAstLintGate::test_allowlist_has_no_unknown_entries",
+      "phase": "lowering",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "AST regex-safety gate scans production pattern constants and the reviewed allowlist",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "new regex-risk violations fail the static gate and the allowlist has no unknown entries",
+      "independence": "static implementation contract only; it reports source-shape risk and does not authorize legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingA8::test_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingA10::test_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingA14CarriedTail::test_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingA14ScheduleTable::test_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingA14UnloweredOverlap::test_scoped_occurrence_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingA14UnloweredOverlap::test_amendment_table_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingFIBound::test_insert_subsection_fallback_re_bounded_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingFIBound::test_insert_item_fallback_re_bounded_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingFIBound::test_insert_subsection_fallback_re_many_restart_positions_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingFIBound::test_muutetaan_tail_recognizer_bounded_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingFIBound::test_sellaisena_kuin_predicate_bounded_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingFIItemShift::test_section_label_whitespace_near_miss_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_prose_target_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_href_target_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_relative_prose_target_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_leading_subunit_anchor_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_any_subunit_anchor_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_new_section_payload_head_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_relative_head_section_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_following_section_list_parser_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_section_effective_scope_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_matter_following_anchor_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_insert_word_anchor_direction_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_future_effective_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_tail_strike_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_through_tail_strike_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_inverted_tail_strike_recognizers_adversarial_are_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_title_only_prose_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_redesignate_destination_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_redesignate_bare_context_destination_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_redesignate_explicit_parent_context_residual_regexes_are_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_explicit_parent_strike_prefilters_are_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_historical_range_typo_prefilter_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_flush_matter_strike_classifier_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_terminal_punctuation_strike_classifier_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_unquoted_item_strike_classifier_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_sentence_relative_insert_classifier_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSAmendatoryFamily::test_quoted_item_insert_classifier_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSFederalSiblingAndWordBoundary::test_sibling_scope_range_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSFederalSiblingAndWordBoundary::test_is_repealed_prose_re_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::TestAdversarialTimingUSFederalSiblingAndWordBoundary::test_word_boundary_pattern_adversarial_is_fast",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_regex_perf_gate.py::test_uk_after_insert_payload_recognizers_are_fast_on_nested_quote_near_miss",
+      "phase": "lowering",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "adversarial near-miss input drives the production classifier timing witness",
+      "source_or_reviewer": "Python-audit regex-safety contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
+      "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestBillionLaughsRejection::test_parse_corpus_xml_rejects_billion_laughs_under_memory_cap",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestBillionLaughsRejection::test_billion_laughs_does_not_produce_lol9_text_in_output",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestExternalDtdNetworkSafety::test_parse_corpus_xml_rejects_external_dtd_network",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestExternalDtdNetworkSafety::test_parse_corpus_xml_does_not_load_external_dtd_entities",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestValidXmlParsesCorrectly::test_small_valid_xml_snippet_parses_to_expected_tree",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestValidXmlParsesCorrectly::test_unicode_content_round_trips",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestValidXmlParsesCorrectly::test_recover_true_tolerates_truncated_xml",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestValidXmlParsesCorrectly::test_default_recover_false_raises_on_malformed_xml",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestValidXmlParsesCorrectly::test_does_not_resolve_internal_entity_in_default_mode",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestConsolidatedStoreParseCorpusXmlMigration::test_billion_laughs_payload_does_not_expand_through_production_path",
+      "phase": "normalization",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "production store migration lane is driven with hostile XML payloads and the typed parser boundary is inspected",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real consolidated-store XML path rejects or contains hostile entities without expanding text or fetching external data",
+      "independence": "liveness evidence only; it drives the real parser/store seam and does not claim an independent legal interpretation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestConsolidatedStoreParseCorpusXmlMigration::test_external_dtd_payload_does_not_fetch_network_through_production_path",
+      "phase": "normalization",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "production store migration lane is driven with hostile XML payloads and the typed parser boundary is inspected",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real consolidated-store XML path rejects or contains hostile entities without expanding text or fetching external data",
+      "independence": "liveness evidence only; it drives the real parser/store seam and does not claim an independent legal interpretation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestConsolidatedStoreParseCorpusXmlMigration::test_xxe_payload_does_not_substitute_entity_text_in_production_path",
+      "phase": "normalization",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "production store migration lane is driven with hostile XML payloads and the typed parser boundary is inspected",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real consolidated-store XML path rejects or contains hostile entities without expanding text or fetching external data",
+      "independence": "liveness evidence only; it drives the real parser/store seam and does not claim an independent legal interpretation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_op_emitted_with_ops_and_warrant_is_well_formed",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_op_emitted_with_zero_ops_is_silent_consume",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_op_emitted_without_warrant_is_silent_widen",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_typed_rejection_requires_a_kind",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_typed_rejection_with_a_kind_is_well_formed",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_typed_observation_cannot_also_emit_ops",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_empty_effect_id_is_rejected",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_effect_receipt_rejects_untyped_field_shapes",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_effect_ledger_normalizes_iterables_without_aliasing_them",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_effect_ledger_rejects_untyped_members",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_clean_ledger_has_no_violations",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_silent_drop_effect_with_no_receipt_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_phantom_effect_receipt_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_duplicate_receipt_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_duplicate_source_effect_ids_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_clean_partition_passes",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_partition_sum_mismatch_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_undeclared_bucket_is_a_partition_leak",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_missing_declared_bucket_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_closed_set_breach_bucket_fires",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_census_from_assignments_roundtrips",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_census_from_assignments_surfaces_out_of_set_assignment",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_partition_census_rejects_malformed_denominator_and_counts",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_partition_census_rejects_ambiguous_bucket_declarations",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_partition_census_freezes_count_evidence",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic typed receipt or partition fixture exercises a named replay-conservation failure class",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "every source effect and partition bucket is either owned, typed, or explicitly reported as a conservation violation; silent drop, consume, widen, and malformed evidence cannot pass",
+      "independence": "expected conservation result follows the typed core law directly and does not use rendered text, an oracle, or a rival replay implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_conservation.py::test_fi_census_satisfies_the_shared_partition_law",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "bounded Finlex census spot-check drives the shared replay-conservation partition through the production accounting path",
+      "source_or_reviewer": "Python-audit replay-conservation contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the live Finland five-bucket census is a closed, total partition under the shared core conservation primitive",
+      "independence": "historical source witness plus production-path liveness; the census is not an independent consolidation oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_replay_twice_is_byte_identical",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned Finland corpus replay is repeated through the production materialization and certificate fingerprint path",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the same authorized (base, operations, PIT) triple yields byte-identical materialized text, structural roots, certificates, and cross-process fingerprints",
+      "independence": "historical source witness plus production-path liveness; the fingerprint is a determinism contract, not an independent legal consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_f_replay_determinism_audit_fires_clean_over_corpus",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned Finland corpus replay is repeated through the production materialization and certificate fingerprint path",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the same authorized (base, operations, PIT) triple yields byte-identical materialized text, structural roots, certificates, and cross-process fingerprints",
+      "independence": "historical source witness plus production-path liveness; the fingerprint is a determinism contract, not an independent legal consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_certificate_root_discriminates_between_statutes",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned Finland corpus replay is repeated through the production materialization and certificate fingerprint path",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the same authorized (base, operations, PIT) triple yields byte-identical materialized text, structural roots, certificates, and cross-process fingerprints",
+      "independence": "historical source witness plus production-path liveness; the fingerprint is a determinism contract, not an independent legal consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_same_pit_materialization_hash_stable_across_processes",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned Finland corpus replay is repeated through the production materialization and certificate fingerprint path",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the same authorized (base, operations, PIT) triple yields byte-identical materialized text, structural roots, certificates, and cross-process fingerprints",
+      "independence": "historical source witness plus production-path liveness; the fingerprint is a determinism contract, not an independent legal consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_repeated_pit_rematerialization_does_not_drift",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "pinned Finland corpus replay is repeated through the production materialization and certificate fingerprint path",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the same authorized (base, operations, PIT) triple yields byte-identical materialized text, structural roots, certificates, and cross-process fingerprints",
+      "independence": "historical source witness plus production-path liveness; the fingerprint is a determinism contract, not an independent legal consolidation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_repeated_pit_loop_catches_transient_drift",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "acceptance fire-drill perturbs the real replay fingerprint spine and proves the determinism gate catches drift",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the replay-determinism gate turns red on a transient or injected materialization drift rather than passing vacuously",
+      "independence": "production-path guard liveness evidence; the perturbation is synthetic and does not authorize legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_determinism.py::test_perturbation_makes_the_gate_go_red",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "acceptance fire-drill perturbs the real replay fingerprint spine and proves the determinism gate catches drift",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the replay-determinism gate turns red on a transient or injected materialization drift rather than passing vacuously",
+      "independence": "production-path guard liveness evidence; the perturbation is synthetic and does not authorize legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_metamorphic.py::test_disjoint_operations_commute",
+      "phase": "timeline",
+      "categories": [
+        "metamorphic_state_machine_bounded_exhaustive"
+      ],
+      "basis": "Hypothesis-generated tiny replay worlds drive the public compile_timelines/materialize_pit seam",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "disjoint operations commute, unrelated siblings remain unchanged, and a failed operation is a replay no-op under bounded generated worlds",
+      "independence": "generated worlds are checked against explicit locality/commutativity/no-op invariants, not a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_metamorphic.py::test_unrelated_subtree_locality",
+      "phase": "timeline",
+      "categories": [
+        "metamorphic_state_machine_bounded_exhaustive"
+      ],
+      "basis": "Hypothesis-generated tiny replay worlds drive the public compile_timelines/materialize_pit seam",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "disjoint operations commute, unrelated siblings remain unchanged, and a failed operation is a replay no-op under bounded generated worlds",
+      "independence": "generated worlds are checked against explicit locality/commutativity/no-op invariants, not a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_replay_metamorphic.py::test_failed_insert_is_a_noop",
+      "phase": "timeline",
+      "categories": [
+        "metamorphic_state_machine_bounded_exhaustive"
+      ],
+      "basis": "Hypothesis-generated tiny replay worlds drive the public compile_timelines/materialize_pit seam",
+      "source_or_reviewer": "Python-audit replay determinism/metamorphic contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "disjoint operations commute, unrelated siblings remain unchanged, and a failed operation is a replay no-op under bounded generated worlds",
+      "independence": "generated worlds are checked against explicit locality/commutativity/no-op invariants, not a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

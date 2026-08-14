@@ -122,6 +122,12 @@ def _norm_row_anchor_text(text: str) -> str:
     cleaned = re.sub(
         r"\b("
         r"käräjäoikeu[a-zäöå]*|"
+        # Paired Swedish table payloads may qualify a court row as
+        # ``<place> tingsrätt`` while the Finnish johtolause names the same
+        # row by its genitive place name.  This is a structural row decoration
+        # (the Finnish equivalent above is already stripped), not a language
+        # lane or legal-action predicate.
+        r"tingsrätt[a-zäöå]*|"
         r"kohta[a-zäöå]*|"
         r"koskev[a-zäöå]*|"
         r"osalt[a-zäöå]*|"
