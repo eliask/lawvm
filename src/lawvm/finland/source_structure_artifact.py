@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import cast
 
+from lawvm.contracts import WireValue
 from lawvm.finland.body_pairing import (
     ObservedBodyInventoryWithWrapperFacts,
     ObservedBodyUnit,
@@ -159,7 +160,7 @@ class FiSourceStructureUnit:
         }
 
     @classmethod
-    def from_wire(cls, value: object) -> "FiSourceStructureUnit":
+    def from_wire(cls, value: WireValue) -> "FiSourceStructureUnit":
         if type(value) is not dict:
             raise ValueError("source structure unit must be an object")
         row = cast(dict[str, object], value)
@@ -503,7 +504,10 @@ class FiSourceStructureArtifactV0:
         raw_units = decoded["units"]
         if type(raw_units) is not list:
             raise ValueError("source structure artifact units must be a list")
-        units = tuple(FiSourceStructureUnit.from_wire(value) for value in raw_units)
+        units = tuple(
+            FiSourceStructureUnit.from_wire(cast(WireValue, value))
+            for value in raw_units
+        )
 
         def _rows(name: str) -> list[object]:
             value = decoded[name]

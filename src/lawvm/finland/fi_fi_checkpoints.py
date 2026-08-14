@@ -132,7 +132,7 @@ class FiFiTransitionAccountRoots:
             )
         object.__setattr__(self, "dependency_refs", dependencies)
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "operation_root": self.operation_root,
@@ -225,7 +225,7 @@ class FiFiTransitionAccountRootResolution:
             missing_proofs=missing_proofs,
         )
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "resolved": self.roots is not None,
@@ -543,7 +543,7 @@ class FiFiReplayTransitionArtifactResidual:
             raise ValueError("unexpected FI-FI replay artifact residual rule")
         object.__setattr__(self, "missing_proofs", proofs)
 
-    def to_dict(self) -> dict[str, object]:
+    def to_dict(self) -> dict[str, WireValue]:
         return {
             "rule_id": self.rule_id,
             "parent_id": self.parent_id,

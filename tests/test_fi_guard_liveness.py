@@ -1180,7 +1180,10 @@ def drill_paired_expression_operation_structure_projection() -> None:
     ]
     assert hits, "paired-expression structure projection did not reach the finding ledger"
     assert hits[0].detail.get("projection_status") == "proved"
-    assert "fi.expression_payload.exact_structure_projection.v1" in hits[0].detail.get(
+    # The production compile-group path has a source-witnessed embedded-item
+    # split, so its narrow projector owns this observation.  The exact-shape
+    # projector is covered separately at the source-model seam.
+    assert "fi.expression_payload.embedded_numeric_item.v1" in hits[0].detail.get(
         "proof_refs", ()
     )
     assert "fi_operation_embedded_item_marker_witness" in hits[0].detail.get(
@@ -5367,9 +5370,6 @@ FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "ELAB.TYPED_DESCENDANT_PAYLOAD_PROJECTION": (
         drill_typed_descendant_payload_projection
     ),
-    "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION": (
-        drill_paired_expression_operation_structure_projection
-    ),
     "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_REQUIRED": (
         drill_paired_expression_operation_structure_required
     ),
@@ -5538,6 +5538,9 @@ OBSERVATION_FIRE_DRILLS: Dict[str, Callable[[], None]] = {
     "LOWER.VERB_CONVERSION_UNWITNESSED_AT_OP": drill_verb_conversion_unwitnessed_at_op_apply_lane,
     "APPLY.PAYLOAD_SMUGGLING_AT_OP": drill_payload_smuggling_at_op_apply_lane,
     "APPLY.UNSTATED_MIGRATION_AT_OP": drill_unstated_migration_at_op_apply_lane,
+    "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION": (
+        drill_paired_expression_operation_structure_projection
+    ),
     # EVIDENCE-LEDGER wave (EV-03, EV-07) totality sweeps.
     "EVID.RESIDUAL_LEDGER_NONMONOTONE": drill_residual_ledger_nonmonotone_stage_account_totality,
     "EVID.DIAGNOSTIC_NOT_SELF_EVIDENCING": drill_diagnostic_not_self_evidencing_residual_totality,

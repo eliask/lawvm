@@ -21,6 +21,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
+from lawvm.contracts import WireValue
+
 if TYPE_CHECKING:
     from lawvm.core.stage_artifact_store import StageArtifact
 
@@ -190,7 +192,7 @@ class CompiledSourceLayerRef:
         }
 
     @classmethod
-    def from_wire(cls, value: object) -> "CompiledSourceLayerRef":
+    def from_wire(cls, value: WireValue) -> "CompiledSourceLayerRef":
         row = _required_mapping(value, name="source layer")
         expected = {
             "schema",
@@ -356,7 +358,10 @@ class CompiledSourceArtifactV0:
             raise ValueError("compiled source artifact fields do not match schema")
         if type(row["layers"]) is not list:
             raise ValueError("compiled source artifact layers must be an array")
-        layers = tuple(CompiledSourceLayerRef.from_wire(item) for item in row["layers"])
+        layers = tuple(
+            CompiledSourceLayerRef.from_wire(cast(WireValue, item))
+            for item in row["layers"]
+        )
         required = _required_string_list(
             row["required_layer_ids"], name="compiled source required_layer_ids"
         )
