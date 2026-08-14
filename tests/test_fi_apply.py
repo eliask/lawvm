@@ -106,6 +106,7 @@ from lawvm.finland.apply_subsection_ops import (
     _resolve_subsection_index_with_rebound_kind,
     _resolve_item_subsection_index,
     _resolve_subsection_index,
+    _subsection_apply_view_for_op,
     _strip_context_carried_omission_for_complete_numbered_replace,
 )
 from lawvm.finland.apply_policy import (
@@ -9353,6 +9354,31 @@ def test_apply_part_insert_cross_heading_marker_creates_part_scaffold() -> None:
 # ---------------------------------------------------------------------------
 # _apply_subsection_repeal
 # ---------------------------------------------------------------------------
+
+
+def test_subsection_apply_view_uses_typed_selector_without_legacy_projection(monkeypatch) -> None:
+    op = AmendmentOp(
+        op_id="typed_subsection_view",
+        op_type=OpType.REPLACE,
+        target_section="8",
+        target_unit_kind="section",
+        target_chapter="2",
+        target_paragraph=3,
+        target_item="b",
+        target_special="johd",
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("subsection apply view must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    view = _subsection_apply_view_for_op(op)
+
+    assert view.target_section == "8"
+    assert view.target_paragraph == 3
+    assert view.target_item == "b"
+    assert view.target_special == "johd"
 
 
 class TestApplySubsectionRepeal:

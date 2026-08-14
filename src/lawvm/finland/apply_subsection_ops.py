@@ -114,10 +114,21 @@ def _subsection_apply_view_for_op(op: AmendmentOp | ResolvedOp) -> _SubsectionAp
         is_temporary = temporary_signal_for_op(op)
         has_exact_bound_payload = op.has_exact_bound_payload
         op_type = op.op_type
-        target_section = op.target_cols.target_section or ""
-        target_paragraph = op.target_cols.target_paragraph
-        target_item = op.target_cols.target_item
-        target_special = op.target_cols.target_special
+        selector = op.target_selector
+        target_section = selector.relative_path[0].label or ""
+        target_paragraph = next(
+            (
+                int(segment.label)
+                for segment in selector.relative_path
+                if segment.kind == "subsection"
+            ),
+            None,
+        )
+        target_item = next(
+            (segment.label for segment in selector.relative_path if segment.kind == "item"),
+            None,
+        )
+        target_special = selector.special_raw
     return _SubsectionApplyView(
         op_type=op_type,
         target_section=target_section,

@@ -31399,6 +31399,16 @@
       "reviewed_on": "2026-08-14"
     },
     {
+      "test_id": "tests/test_fi_apply.py::test_subsection_apply_view_uses_typed_selector_without_legacy_projection",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the subsection apply compatibility view is formed while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "subsection apply view derives section, paragraph, item, and raw facet from the stored TargetSelector without reading target_cols",
+      "independence": "the production view constructor is exercised with a descendant-scoped operation and its fields follow typed selector structure, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
       "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_group_target_key_uses_typed_selector_without_legacy_projection",
       "phase": "elaboration",
       "categories": ["production_path_liveness"],
