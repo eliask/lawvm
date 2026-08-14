@@ -243,3 +243,37 @@ def test_fi_adapter_sv_rejects_incomplete_terminal_coverage(monkeypatch) -> None
 
     assert result.bench_unit_status is BenchStatus.NO_TRUTH
     assert any("fi_sv_terminal_coverage:incomplete" in witness for witness in result.witnesses)
+
+
+def test_sv_terminal_coverage_rollup_exposes_typed_status_partition() -> None:
+    from lawvm.finland.effect_terminal_account import FiSvEffectTerminalStatus
+
+    coverage = FiSvEffectTerminalCoverage(
+        expected_occurrence_count=2,
+        terminal_row_count=2,
+        source_occurrence_count=2,
+        rejected_occurrence_count=0,
+        orphan_audit_count=0,
+        rejected_terminal_count=0,
+        orphan_terminal_count=0,
+        closed_status_count=2,
+        duplicate_source_keys=(),
+        duplicate_terminal_keys=(),
+        missing_source_keys=(),
+        complete=True,
+        status_counts=(
+            (FiSvEffectTerminalStatus.APPLIED_PAYLOAD_FREE, 1),
+            (FiSvEffectTerminalStatus.APPLIED_WITH_EXACT_SV_PAYLOAD, 1),
+        ),
+    )
+
+    status, diagnostics = bench._sv_terminal_coverage(
+        SimpleNamespace(
+            products=SimpleNamespace(fi_sv_effect_terminal_coverage=coverage)
+        ),
+        Counter(),
+    )
+
+    assert status is None
+    assert diagnostics["fi_sv_terminal_status:APPLIED_PAYLOAD_FREE"] == 1
+    assert diagnostics["fi_sv_terminal_status:APPLIED_WITH_EXACT_SV_PAYLOAD"] == 1

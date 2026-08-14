@@ -279,6 +279,8 @@ def _sv_terminal_coverage(
     status_key = f"fi_sv_terminal_coverage:{'complete' if coverage.complete else 'incomplete'}"
     if not merged[status_key]:
         merged[status_key] += 1
+    for status, count in coverage.status_counts:
+        merged[f"fi_sv_terminal_status:{status.value}"] += count
     if coverage.complete:
         return None, merged
     for field_name in (

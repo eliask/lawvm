@@ -141,6 +141,12 @@ class FiSvEffectTerminalCoverage:
             if status.value <= previous_status:
                 raise ValueError("status_counts must be sorted and unique")
             previous_status = status.value
+        if self.complete and sum(count for _, count in self.status_counts) != (
+            self.terminal_row_count
+        ):
+            raise ValueError(
+                "complete coverage requires status_counts to partition terminal rows"
+            )
 
     def to_observation(self, *, source_statute: str) -> dict[str, WireValue]:
         """Project the proof into the evidence observation plane."""
