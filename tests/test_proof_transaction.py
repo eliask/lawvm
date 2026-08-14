@@ -11,6 +11,8 @@ from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.proof_transaction import (
     InsertTreeEdit,
     RemoveTreeEdit,
+    ReplaceNodeFieldsEdit,
+    ReplaceSameKindLabelEdit,
     ReplaceTreeEdit,
     TreeTransactionWorkspace,
     check_frozen_tree_transaction,
@@ -55,6 +57,83 @@ def test_replace_workspace_handles_exact_unique_target_and_checker() -> None:
     assert frozen.after_snapshot.root.children[0] is before_root.children[0]
     assert frozen.after_snapshot.lookup(target).entry.node.text == "changed"
     assert report.independent_frontier is not None
+
+
+def test_replace_fields_preserves_shape_and_child_identity() -> None:
+    before_root = _root()
+    before = IndexedTreeSnapshot.build(before_root)
+    target = LegalAddress(path=(("chapter", "1"), ("section", "2")), ordinals=((1, 2),))
+    old = before.lookup(target).entry.node
+    content = IRNode(
+        kind=old.kind,
+        label=old.label,
+        text="field-only",
+        attrs={"marker": "changed"},
+        children=old.children,
+    )
+
+    workspace = TreeTransactionWorkspace(before)
+    workspace.apply(ReplaceNodeFieldsEdit(target=target, content=content))
+    frozen = workspace.freeze()
+
+    check_frozen_tree_transaction(frozen).require_valid()
+    changed = frozen.after_snapshot.lookup(target).entry.node
+    assert changed.text == "field-only"
+    assert changed.attrs["marker"] == "changed"
+    assert changed.kind is old.kind
+    assert changed.label == old.label
+    assert changed.children == old.children
+    assert all(left is right for left, right in zip(changed.children, old.children, strict=True))
+
+
+def test_replace_fields_checker_rejects_topology_change() -> None:
+    before = IndexedTreeSnapshot.build(_root())
+    target = LegalAddress(path=(("section", "9"),))
+    content = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9",
+        text="changed",
+        children=(_section("9a", "smuggled"),),
+    )
+
+    workspace = TreeTransactionWorkspace(before)
+    workspace.apply(ReplaceNodeFieldsEdit(target=target, content=content))
+    report = check_frozen_tree_transaction(workspace.freeze())
+
+    assert not report.valid
+    assert any("topology" in reason for reason in report.reasons)
+
+
+def test_same_kind_label_replacement_allows_owned_subtree_change() -> None:
+    before = IndexedTreeSnapshot.build(_root())
+    target = LegalAddress(path=(("section", "9"),))
+    content = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="9",
+        text="changed",
+        children=(_section("9a", "owned"),),
+    )
+
+    workspace = TreeTransactionWorkspace(before)
+    workspace.apply(ReplaceSameKindLabelEdit(target=target, content=content))
+    report = check_frozen_tree_transaction(workspace.freeze())
+
+    report.require_valid()
+    assert report.independent_frontier is not None
+    assert report.independent_frontier.added_addresses
+
+
+def test_same_kind_label_checker_rejects_identity_drift() -> None:
+    before = IndexedTreeSnapshot.build(_root())
+    target = LegalAddress(path=(("section", "9"),))
+    content = _section("10", "wrong-label")
+
+    workspace = TreeTransactionWorkspace(before)
+    workspace.apply(ReplaceSameKindLabelEdit(target=target, content=content))
+    report = check_frozen_tree_transaction(workspace.freeze())
+
+    assert not report.valid
+    assert any("label" in reason for reason in report.reasons)
 
 
 def test_duplicate_target_requires_ordinal_and_preserves_sibling_identity() -> None:

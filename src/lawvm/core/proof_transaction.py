@@ -16,7 +16,7 @@ module.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, TypeAlias
+from typing import Literal, TypeAlias, TypeGuard
 
 from lawvm.core.indexed_tree_snapshot import (
     IndexedTreeSnapshot,
@@ -31,7 +31,13 @@ from lawvm.core.mutation_boundary import (
 from lawvm.core.tree_ops import with_children
 
 
-EditKind: TypeAlias = Literal["replace", "remove", "insert"]
+EditKind: TypeAlias = Literal[
+    "replace",
+    "replace_fields",
+    "replace_same_kind_label",
+    "remove",
+    "insert",
+]
 ProofStatus: TypeAlias = Literal["valid", "invalid"]
 
 
@@ -58,6 +64,58 @@ class ReplaceTreeEdit:
         _require_operation_id(self.operation_id)
         if self.kind != "replace":
             raise ValueError("ReplaceTreeEdit.kind must be 'replace'")
+
+
+@dataclass(frozen=True, slots=True)
+class ReplaceNodeFieldsEdit:
+    """Replace text/attrs while preserving the target node's exact shape.
+
+    This is a mechanical P4 primitive, not a legal text-patch operation.  The
+    checker requires the target kind, label, and ordered child *identities* to
+    remain unchanged, so topology and descendants cannot be smuggled through a
+    payload-only edit.  Frontends still own whether a source operation is
+    allowed to change these fields and must emit their normal typed evidence.
+    """
+
+    target: LegalAddress
+    content: IRNode
+    operation_id: str = "tree.replace_fields"
+    kind: EditKind = "replace_fields"
+
+    def __post_init__(self) -> None:
+        if type(self.target) is not LegalAddress:
+            raise TypeError("ReplaceNodeFieldsEdit.target must be LegalAddress")
+        if type(self.content) is not IRNode:
+            raise TypeError("ReplaceNodeFieldsEdit.content must be IRNode")
+        _require_operation_id(self.operation_id)
+        if self.kind != "replace_fields":
+            raise ValueError("ReplaceNodeFieldsEdit.kind must be 'replace_fields'")
+
+
+@dataclass(frozen=True, slots=True)
+class ReplaceSameKindLabelEdit:
+    """Replace one node while retaining its kind and label.
+
+    Descendant topology may change only inside the exact target boundary.  The
+    edit carries no action-family, target-resolution, migration, or replay
+    authority; it is a shadow/reference primitive for the proof workspace.
+    """
+
+    target: LegalAddress
+    content: IRNode
+    operation_id: str = "tree.replace_same_kind_label"
+    kind: EditKind = "replace_same_kind_label"
+
+    def __post_init__(self) -> None:
+        if type(self.target) is not LegalAddress:
+            raise TypeError("ReplaceSameKindLabelEdit.target must be LegalAddress")
+        if type(self.content) is not IRNode:
+            raise TypeError("ReplaceSameKindLabelEdit.content must be IRNode")
+        _require_operation_id(self.operation_id)
+        if self.kind != "replace_same_kind_label":
+            raise ValueError(
+                "ReplaceSameKindLabelEdit.kind must be 'replace_same_kind_label'"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +162,26 @@ class InsertTreeEdit:
             raise ValueError("InsertTreeEdit.kind must be 'insert'")
 
 
-TreeTransactionEdit: TypeAlias = ReplaceTreeEdit | RemoveTreeEdit | InsertTreeEdit
+TreeTransactionEdit: TypeAlias = (
+    ReplaceTreeEdit
+    | ReplaceNodeFieldsEdit
+    | ReplaceSameKindLabelEdit
+    | RemoveTreeEdit
+    | InsertTreeEdit
+)
+ReplaceTreeEditLike: TypeAlias = (
+    ReplaceTreeEdit | ReplaceNodeFieldsEdit | ReplaceSameKindLabelEdit
+)
+
+
+def _is_replace_edit(edit: TreeTransactionEdit) -> TypeGuard[ReplaceTreeEditLike]:
+    """Narrow the closed replacement family without accepting subclasses."""
+
+    return type(edit) in (
+        ReplaceTreeEdit,
+        ReplaceNodeFieldsEdit,
+        ReplaceSameKindLabelEdit,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,7 +196,13 @@ class FrozenTreeResult:
     def __post_init__(self) -> None:
         if not isinstance(
             self.edit,
-            (ReplaceTreeEdit, RemoveTreeEdit, InsertTreeEdit),
+            (
+                ReplaceTreeEdit,
+                ReplaceNodeFieldsEdit,
+                ReplaceSameKindLabelEdit,
+                RemoveTreeEdit,
+                InsertTreeEdit,
+            ),
         ):
             raise TypeError("FrozenTreeResult.edit must be a typed tree edit")
         if type(self.before_snapshot) is not IndexedTreeSnapshot:
@@ -288,7 +371,7 @@ class TreeTransactionWorkspace:
         """Apply one typed mechanical edit; no legal authorization is inferred."""
 
         self._ensure_open()
-        if type(edit) is ReplaceTreeEdit:
+        if _is_replace_edit(edit):
             entry = _entry_for(self._before, edit.target, "replace target")
             self._current_root = _replace_exact(self._before, entry, edit.content)
         elif type(edit) is RemoveTreeEdit:
@@ -347,7 +430,7 @@ def _declared_boundary_prefixes(edit: TreeTransactionEdit) -> tuple[tuple[tuple[
     treating an unordinaled path as a unique target.
     """
 
-    if type(edit) is ReplaceTreeEdit:
+    if _is_replace_edit(edit):
         if edit.target.ordinals:
             parent = edit.target.parent()
             return (
@@ -374,11 +457,30 @@ def _check_edit_semantics(
     after: IndexedTreeSnapshot,
 ) -> tuple[str, ...]:
     reasons: list[str] = []
-    if type(edit) is ReplaceTreeEdit:
+    if _is_replace_edit(edit):
         try:
             old = _entry_for(before, edit.target, "replace target")
         except ValueError as exc:
             return (str(exc),)
+        if type(edit) is ReplaceNodeFieldsEdit:
+            if old.node.kind != edit.content.kind:
+                reasons.append("field replacement changes node kind")
+            if old.node.label != edit.content.label:
+                reasons.append("field replacement changes node label")
+            if len(old.node.children) != len(edit.content.children) or any(
+                before_child is not after_child
+                for before_child, after_child in zip(
+                    old.node.children,
+                    edit.content.children,
+                    strict=True,
+                )
+            ):
+                reasons.append("field replacement changes ordered child topology")
+        elif type(edit) is ReplaceSameKindLabelEdit:
+            if old.node.kind != edit.content.kind:
+                reasons.append("same-kind replacement changes node kind")
+            if old.node.label != edit.content.label:
+                reasons.append("same-kind replacement changes node label")
         if old.parent is None:
             if after.root is not edit.content:
                 reasons.append("replacement does not own the after root")
@@ -480,6 +582,8 @@ __all__ = [
     "FrozenTreeResult",
     "InsertTreeEdit",
     "RemoveTreeEdit",
+    "ReplaceNodeFieldsEdit",
+    "ReplaceSameKindLabelEdit",
     "ReplaceTreeEdit",
     "TransactionProofReport",
     "TreeTransactionEdit",
