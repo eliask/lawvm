@@ -16693,6 +16693,21 @@ def test_real_pl114_328_consisting_of_section_inserts_lower():
     archive = open_us_federal_farchive(readonly=True)
     try:
         blob = read_plaw(archive, 114, 328)
+        assert blob is not None
+        codification_payloads: dict[str, USCodificationBodyPayload] = {}
+        for reference in extract_codification_text_references(blob):
+            congress, number = reference.underlying_statute_id.removeprefix(
+                "PL "
+            ).split("-", 1)
+            underlying_blob = read_plaw(archive, int(congress), int(number))
+            assert underlying_blob is not None
+            payload = build_codification_body_payload(
+                reference,
+                source_statute_id="PL 114-328",
+                underlying_data=underlying_blob,
+            )
+            assert payload is not None
+            codification_payloads[reference.source_instruction_id] = payload
     finally:
         archive.close()
     assert blob is not None
@@ -16701,6 +16716,7 @@ def test_real_pl114_328_consisting_of_section_inserts_lower():
         statute_id="PL 114-328",
         enacted="2016-12-23",
         proof_title="10",
+        codification_body_payloads=codification_payloads,
     )
     cases = (
         ("/s952/c/1", "41", "713", "714"),
@@ -16712,7 +16728,13 @@ def test_real_pl114_328_consisting_of_section_inserts_lower():
             item for item in report.instructions if item.instruction_id.endswith(suffix)
         )
         assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
-        assert instr.finding is None
+        if suffix == "/s1241/k/1":
+            # This new section's body is a typed join from the cited PL 113-291
+            # subsection range; the accepted operation retains that evidence.
+            assert instr.finding is not None
+            assert instr.finding.rule_id == RULE_CODIFICATION_TEXT_FROM_UNDERLYING_ACT
+        else:
+            assert instr.finding is None
         assert instr.witness_rule_id == RULE_INSERT_NODE_AFTER_CONSISTING
         op = instr.operation
         assert op is not None

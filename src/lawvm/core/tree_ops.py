@@ -915,7 +915,9 @@ def insert_sorted_address_required(
     tree: IRNode,
     parent: LegalAddress,
     content: IRNode,
-    sort_key_fn: Callable[[Optional[str]], Tuple[int, str, int]] = _default_sort_key,
+    sort_key_fn: Callable[
+        [Optional[str]], DefaultLabelSortKey | Tuple[int, str, int]
+    ] = _default_sort_key,
 ) -> IRNode:
     """Insert below one exact ordinal-aware parent address."""
 

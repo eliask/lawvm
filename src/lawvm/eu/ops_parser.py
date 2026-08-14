@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.frozen_values import FrozenDiagnosticValue
 from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import StructuralAction
@@ -84,7 +85,7 @@ class EUOpsParserDiagnostic:
     strict_disposition: str = "record"
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
 
-    def as_detail(self) -> dict[str, object]:
+    def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
         return diagnostic_detail(
             rule_id=self.rule_id,
             family=self.family,

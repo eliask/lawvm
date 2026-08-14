@@ -172,12 +172,12 @@ def test_pack_projects_typed_source_occurrence_without_raw_rescan() -> None:
     )
     report = replace(report, source_occurrences=(occurrence,))
 
-    operation = next(
+    operation = cast(dict[str, Any], next(
         row.to_dict()
         for row in build_single_window_evidence_pack(report).evidence_rows()
         if row.to_dict().get("evidence_status") == "matched"
-    )
-    detail = operation["detail"]
+    ))
+    detail = cast(dict[str, Any], operation["detail"])
     assert detail["source_artifact_id"] == "PLAW-99-2.xml"
     assert detail["source_span"] == "PLAW-99-2.xml#byte:12:47"
     assert detail["source_span_status"] == "proved"
@@ -314,7 +314,7 @@ def test_fanout_refusal_and_scope_less_lowering_ids_keep_typed_identity() -> Non
     )
     rows = build_single_window_evidence_pack(report).evidence_rows()
     refusal_ids = {
-        row.to_dict()["finding_id"]
+        str(row.to_dict()["finding_id"])
         for row in rows
         if row.to_dict().get("family") == "refusal"
         and row.to_dict().get("source_artifact_id") == "fanout-op"
@@ -323,7 +323,7 @@ def test_fanout_refusal_and_scope_less_lowering_ids_keep_typed_identity() -> Non
     assert any("title:7/section:1" in row_id for row_id in refusal_ids)
     assert any("title:7/section:2" in row_id for row_id in refusal_ids)
     lowering_ids = {
-        row.to_dict()["finding_id"]
+        str(row.to_dict()["finding_id"])
         for row in rows
         if row.to_dict().get("family") == "lowering"
         and row.to_dict().get("rule_id") == "us_metadata_scope_conflict"
@@ -375,7 +375,7 @@ def test_lowering_finding_identity_distinguishes_reused_instruction_paths() -> N
         replace(_build_report(), lowering_findings=findings)
     ).evidence_rows()
     lowering_ids = {
-        row.to_dict()["finding_id"]
+        str(row.to_dict()["finding_id"])
         for row in rows
         if row.to_dict().get("family") == "lowering"
     }

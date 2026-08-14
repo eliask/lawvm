@@ -454,7 +454,7 @@ def apply_operation_group(
     # in each typed receipt.  Reuse its canonical state head across the outcome
     # and independent observation projections, and across the next member's
     # ``before`` side; this changes no legal state or evidence content.
-    state_head_cache: StateHeadCache = {}
+    state_head_cache = StateHeadCache()
     receipts: list[OperationGroupMemberReceipt[State]] = []
     issues: list[OperationGroupIssue] = []
     for index, member in enumerate(ordered):

@@ -45,6 +45,7 @@ from lawvm.eu.ops_parser import EUOpsParser, EUOpsParserDiagnostic
 from lawvm.eu.cellar import NoticeRequest, _request_notice
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.quirks_disposition import QuirksDisposition, coerce_quirks_disposition
+from lawvm.core.frozen_values import FrozenDiagnosticValue, freeze_mapping
 
 
 # ---------------------------------------------------------------------------
@@ -79,8 +80,8 @@ class EUPipelineDiagnostic:
     quirks_disposition: QuirksDisposition = QuirksDisposition.RECORD
     detail: dict[str, object] = field(default_factory=dict)
 
-    def as_detail(self) -> dict[str, object]:
-        payload = diagnostic_detail(
+    def as_detail(self) -> dict[str, FrozenDiagnosticValue]:
+        payload = dict(diagnostic_detail(
             rule_id=self.rule_id,
             family=self.family,
             phase=self.phase,
@@ -90,9 +91,9 @@ class EUPipelineDiagnostic:
             quirks_disposition=self.quirks_disposition,
             celex=self.celex,
             exception_type=self.exception_type,
-        )
+        ))
         if self.detail:
-            payload["detail"] = dict(self.detail)
+            payload["detail"] = freeze_mapping(self.detail)
         return payload
 
 

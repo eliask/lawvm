@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from lxml import etree
 from types import SimpleNamespace
 import warnings
-from typing import Any, Literal, cast
+from typing import Any, Callable, Literal, cast
 
 import pytest
 
@@ -4977,6 +4977,7 @@ def test_source_body_label_index_is_call_local_and_duplicate_safe() -> None:
     @frontend_compile.with_flat_body_scope_inference_cache
     def resolve() -> tuple[
         set[str],
+        set[str],
         tuple[str | None, ...] | None,
         tuple[str | None, ...] | None,
         bool,
@@ -7488,7 +7489,9 @@ def test_cited_scope_recursive_model_binds_source_bytes_for_projection_cache(
             return source_bytes
 
     seen: list[bytes | None] = []
-    original_from_tree = AmendmentSourceModel.from_tree
+    original_from_tree = cast(
+        Callable[..., AmendmentSourceModel], AmendmentSourceModel.from_tree
+    )
 
     def spy_from_tree(tree: etree._Element, **kwargs: Any) -> AmendmentSourceModel:
         seen.append(cast(bytes | None, kwargs.get("source_bytes")))

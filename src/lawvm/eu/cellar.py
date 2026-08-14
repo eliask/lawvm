@@ -17,6 +17,7 @@ from urllib.request import Request, urlopen
 
 from lawvm.core.archive_safety import safe_zip_read
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -313,7 +314,7 @@ def _append_manifestation_option_diagnostic(
 ) -> None:
     if diagnostics_out is None:
         return
-    diagnostic = diagnostic_detail(
+    diagnostic = dict(diagnostic_detail(
         rule_id=rule_id,
         family="source_pathology",
         phase="acquisition",
@@ -321,8 +322,8 @@ def _append_manifestation_option_diagnostic(
         blocking=True,
         kind=rule_id,
         source=str(tree_notice_path),
-    )
-    diagnostic["detail"] = detail
+    ))
+    diagnostic["detail"] = freeze_mapping(detail)
     diagnostics_out.append(diagnostic)
 
 

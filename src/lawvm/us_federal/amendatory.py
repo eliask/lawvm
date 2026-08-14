@@ -6953,7 +6953,11 @@ _QUOTED_STRIKE_AT_END_SUBUNIT_RE = compile_classifier_regex(
         r"\bstriking\s+[\"“”'](?P<old>[^\"“”']{1,300})[\"“”']\s+"
         r"at\s+(?:the[ ]|such[ ])?end\s+of\s+(?:the[ ]|such[ ])?"
     r"(?P<kind>section|subsection|paragraph|subparagraph|clause|subclause|item|sub-item)"
-    r"\s+\((?P<label>[0-9A-Za-z]+)\)\b",
+    # The closing parenthesis is non-word, so ``\b`` would fail when the
+    # source continues with punctuation (the ordinary ``paragraph (4).``
+    # shape).  Keep the label bounded without requiring a word boundary
+    # between two non-word characters.
+    r"\s+\((?P<label>[0-9A-Za-z]+)\)(?=$|[^0-9A-Za-z_])",
     re.IGNORECASE,
     classifier_id="us.amendatory.quoted_strike_at_end_subunit",
 )

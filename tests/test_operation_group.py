@@ -29,6 +29,7 @@ from lawvm.core.operation_group import (
 )
 from lawvm.core.provenance import OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
+from lawvm.core.state_head import StateHeadCache
 from lawvm.core import tree_ops
 
 
@@ -217,7 +218,7 @@ def test_apply_state_head_cache_preserves_all_typed_outputs() -> None:
         provenance=operation.source,
         profile=profile,
         source_statute="target",
-        _state_head_cache={},
+        _state_head_cache=StateHeadCache(),
     )
 
     assert cached.new_state == uncached.new_state

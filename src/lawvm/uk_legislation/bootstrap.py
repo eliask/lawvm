@@ -16,6 +16,7 @@ import yaml
 from lxml import etree as LET
 
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.frozen_values import freeze_mapping
 from lawvm.core.xml_parse import parse_corpus_xml
 
 
@@ -194,16 +195,16 @@ def _append_uk_manifest_diagnostic(
 ) -> None:
     if diagnostics_out is None:
         return
-    diagnostic = diagnostic_detail(
+    diagnostic = dict(diagnostic_detail(
         rule_id=rule_id,
         family="source_pathology",
         phase="acquisition",
         reason=reason,
         blocking=True,
         source=str(manifest_path),
-    )
-    diagnostic["kind"] = rule_id
-    diagnostic["detail"] = detail
+        kind=rule_id,
+    ))
+    diagnostic["detail"] = freeze_mapping(detail)
     diagnostics_out.append(diagnostic)
 
 
@@ -554,16 +555,16 @@ def _append_uk_effect_feed_diagnostic(
 ) -> None:
     if diagnostics_out is None:
         return
-    diagnostic = diagnostic_detail(
+    diagnostic = dict(diagnostic_detail(
         rule_id=rule_id,
         family="source_pathology",
         phase="acquisition",
         reason=reason,
         blocking=True,
         source=str(path),
-    )
-    diagnostic["kind"] = rule_id
-    diagnostic["detail"] = detail
+        kind=rule_id,
+    ))
+    diagnostic["detail"] = freeze_mapping(detail)
     diagnostics_out.append(diagnostic)
 
 

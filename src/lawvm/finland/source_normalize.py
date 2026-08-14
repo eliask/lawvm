@@ -6259,9 +6259,25 @@ def project_source_semantic_resolved_op(
             else None
         )
 
-    semantic_muutos_ir = semantic_ir(rop.muutos_ir)
-    semantic_cross_ir = semantic_ir(rop.cross_ir)
-    semantic_amend_sub_ir = semantic_ir(rop.amend_sub_ir)
+    # Keep source-facing IR witnesses on the resolved carrier through the
+    # apply/recovery seam.  The canonical operation and projected slot map
+    # remain the semantic lanes; these witness fields are consumed only by
+    # named source-pathology recovery rules and are not legal-state authority.
+    semantic_muutos_ir = rop.muutos_ir
+    semantic_cross_ir = rop.cross_ir
+    semantic_amend_sub_ir = rop.amend_sub_ir
+    if (
+        semantic_slot_assignment is not None
+        and rop.op_id
+        and legal_operation.action.value == "renumber"
+    ):
+        # The apply-side renumber binding is intentionally identity-based: its
+        # payload must be the exact value owned by the projected slot map, not
+        # an equal-looking independently copied IR node.  Reuse that projected
+        # map value whenever the stable operation id owns one.
+        mapped_payload = semantic_slot_assignment.for_stable_op_id(rop.op_id)
+        if mapped_payload is not None:
+            semantic_amend_sub_ir = mapped_payload
     if (
         semantic_op is operation
         and semantic_slot_assignment is rop.slot_assignment

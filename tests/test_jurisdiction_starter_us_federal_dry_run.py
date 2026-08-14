@@ -14479,6 +14479,7 @@ def test_created_section_dash_projection_is_typed_and_bounded() -> None:
     )
     # A numeric range is not this intra-word compound family; a dash glyph alone
     # must not acquire a blanket comparison fold.
+    assert operation.payload is not None
     range_operation = replace(
         operation,
         payload=replace(operation.payload, text="§ 383. Heading“2014– 2016."),

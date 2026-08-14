@@ -9,7 +9,7 @@ temporal fact.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping, cast
+from typing import Any, Literal, Mapping
 
 from lawvm.core.diagnostic_records import diagnostic_detail
 from lawvm.core.frozen_values import FrozenDiagnosticValue, FrozenDict, require_frozen_diagnostic_mapping
@@ -171,19 +171,16 @@ class TemporalResolutionEvidence:
             temporal_fields["source_locator"] = self.source_locator
         if self.authority_layer:
             temporal_fields["authority_layer"] = self.authority_layer
-        return cast(
-            dict[str, FrozenDiagnosticValue],
-            diagnostic_detail(
-                rule_id=self.rule_id,
-                family=self.family,
-                phase=self.phase,
-                reason=self.reason,
-                blocking=self.blocking,
-                strict_disposition=self.strict_disposition or ("block" if self.blocking else "record"),
-                quirks_disposition=self.quirks_disposition,
-                **temporal_fields,
-                detail=self.detail,
-            ),
+        return diagnostic_detail(
+            rule_id=self.rule_id,
+            family=self.family,
+            phase=self.phase,
+            reason=self.reason,
+            blocking=self.blocking,
+            strict_disposition=self.strict_disposition or ("block" if self.blocking else "record"),
+            quirks_disposition=self.quirks_disposition,
+            **temporal_fields,
+            detail=self.detail,
         )
 
 

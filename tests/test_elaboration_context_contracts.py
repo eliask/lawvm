@@ -50,6 +50,26 @@ class _IndexedMaster:
     def __init__(self, provision_index: _CountingProvisionIndex) -> None:
         self.provision_index = provision_index
         self.snapshot_rev = 1
+        self.ir = IRNode(kind=IRNodeKind.BODY, children=())
+
+    def find_section_path(
+        self,
+        target_norm: str,
+        target_chapter: str | None,
+        target_part: str | None = None,
+    ) -> None:
+        del target_norm, target_chapter, target_part
+        return None
+
+    def find(
+        self,
+        kind: str,
+        label: str,
+        scope_kind: str | None = None,
+        scope_label: str | None = None,
+    ) -> None:
+        del kind, label, scope_kind, scope_label
+        return None
 
 
 def test_snapshot_replay_lookups_consumes_provision_index_once() -> None:
