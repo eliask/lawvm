@@ -27787,6 +27787,58 @@
       "proposition": "each pinned title fallback statute continues to emit its recorded load-bearing tagged operations when the canonical archive is available",
       "independence": "the production replay/census result is observation-only; an unavailable archive remains an explicit skip and does not authorize the heuristic",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_expiry_tombstone.py::test_five_named_sections_are_temporary_expiry_tombstones",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 2002/1290 PIT replay witness checks expired temporary sections become typed tombstones",
+      "source_or_reviewer": "Python-audit timeline/materialization review inspected by complexity-reduction/test-evidence",
+      "proposition": "each named silently dropped expired-temporary section is represented by a temporary_expiry tombstone with temporary variant and source provenance",
+      "independence": "the production replay products and typed tombstone fields are checked directly without oracle text or alternate materializer",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_expiry_tombstone.py::test_temporary_expiry_addresses_are_absent_from_materialized_state",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 2002/1290 PIT replay witness checks a temporary-expiry tombstone corresponds to a genuine materialized disappearance",
+      "source_or_reviewer": "Python-audit timeline/materialization review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporary-expiry tombstoned addresses are absent from the materialized IR while remaining visible in the accounting plane",
+      "independence": "typed IR traversal and tombstone addresses are compared directly; absence is not inferred from rendered text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_expiry_tombstone.py::test_temporary_expiry_tombstones_do_not_nest",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 2002/1290 PIT replay witness checks one tombstone per dropped subtree root",
+      "source_or_reviewer": "Python-audit timeline/materialization review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporary-expiry tombstones remain non-nested subtree-root records rather than duplicating child disappearances",
+      "independence": "address-path nesting is checked directly on typed tombstone records and cannot authorize a mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporary_expiry_tombstone.py::test_legitimate_repeal_tombstones_remain_permanent_repeals",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 2002/1290 PIT replay witness checks repeal and temporary-expiry dispositions remain distinct",
+      "source_or_reviewer": "Python-audit timeline/materialization review inspected by complexity-reduction/test-evidence",
+      "proposition": "legitimate repeal tombstones remain permanent repeal records and are not reclassified as temporary expiry",
+      "independence": "typed disposition and variant fields are asserted from the production product account without an oracle comparison",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
