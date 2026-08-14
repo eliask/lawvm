@@ -31449,6 +31449,26 @@
       "reviewed_on": "2026-08-14"
     },
     {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_amendment_op_scope_initialization_uses_typed_selector_without_legacy_projection",
+      "phase": "target_resolution",
+      "categories": ["production_path_liveness"],
+      "basis": "AmendmentOp scope-confidence initialization is exercised while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "the stored TargetSelector scope supplies final chapter normalization without reading target_cols during operation construction",
+      "independence": "the constructor's typed scope carrier is checked directly and cannot derive its chapter from replay output or oracle text",
+      "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_repeal_reenact_normalization_uses_typed_selector_without_legacy_projection",
+      "phase": "elaboration",
+      "categories": ["production_path_liveness"],
+      "basis": "the repeal-reenact group normalization is exercised while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "whole-section repeal and same-section content are identified from typed selector focus and descendant structure without reading target_cols",
+      "independence": "the action conversion and provenance tag follow the typed group-normalization contract, not replay output or oracle text",
+      "reviewed_on": "2026-08-15"
+    },
+    {
       "test_id": "tests/test_fi_apply.py::test_build_standalone_section_targets_uses_typed_selector_without_legacy_projection",
       "phase": "apply",
       "categories": ["production_path_liveness"],

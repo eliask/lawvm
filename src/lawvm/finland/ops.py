@@ -1622,7 +1622,14 @@ class AmendmentOp:
         # The final chapter, sourced from the stored selector, drives the
         # scope-confidence normalization below (the pre-W6 code read the
         # post-overwrite ``self.target_chapter``).
-        final_chapter = self.target_cols.target_chapter
+        final_chapter = next(
+            (
+                segment.label
+                for segment in self.target_selector.scope.path
+                if segment.kind == "chapter"
+            ),
+            None,
+        )
 
         self.op_id = op_id
         self.op_type = op_type
@@ -1737,15 +1744,40 @@ class AmendmentOp:
             )
 
     def description(self) -> str:
-        cols = self.target_cols
+        selector = self.target_selector
+        focus = selector.relative_path[0]
+        target_chapter = next(
+            (
+                segment.label
+                for segment in selector.scope.path
+                if segment.kind == "chapter"
+            ),
+            None,
+        )
+        target_paragraph = next(
+            (
+                int(segment.label)
+                for segment in selector.relative_path
+                if segment.kind == "subsection"
+            ),
+            None,
+        )
+        target_item = next(
+            (
+                segment.label
+                for segment in selector.relative_path
+                if segment.kind == "item"
+            ),
+            None,
+        )
         return _format_operation_description(
             action_type=self.op_type,
-            target_unit_kind=cols.target_unit_kind,
-            target_label=cols.target_section,
-            target_chapter=cols.target_chapter,
-            target_paragraph=cols.target_paragraph,
-            target_item=cols.target_item,
-            target_special=cols.target_special,
+            target_unit_kind=cast("TargetUnitKind", focus.kind),
+            target_label=focus.label,
+            target_chapter=target_chapter,
+            target_paragraph=target_paragraph,
+            target_item=target_item,
+            target_special=selector.special_raw,
         )
 
     @property

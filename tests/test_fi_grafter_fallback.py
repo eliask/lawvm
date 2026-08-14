@@ -1496,6 +1496,25 @@ def test_heading_facet_restore_uses_typed_selector_without_legacy_projection(mon
     assert any(child.kind is IRNodeKind.HEADING for child in restored.children)
 
 
+def test_amendment_op_scope_initialization_uses_typed_selector_without_legacy_projection(
+    monkeypatch,
+) -> None:
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("AmendmentOp initialization must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    op = AmendmentOp(
+        op_id="selector_scope_init",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="4",
+        target_chapter="7",
+    )
+
+    assert op.target_selector.scope.path == ((AddressSegment("chapter", "7")),)
+
+
 def test_process_muutoslaki_observes_sec1_pre_routing_fallback(monkeypatch) -> None:
     state = _replay_state(IRNode(kind=IRNodeKind.BODY))
     ctx = StatuteContext(
@@ -9640,13 +9659,30 @@ def test_fallback_preserves_explicit_subsection_and_section_inserts_in_mixed_cla
     assert ("M", "83a", 0) not in got
 
 
-def test_repeal_reenact_normalization_uses_typed_provenance_without_hint() -> None:
-    got = normalize_group_ops_for_repeal_reenact(
-        [
-            AmendmentOp(op_id="rep", op_type=OpType.REPEAL, target_kind=TargetKind.SECTION, target_section="4"),
-            AmendmentOp(op_id="ins", op_type=OpType.INSERT, target_kind=TargetKind.SECTION, target_section="4"),
-        ]
-    )
+def test_repeal_reenact_normalization_uses_typed_selector_without_legacy_projection(
+    monkeypatch,
+) -> None:
+    ops = [
+        AmendmentOp(
+            op_id="rep",
+            op_type=OpType.REPEAL,
+            target_kind=TargetKind.SECTION,
+            target_section="4",
+        ),
+        AmendmentOp(
+            op_id="ins",
+            op_type=OpType.INSERT,
+            target_kind=TargetKind.SECTION,
+            target_section="4",
+        ),
+    ]
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("repeal-reenact normalization must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    got = normalize_group_ops_for_repeal_reenact(ops)
 
     assert len(got) == 1
     assert got[0].op_type == "REPLACE"

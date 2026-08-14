@@ -58,15 +58,29 @@ def normalize_group_ops_for_repeal_reenact(
     Multiple whole-section repeals in a group are pure repeals and must not be
     converted.
     """
-    whole_repeals = [o for o in group_ops if o.op_type == OpType.REPEAL and not o.target_cols.target_paragraph]
+    whole_repeals = [
+        o
+        for o in group_ops
+        if o.op_type == OpType.REPEAL
+        and not any(
+            segment.kind == "subsection"
+            for segment in o.target_selector.relative_path
+        )
+    ]
     other_ops = [o for o in group_ops if o not in whole_repeals]
     # Only convert when exactly one repeal exists and other ops target the same section
     if len(whole_repeals) == 1 and other_ops:
         repeal_op = whole_repeals[0]
         # Check that at least one other op targets the same section
-        repeal_target = (repeal_op.target_cols.target_section or "").strip()
+        repeal_target = repeal_op.target_selector.relative_path[0].label.strip()
         same_section_ops = (
-            [o for o in other_ops if (o.target_cols.target_section or "").strip() == repeal_target] if repeal_target else []
+            [
+                o
+                for o in other_ops
+                if o.target_selector.relative_path[0].label.strip() == repeal_target
+            ]
+            if repeal_target
+            else []
         )
         if same_section_ops:
             new_lo = dc_replace(repeal_op.lo, action=StructuralAction.REPLACE) if repeal_op.lo else None
