@@ -15077,6 +15077,36 @@
       "proposition": "production FI-FI alignment residuals remain source-footed, explicitly non-authorizing, and conserved through the comparison attribution seam",
       "independence": "the real-statute rows and typed owner fields provide the witness; no oracle score or confidence string grants replay authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_stabilize_insert_order_places_item_replace_after_same_target_insert",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a same-wave subsection INSERT and descendant item REPLACE are passed through the canonical operation-order stabilizer",
+      "source_or_reviewer": "E1 FI same-wave mutation/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the inserted host is ordered before its descendant write, preserving the declared target footprint instead of applying an item operation against an absent node",
+      "independence": "the expected operation order follows the typed target coordinates and does not derive authority from oracle text or list accident",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_payload_normalize.py::test_build_subsection_slot_assignment_binds_complete_item_bundle_to_target_label",
+      "phase": "elaboration",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a sparse subsection source with repeated item labels exercises complete same-target item-bundle binding and its named observation",
+      "source_or_reviewer": "E1 FI same-wave mutation/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "all item operations explicitly targeting one moment bind to the unique complete payload bundle for that moment, while the binding rule and sharing observation remain typed and traceable",
+      "independence": "the explicit target paragraph, complete item set, and ELAB.SAME_TARGET_ITEM_SLOT_SHARING witness determine the result; no first-match order or oracle overlap grants replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_products.py::test_replay_1989_495_same_wave_insert_item_bundle_stays_on_target_items",
+      "phase": "apply",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the real 1989/495 legal-pit replay with embedded 2011/1492 source checks five 2007/923 item mutations, their replaced paths, and absence of an outside-target boundary finding",
+      "source_or_reviewer": "E1 FI same-wave mutation historical replay review inspected by complexity-reduction/test-evidence",
+      "proposition": "same-wave descendant item replacements stay on target subsection-5 item paths and emit no REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET finding",
+      "independence": "the real source artifact, typed mutation events, and boundary-finding absence provide the witness; the oracle selector is a comparison input, not replay authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

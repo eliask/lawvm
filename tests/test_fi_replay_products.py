@@ -34,6 +34,7 @@ from lawvm.core.ir import TargetVersionDependency
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.stage_result import StageResult
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.temporal import (
     TemporalEvent,
@@ -4115,7 +4116,7 @@ def test_typed_replay_entrypoint_preserves_requested_mutation_evidence() -> None
 @pytest.mark.slow
 def test_replay_1989_495_same_wave_insert_item_bundle_stays_on_target_items() -> None:
     """2007/923 must not redirect new subsection-5 items to old subsection-6."""
-    mutation_events: list[object] = []
+    mutation_events: list[MutationEvent] = []
     findings: list[object] = []
     replay_xml(
         request=ReplayXmlRequest(
