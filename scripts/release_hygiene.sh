@@ -222,12 +222,13 @@ stage_developer_paths() (
     python3 - <<'PY'
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
 excluded_prefixes = ("viewer/vendor/",)
 excluded_paths = {"tests/test_release_docs.py"}
-developer_path_markers = ("/" + "home" + "/", "/" + "Users" + "/")
+developer_path_re = re.compile(r"(?<![A-Za-z0-9._~-])/(?:home|Users)/(?:[^\s/'\"<>]+)")
 offenders: list[str] = []
 for raw in subprocess.check_output(("git", "ls-files", "-z")).split(b"\0"):
     if not raw:
@@ -243,7 +244,7 @@ for raw in subprocess.check_output(("git", "ls-files", "-z")).split(b"\0"):
     except UnicodeDecodeError:
         continue
     for line_no, line in enumerate(text.splitlines(), start=1):
-        if any(marker in line for marker in developer_path_markers):
+        if developer_path_re.search(line):
             offenders.append(f"{path}:{line_no}: {line.strip()}")
 if offenders:
     print("\n".join(offenders))
