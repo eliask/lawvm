@@ -161,6 +161,13 @@ DEAD_ALLOWLIST: dict[str, str] = {
         "kept here (like the vision-eval / temporal-holdout validation harnesses) rather "
         "than wired into production, which would run the mutant battery on every read."
     ),
+    "lawvm.tools.a6_private_bundle_preflight": (
+        "RC2 private A6 evidence-bundle preflight: reference-closed, non-authorizing "
+        "candidate/refusal validation exercised by the real FI ordinary-operation "
+        "account suite; production/publication wiring is intentionally deferred "
+        "until the clean-publication owner and ALG-CHECK1 admission contract are "
+        "ratified."
+    ),
 }
 
 
@@ -289,6 +296,27 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "Delete the isolated waist if RC2/ALG-CHECK1 replaces it with one established "
             "result envelope; otherwise wire the same module into the named consumer "
             "without adding a second compiler."
+        ),
+    ),
+    FrontierOwnership(
+        module="lawvm.tools.a6_private_bundle_preflight",
+        classification="dead",
+        owner="complexity-reduction/fi-rc2-private-bundle",
+        expires_on=date(2026, 9, 30),
+        stop_condition=(
+            "Stop extending the private bundle waist until RC2 names a clean-publication "
+            "consumer and ALG-CHECK1 owns checked admission."
+        ),
+        banked_artifact="tests/test_fi_ordinary_operation_account.py",
+        parity_or_replacement=(
+            "The preflight consumes real replay and A6 roots as evidence only; its "
+            "candidate and refusal carriers remain non-authorizing and retain receipt, "
+            "nonclaim, and reference-closure parity."
+        ),
+        deletion_trigger=(
+            "Delete the isolated preflight if RC2/ALG-CHECK1 replaces it with one "
+            "established clean-publication admission owner; otherwise wire it only "
+            "through the named private consumer without granting replay authority."
         ),
     ),
     FrontierOwnership(
