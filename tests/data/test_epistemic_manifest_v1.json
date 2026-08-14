@@ -27580,6 +27580,163 @@
       "proposition": "candidate selectors preserve structural part/chapter boundaries and return None when the scoped selection is not unique",
       "independence": "all expected typed paths are asserted from the selector contract without a rival resolver or oracle",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_simple_replace_zero_losses",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks one replace action and target survive without loss",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a simple Finnish replace clause lowers to one preserved legal operation with zero recorded losses",
+      "independence": "the audit drives the real parser/lowering seam and asserts typed counts, not oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_mixed_verbs_all_preserved",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks mixed replace, repeal, and insert actions remain conserved",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "mixed legislative verbs lower to one preserved operation per source action without silently converting or dropping a family",
+      "independence": "the real lowering audit compares typed action and target counts without a second compiler or oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_subsection_level_targets",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks subsection target granularity preservation",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a subsection-targeting clause retains at least one typed subsection target through lowering",
+      "independence": "target preservation is asserted from the production audit result and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_item_level_targets",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks item target granularity preservation",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "an item-targeting clause retains an item-level typed target through lowering",
+      "independence": "the production audit's typed target count is checked directly without rendered-text inference",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_chapter_scoped_targets",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks chapter scope is carried into the typed target",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a chapter-scoped clause preserves its chapter context in the lowered target",
+      "independence": "the real audit checks target preservation directly and does not use replay output as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_heading_replace_facet",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks heading facet/action preservation",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a heading clause preserves its facet and heading-replace action through lowering",
+      "independence": "the audit observes typed action preservation at the production seam and grants no replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_multiple_sections_same_verb",
+      "phase": "lowering",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic production lowering-audit witness checks repeated section targets under one verb are all conserved",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a multi-section clause lowers to one preserved operation per section target",
+      "independence": "typed parser/lowering counts are asserted by the real audit without oracle overlap or fallback semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_compare_target_match",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic target-comparison contract fixture checks matching parsed and legal addresses",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "matching typed target components produce no comparison mismatch",
+      "independence": "the pure comparison helper is checked directly without a second lowering implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_compare_target_mismatch",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic target-comparison contract fixture checks a subsection mismatch becomes an explicit description",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a mismatched typed target returns a diagnostic description rather than silently accepting the pair",
+      "independence": "the pure comparison helper's mismatch contract is asserted directly and not inferred from final text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_compare_target_special_match",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic target-comparison contract fixture checks heading facet equivalence",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "matching heading facets and paths produce no target mismatch",
+      "independence": "the pure typed comparison helper is exercised directly without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_audit_result_valid_when_no_losses",
+      "phase": "lowering",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic LoweringAuditResult carrier fixture checks valid/losses consistency",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a fully preserved lowering audit is valid and reports zero losses",
+      "independence": "carrier properties are checked directly without a renderer, oracle, or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_audit_result_invalid_when_losses",
+      "phase": "lowering",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "synthetic LoweringAuditResult carrier fixture checks losses invalidate the result",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "a lowering audit with an action loss is invalid and counts the loss explicitly",
+      "independence": "carrier validity is asserted directly from typed fields and cannot authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lower_audit.py::test_corpus_statute",
+      "phase": "lowering",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "corpus-gated production lowering-audit witness runs the named historical statute when the pinned archive is available",
+      "source_or_reviewer": "Python-audit lowering review inspected by complexity-reduction/test-evidence",
+      "proposition": "the lower-audit production entrypoint executes a historical statute without an infrastructure exception",
+      "independence": "the row records the real corpus runner as evidence only; unavailable corpus remains a typed skip",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
