@@ -22051,6 +22051,582 @@
       "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
       "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_mixed_dossier_and_caller_crosswalk_is_typed_and_not_silent",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_part_container_scope_rebind_requires_typed_heading_scope_and_exact_prefix",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_required_renumber_no_write_is_apply_failed_not_no_apply_pass",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_same_slot_renumber_fails_before_mutation_or_migration",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_typed_move_through_body_wrapper_emits_exact_receipt_and_migration",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_exact_empty_slot_assignment_is_apply_product_equivalent_to_absence",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_apply_resolved_op_audit_records_no_apply_pass",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_structurally_identical_copy_on_write_is_no_apply_pass",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_apply_resolved_op_audit_records_successful_apply",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_section_apply_rejects_binding_path_mismatch_before_mutation",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_apply_resolved_op_audit_records_failed_apply_from_failed_sink",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_undeclared_touch_emits_blocking_finding_with_strict_profile_none",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_soft_failed_op_that_landed_a_mutation_unauthorizes_replay",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_unscoped_tail_insert_receipt_uses_exact_apply_event_landing",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_unscoped_tail_insert_unproved_event_remains_strict_rejectable",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls01_sibling_path_edit_strict_rejects_loud",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls01_sibling_path_edit_quirks_records_nonblocking",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls01_in_boundary_write_is_clean",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls01_projects_fi_item_coordinate_before_boundary_comparison",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls03_invalid_occupancy_transition_strict_blocks",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls03_invalid_occupancy_transition_quirks_does_not_block",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls03_base_frame_exception_uses_policy_owner_not_raw_table",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls03_unbounded_occupied_insert_strict_blocks_as_invalid_transition",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls03_bounded_insert_without_history_strict_blocks_as_unresolved",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls03_preop_history_proves_named_temporal_exception",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls03_temporal_receipt_dedup_is_invocation_and_source_local",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls03_descendant_missing_intent_is_not_occupancy_applicable",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls03_special_and_unsupported_missing_intent_are_not_applicable",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ls03_applicable_missing_intent_preserves_slot_evidence",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ev05_op_without_authorization_rule_strict_blocks",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ev05_op_id_is_not_replay_authority_strict_blocks",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_resolve_op_execution_authorization_is_neutral_never_effect_execution_authorization",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_s0_02_post_write_gate_exception_blocks_and_not_consistent",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_s0_01_gate_never_accepts_forged_or_truthy_authorization",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_s0_02_landed_write_with_absent_finding_sink_fails_loud",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_ev04_observation_cannot_enter_apply_authority_source_set",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_apply_resolved_op_audit_serializes_to_observation",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_apply_path_resolution_memo_is_live_and_per_operation_bounded",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_complete_section_replace_refines_descendant_diff_to_exact_live_target",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_complete_section_replace_ambiguous_live_suffix_stays_strict_rejectable",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_absent_section_insert_refines_covering_parent_to_exact_child",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_absent_section_insert_payload_mismatch_stays_strict_rejectable",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_absent_section_insert_ambiguous_parent_suffix_stays_strict_rejectable",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_absent_section_insert_without_recovery_rule_stays_strict_rejectable",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_apply_absent_section_insert_ambiguous_parent_blocks_in_production",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_apply_part_scoped_duplicate_section_rejects_without_write",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_expired_temporary_section_insert_proof_fails_closed",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_resolved_op.py::test_expired_temporary_section_insert_proof_binds_exact_history",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from FI resolved-operation analysis",
+      "source_or_reviewer": "Python-audit FI apply review inspected by complexity-reduction/test-evidence",
+      "proposition": "resolved-operation apply preserves typed target scope, authority neutrality, mutation receipts, strict failures, and exact recovery witnesses",
+      "independence": "direct FI apply contract evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
