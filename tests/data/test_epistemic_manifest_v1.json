@@ -14277,6 +14277,116 @@
       "proposition": "each adjudication row remains tied to the pinned published artifact identity while oracle comparison stays a review surface rather than replay authority",
       "independence": "the identity check is grounded in the archived source artifact and acquisition path, not an independently reconstructed consolidation",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_rulebook.py::test_finland_rulebook_exports_a_frozen_example_rule",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "static_implementation_pin"],
+      "basis": "the canonical Finland rulebook exports a representative frozen clause rule and its typed family, phase, authority, trigger, and emitted witness",
+      "source_or_reviewer": "E1 FI rulebook/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "rulebook entries retain typed source-language vocabulary and explicit authority metadata rather than becoming ad-hoc strings or replay commands",
+      "independence": "the expected fields follow the rulebook contract and do not use replay output, oracle text, or collection order",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_rulebook.py::test_finland_rulebook_objects_are_frozen_and_importable",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "the imported Finland rulebook is mutated through a deliberate frozen-carrier fire drill",
+      "source_or_reviewer": "E1 FI rulebook/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "rulebook semantic carriers are immutable at the public waist and cannot be changed by a consumer after import",
+      "independence": "the expected FrozenInstanceError follows the carrier contract and does not derive authority from replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_rulebook.py::test_rulebook_validation_rejects_wrong_family_prefix",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a temporal rule carrying a clause-family identifier is sent through the typed rulebook validator",
+      "source_or_reviewer": "E1 FI rulebook/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the validator rejects a cross-family rule identifier instead of silently accepting or rerouting the rule",
+      "independence": "the negative result follows the registry validation contract and does not use Python class order or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_rulebook.py::test_rule_application_ledger_is_frozen_and_serializable",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a typed rule application ledger is constructed, projected to its declared fields, and checked for frozen assignment rejection",
+      "source_or_reviewer": "E1 FI rulebook/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "rule applications retain explicit rule, phase, authority, strength, span, and emission fields without mutable or positional semantic state",
+      "independence": "the expected mapping follows the ledger contract and does not use replay, an oracle, or generic repr serialization",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_rulebook.py::test_rule_application_ledger_record_and_render_surface",
+      "phase": "lowering",
+      "categories": ["public_contract", "production_path_liveness"],
+      "basis": "a rule application is recorded through the ledger and the canonical Markdown rulebook surface is rendered",
+      "source_or_reviewer": "E1 FI rulebook/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "recording retains the typed emission and the renderer exposes registered rule identities without making the rendered surface authoritative",
+      "independence": "the expected application and Markdown markers follow the public rulebook contract and do not use replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_rulebook_export.py::test_rulebook_index_json_mentions_rule_ids",
+      "phase": "lowering",
+      "categories": ["public_contract", "production_path_liveness"],
+      "basis": "the generated rulebook index JSON is rendered and checked for the registered clause, payload, source, and compare identifiers",
+      "source_or_reviewer": "E1 FI rulebook/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the public index retains every named rule identity required by the rulebook registry",
+      "independence": "the expected JSON identity surface follows the export contract and does not become legal-state or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_rulebook_export.py::test_rulebook_index_data_is_an_exact_wire_projection",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "the typed rulebook index data is passed through the exact wire encoder and must remain unchanged",
+      "source_or_reviewer": "E1 FI rulebook/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "rulebook index projection uses exact wire-shaped built-ins and cannot rely on repr, arbitrary object hooks, or nondeterministic collection conversion",
+      "independence": "the equality follows the wire codec contract and does not use replay output or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_rulebook_export.py::test_rulebook_generated_assets_write",
+      "phase": "lowering",
+      "categories": ["public_contract", "production_path_liveness"],
+      "basis": "the rulebook export writes Markdown and JSON index assets to an owned temporary directory and their contents are inspected",
+      "source_or_reviewer": "E1 FI rulebook/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "generated rulebook artifacts retain their named file contract and registered rule IDs without acquiring replay authority",
+      "independence": "the expected files and markers follow the export seam and do not compare a legal-state oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_rulebook_export.py::test_checked_in_generated_assets_match_rulebook",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin", "production_path_liveness"],
+      "basis": "checked-in generated Markdown and JSON assets are compared with the canonical rulebook renderer",
+      "source_or_reviewer": "E1 FI rulebook/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the committed projection artifacts are re-derivable from the canonical rulebook owner and cannot drift silently",
+      "independence": "the equality is a generated-surface contract, not a replay or oracle-equivalence claim",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_rulebook_cli.py::test_finland_rulebook_cli_renders_markdown",
+      "phase": "lowering",
+      "categories": ["public_contract", "production_path_liveness"],
+      "basis": "the Finland rulebook CLI is driven through its production main entrypoint and its Markdown output is inspected",
+      "source_or_reviewer": "E1 FI rulebook/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the CLI routes to the canonical rulebook renderer and exposes the expected public heading and rule identities",
+      "independence": "the output contract is checked directly and does not use replay state or an oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_rulebook_cli.py::test_finland_rulebook_cli_validates",
+      "phase": "lowering",
+      "categories": ["public_contract", "production_path_liveness"],
+      "basis": "the Finland rulebook CLI validation mode is driven through its production main entrypoint",
+      "source_or_reviewer": "E1 FI rulebook/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "CLI validation reports the registered rulebook vocabulary as valid without treating the status string as replay authority",
+      "independence": "the expected status line follows the public CLI contract and does not use oracle text or collection order",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
