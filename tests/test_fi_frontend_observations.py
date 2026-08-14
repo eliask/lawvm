@@ -109,7 +109,7 @@ def test_coordinated_move_without_samalla_has_no_raw_text_fallback() -> None:
     assert result == []
 
 
-def test_destinationless_move_relabel_returns_finding_instances() -> None:
+def test_destinationless_move_relabel_returns_finding_instances(monkeypatch) -> None:
     ops = [
         AmendmentOp(
             op_id="",
@@ -125,6 +125,11 @@ def test_destinationless_move_relabel_returns_finding_instances() -> None:
             ),
         )
     ]
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("move observation must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
     result = _destinationless_move_or_relabel_observations(
         ops,
         "kumotaan 1 §, muutetaan 7 luvun 73 §, joka siirretään 61 §:ksi,",

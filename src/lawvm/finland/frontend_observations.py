@@ -300,17 +300,17 @@ def _destinationless_move_or_relabel_observations(
             continue
         if op.lo is None or op.lo.destination is not None:
             continue
-        cols = op.target_cols
-        if not cols.target_section:
+        selector_key = _selector_duplicate_key(op)
+        _, target_unit_kind, target_norm, paragraph, item, special, chapter = selector_key
+        if not target_norm:
             continue
-        target_unit_kind = cols.target_unit_kind
         key = (
             target_unit_kind,
-            _norm_num_token(cols.target_section),
-            _norm_num_token(cols.target_chapter) if cols.target_chapter else "",
-            cols.target_paragraph,
-            cols.target_item,
-            cols.target_special,
+            target_norm,
+            chapter or "",
+            paragraph,
+            item,
+            special,
         )
         if key in seen:
             continue
@@ -324,9 +324,9 @@ def _destinationless_move_or_relabel_observations(
                     **_target_detail_for_op(op),
                     "collapse_kind": "destinationless_move_relabel",
                     "op_type": op.op_type,
-                    "target_paragraph": cols.target_paragraph,
-                    "target_item": cols.target_item or "",
-                    "target_special": cols.target_special or "",
+                    "target_paragraph": paragraph,
+                    "target_item": item or "",
+                    "target_special": special or "",
                     "destination_missing": True,
                 },
                 blocking=False,
