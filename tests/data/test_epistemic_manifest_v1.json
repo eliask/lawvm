@@ -29069,6 +29069,30 @@
       "proposition": "a contiguous touched prefix with an omission sibling preserves the master's extra subparagraph and replaces only a/b",
       "independence": "typed node signatures and labels are asserted before/after without relying on oracle overlap or fallback replacement",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_parse_clause_carries_input_bound_parser_evidence",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "hermetic canonical parser fixture pins the exact input tape and token evidence carried by ClauseParseResult",
+      "source_or_reviewer": "Python-audit parser-evidence review inspected by complexity-reduction/test-evidence",
+      "proposition": "a canonical parse result retains input-bound parser text and non-empty parser evidence for downstream provenance",
+      "independence": "typed carrier fields are asserted directly without re-scanning raw prose after the parser waist",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_clause_ast.py::test_hand_built_parse_result_has_no_reusable_parser_evidence",
+      "phase": "normalization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "hermetic hand-built compatibility carrier fixture checks parser evidence stays explicitly unbound when no parser tape exists",
+      "source_or_reviewer": "Python-audit parser-evidence review inspected by complexity-reduction/test-evidence",
+      "proposition": "synthetic ClauseParseResult carriers cannot masquerade as parser-owned evidence and retain an empty input marker",
+      "independence": "absence of reusable parser evidence is asserted directly, preventing semantic reach-back from a hand-built carrier",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
