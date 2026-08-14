@@ -14197,6 +14197,66 @@
       "proposition": "the sparse omission tail reaches section 31 paragraph 3, leaves the carrier section 29 without the moved text, and preserves both named findings",
       "independence": "the source witness and production elaboration path own the target/payload claim; oracle overlap is not used as replay authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_first_transition_capture.py::test_first_transition_capture_requires_equal_pre_and_divergent_post_roots",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a typed first-transition capture is proved against equal pre-state and divergent post-state roots",
+      "source_or_reviewer": "E1 FI transition-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "the first divergent transition witness requires equal pre-state roots, records the divergent post roots, and remains non-authorizing",
+      "independence": "the proof predicate follows the transition-account contract and does not use a rendered oracle or grant mutation authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_first_transition_capture.py::test_first_transition_capture_rejects_non_first_boundary",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "parametrized non-first-boundary root pairs are passed to the typed transition proof and must be rejected",
+      "source_or_reviewer": "E1 FI transition-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "a transition capture cannot be promoted when either its pre-state is already divergent or its post-state is not divergent",
+      "independence": "the negative proof follows the named transition contract and does not derive authority from Python ordering or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_projection_rows.py::test_projection_row_has_named_outer_carrier_and_preserves_detail",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a typed Finding is projected through the public finding-row adapter and its named outer fields and nested detail are inspected",
+      "source_or_reviewer": "E1 FI evidence-projection review inspected by complexity-reduction/test-evidence",
+      "proposition": "finding projection preserves role, kind, source, blocking status, and already-owned detail without making the row source truth",
+      "independence": "the expected row follows the projection contract and does not use replay output, oracle text, or generic repr conversion",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_projection_rows.py::test_projection_rows_retains_tuple_and_typed_row_population",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a one-finding tuple is passed through the projection-row collection adapter and its immutable population shape is inspected",
+      "source_or_reviewer": "E1 FI evidence-projection review inspected by complexity-reduction/test-evidence",
+      "proposition": "projection_rows retains a tuple of named row mappings and does not silently drop the requested finding",
+      "independence": "the expected tuple and row fields follow the public projection contract and do not become replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_promotion_dependency.py::test_real_fi_closed_batch_exposes_dependency_blocker_and_exact_rows",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a closed FI promotion apply batch is finalized through the production dependency-account path with a typed predecessor dependency",
+      "source_or_reviewer": "E1 FI promotion-dependency review inspected by complexity-reduction/test-evidence",
+      "proposition": "dependency blockers and exact group rows remain visible while an incomplete dependency graph keeps atomic commit and replay authorization false",
+      "independence": "the blocker set follows the typed promotion-account contract and does not use row existence, oracle output, or confidence as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_promotion_dependency.py::test_fi_batch_dependency_property_preserves_sequential_atomic_status",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a production-shaped FI promotion batch without closed dependency evidence is finalized and its sequential atomic status is inspected",
+      "source_or_reviewer": "E1 FI promotion-dependency review inspected by complexity-reduction/test-evidence",
+      "proposition": "missing closed-operation dependency evidence leaves the batch blocked and non-atomic without minting replay authority",
+      "independence": "the status and blocker assertions follow the typed batch contract and do not derive legal state from projection text or collection order",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
