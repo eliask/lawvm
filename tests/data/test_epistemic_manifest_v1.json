@@ -19747,6 +19747,96 @@
       "proposition": "comments remain witnesses, not confidence-bearing schema fields",
       "independence": "negative syntax evidence does not authorize replay",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_semantic_mutation_matrix.py::test_matrix_is_versioned_bounded_and_conservative",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the FI semantic-mutation matrix is versioned, observation-only, bounded, and conservatively classified",
+      "source_or_reviewer": "Python-audit E2 mutation-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "mutant classifications remain evidence and manual frontiers rather than replay authority",
+      "independence": "matrix contract evidence does not authorize mutation, selection, or legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_semantic_mutation_matrix.py::test_killed_rows_name_real_fi_production_tests",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "every killed FI semantic mutant names a real FI production-path test witness",
+      "source_or_reviewer": "Python-audit E2 mutation-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "unique-kill claims remain traceable to production tests and cannot be invented by the matrix",
+      "independence": "witness linkage evidence does not authorize replay or mutant promotion",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_semantic_mutation_matrix.py::test_matrix_load_is_deterministic",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "repeated FI semantic-mutation matrix loads produce identical typed rows",
+      "source_or_reviewer": "Python-audit E2 mutation-account review inspected by complexity-reduction/test-evidence",
+      "proposition": "the mutation evidence ledger is deterministic and does not depend on incidental ordering",
+      "independence": "deterministic loading evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_semantic_mutation_runner.py::test_source_patch_requires_one_exact_anchor",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "semantic mutant source patches fail loud unless they match exactly one anchor",
+      "source_or_reviewer": "Python-audit E2 mutation-runner review inspected by complexity-reduction/test-evidence",
+      "proposition": "the mutation harness cannot silently patch the wrong production source",
+      "independence": "harness validation evidence does not authorize replay or source mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_semantic_mutation_runner.py::test_declared_mutants_compile_and_have_distinct_witnesses",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "declared FI semantic mutants compile, have distinct identities, and carry scoped rule IDs",
+      "source_or_reviewer": "Python-audit E2 mutation-runner review inspected by complexity-reduction/test-evidence",
+      "proposition": "mutant proposals remain bounded and typed before any witness is counted",
+      "independence": "mutant construction evidence does not authorize production replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_semantic_mutation_runner.py::test_saved_campaign_is_observation_only_and_uniquely_killed",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the saved FI semantic-mutation campaign is observation-only, hash-pinned, and uniquely killed with explicit manual frontiers",
+      "source_or_reviewer": "Python-audit E2 mutation-runner review inspected by complexity-reduction/test-evidence",
+      "proposition": "campaign results constrain evidence accounting without promoting survivors or kills into replay authority",
+      "independence": "saved-run evidence does not authorize legal mutation or oracle interpretation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_f1_whole_section_mutation_matrix.py::test_f1_matrix_is_versioned_bounded_and_conservative",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the F1 whole-section mutation matrix records killed rows and manual frontiers conservatively",
+      "source_or_reviewer": "Python-audit E2/F1 mutation-frontier review inspected by complexity-reduction/test-evidence",
+      "proposition": "whole-section replacement mutation debt remains an explicit frontier rather than guessed completeness",
+      "independence": "matrix evidence does not authorize whole-section replay or deletion",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_f1_whole_section_mutation_matrix.py::test_f1_killed_rows_name_real_fi_production_tests",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "each killed F1 row names a real FI production-path witness test",
+      "source_or_reviewer": "Python-audit E2/F1 mutation-frontier review inspected by complexity-reduction/test-evidence",
+      "proposition": "F1 unique-kill evidence remains traceable to production behavior",
+      "independence": "witness linkage evidence does not authorize replay or target mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_f1_whole_section_mutation_matrix.py::test_f1_matrix_load_is_deterministic",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "repeated F1 matrix loads produce identical typed mutation rows",
+      "source_or_reviewer": "Python-audit E2/F1 mutation-frontier review inspected by complexity-reduction/test-evidence",
+      "proposition": "the whole-section mutation account is deterministic and auditable",
+      "independence": "deterministic evidence loading does not authorize replay",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
