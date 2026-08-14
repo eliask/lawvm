@@ -261,8 +261,65 @@ def _item_target_sort_key(item: Optional[str]) -> tuple[int, int, str]:
     return (3, 0, token)
 
 
+@dataclass(frozen=True, slots=True)
+class _GroupTargetView:
+    """Typed selector view for mixed-subsection ordering decisions.
+
+    This is deliberately local to the ordering seam.  It carries the small
+    structural facts that the ordering predicates need without reconstructing
+    the legacy ``target_cols`` projection (which is a compatibility codec,
+    not a semantic owner).
+    """
+
+    unit_kind: str
+    section: str
+    chapter: str | None
+    part: str | None
+    paragraph: int | None
+    item: str | None
+    special: str | None
+
+    @classmethod
+    def from_amendment_op(cls, op: AmendmentOp) -> "_GroupTargetView":
+        selector = op.target_selector
+        focus_kind: str | None = None
+        focus_label = ""
+        chapter: str | None = None
+        part: str | None = None
+        paragraph: int | None = None
+        item: str | None = None
+        for segment in selector.scope.path:
+            if segment.kind == "chapter":
+                chapter = segment.label
+            elif segment.kind == "part":
+                part = segment.label
+        for segment in selector.relative_path:
+            if segment.kind in {"section", "chapter", "part"}:
+                focus_kind = segment.kind
+                focus_label = segment.label
+            elif segment.kind == "subsection":
+                paragraph = int(segment.label)
+            elif segment.kind == "item":
+                item = segment.label
+        if focus_kind is None:
+            raise ValueError(
+                "AmendmentOp target selector has no structural focus segment: "
+                f"{selector.relative_path!r}"
+            )
+        return cls(
+            unit_kind=focus_kind,
+            section=focus_label,
+            chapter=chapter,
+            part=part,
+            paragraph=paragraph,
+            item=item,
+            special=selector.special_raw,
+        )
+
+
 def _op_apply_sort_key(op: AmendmentOp) -> tuple[int, tuple[int, int, str]]:
-    return (op.target_cols.target_paragraph or 0, _item_target_sort_key(op.target_cols.target_item))
+    target = _GroupTargetView.from_amendment_op(op)
+    return (target.paragraph or 0, _item_target_sort_key(target.item))
 
 
 def sort_group_ops_for_apply(
@@ -280,10 +337,10 @@ def sort_group_ops_for_apply(
         o
         for o in group_ops
         if (
-            o.target_cols.target_unit_kind == "section"
-            and o.target_cols.target_paragraph
-            and not o.target_cols.target_item
-            and not o.target_cols.target_special
+            (target := _GroupTargetView.from_amendment_op(o)).unit_kind == "section"
+            and target.paragraph
+            and not target.item
+            and not target.special
             and o.op_type in (OpType.REPLACE, OpType.INSERT)
         )
     ]
@@ -296,9 +353,9 @@ def sort_group_ops_for_apply(
         # groups so existing sparse merge behaviour stays stable.
         if all(o.op_type == OpType.REPLACE for o in plain_moment_ops):
             replace_targets = sorted(
-                int(str(o.target_cols.target_paragraph))
+                int(str(_GroupTargetView.from_amendment_op(o).paragraph))
                 for o in plain_moment_ops
-                if o.target_cols.target_paragraph is not None
+                if _GroupTargetView.from_amendment_op(o).paragraph is not None
             )
             sec = target_ctx.live_node
             live_labels = (
@@ -351,14 +408,16 @@ def sort_group_ops_for_apply(
                     if child.kind == IRNodeKind.SUBSECTION and (child.label or "").isdigit()
                 }
                 insert_targets = [
-                    int(o.target_cols.target_paragraph)
+                    int(_GroupTargetView.from_amendment_op(o).paragraph or 0)
                     for o in plain_moment_ops
-                    if o.op_type == OpType.INSERT and o.target_cols.target_paragraph is not None
+                    if o.op_type == OpType.INSERT
+                    and _GroupTargetView.from_amendment_op(o).paragraph is not None
                 ]
                 replace_targets = {
-                    int(o.target_cols.target_paragraph)
+                    int(_GroupTargetView.from_amendment_op(o).paragraph or 0)
                     for o in plain_moment_ops
-                    if o.op_type == OpType.REPLACE and o.target_cols.target_paragraph is not None
+                    if o.op_type == OpType.REPLACE
+                    and _GroupTargetView.from_amendment_op(o).paragraph is not None
                 }
                 if insert_targets and live_labels and min(insert_targets) > max(live_labels):
                     return sorted(
@@ -372,7 +431,10 @@ def sort_group_ops_for_apply(
                     )
     return sorted(
         group_ops,
-        key=lambda o: (-(o.target_cols.target_paragraph or 0), _item_target_sort_key(o.target_cols.target_item)),
+        key=lambda o: (
+            -(_GroupTargetView.from_amendment_op(o).paragraph or 0),
+            _item_target_sort_key(_GroupTargetView.from_amendment_op(o).item),
+        ),
     )
 
 
@@ -392,42 +454,56 @@ def mixed_subsection_group_requires_insert_first(
     subsec_inserts = [
         o
         for o in ops
-        if o.op_type == OpType.INSERT
-        and o.target_cols.target_paragraph is not None
-        and not o.target_cols.target_item
-        and not o.target_cols.target_special
+        if (
+            o.op_type == OpType.INSERT
+            and (target := _GroupTargetView.from_amendment_op(o)).paragraph is not None
+            and not target.item
+            and not target.special
+        )
     ]
     subsec_replaces = [
         o
         for o in ops
-        if o.op_type == OpType.REPLACE
-        and o.target_cols.target_paragraph is not None
-        and not o.target_cols.target_item
-        and not o.target_cols.target_special
+        if (
+            o.op_type == OpType.REPLACE
+            and (target := _GroupTargetView.from_amendment_op(o)).paragraph is not None
+            and not target.item
+            and not target.special
+        )
     ]
     descendant_replaces = [
         o
         for o in ops
-        if o.op_type == OpType.REPLACE
-        and o.target_cols.target_paragraph is not None
-        and (o.target_cols.target_item or o.target_cols.target_special)
+        if (
+            o.op_type == OpType.REPLACE
+            and (target := _GroupTargetView.from_amendment_op(o)).paragraph is not None
+            and (target.item or target.special)
+        )
     ]
     subsec_renumbers = [
         o
         for o in ops
-        if o.op_type == OpType.RENUMBER
-        and o.target_cols.target_paragraph is not None
-        and not o.target_cols.target_item
-        and not o.target_cols.target_special
+        if (
+            o.op_type == OpType.RENUMBER
+            and (target := _GroupTargetView.from_amendment_op(o)).paragraph is not None
+            and not target.item
+            and not target.special
+        )
     ]
     if not subsec_inserts or not (subsec_replaces or descendant_replaces):
         return False
 
-    insert_targets = {int(o.target_cols.target_paragraph or 0) for o in subsec_inserts}
-    renumber_targets = {int(o.target_cols.target_paragraph or 0) for o in subsec_renumbers}
+    insert_targets = {
+        int(_GroupTargetView.from_amendment_op(o).paragraph or 0)
+        for o in subsec_inserts
+    }
+    renumber_targets = {
+        int(_GroupTargetView.from_amendment_op(o).paragraph or 0)
+        for o in subsec_renumbers
+    }
     if any(
-        int(replace_op.target_cols.target_paragraph or 0) in insert_targets
-        and int(replace_op.target_cols.target_paragraph or 0) not in live_numeric_labels
+        int(_GroupTargetView.from_amendment_op(replace_op).paragraph or 0) in insert_targets
+        and int(_GroupTargetView.from_amendment_op(replace_op).paragraph or 0) not in live_numeric_labels
         for replace_op in descendant_replaces
     ):
         return True
@@ -435,17 +511,19 @@ def mixed_subsection_group_requires_insert_first(
         for replace_op in subsec_replaces:
             if not has_recognizer(replace_op.provenance, RecognizerId.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE):
                 continue
-            replace_target = int(replace_op.target_cols.target_paragraph or 0)
+            replace_target = int(_GroupTargetView.from_amendment_op(replace_op).paragraph or 0)
             if any(insert_target + 1 == replace_target for insert_target in insert_targets):
                 return True
 
     max_live_label = max(live_numeric_labels)
     for replace_op in subsec_replaces:
-        replace_target = int(replace_op.target_cols.target_paragraph or 0)
+        replace_target = int(_GroupTargetView.from_amendment_op(replace_op).paragraph or 0)
         if replace_target in live_numeric_labels:
             continue
         insert_count_before_target = sum(
-            1 for insert_op in subsec_inserts if int(insert_op.target_cols.target_paragraph or 0) <= replace_target
+            1
+            for insert_op in subsec_inserts
+            if int(_GroupTargetView.from_amendment_op(insert_op).paragraph or 0) <= replace_target
         )
         if insert_count_before_target <= 0:
             continue
@@ -459,25 +537,31 @@ def stabilize_insert_order(ops: List[AmendmentOp], target_ctx: TargetContext) ->
     subsec_inserts = [
         o
         for o in ops
-        if o.op_type == OpType.INSERT
-        and o.target_cols.target_paragraph is not None
-        and not o.target_cols.target_item
-        and not o.target_cols.target_special
+        if (
+            o.op_type == OpType.INSERT
+            and (target := _GroupTargetView.from_amendment_op(o)).paragraph is not None
+            and not target.item
+            and not target.special
+        )
     ]
     subsec_replaces = [
         o
         for o in ops
-        if o.op_type == OpType.REPLACE
-        and o.target_cols.target_paragraph is not None
-        and not o.target_cols.target_item
-        and not o.target_cols.target_special
+        if (
+            o.op_type == OpType.REPLACE
+            and (target := _GroupTargetView.from_amendment_op(o)).paragraph is not None
+            and not target.item
+            and not target.special
+        )
     ]
     descendant_replaces = [
         o
         for o in ops
-        if o.op_type == OpType.REPLACE
-        and o.target_cols.target_paragraph is not None
-        and (o.target_cols.target_item or o.target_cols.target_special)
+        if (
+            o.op_type == OpType.REPLACE
+            and (target := _GroupTargetView.from_amendment_op(o)).paragraph is not None
+            and (target.item or target.special)
+        )
     ]
     if not subsec_inserts or not (subsec_replaces or descendant_replaces):
         return ops
@@ -486,18 +570,22 @@ def stabilize_insert_order(ops: List[AmendmentOp], target_ctx: TargetContext) ->
     ordered_replaces = [o for o in ops if o in subsec_replaces]
     ascending_inserts = sorted(
         subsec_inserts,
-        key=lambda o: (o.target_cols.target_paragraph or 0, o.target_cols.target_item or ""),
+        key=lambda o: (
+            _GroupTargetView.from_amendment_op(o).paragraph or 0,
+            _GroupTargetView.from_amendment_op(o).item or "",
+        ),
     )
     insert_targets = {
-        int(op.target_cols.target_paragraph or 0) for op in subsec_inserts
+        int(_GroupTargetView.from_amendment_op(op).paragraph or 0)
+        for op in subsec_inserts
     }
     same_target_descendant_ops = [
         op
         for op in other_ops
         if (
-            op.target_cols.target_paragraph is not None
-            and int(op.target_cols.target_paragraph) in insert_targets
-            and (op.target_cols.target_item or op.target_cols.target_special)
+            (target := _GroupTargetView.from_amendment_op(op)).paragraph is not None
+            and int(target.paragraph) in insert_targets
+            and (target.item or target.special)
         )
     ]
     same_wave_shift_renumbers = [
@@ -505,11 +593,12 @@ def stabilize_insert_order(ops: List[AmendmentOp], target_ctx: TargetContext) ->
         for o in other_ops
         if (
             o.op_type == OpType.RENUMBER
-            and o.target_cols.target_paragraph is not None
-            and not o.target_cols.target_item
-            and not o.target_cols.target_special
+            and (target := _GroupTargetView.from_amendment_op(o)).paragraph is not None
+            and not target.item
+            and not target.special
             and any(
-                int(ins.target_cols.target_paragraph or 0) == int(o.target_cols.target_paragraph or 0)
+                int(_GroupTargetView.from_amendment_op(ins).paragraph or 0)
+                == int(target.paragraph or 0)
                 for ins in subsec_inserts
             )
             and any(

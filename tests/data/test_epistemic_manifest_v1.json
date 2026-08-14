@@ -31497,6 +31497,16 @@
       "proposition": "group target identity derives focus kind, normalized focus label, and typed part/chapter scope from the stored TargetSelector without reading target_cols",
       "independence": "the production grouping seam is exercised on a chapter-scoped section operation and the expected key follows typed selector structure, not replay output or oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_stabilize_insert_order_uses_typed_selector_without_legacy_projection",
+      "phase": "lowering",
+      "categories": ["production_path_liveness"],
+      "basis": "the production mixed-subsection ordering seam is exercised while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "sort and stabilization derive subsection, item, and facet ordering facts from the stored TargetSelector without reading target_cols",
+      "independence": "the ordering result is checked by operation identity after the typed selector path runs, not by replay output or oracle text",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }

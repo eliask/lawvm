@@ -113,7 +113,10 @@ from lawvm.finland.future_repeal_prescan import (
     PreScanRepealTargetsSinks,
     _pre_scan_repeal_targets,
 )
-from lawvm.finland.group_ops import stabilize_insert_order as _stabilize_insert_order
+from lawvm.finland.group_ops import (
+    sort_group_ops_for_apply as _sort_group_ops_for_apply,
+    stabilize_insert_order as _stabilize_insert_order,
+)
 from lawvm.finland.group_plan import (
     coalesce_same_target_mixed_scope_section_groups as _coalesce_same_target_mixed_scope_section_groups_impl,
 )
@@ -9231,6 +9234,44 @@ def test_stabilize_insert_order_moves_same_wave_subsection_renumber_after_rebase
         ("REPLACE", 3),
         ("RENUMBER", 2),
     ]
+
+
+def test_stabilize_insert_order_uses_typed_selector_without_legacy_projection(monkeypatch) -> None:
+    ops = [
+        AmendmentOp(
+            op_id="replace",
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="26",
+            target_paragraph=3,
+        ),
+        AmendmentOp(
+            op_id="insert",
+            op_type=OpType.INSERT,
+            target_kind=TargetKind.SECTION,
+            target_section="26",
+            target_paragraph=2,
+        ),
+    ]
+    target_ctx = SimpleNamespace(
+        subsection_slots=(
+            SimpleNamespace(label="1"),
+            SimpleNamespace(label="2"),
+        )
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("mixed subsection ordering must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    sorted_ops = _sort_group_ops_for_apply(
+        cast(Any, SimpleNamespace(live_node=None)),
+        ops,
+    )
+    got = _stabilize_insert_order(sorted_ops, cast(Any, target_ctx))
+
+    assert [op.op_id for op in got] == ["insert", "replace"]
 
 
 def test_subsection_insert_fallback_recovers_large_johtolause_moment_inserts() -> None:
