@@ -9,6 +9,8 @@ from inspect import Parameter, signature
 from typing import TYPE_CHECKING, Any, Callable, Dict, Literal, Optional
 
 if TYPE_CHECKING:
+    from lawvm.core.replay_contracts import ReplayCheckpoint
+    from lawvm.core.transition_artifact import ReplayTransitionArtifactV0
     from lawvm.core.phase_result import Finding
     from lawvm.core.stage_result import StageResult
     from lawvm.core.write_receipt import WriteReceipt
@@ -49,6 +51,10 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyTerminalResidual,
+    )
+    from lawvm.finland.fi_fi_checkpoints import (
+        FiFiReplayTransitionArtifactResidual,
+        FiFiTransitionAccountRootResolution,
     )
 
 from lawvm.corpus_store import CorpusStore
@@ -95,6 +101,13 @@ class ReplayXmlRequest:
     oracle_selector: ConsolidatedArtifactSelector | None = None
     pilot_evidence_inputs: FiPilotReplayEvidenceInputs | None = None
     expression_lane: FinlandExpressionLane | None = None
+    # Optional evidence-only producer for complete FI transition accounts.
+    # The provider is admitted only together with both typed output sinks; it
+    # never supplies replay authority or a cache hit.
+    fi_transition_account_root_provider: (
+        Callable[["ReplayCheckpoint"], "FiFiTransitionAccountRootResolution"]
+        | None
+    ) = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +166,15 @@ class ReplayXmlSinks:
     promotion_apply_terminal_residuals_out: Optional[
         list["FiPromotionApplyTerminalResidual"]
     ] = None
+    # Inert transition artifacts and fail-closed residuals emitted from the
+    # complete replay checkpoint boundary.  These are evidence outputs only;
+    # replay never consumes them as state or authorization.
+    fi_transition_artifacts_out: Optional[
+        list["ReplayTransitionArtifactV0"]
+    ] = None
+    fi_transition_artifact_residuals_out: Optional[
+        list["FiFiReplayTransitionArtifactResidual"]
+    ] = None
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
     ] = None
@@ -180,6 +202,10 @@ class ResolvedReplayXmlCall:
     oracle_selector: ConsolidatedArtifactSelector | None
     pilot_evidence_inputs: FiPilotReplayEvidenceInputs | None
     expression_lane: FinlandExpressionLane | None
+    fi_transition_account_root_provider: (
+        Callable[["ReplayCheckpoint"], "FiFiTransitionAccountRootResolution"]
+        | None
+    )
     compiled_ops_out: Optional[list[dict[str, object]]]
     replay_meta_out: Optional[Dict[str, object]]
     lo_ops_out: Optional[list[LegalOperation]]
@@ -219,6 +245,10 @@ class ResolvedReplayXmlCall:
     ]
     promotion_apply_terminal_residuals_out: Optional[
         list["FiPromotionApplyTerminalResidual"]
+    ]
+    fi_transition_artifacts_out: Optional[list["ReplayTransitionArtifactV0"]]
+    fi_transition_artifact_residuals_out: Optional[
+        list["FiFiReplayTransitionArtifactResidual"]
     ]
     pilot_timeline_pit_inclusions_out: Optional[
         list["FiPilotReplayEntrypointInclusionResult"]
@@ -291,6 +321,9 @@ def _call_replay_xml_unsuppressed(
         or sinks.ordinary_operation_account_results_out is not None
         or sinks.ordinary_apply_subject_crosswalk_rejections_out is not None
         or sinks.promotion_apply_terminal_residuals_out is not None
+        or sinks.fi_transition_artifacts_out is not None
+        or sinks.fi_transition_artifact_residuals_out is not None
+        or request.fi_transition_account_root_provider is not None
     ):
         raise TypeError(
             "canonical replay evidence requires the typed replay_xml boundary; "
@@ -360,6 +393,27 @@ def resolve_replay_xml_request(
     """Resolve the typed replay request/sink boundary into executor inputs."""
 
     sinks = sinks or ReplayXmlSinks()
+    provider = request.fi_transition_account_root_provider
+    artifact_sink = sinks.fi_transition_artifacts_out
+    residual_sink = sinks.fi_transition_artifact_residuals_out
+    if provider is not None and not callable(provider):
+        raise TypeError(
+            "fi_transition_account_root_provider must be callable or None"
+        )
+    if provider is None and (artifact_sink is not None or residual_sink is not None):
+        raise TypeError(
+            "FI transition artifact sinks require the complete typed root provider"
+        )
+    if provider is not None and (artifact_sink is None or residual_sink is None):
+        raise TypeError(
+            "FI transition artifact provider requires both typed output sinks"
+        )
+    for name, sink in (
+        ("fi_transition_artifacts_out", artifact_sink),
+        ("fi_transition_artifact_residuals_out", residual_sink),
+    ):
+        if sink is not None and type(sink) is not list:
+            raise TypeError(f"{name} must be an exact list")
     return ResolvedReplayXmlCall(
         parent_id=request.parent_id,
         mode=request.mode,
@@ -375,6 +429,9 @@ def resolve_replay_xml_request(
         oracle_selector=request.oracle_selector,
         pilot_evidence_inputs=request.pilot_evidence_inputs,
         expression_lane=request.expression_lane,
+        fi_transition_account_root_provider=(
+            request.fi_transition_account_root_provider
+        ),
         compiled_ops_out=sinks.compiled_ops_out,
         replay_meta_out=sinks.replay_meta_out,
         lo_ops_out=sinks.lo_ops_out,
@@ -406,6 +463,10 @@ def resolve_replay_xml_request(
         ),
         promotion_apply_terminal_residuals_out=(
             sinks.promotion_apply_terminal_residuals_out
+        ),
+        fi_transition_artifacts_out=sinks.fi_transition_artifacts_out,
+        fi_transition_artifact_residuals_out=(
+            sinks.fi_transition_artifact_residuals_out
         ),
         pilot_timeline_pit_inclusions_out=(
             sinks.pilot_timeline_pit_inclusions_out

@@ -13,9 +13,14 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.replay_contracts import ReplayCheckpoint
+from lawvm.core.transition_artifact import ReplayTransitionArtifactV0
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.tree_ops import check_invariants
 from lawvm.finland.chapter_seed import ChapterSeedDiagnostic
+from lawvm.finland.fi_fi_checkpoints import (
+    FiFiReplayTransitionArtifactResidual,
+    FiFiTransitionAccountRootResolution,
+)
 from lawvm.finland.op_provenance import serialized_provenance_from_bags
 from lawvm.finland.future_repeal_prescan import (
     PRESCAN_REPEAL_TARGET_DIAGNOSTIC_RULE_ID,
@@ -33,6 +38,8 @@ from lawvm.finland.replay_pipeline import (
     prepare_replay_plan,
     _truncate_amendment_records_before_source,
 )
+from lawvm.finland.replay_entrypoint import replay_xml
+from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
 from lawvm.finland.expression_lane import FinlandExpressionLane
 from lawvm.finland.language import FinlandExpressionLanguage
 from lawvm.corpus_store import CorpusStore
@@ -57,6 +64,36 @@ def _base_source_xml(statute_id: str) -> bytes:
         + f"{number}/{year}".encode()
         + b"</docNumber><docTitle>Test</docTitle></preface><body/></act></akomaNtoso>"
     )
+
+
+def test_replay_xml_transition_collector_is_live_and_fail_closed() -> None:
+    """The real replay entrypoint must retain an incomplete root as residue."""
+
+    artifacts: list[ReplayTransitionArtifactV0] = []
+    residuals: list[FiFiReplayTransitionArtifactResidual] = []
+
+    result = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="1995/1",
+            mode="legal_pit",
+            quiet=True,
+            fi_transition_account_root_provider=(
+                lambda _checkpoint: FiFiTransitionAccountRootResolution.incomplete(
+                    reason="test_provider_not_complete",
+                    missing_proofs=("operation_root",),
+                )
+            ),
+        ),
+        sinks=ReplayXmlSinks(
+            fi_transition_artifacts_out=artifacts,
+            fi_transition_artifact_residuals_out=residuals,
+        ),
+    )
+
+    assert type(result).__name__ == "ReplayResult"
+    assert artifacts == []
+    assert len(residuals) == 1
+    assert residuals[0].reason == "test_provider_not_complete"
 
 
 def test_sv_gap_mode_records_missing_payload_and_continues() -> None:

@@ -13,8 +13,13 @@ import logging
 from typing import Optional, cast
 
 from lawvm.core.ir import LegalOperation
+from lawvm.core.replay_contracts import ReplayCheckpoint
 from lawvm.core.tree_ops import check_invariants as _check_tree_invariants
-from lawvm.core.ir_helpers import irnode_to_text, with_structural_subtree_hash_cache
+from lawvm.core.ir_helpers import (
+    irnode_to_text,
+    structural_subtree_hash,
+    with_structural_subtree_hash_cache,
+)
 from lawvm.core.payload_realization import drop_materialized_payload_realization_false_positives
 from lawvm.finland.amendment_selection import resolve_applicable_amendment_records
 from lawvm.finland.apply_replay_authorization import (
@@ -60,6 +65,9 @@ from lawvm.finland.replay_pipeline import (
     execute_replay_plan,
     populate_replay_meta,
     prepare_replay_plan,
+)
+from lawvm.finland.fi_fi_checkpoints import (
+    FiFiReplayTransitionArtifactCollector,
 )
 from lawvm.finland.metadata import with_separate_commencement_witness_batch_scope
 from lawvm.finland.frontend_compile import with_cited_scope_topology_cache
@@ -210,6 +218,52 @@ def replay_xml(
         # boundary. Every semantic/evidence consumer after that waist uses its
         # canonical engine identity, never the caller's surface alias.
         parent_id = plan.parent_id
+        transition_provider = replay_call.fi_transition_account_root_provider
+        transition_artifacts_out = replay_call.fi_transition_artifacts_out
+        transition_residuals_out = (
+            replay_call.fi_transition_artifact_residuals_out
+        )
+        transition_outputs_requested = (
+            transition_artifacts_out is not None
+            or transition_residuals_out is not None
+        )
+        if transition_provider is None and transition_outputs_requested:
+            raise TypeError(
+                "FI transition artifact sinks require the complete typed "
+                "fi_transition_account_root_provider"
+            )
+        if transition_provider is not None and (
+            transition_artifacts_out is None
+            or transition_residuals_out is None
+        ):
+            raise TypeError(
+                "FI transition artifact provider requires both typed artifact "
+                "and residual sinks"
+            )
+        effective_checkpoint_callback = checkpoint_callback
+        if transition_provider is not None:
+            assert transition_artifacts_out is not None
+            assert transition_residuals_out is not None
+            transition_collector = FiFiReplayTransitionArtifactCollector(
+                parent_id=parent_id,
+                initial_replay_state_root=structural_subtree_hash(
+                    plan.initial_state.ir
+                ),
+                account_root_provider=transition_provider,
+                artifacts_out=transition_artifacts_out,
+                residuals_out=transition_residuals_out,
+            )
+
+            def observe_checkpoint_with_transition_artifact(
+                checkpoint: ReplayCheckpoint,
+            ) -> None:
+                transition_collector(checkpoint)
+                if checkpoint_callback is not None:
+                    checkpoint_callback(checkpoint)
+
+            effective_checkpoint_callback = (
+                observe_checkpoint_with_transition_artifact
+            )
         capture_sinks = resolve_replay_capture_sinks(
             ReplayCaptureRequest(
                 compiled_ops_out=compiled_ops_out,
@@ -289,7 +343,7 @@ def replay_xml(
             failed_ops_out=capture_sinks.failed_ops,
             strict_profile=strict_profile,
             logger=logger,
-            checkpoint_callback=checkpoint_callback,
+            checkpoint_callback=effective_checkpoint_callback,
             signal_buffers=signals,
             pilot_evidence_inputs=pilot_execution_inputs,
             capture_source_group_bindings=(
