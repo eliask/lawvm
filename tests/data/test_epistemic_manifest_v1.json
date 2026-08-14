@@ -29033,6 +29033,42 @@
       "proposition": "the descendant-sibling-loss detector remains clean across the witness sequence and reports no first-bad amendment",
       "independence": "detector steps, violation counts, and first-clean identity are asserted from production replay diagnostics rather than oracle overlap",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_properties.py::test_sparse_item_replacement_accepts_sibling_omission_marker",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic sparse item fixture checks a sibling omission marker admits a partial replacement while preserving the untouched tail",
+      "source_or_reviewer": "Python-audit apply-conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "sparse replacement updates only touched subparagraphs and retains the master's untouched sibling",
+      "independence": "typed IR labels and text are compared directly with invariant-safe output; no oracle text authorizes deletion",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_properties.py::test_sparse_item_replacement_preserves_untouched_items",
+      "phase": "apply",
+      "categories": [
+        "metamorphic_state_machine_bounded_exhaustive"
+      ],
+      "basis": "Hypothesis-generated sparse alakohta cases check untouched subparagraphs remain bit-for-bit across bounded replacement variants",
+      "source_or_reviewer": "property generator and invariant witness inspected by complexity-reduction/test-evidence",
+      "proposition": "every generated sparse item replacement preserves all untargeted siblings and satisfies IR invariants",
+      "independence": "bounded generated cases compare typed node signatures and tree invariants, not a rival apply implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_properties.py::test_sparse_item_replacement_contiguous_prefix_with_extra_master_subparagraph",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic regression witness pins the omission-sibling shape that distinguishes sparse merge from wholesale replacement",
+      "source_or_reviewer": "Python-audit apply-conservation review inspected by complexity-reduction/test-evidence",
+      "proposition": "a contiguous touched prefix with an omission sibling preserves the master's extra subparagraph and replaces only a/b",
+      "independence": "typed node signatures and labels are asserted before/after without relying on oracle overlap or fallback replacement",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
