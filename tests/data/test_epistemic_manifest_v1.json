@@ -25867,6 +25867,150 @@
       "proposition": "the named regex classifier remains within its bounded worst-case timing budget on a hostile input without changing semantic authority",
       "independence": "direct timing contract; the assertion measures bounded execution and does not use a renderer, oracle, or rival implementation",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestBillionLaughsRejection::test_parse_corpus_xml_rejects_billion_laughs_under_memory_cap",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestBillionLaughsRejection::test_billion_laughs_does_not_produce_lol9_text_in_output",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestExternalDtdNetworkSafety::test_parse_corpus_xml_rejects_external_dtd_network",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestExternalDtdNetworkSafety::test_parse_corpus_xml_does_not_load_external_dtd_entities",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestValidXmlParsesCorrectly::test_small_valid_xml_snippet_parses_to_expected_tree",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestValidXmlParsesCorrectly::test_unicode_content_round_trips",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestValidXmlParsesCorrectly::test_recover_true_tolerates_truncated_xml",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestValidXmlParsesCorrectly::test_default_recover_false_raises_on_malformed_xml",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestValidXmlParsesCorrectly::test_does_not_resolve_internal_entity_in_default_mode",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic hardened-XML fixture checks entity, DTD, truncation, and valid-tree behavior directly",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the hardened XML parser rejects unsafe entity/DTD input, preserves safe Unicode trees, and keeps malformed input typed",
+      "independence": "expected parser behavior follows the security contract directly and does not use a renderer, oracle, or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestConsolidatedStoreParseCorpusXmlMigration::test_billion_laughs_payload_does_not_expand_through_production_path",
+      "phase": "normalization",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "production store migration lane is driven with hostile XML payloads and the typed parser boundary is inspected",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real consolidated-store XML path rejects or contains hostile entities without expanding text or fetching external data",
+      "independence": "liveness evidence only; it drives the real parser/store seam and does not claim an independent legal interpretation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestConsolidatedStoreParseCorpusXmlMigration::test_external_dtd_payload_does_not_fetch_network_through_production_path",
+      "phase": "normalization",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "production store migration lane is driven with hostile XML payloads and the typed parser boundary is inspected",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real consolidated-store XML path rejects or contains hostile entities without expanding text or fetching external data",
+      "independence": "liveness evidence only; it drives the real parser/store seam and does not claim an independent legal interpretation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_xml_parse_hardened.py::TestConsolidatedStoreParseCorpusXmlMigration::test_xxe_payload_does_not_substitute_entity_text_in_production_path",
+      "phase": "normalization",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "production store migration lane is driven with hostile XML payloads and the typed parser boundary is inspected",
+      "source_or_reviewer": "Python-audit hardened XML parser contract review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real consolidated-store XML path rejects or contains hostile entities without expanding text or fetching external data",
+      "independence": "liveness evidence only; it drives the real parser/store seam and does not claim an independent legal interpretation",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
