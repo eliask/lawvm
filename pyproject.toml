@@ -81,6 +81,7 @@ lawvm-uk-bootstrap = "lawvm.uk_legislation.bootstrap:main"
 lawvm-eu-cellar = "lawvm.eu.cellar:main"
 lawvm-us-bootstrap = "lawvm.us_federal.bootstrap:main"
 lawvm-fi-amendments = "lawvm.finland.amendment_index:main"
+lawvm-fi-sv-event-tally = "lawvm.tools.fi_sv_event_tally:main"
 lawvm-api = "lawvm.api.app:main"
 
 [build-system]
