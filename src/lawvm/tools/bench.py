@@ -58,8 +58,13 @@ from lawvm.finland.replay_timeline_diagnostics import (
 )
 from lawvm.finland.proof_surfaces import finland_bench_run_evidence_surface
 from lawvm.finland.bench_run_manifest import (
+    FinlandBenchVerificationBinding,
+    FinlandBenchVerificationBindingError,
+    FinlandBenchVerificationIdentity,
     FinlandBenchRunDisposition,
     build_finland_bench_run_manifest,
+    compare_finland_bench_verification_identities,
+    load_finland_bench_verification_identity,
 )
 from lawvm.core.bench_diff_events import (
     BenchSemanticDiffEventRow,
@@ -4488,6 +4493,28 @@ def _run_path_by_label(label: str) -> Optional[Path]:
     return candidates[-1]
 
 
+def _load_run_verification_identity(
+    label: str,
+) -> tuple[FinlandBenchVerificationIdentity | None, bool, str | None]:
+    """Load one saved passive identity without affecting benchmark scores.
+
+    The tuple is ``(identity, manifest_available, error)``.  JSON parsing is a
+    projection boundary; malformed manifests remain visible to the comparison
+    display and are never treated as a matching identity.
+    """
+
+    run_path = _run_path_by_label(label)
+    if run_path is None:
+        return None, False, None
+    manifest_path = _bench_manifest_path(run_path)
+    if not manifest_path.exists():
+        return None, False, None
+    try:
+        return load_finland_bench_verification_identity(manifest_path), True, None
+    except FinlandBenchVerificationBindingError as error:
+        return None, True, str(error)
+
+
 def _load_run_selection_as_of(label: str) -> Optional[str]:
     """Load the FI oracle-selection horizon recorded next to a saved run."""
     run_path = _run_path_by_label(label)
@@ -5098,6 +5125,28 @@ def _show_compare(label_a: str, label_b: str, top: int = 20) -> None:
         improvement_tiers[str(proof.get("display_primary_tier") or "UNRESOLVED")] += 1
 
     print(f"Comparing {label_a} vs {label_b}  (N={len(raw_diffs)})")
+    left_identity, left_manifest_available, left_identity_error = (
+        _load_run_verification_identity(label_a)
+    )
+    right_identity, right_manifest_available, right_identity_error = (
+        _load_run_verification_identity(label_b)
+    )
+    verification_binding: FinlandBenchVerificationBinding = (
+        compare_finland_bench_verification_identities(
+            left=left_identity,
+            right=right_identity,
+            left_label=label_a,
+            right_label=label_b,
+            left_manifest_available=left_manifest_available,
+            right_manifest_available=right_manifest_available,
+        )
+    )
+    print(f"  Verification identity: {verification_binding.status.value}")
+    for residual in verification_binding.residuals:
+        print(f"    {residual.code.value}: {residual.detail}")
+    for side, error in (("left", left_identity_error), ("right", right_identity_error)):
+        if error is not None:
+            print(f"    GB5.{side.upper()}_MANIFEST_INVALID: {error}")
     selection_a = _load_run_selection_as_of(label_a)
     selection_b = _load_run_selection_as_of(label_b)
     if selection_a or selection_b:
