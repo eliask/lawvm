@@ -29008,6 +29008,31 @@
       "proposition": "a current schema and matching archive fingerprint reuse the cache without invoking the builder",
       "independence": "builder non-invocation and empty call receipt are asserted directly at the production seam",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unique_live_descendant_scope_uses_direct_chapter_section_index",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live tree fixture checks descendant scope uses the direct chapter-section index rather than a mutable first occurrence",
+      "source_or_reviewer": "Python-audit scope-identity review inspected by complexity-reduction/test-evidence",
+      "proposition": "an exact base chapter witness resolves the unique live descendant scope even when a reborn label exists elsewhere",
+      "independence": "the resolved chapter identity is asserted directly from typed ReplayState and LegalAddress inputs",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_invariant_bisect_descendant_sibling_loss.py::test_fi_2017_646_descendant_sibling_loss_detector_stays_clean_after_fix",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "real 2017/646 invariant-bisect witness drives the production detector over the repaired amendment sequence",
+      "source_or_reviewer": "Python-audit scope/invariant review inspected by complexity-reduction/test-evidence",
+      "proposition": "the descendant-sibling-loss detector remains clean across the witness sequence and reports no first-bad amendment",
+      "independence": "detector steps, violation counts, and first-clean identity are asserted from production replay diagnostics rather than oracle overlap",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
