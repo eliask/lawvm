@@ -184,6 +184,91 @@ class FrontierOwnership:
     deletion_trigger: str
 
 
+_POLAND_FRONTIER_SUBMODULES: tuple[str, ...] = (
+        "lawvm.poland.acquisition",
+        "lawvm.poland.amendatory",
+        "lawvm.poland.amendment_ast",
+        "lawvm.poland.amendment_census",
+        "lawvm.poland.amendment_parser",
+        "lawvm.poland.archive_pilot",
+        "lawvm.poland.census",
+        "lawvm.poland.certificates",
+        "lawvm.poland.checkpoint_acquisition",
+        "lawvm.poland.checkpoints",
+        "lawvm.poland.commencement",
+        "lawvm.poland.compare",
+        "lawvm.poland.constitutional_effects",
+        "lawvm.poland.constitutional_lowering",
+        "lawvm.poland.corrections",
+        "lawvm.poland.drafting_rules",
+        "lawvm.poland.dry_run",
+        "lawvm.poland.eli_api",
+        "lawvm.poland.eu_relations",
+        "lawvm.poland.findings",
+        "lawvm.poland.history",
+        "lawvm.poland.html_struct",
+        "lawvm.poland.identifiers",
+        "lawvm.poland.inventory",
+        "lawvm.poland.payloads",
+        "lawvm.poland.pipeline",
+        "lawvm.poland.relation_completeness",
+        "lawvm.poland.relations",
+        "lawvm.poland.replay",
+        "lawvm.poland.savings",
+        "lawvm.poland.source_account_rebuild",
+        "lawvm.poland.source_accounts",
+        "lawvm.poland.source_manifestations",
+        "lawvm.poland.source_stack",
+        "lawvm.poland.source_stack_acquisition",
+        "lawvm.poland.sources",
+        "lawvm.poland.starter",
+        "lawvm.poland.storage",
+        "lawvm.poland.structural_source",
+        "lawvm.poland.target_resolution",
+        "lawvm.poland.temporal_effects",
+        "lawvm.poland.temporal_evidence",
+        "lawvm.poland.temporal_lowering",
+        "lawvm.poland.work_graph",
+)
+
+
+def _poland_frontier_rows() -> tuple[FrontierOwnership, ...]:
+    """Account for every observation-only Poland module explicitly.
+
+    The role scanner reports package descendants independently. Keep one
+    shared, time-bounded ownership contract for that deliberately unserved
+    frontend without collapsing those module-level accounting rows into a
+    prefix exception.
+    """
+
+    return tuple(
+        FrontierOwnership(
+            module=module,
+            classification="test_only_live",
+            owner="poland/frontend-integration",
+            expires_on=date(2026, 9, 30),
+            stop_condition=(
+                "Stop widening the Poland acquisition/replay surface until one "
+                "canonical production entrypoint and checkpoint consumer own "
+                "the frontend."
+            ),
+            banked_artifact="notes/POLAND_IMPLEMENTATION_PLAN.md",
+            parity_or_replacement=(
+                "The Poland package is an observation-only acquisition/replay "
+                "frontier; its source accounts, temporal claims, and residuals "
+                "remain typed and cannot authorize a cross-jurisdiction replay "
+                "path."
+            ),
+            deletion_trigger=(
+                "Delete unused Poland modules or wire the package through a "
+                "maintained Poland CLI/checkpoint consumer after saved-corpus "
+                "parity is proven."
+            ),
+        )
+        for module in _POLAND_FRONTIER_SUBMODULES
+    )
+
+
 FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
     FrontierOwnership(
         module="lawvm.core.result_containment",
@@ -335,76 +420,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         banked_artifact="tests/eu/test_eu_enumerate.py",
         parity_or_replacement="Enumeration results are source/evidence inputs with explicit unavailable rows, not replay operations.",
         deletion_trigger="Delete or wire after the canonical EU catalog preserves enumeration and gap classification parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.actors",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding actor fixtures until the FI conformance corpus has a maintained saved population.",
-        banked_artifact="tests/test_fi_actor_mention.py",
-        parity_or_replacement="Actor rows are reviewed conformance evidence and cannot authorize a target or operation.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves actor-case and residual parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.he_projection",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop widening HE projection fixtures until the saved conformance population and reviewer are fixed.",
-        banked_artifact="tests/test_fi_he_projection.py",
-        parity_or_replacement="Projection cases compare typed source/reference rows and do not mint replay authority.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves HE-case and outcome parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.inline",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding inline-citation cases until the saved conformance population is maintained.",
-        banked_artifact="tests/test_fi_inline_citation.py",
-        parity_or_replacement="Inline citation cases remain reviewed surface evidence and cannot select a replay target.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves citation-case and residual parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.pools",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding pool fixtures until the saved conformance population is maintained.",
-        banked_artifact="tests/test_fi_pool_mention.py",
-        parity_or_replacement="Pool cases are reviewed source evidence and cannot authorize a mutation.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves pool-case and residual parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.preparatory",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding preparatory-reference fixtures until the saved conformance population is maintained.",
-        banked_artifact="tests/test_fi_preparatory_reference.py",
-        parity_or_replacement="Preparatory references are reviewed surface evidence and cannot authorize a target.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves reference-case and residual parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.refs",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding reference fixtures until the saved conformance population is maintained.",
-        banked_artifact="tests/test_fi_resolution_conformance.py",
-        parity_or_replacement="Reference cases are reviewed evidence about resolution and cannot grant replay authority.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves resolution-case and residual parity.",
-    ),
-    FrontierOwnership(
-        module="lawvm.finland.conformance_corpus.sections_text",
-        classification="test_only_live",
-        owner="complexity-reduction/fi-conformance-corpus",
-        expires_on=date(2026, 9, 30),
-        stop_condition="Stop adding section-text fixtures until the saved conformance population is maintained.",
-        banked_artifact="tests/test_fi_sections_text.py",
-        parity_or_replacement="Section-text rows are reviewed conformance evidence and cannot rewrite legal state.",
-        deletion_trigger="Delete or wire after the canonical FI conformance runner preserves section-case and residual parity.",
     ),
     FrontierOwnership(
         module="lawvm.finland.fi_fi_dossiers",
@@ -796,6 +811,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "Poland CLI/checkpoint consumer after saved-corpus parity is proven."
         ),
     ),
+    *_poland_frontier_rows(),
     FrontierOwnership(
         module="lawvm.us_federal.measurement",
         classification="test_only_live",
@@ -1038,7 +1054,7 @@ class TestBaselineIntegrity:
                 f"frontier banked artifact is missing for {row.module}: "
                 f"{row.banked_artifact}"
             )
-        owned_test_only = tuple(
+        owned_test_only = {
             row.module
             for row in FRONTIER_OWNERSHIP
             if row.classification == "test_only_live"
@@ -1292,7 +1308,7 @@ class TestStaticAnalysisTraps:
         """The reviewed FI conformance population must not return to ``src``."""
         assert not any(
             module.startswith("lawvm.finland.conformance_corpus")
-            for module in _STATE["modules"]
+            for module in _state()["modules"]
         )
         assert (_REPO_ROOT / "tests/fi_conformance_corpus").is_dir()
 
@@ -1319,7 +1335,7 @@ class TestStaticAnalysisTraps:
         the package marker as dead and invites an unsafe deletion of the
         generated registry.
         """
-        record = _STATE["modules"]["lawvm.us_federal.generated"]
+        record = _state()["modules"]["lawvm.us_federal.generated"]
         assert record["classification"] == "live", record
         graph = _INV.build_import_graph(_REPO_ROOT / "src")
         assert "lawvm.us_federal.generated" in graph["edges"].get(

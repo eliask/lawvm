@@ -1795,6 +1795,25 @@ def _identity_from_closure(
     raise ValueError("operation closure has no typed identity projection")
 
 
+def _footprint_operation_for_state_metric(
+    operation: LegalOperation,
+    *,
+    profile: ApplyProfile[State],
+) -> LegalOperation:
+    """Project a statute operation into the metric's collision-free frame.
+
+    ``IR_STATUTE_PATH_METRIC`` observes paths rooted at ``lawvm_root/body`` or
+    ``lawvm_root/supplements``.  The legal operation itself must retain its
+    native address, but the neutral declared-vs-observed footprint account
+    compares coordinates in one frame.  Keep this projection local to the
+    evidence account; it never changes the operation sent to the materializer.
+    """
+
+    if isinstance(profile.region_metric, _IRStatutePathMetric):
+        return rooted_operation_for_statute_audit(operation)
+    return operation
+
+
 def _blocked_before_replay(
     base_state: State,
     typed_op: LegalOperation,
@@ -1805,6 +1824,7 @@ def _blocked_before_replay(
     closure: OperationClosureResult,
     extra_findings: tuple[object, ...] = (),
     state_head_cache: StateHeadCache | None = None,
+    state_head_memo: StateHeadMemo | None = None,
 ) -> AppliedOp[State]:
     """Return a complete typed rejection without invoking the materializer."""
 
@@ -1834,7 +1854,7 @@ def _blocked_before_replay(
         no_op=None,
         receipt_present=False,
         additional_residuals=_closure_outcome_residuals(closure),
-        state_head_memo=state_head_memo,
+        state_head_memo=effective_state_head_memo,
         state_head_cache=state_head_cache,
     )
     declared = DeclaredFootprint.from_operation(
@@ -1882,7 +1902,9 @@ def _blocked_before_replay(
             outcome_residuals=outcome.residuals,
             outcome_subtype=outcome.subtype,
             state_head_cache=(
-                state_head_cache if state_head_cache is not None else state_head_memo
+                state_head_cache
+                if state_head_cache is not None
+                else effective_state_head_memo
             ),
         )
         if isinstance(base_state, (IRNode, IRStatute))
@@ -1977,6 +1999,7 @@ def apply_op(
             source_statute=source_statute,
             closure=operation_closure,
             state_head_cache=state_head_cache,
+            state_head_memo=state_head_memo,
         )
     closure_observation = _closure_finding(
         operation_closure,
@@ -2038,6 +2061,7 @@ def apply_op(
                     closure=rewritten_closure,
                     extra_findings=tuple(result.findings),
                     state_head_cache=state_head_cache,
+                    state_head_memo=state_head_memo,
                 )
             if rewritten_closure.is_blocked:
                 rewritten_finding = _closure_finding(
@@ -2662,6 +2686,15 @@ def apply_op(
     # same immutable operation a second time; account/checker validation below
     # remains independent and continues to recompute its expected identity.
     operation_identity = _identity_from_closure(operation_closure)
+    # Reuse the same call-local provider for the outcome and independent
+    # observation lanes.  The legacy ``StateHeadMemo`` remains the default so
+    # its identity-checked lookup is observable in the production seam; callers
+    # that supply the bounded two-entry ``StateHeadCache`` retain that explicit
+    # cache contract.
+    transition_state_head_cache = state_head_cache
+    transition_state_head_memo = (
+        state_head_memo if transition_state_head_cache is None else None
+    )
     outcome = derive_operation_outcome(
         operation=typed_op,
         identity=operation_identity,

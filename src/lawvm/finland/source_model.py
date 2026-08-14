@@ -1482,6 +1482,24 @@ class AmendmentSourceModel:
         init=False,
         repr=False,
     )
+    _body_lookup_cache: dict[SourceBodyUnitQuery, SourceBodyLookupResult] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
+    _body_section_scope_cache: dict[
+        SourceBodyUnitQuery,
+        tuple[str | None, str | None] | None,
+    ] = field(default_factory=dict, init=False, repr=False)
+    _body_section_wrapper_scope_cache: dict[
+        SourceBodyWrapperScopeQuery,
+        tuple[str | None, str | None] | None,
+    ] = field(default_factory=dict, init=False, repr=False)
+    _body_real_chapter_section_labels_cache: dict[str, tuple[str, ...]] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
     _payload_body_with_orphans_cache: etree._Element | None = field(
         default=None,
         init=False,
@@ -2288,7 +2306,8 @@ class AmendmentSourceModel:
             scopes = frozenset(
                 (part, chapter)
                 for part, chapter in scopes
-                if chapter is not None and _norm_num_token(chapter) == query.target_chapter
+                if chapter is not None
+                and _norm_num_token(chapter) == wanted_chapter
             )
         if target_part is not None:
             wanted_part = _norm_num_token(target_part)

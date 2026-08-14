@@ -40,6 +40,15 @@ FI_FI_REPLAY_ARTIFACT_RESIDUAL_RULE_ID = (
 )
 
 
+def _wire_mapping(value: object, *, path: str) -> dict[str, WireValue]:
+    """Encode a checkpoint projection through the strict wire boundary."""
+
+    encoded = to_wire_jsonable(value, path=path)
+    if type(encoded) is not dict:
+        raise TypeError(f"{path} must encode to a mapping")
+    return encoded
+
+
 def _required_sha256_root(field_name: str, value: object) -> str:
     if type(value) is not str or not value:
         raise TypeError(f"{field_name} must be a non-empty string")
@@ -494,57 +503,6 @@ class FiFiCheckpointResidual:
             },
             path="FiFiCheckpointResidual",
         )
-
-
-@dataclass(frozen=True, slots=True)
-class FiFiReplayTransitionArtifactResidual:
-    """Typed residual for a checkpoint that cannot emit a transition artifact."""
-
-    parent_id: str
-    amendment_id: str
-    step_index: int
-    reason: str
-    missing_proofs: tuple[str, ...]
-    rule_id: str = FI_FI_REPLAY_ARTIFACT_RESIDUAL_RULE_ID
-
-    def __post_init__(self) -> None:
-        for field_name in ("parent_id", "amendment_id", "reason"):
-            value = getattr(self, field_name)
-            if type(value) is not str or not value.strip():
-                raise ValueError(
-                    f"FI-FI replay artifact residual {field_name} is required"
-                )
-        if type(self.step_index) is not int or self.step_index < 0:
-            raise ValueError(
-                "FI-FI replay artifact residual step_index must be non-negative"
-            )
-        proofs = tuple(self.missing_proofs)
-        if type(self.missing_proofs) is not tuple or not proofs or any(
-            type(proof) is not str or not proof or proof != proof.strip()
-            for proof in proofs
-        ):
-            raise ValueError(
-                "FI-FI replay artifact residual requires canonical missing proofs"
-            )
-        if proofs != tuple(dict.fromkeys(proofs)):
-            raise ValueError(
-                "FI-FI replay artifact residual proofs must be unique"
-            )
-        if self.rule_id != FI_FI_REPLAY_ARTIFACT_RESIDUAL_RULE_ID:
-            raise ValueError("unexpected FI-FI replay artifact residual rule")
-        object.__setattr__(self, "missing_proofs", proofs)
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "rule_id": self.rule_id,
-            "parent_id": self.parent_id,
-            "amendment_id": self.amendment_id,
-            "step_index": self.step_index,
-            "reason": self.reason,
-            "missing_proofs": list(self.missing_proofs),
-            "safe_default": "preserve_residual_without_replay_mutation",
-            "replay_authorized": False,
-        }
 
 
 @dataclass(frozen=True, slots=True)

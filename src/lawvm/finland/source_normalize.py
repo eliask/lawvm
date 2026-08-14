@@ -6229,6 +6229,118 @@ def strip_fi_projection_markers(node: IRNode) -> FIProjectionMarkerStripResult:
     )
 
 
+def project_source_semantic_operation(
+    operation: "LegalOperation",
+) -> "LegalOperation":
+    """Project one legal operation into the source-semantic payload waist."""
+
+    from lawvm.core.ir import LegalOperation
+
+    if type(operation) is not LegalOperation:
+        raise TypeError(
+            "source semantic operation projection requires an exact LegalOperation"
+        )
+    payload = operation.payload
+    if payload is None:
+        return operation
+    semantic_payload = strip_native_source_positional_witnesses(payload)
+    if semantic_payload is payload:
+        return operation
+    return dc_replace(operation, payload=semantic_payload)
+
+
+def project_source_semantic_resolved_op(
+    rop: "ResolvedOp",
+) -> "ResolvedOp":
+    """Remove native parser-order metadata from a resolved-op legal carrier.
+
+    ``lawvm_source_positional_label`` is source evidence, not legal-state
+    identity. The source normalizer owns its removal at every operation
+    payload lane that crosses into replay/timeline semantics. Source-facing
+    carriers remain available to extraction/receipt; use this only for
+    semantic operation replay/publish.
+    """
+
+    from lawvm.finland.ops import ResolvedOp
+
+    if type(rop) is not ResolvedOp:
+        raise TypeError(
+            "source semantic resolved-op projection requires an exact ResolvedOp"
+        )
+
+    operation = rop.op
+    legal_operation = operation.lo
+    if legal_operation is None:
+        return rop
+
+    semantic_operation = project_source_semantic_operation(legal_operation)
+    semantic_op = (
+        operation
+        if semantic_operation is legal_operation
+        else dc_replace(operation, lo=semantic_operation)
+    )
+
+    semantic_slot_assignment = rop.slot_assignment
+    if semantic_slot_assignment is not None:
+        from lawvm.finland.payload_normalize import SubsectionSlotMap
+
+        source_map = semantic_slot_assignment.subsec_map
+        projected_map = SubsectionSlotMap(
+            {
+                key: strip_native_source_positional_witnesses(value)
+                for key, value in source_map._by_op_id.items()
+            },
+            by_stable_op_id={
+                key: strip_native_source_positional_witnesses(value)
+                for key, value in source_map._by_stable_op_id.items()
+            },
+            stable_id_by_identity_key=dict(source_map._stable_id_by_identity_key),
+        )
+        if semantic_op is not operation:
+            mapped_for_original = source_map.for_op(operation)
+            if mapped_for_original is not None:
+                projected_map._by_op_id[id(semantic_op)] = (
+                    strip_native_source_positional_witnesses(mapped_for_original)
+                )
+        semantic_slot_assignment = dc_replace(
+            semantic_slot_assignment,
+            subsec_map=projected_map,
+        )
+
+    # Keep source-facing IR witnesses on the resolved carrier through the
+    # apply/recovery seam. The canonical operation and projected slot map
+    # remain the semantic lanes; these witness fields are consumed only by
+    # named source-pathology recovery rules and are not legal-state authority.
+    semantic_muutos_ir = rop.muutos_ir
+    semantic_cross_ir = rop.cross_ir
+    semantic_amend_sub_ir = rop.amend_sub_ir
+    if (
+        semantic_slot_assignment is not None
+        and rop.op_id
+        and legal_operation.action.value == "renumber"
+    ):
+        mapped_payload = semantic_slot_assignment.for_stable_op_id(rop.op_id)
+        if mapped_payload is not None:
+            semantic_amend_sub_ir = mapped_payload
+
+    if (
+        semantic_op is operation
+        and semantic_slot_assignment is rop.slot_assignment
+        and semantic_muutos_ir is rop.muutos_ir
+        and semantic_cross_ir is rop.cross_ir
+        and semantic_amend_sub_ir is rop.amend_sub_ir
+    ):
+        return rop
+    return dc_replace(
+        rop,
+        op=semantic_op,
+        slot_assignment=semantic_slot_assignment,
+        muutos_ir=semantic_muutos_ir,
+        cross_ir=semantic_cross_ir,
+        amend_sub_ir=semantic_amend_sub_ir,
+    )
+
+
 def _clear_parallel_payload_label_collisions(
     children: list[IRNode],
     statute_id: str,
@@ -6870,5 +6982,7 @@ __all__ = [
     "strip_native_source_positional_witnesses",
     "FIProjectionMarkerStripResult",
     "strip_fi_projection_markers",
+    "project_source_semantic_operation",
+    "project_source_semantic_resolved_op",
     "source_normalization_fact_finding_kind",
 ]

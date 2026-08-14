@@ -1782,6 +1782,31 @@ def _target_version_binding_pass_is_stable(
     return True
 
 
+def _is_target_version_recovery_deferred_candidate(
+    op: AmendmentOp,
+    binding_evidence: Sequence[_TargetVersionBindingEvidence],
+) -> bool:
+    """Recognize the typed supplement family owned by body recovery.
+
+    A no-LO operation is normally a strict selector error. The mixed-explicit
+    supplement is the one named producer whose section body is independently
+    recovered later; defer only when its parser-owned selector is unique and
+    generic. This keeps the ordinary no-carrier rejection contract intact.
+    """
+
+    return (
+        op.lo is None
+        and op.op_type in {OpType.REPLACE, OpType.INSERT}
+        and op.target_cols.target_unit_kind == "section"
+        and has_recognizer(
+            op.provenance,
+            RecognizerId.MIXED_EXPLICIT_TARGET_SUPPLEMENT,
+        )
+        and len(binding_evidence) == 1
+        and binding_evidence[0].construction is TargetVersionConstruction.GENERIC
+    )
+
+
 def _attach_target_version_selectors(
     ops: List[AmendmentOp],
     *,
@@ -2181,6 +2206,7 @@ def _attach_target_version_selectors(
             continue
         binding = selected_evidence[0]
         cited_id = binding.cited_statute_id
+        source_span = binding.source_span
         if op.lo is None:
             if _is_target_version_recovery_deferred_candidate(
                 op,
@@ -7704,7 +7730,19 @@ def _enrich_ops_from_amendment_tree(
                 master=master,
                 johto=johto,
                 source_model=source_model,
-                live_master_has_any_chapter=live_master_has_any_chapter,
+            )
+            stripped_op = (
+                source_part_rewrite
+                if source_part_rewrite is not None
+                else _strip_impossible_chapter_scope_for_bare_body_section_op(
+                    op=scoped_op,
+                    sibling_ops=ops,
+                    muutos_tree=muutos_tree,
+                    master=master,
+                    johto=johto,
+                    source_model=source_model,
+                    live_master_has_any_chapter=live_master_has_any_chapter,
+                )
             )
             if stripped_op is not None:
                 scoped_op = stripped_op

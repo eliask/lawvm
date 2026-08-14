@@ -36,6 +36,7 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.state_head import StateHeadCache
+from lawvm.core.operation_calculus import StateHeadMemo
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.semantic_types import FacetKind, StructuralAction, legacy_text_action_value
 from lawvm.core.timeline_addresses import legal_address_identity_token

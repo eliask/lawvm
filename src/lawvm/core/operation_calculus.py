@@ -20,6 +20,8 @@ one generic failure.
 from __future__ import annotations
 
 import hashlib
+import json
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import ClassVar, Literal, TypeAlias, cast
@@ -57,46 +59,6 @@ _MAX_STATE_HEAD_NODE_CACHE_BYTES = 64 * 1024 * 1024
 
 OperationStateCarrier: TypeAlias = IRNode | IRStatute | CharSpanState
 StateHeadCacheLike: TypeAlias = StateHeadCache | dict[int, tuple[OperationStateCarrier, str]]
-
-
-@dataclass(slots=True)
-class StateHeadMemo:
-    """Call-local cache for canonical IR state-head projections.
-
-    The cache is identity-checked and owns no global/process lifetime:
-    :func:`lawvm.core.apply_seam.apply_op` creates one per attempt and passes
-    it to the outcome and independent-observation lanes.  Keeping the object
-    beside its ``id`` key prevents an ``id`` reuse from returning a digest for
-    a different state, while call-local lifetime prevents retaining a replay
-    root beyond the attempt.
-    """
-
-    _entries: dict[int, tuple[IRNode | IRStatute, str]] = field(default_factory=dict)
-
-    def lookup(self, state: IRNode | IRStatute) -> str | None:
-        entry = self._entries.get(id(state))
-        if entry is None or entry[0] is not state:
-            return None
-        return entry[1]
-
-    def remember(self, state: IRNode | IRStatute, head: str) -> None:
-        self._entries[id(state)] = (state, head)
-
-    def head(self, state: IRNode | IRStatute) -> str:
-        """Return a cached canonical head, computing it once per state.
-
-        ``operation_observation`` accepts the same small provider shape as the
-        bounded ``StateHeadCache``.  Keeping this adapter on the call-local
-        memo lets the apply seam share one identity-checked cache across both
-        observation lanes without retaining replay history.
-        """
-
-        cached = self.lookup(state)
-        if cached is not None:
-            return cached
-        head = semantic_hash(cast(JsonValue, state.to_jsonable_dict()))
-        self.remember(state, head)
-        return head
 
 
 @dataclass(slots=True)
@@ -243,6 +205,16 @@ class StateHeadMemo:
             # lifecycle guard for callers that reuse a memo across a fold.
             self._entries.pop(next(iter(self._entries)))
         self._entries[key] = (state, head)
+
+    def head(self, state: IRNode | IRStatute) -> str:
+        """Return an exact cached head for the observation seam."""
+
+        cached = self.lookup(state)
+        if cached is not None:
+            return cached
+        head = self.canonical_head(state)
+        self.remember(state, head)
+        return head
 
     def canonical_head(self, state: IRNode | IRStatute) -> str:
         """Compute an exact canonical state head, reusing immutable subtrees.
@@ -968,6 +940,17 @@ def _state_head(
         cached = state_head_memo.lookup(value)
         if cached is not None:
             return cached, None
+        # The bounded subtree encoder is an evidence-only acceleration. If a
+        # malformed value cannot use it, fall through to the incumbent
+        # projection below so the existing residual/error contract remains
+        # authoritative.
+        try:
+            head = state_head_memo.canonical_head(value)
+        except (CanonicalJsonError, TypeError):
+            pass
+        else:
+            state_head_memo.remember(value, head)
+            return head, None
     body: JsonValue
     if type(value) is IRNode:
         try:

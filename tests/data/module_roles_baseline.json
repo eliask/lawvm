@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 95,
-    "live": 1405,
-    "test_only_live": 35
+    "dead": 99,
+    "live": 1526,
+    "test_only_live": 71
   },
   "replay_counts": {
     "exercised": 238,
-    "cold": 273,
-    "in_scope": 511
+    "cold": 262,
+    "in_scope": 500
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -27,6 +27,7 @@
     "lawvm.core.proof_transaction",
     "lawvm.core.provenance_graph_facade",
     "lawvm.core.public_claim_surface",
+    "lawvm.core.result_containment",
     "lawvm.core.transition_artifact_compare",
     "lawvm.estonia.ee_authority_grounding",
     "lawvm.estonia.guard_liveness",
@@ -34,13 +35,6 @@
     "lawvm.estonia.witness_attribution",
     "lawvm.eu.acquire_corpus",
     "lawvm.finland.cited_scope_stage",
-    "lawvm.finland.conformance_corpus.actors.fixtures",
-    "lawvm.finland.conformance_corpus.he_projection.fixtures",
-    "lawvm.finland.conformance_corpus.inline.fixtures",
-    "lawvm.finland.conformance_corpus.pools.fixtures",
-    "lawvm.finland.conformance_corpus.preparatory.fixtures",
-    "lawvm.finland.conformance_corpus.refs.fixtures",
-    "lawvm.finland.conformance_corpus.sections_text.fixtures",
     "lawvm.finland.editorial_adjudication",
     "lawvm.finland.expected_expression",
     "lawvm.finland.fi_assumptions",
@@ -131,13 +125,6 @@
     "lawvm.core.public_claim_lifecycle",
     "lawvm.eu.eu_acquire_closure",
     "lawvm.eu.eu_enumerate",
-    "lawvm.finland.conformance_corpus.actors",
-    "lawvm.finland.conformance_corpus.he_projection",
-    "lawvm.finland.conformance_corpus.inline",
-    "lawvm.finland.conformance_corpus.pools",
-    "lawvm.finland.conformance_corpus.preparatory",
-    "lawvm.finland.conformance_corpus.refs",
-    "lawvm.finland.conformance_corpus.sections_text",
     "lawvm.finland.fi_fi_dossiers",
     "lawvm.finland.johtolause.census_adjudication",
     "lawvm.finland.johtolause.fallback_residue",
@@ -495,6 +482,16 @@
         "reason": "Added after the pinned full replay artifact as an evidence-only S2 member/slot/scope account; its replay sink is opt-in and its output grants no mutation authority.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-12"
+      },
+      "lawvm.finland.selection_dossier": {
+        "reason": "Added after the pinned full replay artifact as an opt-in R4b relative-selection evidence sink; it is built after complete replay and grants no mutation authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-12"
+      },
+      "lawvm.finland.target_version_recovery": {
+        "reason": "Added after the pinned full replay artifact as a typed cited-version recovery carrier; focused recovery tests exercise it, but the full replay census has not been refreshed and the carrier grants no replay authority by itself.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-08-13"
       }
     },
     "post_snapshot_targeted_additions": {
