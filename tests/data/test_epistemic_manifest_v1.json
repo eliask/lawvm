@@ -29824,6 +29824,289 @@
       "proposition": "the source inserted chapter owns the unscoped section destination before live-stem fallback is considered",
       "independence": "the selected chapter, repathed address, and correction finding are asserted from the typed scope contract rather than replay or a rival resolver",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_consistent_apply_is_evidence_never_authority",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a typed apply-consistency assessment is checked for clean evidence and explicit non-authority",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "CONSISTENT apply evidence never mints an execution permit or mutation authority",
+      "independence": "the closed carrier and row fields are asserted from the authority-containment contract without replay output, oracle text, or a rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_inconsistent_apply_records_the_failing_conjunct",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "an unexplained write-boundary divergence exercises the consistency residual",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an unexplained mutation-boundary divergence is retained as INCONSISTENT evidence with the failing boundary conjunct",
+      "independence": "the status and boundary flag follow the typed assessment contract directly and do not rely on an oracle or alternate evaluator",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_op_predicate_is_the_exact_conjunction",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "each leg of the apply consistency conjunction is toggled independently",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "apply consistency requires landed disposition, no blocking residual, and no undeclared touch as one exact conjunction",
+      "independence": "the truth table is manually derived from the named predicate and uses no replay or oracle result",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_assessment_over_explained_writes_is_consistent",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "two explained write receipts exercise the positive assessment path",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "all landed writes with explained footprints produce CONSISTENT evidence",
+      "independence": "the expected status follows the typed receipt/assessment contract and not an oracle or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_empty_replay_is_no_write_observed_not_consistent",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "an empty receipt set exercises the zero-write conservation boundary",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "zero observed writes remain NO_WRITE_OBSERVED and cannot be mistaken for clean consistency",
+      "independence": "the residual status is derived from the typed no-write contract without replay output or oracle overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_one_unexplained_write_makes_the_replay_inconsistent",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "one unexplained receipt is mixed with one explained receipt",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a single unexplained write makes the aggregate apply assessment INCONSISTENT",
+      "independence": "the aggregate result follows the typed conjunction and does not use a corpus oracle or second implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_boundary_violation_finding_makes_the_replay_inconsistent",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a blocking mutation-boundary finding is supplied alongside an explained write",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a blocking boundary finding prevents the apply assessment from becoming CONSISTENT",
+      "independence": "the blocking finding and result are checked from the typed assessment contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_unexplained_divergence_forbids_the_clean_claim_guard",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "the clean-claim guard receives an INCONSISTENT assessment from an unexplained receipt",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the certificate clean-claim guard refuses an unexplained apply-boundary divergence",
+      "independence": "the expected BundleSelfCheckError is asserted at the named production guard; it is not an oracle comparison or a rival compiler",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_unexplained_divergence_fails_the_verify_consumer",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "a round-tripped inconsistent row is passed to the production verify consumer",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "verify refuses to certify a clean dossier when the committed consistency row is INCONSISTENT",
+      "independence": "the JSON row and exact rejection are checked at the named consumer without oracle overlap or a second implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_no_write_observed_cannot_masquerade_as_clean",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the certificate guard is exercised with a NO_WRITE_OBSERVED assessment",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the clean claim is rejected for an empty write set absent an independently authorized no-op disposition",
+      "independence": "the refusal follows the typed no-write/clean-claim contract and does not depend on replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_no_write_observed_fails_the_verify_consumer",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "a serialized NO_WRITE_OBSERVED row is supplied to the verify consumer",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "verify rejects a zero-write consistency row rather than treating absence of writes as clean",
+      "independence": "the row shape and rejection are asserted from the consumer contract without an oracle or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_consistent_row_passes_both_guards",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "a known CONSISTENT row is passed through both certificate clean-claim guards",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the guards admit only a genuinely CONSISTENT row, while their negative fire-drills remain load-bearing",
+      "independence": "the positive and negative expectations follow the typed guard contract without oracle agreement or a second compiler",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_verify_consumer_requires_exactly_one_row",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the verify consumer is called with an empty consistency-row collection",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "verify requires exactly one apply-consistency row and does not infer one from absence",
+      "independence": "the cardinality rejection follows the closed consumer contract directly and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_verify_consumer_rejects_extra_capability_fields",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a valid consistency row is augmented with capability and stray fields",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the committed consistency projection is a closed non-authority row and rejects extra capability keys",
+      "independence": "the exact-key assertion is derived from the schema contract without replay, oracle text, or a rival verifier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_apply_outcome_consistency_root_is_stable_for_consistent_replay",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "equal consistent assessments and a divergent assessment exercise the evidence subroot identity",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "equal consistency evidence has a stable root while inconsistent evidence changes the root",
+      "independence": "the root relation is asserted from deterministic carrier serialization and not from replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_staged_wrapper_is_importable_and_typed",
+      "phase": "apply",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the staged apply wrapper import and StageResult waist are inspected",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the staged apply seam remains a typed neutral StageResult and is not an authority carrier",
+      "independence": "this is a static/import contract only; it does not claim replay correctness, oracle agreement, or mutation authorization",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_cert_recomputes_consistency_and_disagreeing_carrier_blocks",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "a forged carried CONSISTENT value disagrees with the cert-side recomputation",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "certificate verification recomputes consistency from receipts/findings and rejects a disagreeing carrier",
+      "independence": "the exact BundleSelfCheckError follows the authority-containment contract and not an oracle or rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_cert_agreeing_carrier_returns_the_recomputed_value",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "an agreeing carrier and receipt are passed through certificate recomputation",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the certificate returns a recomputed consistency value rather than trusting the carried object identity",
+      "independence": "the returned status and identity assertion follow the typed certificate seam without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_cert_subclass_carrier_is_rejected_exact_type",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a subclass that overrides consistency presentation is supplied at the certificate seam",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an overridable carrier subclass cannot forge apply consistency and is rejected by exact type",
+      "independence": "the refusal follows the typed carrier boundary directly and does not use replay output, oracle text, or a second verifier",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_carrier_is_single_sourced_from_filtered_findings",
+      "phase": "apply",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the replay entrypoint AST is inspected for the post-filter findings source",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "apply-consistency evidence is assessed from filtered findings rather than a pre-filter signal list",
+      "independence": "this is a static source-wiring pin and explicitly does not claim runtime replay or oracle correctness",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_cert_falls_back_when_carrier_absent",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "a certificate result with no carried consistency object exercises the fail-closed recomputation path",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a missing carrier is recomputed as NO_WRITE_OBSERVED rather than accepted as clean",
+      "independence": "the status and non-consistency result follow the typed certificate fallback contract without replay or oracle overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_build_certificate_bundle_calls_the_consistency_gate",
+      "phase": "apply",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the production certificate-builder AST is checked for the clean-branch consistency gate",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "build_certificate_bundle keeps the consistency guard inside the clean-certificate branch",
+      "independence": "the AST call-site pin is a static wiring witness, not replay output, oracle agreement, or semantic authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_authority_stage.py::test_verify_bundle_calls_the_consistency_recompute",
+      "phase": "apply",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the production bundle-verifier AST is checked for the clean-branch recomputation call",
+      "source_or_reviewer": "E1 FI apply-authority slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "verify_bundle keeps consistency recomputation inside the clean verification branch",
+      "independence": "the AST call-site pin is static implementation evidence and does not claim a corpus result or grant authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
