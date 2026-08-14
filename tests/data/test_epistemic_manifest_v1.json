@@ -29241,6 +29241,79 @@
       "proposition": "strict builds refuse retracted claims while non-strict builds preserve their explicitly different policy",
       "independence": "ClaimState and guard outcomes are constructed and checked directly, with no legal-state or oracle text inferred",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_unscoped_section_insert_nesting.py::test_interior_gap_between_agreeing_neighbours_binds_that_chapter",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "typed chaptered IR with agreeing predecessor and successor sections exercises the unscoped INSERT parent resolver",
+      "source_or_reviewer": "Python-audit target-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "an interior unscoped section gap binds only to the unique enclosing chapter witnessed by both live neighbours",
+      "independence": "the expected chapter labels are asserted from a hand-built typed IR contract without replay, oracle text, or a rival resolver",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_unscoped_section_insert_nesting.py::test_letter_suffix_section_binds_its_base_chapter",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a letter-suffix section label is resolved between agreeing numeric neighbours in the typed chapter tree",
+      "source_or_reviewer": "Python-audit target-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "a suffixed section inherits only the base chapter proven by its ordered neighbours",
+      "independence": "the chapter result is checked directly from typed structural labels and does not derive identity from rendered text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_unscoped_section_insert_nesting.py::test_chapter_boundary_straddle_declines",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "neighbouring sections from different chapters provide an ambiguity witness for unscoped INSERT placement",
+      "source_or_reviewer": "Python-audit ambiguity-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "a chapter-boundary straddle declines rather than widening scope or guessing a parent",
+      "independence": "the unresolved result is asserted from typed chapter ownership alone, preserving the no-fallback target rule",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_unscoped_section_insert_nesting.py::test_trailing_tail_without_successor_declines",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a trailing unscoped section without a chaptered successor exercises the conservative tail ambiguity branch",
+      "source_or_reviewer": "Python-audit ambiguity-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "absence of a successor leaves the target unresolved instead of inventing a final-provisions chapter",
+      "independence": "the decline is checked directly on typed IR and cannot be satisfied by a body-level fallback",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_unscoped_section_insert_nesting.py::test_body_level_neighbours_are_not_chapter_anchors",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "body-level neighbour sections without an enclosing chapter provide a negative scope-anchor witness",
+      "source_or_reviewer": "Python-audit target-scope review inspected by complexity-reduction/test-evidence",
+      "proposition": "body-level adjacency cannot authorize a chapter parent for an unscoped INSERT",
+      "independence": "the unresolved result is asserted from typed parent structure without oracle overlap or text scanning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_unscoped_section_insert_nesting.py::test_1993_1072_unscoped_suffix_sections_nest_in_chapter_8",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "the real 1993/1072 parent and 2007/747 amendment witness that adds unscoped 46-48 and 48a-48c sections is replayed through the FI production entrypoint",
+      "source_or_reviewer": "Python-audit FI INSERT corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "all six unscoped suffix sections land in chapter 8 rather than the body-level wrapper on the canonical source path",
+      "independence": "the assertion inspects typed materialized chapter ownership from replay_xml and does not compare or rewrite an oracle projection",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
