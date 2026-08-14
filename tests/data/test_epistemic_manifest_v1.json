@@ -28705,6 +28705,56 @@
       "proposition": "sparse native text selects the explicit requested reconstruction lane and preserves lane identity",
       "independence": "fallback outputs are asserted directly from the production reader without conflating them with native text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_corpus.py::test_driver_aggregates_and_persists",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "hermetic injected-router corpus fixture drives lane routing, typed divergence aggregation, worst ranking, and JSONL persistence",
+      "source_or_reviewer": "Python-audit amendment-IR corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "every routed statute is accounted by lane/status, divergence bucket, deterministic worst ranking, and one persisted row",
+      "independence": "the corpus driver and output rows are asserted directly without an oracle or vision backend",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_corpus.py::test_vision_cap_is_honored_and_logged",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "hermetic lane-cap fixture drives bounded vision admission and persists the capped case instead of dropping it",
+      "source_or_reviewer": "Python-audit amendment-IR corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "vision cap applies only to vision cases while every case, including cap-skipped, remains persisted and counted",
+      "independence": "comparer calls, lane counts, and persisted cap row are asserted directly without external service authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_corpus.py::test_pathology_surface_separated_from_benign_noncompared",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic non-compared status fixture checks benign annex/language rows stay separate from source pathologies",
+      "source_or_reviewer": "Python-audit amendment-IR corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "read-empty, unparsed, and error statuses remain visible as pathologies while benign non-compared strata do not inflate defects",
+      "independence": "typed pathology counts are asserted directly from aggregate rows without oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_corpus.py::test_aggregate_rows_worst_limit",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic aggregation fixture pins deterministic worst-row limiting and exact/divergent counts",
+      "source_or_reviewer": "Python-audit amendment-IR corpus review inspected by complexity-reduction/test-evidence",
+      "proposition": "worst ranking honors its explicit limit and orders typed divergence counts deterministically without dropping rows",
+      "independence": "aggregate counts and selected IDs are asserted directly from typed rows",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
