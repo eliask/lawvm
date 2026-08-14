@@ -14057,6 +14057,66 @@
       "proposition": "detached official materialization uses the amendment cutoff for expiry while retaining the effective date as its materialization horizon",
       "independence": "the expected split follows the explicit replay-horizon contract and does not use rendered oracle output as authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_source_history_qualification.py::test_source_history_adapter_rejects_lookalike_without_deriving_authority",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a lookalike object is passed through the source-history qualification adapter and must fail at the typed boundary",
+      "source_or_reviewer": "E1 FI source-history ownership review inspected by complexity-reduction/test-evidence",
+      "proposition": "source-history qualification rejects an unowned runtime shape instead of deriving a source account or replay permit from it",
+      "independence": "the expected rejection follows the named qualification contract and does not use replay output, oracle text, or object identity as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_source_history_qualification.py::test_real_fi_replay_path_reports_missing_source_history_owner",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the pinned 2009/953 replay path is driven through source-history qualification and its missing-owner commitments are inspected",
+      "source_or_reviewer": "E1 FI source-history ownership review inspected by complexity-reduction/test-evidence",
+      "proposition": "a replay lacking an independently owned source universe remains NOT_COMPUTED and non-authorizing while preserving every missing commitment",
+      "independence": "the residual is owned by the production qualification contract and historical witness; it does not promote a source label or oracle comparison into replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_statute_historical_acquire_firewall.py::test_no_module_top_level_imports_the_acquisition_tool",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an AST walk of every lawvm source module checks the network acquisition tool stays out of module-level replay imports",
+      "source_or_reviewer": "E1 FI acquisition-firewall review inspected by complexity-reduction/test-evidence",
+      "proposition": "the deterministic replay graph cannot acquire the historical-statute network tool through a top-level import",
+      "independence": "the import-graph boundary is a static implementation contract and does not grant replay authority or depend on oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_statute_historical_acquire_firewall.py::test_acquisition_tool_does_not_import_a_replay_engine",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the historical-statute acquisition module's imports are inspected for replay, pipeline, XML, PDF, and compile-engine leakage",
+      "source_or_reviewer": "E1 FI acquisition-firewall review inspected by complexity-reduction/test-evidence",
+      "proposition": "the network acquisition tool remains outside the replay/reading engine even when imported directly",
+      "independence": "the forbidden-import set is a static firewall contract and cannot become legal-state or source-history authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_statute_pdf_acquire_firewall.py::test_no_module_top_level_imports_the_acquisition_tool",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an AST walk of every lawvm source module checks the statute-PDF network acquisition tool stays out of module-level replay imports",
+      "source_or_reviewer": "E1 FI acquisition-firewall review inspected by complexity-reduction/test-evidence",
+      "proposition": "the deterministic replay graph cannot acquire the statute-PDF network tool through a top-level import",
+      "independence": "the import-graph boundary is a static implementation contract and does not grant replay authority or depend on oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_statute_pdf_acquire_firewall.py::test_acquisition_tool_does_not_import_a_replay_engine",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the statute-PDF acquisition module's imports are inspected for replay, pipeline, XML, PDF, and compile-engine leakage",
+      "source_or_reviewer": "E1 FI acquisition-firewall review inspected by complexity-reduction/test-evidence",
+      "proposition": "the network acquisition tool remains outside the replay/reading engine even when imported directly",
+      "independence": "the forbidden-import set is a static firewall contract and cannot become legal-state or source-history authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
