@@ -18087,6 +18087,116 @@
       "proposition": "typed/helper-normalized scope arguments are not falsely classified as raw-string authority bleed",
       "independence": "the negative scanner witness checks literal-vs-variable shape and does not authorize target resolution or replay",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_classifier_wrap_ratchet.py::TestClassifierWrapRatchet::test_no_new_raw_re_compile_in_scanned_files",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "FW-07 freezes raw re.compile counts in scanned semantic-plane modules and requires conscious wrapper adoption or adjudication",
+      "source_or_reviewer": "Python-audit FW-07 regex review inspected by complexity-reduction/test-evidence",
+      "proposition": "new classifier-like regex construction cannot bypass the bounded compile_classifier_regex boundary silently",
+      "independence": "the monotone AST count is a heuristic source guard and does not authorize replay, target scope, or oracle meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_classifier_wrap_ratchet.py::TestClassifierWrapRatchet::test_ratchet_only_tightens",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the FW-07 raw-compile baseline is a one-way upper bound that must be lowered when sites adopt the wrapper",
+      "source_or_reviewer": "Python-audit FW-07 regex review inspected by complexity-reduction/test-evidence",
+      "proposition": "classifier-wrap improvements remain accounted and cannot disappear behind a stale regex baseline",
+      "independence": "the static count comparison does not infer legal state or grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_classifier_wrap_ratchet.py::TestClassifierWrapRatchet::test_total_consistent_and_upper_bounded",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "FW-07 checks total raw-compile accounting against per-file counts and the live upper bound",
+      "source_or_reviewer": "Python-audit FW-07 regex review inspected by complexity-reduction/test-evidence",
+      "proposition": "every counted raw regex construction remains conserved in the classifier-wrap ledger",
+      "independence": "the arithmetic invariant uses source scans only and does not authorize replay or oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_classifier_wrap_ratchet.py::TestClassifierWrapRatchet::test_scan_is_not_blind",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "FW-07 liveness requires the scanned tree to retain a non-zero raw-compile population",
+      "source_or_reviewer": "Python-audit FW-07 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the classifier-wrap ratchet cannot pass vacuously after its AST scan goes blind",
+      "independence": "the non-zero source inventory is structural evidence and does not grant replay or legal authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_classifier_wrap_ratchet.py::TestClassifierWrapTripProof::test_injected_raw_compile_exceeds_file_baseline",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an injected raw re.compile in a real scanned file exceeds its committed FW-07 per-file baseline",
+      "source_or_reviewer": "Python-audit FW-07 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production-shaped ratchet would detect a newly introduced raw compile site",
+      "independence": "the trip proof exercises AST count behavior only and cannot authorize replay or semantic regex use",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_classifier_wrap_ratchet.py::TestClassifierWrapTripProof::test_compile_classifier_regex_is_not_counted",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic compile_classifier_regex call exercises the sanctioned wrapped-construction boundary",
+      "source_or_reviewer": "Python-audit FW-07 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "adopting the bounded wrapper removes the raw re.compile structural residue",
+      "independence": "the negative detector witness checks call shape only and does not grant replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_classifier_wrap_ratchet.py::TestClassifierWrapTripProof::test_clean_tree_at_or_below_baseline",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the live scanned tree remains at or below the source-reviewed FW-07 baseline",
+      "source_or_reviewer": "Python-audit FW-07 regex review inspected by complexity-reduction/test-evidence",
+      "proposition": "the current raw-compile population has no unreviewed growth over the adjudicated parser/lexer frontier",
+      "independence": "the source-count comparison remains a static heuristic and does not authorize legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_classifier_wrap_ratchet.py::TestRawCompileDetector::test_re_compile_counted",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic re.compile call drives the production FW-07 AST detector",
+      "source_or_reviewer": "Python-audit FW-07 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "raw regex construction is visible to the classifier-wrap sensor",
+      "independence": "the positive detector witness exercises syntax shape only and does not authorize replay or regex semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_classifier_wrap_ratchet.py::TestRawCompileDetector::test_re_compile_in_comment_not_counted",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic comment containing re.compile exercises the FW-07 prose false-positive boundary",
+      "source_or_reviewer": "Python-audit FW-07 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "comments remain witnesses, not executable raw-compile sites",
+      "independence": "the negative detector witness follows AST parsing and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_classifier_wrap_ratchet.py::TestRawCompileDetector::test_re_compile_in_string_not_counted",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic string containing re.compile exercises the FW-07 literal false-positive boundary",
+      "source_or_reviewer": "Python-audit FW-07 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "string witnesses cannot become raw regex-construction residue",
+      "independence": "the negative detector witness follows AST call detection and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_classifier_wrap_ratchet.py::TestRawCompileDetector::test_other_compile_method_not_counted",
+      "phase": "normalization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic non-re compile method exercises the FW-07 receiver-identity false-positive boundary",
+      "source_or_reviewer": "Python-audit FW-07 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unrelated compile methods are not misclassified as raw regex construction",
+      "independence": "the negative detector witness follows receiver identity and does not authorize replay or oracle meaning",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
