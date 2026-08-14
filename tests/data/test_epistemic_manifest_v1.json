@@ -27051,6 +27051,126 @@
       "proposition": "source excerpts report the selected lane, bounded match count, offset, and context without hiding source ambiguity",
       "independence": "source-tool projection contract is checked directly from synthetic bytes and does not authorize replay",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_insert_uses_unique_base_chapter_when_live_label_reborn",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unscoped insert follows the unique base chapter when a live section label has been reborn elsewhere",
+      "independence": "the expected chapter path and provenance tag are asserted from the resolver contract, not from replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_replace_uses_base_when_live_rebirths_duplicate_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unscoped direct section replace uses the unique base chapter instead of a duplicate live rebirth",
+      "independence": "the expected chapter path and provenance tag are asserted from the resolver contract, not from replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_replace_does_not_follow_live_rebirth_after_base_identity_gone",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "when the base chapter identity is gone, an unscoped replace remains unresolved rather than following a live rebirth",
+      "independence": "the unresolved path and absence of live-unique provenance are checked directly against the named no-hijacking rule",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_replace_uses_live_unique_scope_when_base_has_no_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a live-unique scope may be used only when the base statute has no section with the requested label",
+      "independence": "the expected live-unique path and provenance tag are asserted from the resolver contract without using rendered text as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_replace_leaves_scope_unresolved_when_base_is_ambiguous",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "ambiguous base chapters do not acquire a guessed scope for an unscoped replace",
+      "independence": "the unresolved target and absent base-unique provenance are checked directly from the typed scope resolver",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_replace_rejects_duplicate_base_sections_in_one_chapter",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate base sections in one chapter prevent a base-unique scope from being inferred",
+      "independence": "the resolver's unchanged section-only path is asserted directly and does not rely on a second implementation or oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_insert_does_not_use_live_unique_rebirth_over_base_witness",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unscoped insert does not let a live-unique rebirth override a unique base witness",
+      "independence": "the retained unscoped path and missing live-unique tag are asserted from the precedence rule itself",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_item_replace_uses_base_chapter_and_unique_live_descendant",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unscoped item replace combines the unique base chapter with a unique live descendant under that identity",
+      "independence": "the full typed address and provenance tag are asserted directly from target-resolution semantics, not from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_item_replace_stays_unresolved_when_descendant_is_ambiguous",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an ambiguous live descendant prevents an unscoped item replace from acquiring a chapter scope",
+      "independence": "the unresolved typed path and absent descendant provenance are checked directly from the resolver contract",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_base_identity.py::test_unscoped_item_replace_does_not_follow_descendant_in_wrong_rebirth",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic base/live scope-resolution fixture exercises canonical base identity precedence, rebirth protection, and ambiguity preservation",
+      "source_or_reviewer": "Python-audit target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "an item replace does not follow a matching descendant in a chapter whose base content no longer matches",
+      "independence": "the unscoped result and absent base-descendant provenance are asserted from the named rebirth-protection rule",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
