@@ -18,6 +18,7 @@ from lawvm.finland.cited_scope_artifact import (
     CitedScopeFact,
     CitedScopeQueryBatch,
     CitedScopeQueryProduct,
+    CitedScopeSourceAccount,
     CitedScopeSourceAccountResidual,
     CitedScopeTopologyDigest,
     CitedVersionScopeArtifact,
@@ -1271,6 +1272,7 @@ def test_production_cited_scope_capture_retains_typed_source_account(
     assert account.lowering_diagnostic_count == 0
     assert account.totality_status == "off"
     assert account.digest
+    assert CitedScopeSourceAccount.from_bytes(account.canonical_bytes()) == account
 
 
 def test_cited_scope_capture_retains_source_account_projection_residual(
@@ -1317,6 +1319,47 @@ def test_cited_scope_capture_retains_source_account_projection_residual(
     assert residual.reason_code == "FI_CITED_SCOPE_SOURCE_ACCOUNT_PROJECTION_DECLINED"
     assert residual.error_type == "TypeError"
     assert residual.digest
+    assert (
+        CitedScopeSourceAccountResidual.from_bytes(residual.canonical_bytes())
+        == residual
+    )
+
+
+def test_cited_scope_source_account_codecs_reject_noncanonical_or_unknown_wire() -> None:
+    source = CitedScopeSourceAccount.from_projections(
+        source_bytes=b"source",
+        parser_lane="grammar_owned",
+        parse_error=None,
+        operation_projections=(),
+        finding_projections=(),
+        residual_kinds=(),
+        lowering_projections=(),
+        coverage_projection=None,
+        phase_surface_projection=None,
+        totality_status="off",
+        complete=True,
+    )
+    wire = cast(dict[str, object], dict(source.to_wire()))
+    wire["unexpected"] = True
+    with pytest.raises(ValueError, match="fields do not match schema"):
+        CitedScopeSourceAccount.from_bytes(
+            json.dumps(wire, sort_keys=True, separators=(",", ":")).encode()
+        )
+
+    residual = CitedScopeSourceAccountResidual(
+        source_sha256="sha256:" + "a" * 64,
+        source_byte_length=1,
+        reason_code="TEST_DECLINED",
+        error_type="TypeError",
+        message="unsupported projection",
+    )
+    noncanonical = json.dumps(
+        dict(residual.to_wire()),
+        sort_keys=True,
+        separators=(",", ": "),
+    ).encode()
+    with pytest.raises(ValueError, match="canonically encoded"):
+        CitedScopeSourceAccountResidual.from_bytes(noncanonical)
 
 
 def test_detached_cited_scope_artifact_reused_across_live_state_snapshots(
