@@ -580,6 +580,44 @@ def test_memory_derived_worker_cap_is_conservative_and_fail_closed() -> None:
         )
 
 
+def test_work_disposition_wire_roundtrip_and_p95_cap_are_strict() -> None:
+    module = _load_test_shard_module()
+
+    dispositions = tuple(
+        module.WorkDisposition(
+            work_id=f"work-{index}",
+            output_ordinal=index,
+            status="completed",
+            elapsed_seconds=1.0,
+            peak_rss_bytes=rss,
+        )
+        for index, rss in enumerate((100, 200, 300, 400))
+    )
+    restored = module.WorkDisposition.from_wire(dispositions[0].to_wire())
+    assert restored == dispositions[0]
+    assert module.p95_peak_rss_bytes(dispositions) == 400
+    assert module.memory_derived_worker_cap_from_dispositions(
+        configured_max=8,
+        available_cores=12,
+        reserve_cores=2,
+        memory_budget_bytes=2 * 400,
+        dispositions=dispositions,
+        conservative_fallback_rss_bytes=10_000,
+    ) == 2
+    assert module.p95_peak_rss_bytes(
+        (module.WorkDisposition(
+            work_id="missing",
+            output_ordinal=0,
+            status="completed",
+            elapsed_seconds=1.0,
+        ),)
+    ) is None
+    with pytest.raises(ValueError, match="wire fields are not exact"):
+        module.WorkDisposition.from_wire(
+            {**dispositions[0].to_wire(), "unexpected": True}
+        )
+
+
 def test_peak_rss_observer_is_root_free_and_typed() -> None:
     module = _load_test_shard_module()
 
