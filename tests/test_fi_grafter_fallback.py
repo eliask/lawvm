@@ -19,6 +19,7 @@ from lawvm.core.ir import (
     StructuralAction,
     TargetVersionDependency,
 )
+from lawvm.core.target_selector import AddressSegment, ScopeStatus, TargetScope, TargetSelector
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
     EffectRef,
@@ -170,6 +171,7 @@ from lawvm.finland.ops import move_unit_kind_from_destination
 from lawvm.finland.ops import _lo_with_path_update
 from lawvm.finland.ops import get_replay_profile
 from lawvm.finland.ops import ScopeConfidence, ScopeResolutionConfidence, ScopeResolutionSource
+from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
 from lawvm.finland.replay_findings import (
     _apply_mutation_boundary_violation_finding,
     _serialize_apply_mutation_event,
@@ -2935,6 +2937,47 @@ def test_group_scope_source_boundary_rejects_string_authority() -> None:
     """Scope recovery must receive the typed source rail, not a raw string."""
     with pytest.raises(TypeError, match="FI_SCOPE_SOURCE_TYPED_BOUNDARY"):
         _group_has_scope_source([], cast(Any, "carry_forward"))
+
+
+def test_group_scope_source_uses_typed_selector_without_legacy_codec(monkeypatch) -> None:
+    op = AmendmentOp(
+        op_id="typed_scope_source",
+        op_type=OpType.REPLACE,
+        target_section="159",
+        target_unit_kind="section",
+        target_chapter="7",
+        scope_provenance_tags=("chapter_scope_carry_forward",),
+        source_statute="2019/371",
+    )
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("scope recovery must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    assert _group_has_scope_source([op], ScopeResolutionSource.CARRY_FORWARD)
+
+
+def test_group_scope_source_rejects_duplicate_typed_chapter_scope() -> None:
+    op = AmendmentOp(
+        op_id="duplicate_typed_scope",
+        op_type=OpType.REPLACE,
+        target_selector=TargetSelector(
+            relative_path=(AddressSegment("section", "159"),),
+            scope=TargetScope(
+                scope_status=ScopeStatus.EXPLICIT_SCOPE,
+                path=(
+                    AddressSegment("chapter", "7"),
+                    AddressSegment("chapter", "8"),
+                ),
+            ),
+        ),
+        scope_provenance_tags=("chapter_scope_carry_forward",),
+        source_statute="2019/371",
+    )
+
+    with pytest.raises(ValueError, match="FI_SCOPE_TARGET_SELECTOR_DUPLICATE_CHAPTER"):
+        _group_has_scope_source([op], ScopeResolutionSource.CARRY_FORWARD)
 
 
 def test_compile_group_emits_carry_forward_live_section_retarget_witness() -> None:

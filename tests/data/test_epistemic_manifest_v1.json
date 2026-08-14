@@ -31197,6 +31197,26 @@
       "proposition": "the missing-intent residual remains fail-loud and formats its target from the stored TargetSelector focus",
       "independence": "the assertion is driven through the public apply router and does not use replay output or oracle text as authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_group_scope_source_uses_typed_selector_without_legacy_codec",
+      "phase": "lowering",
+      "categories": ["production_path_liveness"],
+      "basis": "the production group-scope recovery helper is run while its legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "group scope recovery derives the chapter witness from the stored TargetSelector and preserves the carry-forward source",
+      "independence": "the helper is driven at its production seam with a typed scope witness; no replay or oracle projection supplies the expected result",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_group_scope_source_rejects_duplicate_typed_chapter_scope",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "a malformed typed TargetSelector carries two chapter scope segments into group scope recovery",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "duplicate typed chapter scope is a named fail-loud residual rather than an accidental path-order choice",
+      "independence": "the explicit diagnostic follows the typed selector boundary and does not depend on replay or oracle text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

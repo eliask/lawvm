@@ -13,6 +13,29 @@ from lawvm.finland.ops import (
 from lawvm.finland.source_model import AmendmentSourceModel
 
 
+def _selector_scope_chapter_label(op: AmendmentOp) -> str | None:
+    """Return the typed chapter scope carried by one amendment operation.
+
+    ``TargetSelector`` is the stored target owner.  The legacy ``target_cols``
+    projection remains a codec surface and must not be consulted while scope
+    recovery decides which typed witness to use.  Duplicate chapter segments
+    are malformed selector input rather than a reason to let path order choose
+    a scope implicitly, so fail loud with a named boundary diagnostic.
+    """
+
+    chapter_labels = tuple(
+        segment.label
+        for segment in op.target_selector.scope.path
+        if segment.kind == "chapter"
+    )
+    if len(chapter_labels) > 1:
+        raise ValueError(
+            "FI_SCOPE_TARGET_SELECTOR_DUPLICATE_CHAPTER: target selector carries "
+            f"multiple chapter scope segments {chapter_labels!r}"
+        )
+    return chapter_labels[0] if chapter_labels else None
+
+
 def group_has_scope_source(
     group_ops: Iterable[AmendmentOp],
     source: ScopeResolutionSource,
@@ -36,7 +59,7 @@ def group_has_scope_source(
                 witness := projection_scope_confidence(
                     scope_confidence=op.scope_confidence,
                     scope_provenance_tags=op.scope_provenance_tags,
-                    resolved_chapter=op.target_cols.target_chapter,
+                    resolved_chapter=_selector_scope_chapter_label(op),
                 )
             )
             is not None
