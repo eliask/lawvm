@@ -704,6 +704,43 @@ class WorkDisposition:
             "exit_code": self.exit_code,
         }
 
+    @classmethod
+    def from_wire(cls, value: object) -> "WorkDisposition":
+        """Decode one strict timing-boundary disposition."""
+
+        if type(value) is not dict:
+            raise TypeError("WorkDisposition wire value must be an object")
+        expected = {
+            "work_id",
+            "output_ordinal",
+            "status",
+            "elapsed_seconds",
+            "peak_rss_bytes",
+            "artifact_roots",
+            "diagnostic",
+            "attempt",
+            "exit_code",
+        }
+        if set(value) != expected:
+            raise ValueError("WorkDisposition wire fields are not exact")
+        raw = cast(dict[str, object], value)
+        artifact_roots = raw["artifact_roots"]
+        if type(artifact_roots) is not list:
+            raise TypeError("WorkDisposition.artifact_roots wire value must be a list")
+        if not all(type(item) is str for item in artifact_roots):
+            raise TypeError("WorkDisposition.artifact_roots wire values must be text")
+        return cls(
+            work_id=cast(str, raw["work_id"]),
+            output_ordinal=cast(int, raw["output_ordinal"]),
+            status=cast(WorkDispositionStatus, raw["status"]),
+            elapsed_seconds=cast(float, raw["elapsed_seconds"]),
+            peak_rss_bytes=cast(int | None, raw["peak_rss_bytes"]),
+            artifact_roots=tuple(cast(list[str], artifact_roots)),
+            diagnostic=cast(str | None, raw["diagnostic"]),
+            attempt=cast(int, raw["attempt"]),
+            exit_code=cast(int | None, raw["exit_code"]),
+        )
+
 
 @dataclass(slots=True)
 class _PeakRssState:
@@ -899,6 +936,45 @@ def memory_derived_worker_cap(
         raise ValueError("memory budget cannot fit one conservative worker")
     memory_cap = memory_budget_bytes // worker_rss
     return min(configured_max, available_cores - reserve_cores, memory_cap)
+
+
+def p95_peak_rss_bytes(
+    dispositions: tuple[WorkDisposition, ...],
+) -> int | None:
+    """Return the conservative nearest-rank p95 peak RSS, if observed."""
+
+    if not all(isinstance(item, WorkDisposition) for item in dispositions):
+        raise TypeError("p95_peak_rss_bytes expects WorkDisposition values")
+    observed = sorted(
+        item.peak_rss_bytes
+        for item in dispositions
+        if item.peak_rss_bytes is not None and item.peak_rss_bytes > 0
+    )
+    if not observed:
+        return None
+    rank = max(0, math.ceil(0.95 * len(observed)) - 1)
+    return observed[rank]
+
+
+def memory_derived_worker_cap_from_dispositions(
+    *,
+    configured_max: int,
+    available_cores: int,
+    reserve_cores: int,
+    memory_budget_bytes: int,
+    dispositions: tuple[WorkDisposition, ...],
+    conservative_fallback_rss_bytes: int,
+) -> int:
+    """Derive a cap from typed history without treating missing history as zero."""
+
+    return memory_derived_worker_cap(
+        configured_max=configured_max,
+        available_cores=available_cores,
+        reserve_cores=reserve_cores,
+        memory_budget_bytes=memory_budget_bytes,
+        measured_p95_worker_rss_bytes=p95_peak_rss_bytes(dispositions),
+        conservative_fallback_rss_bytes=conservative_fallback_rss_bytes,
+    )
 
 
 def order_work_estimates(
