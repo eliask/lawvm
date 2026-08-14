@@ -520,10 +520,11 @@ def closed_legal_operation_projection(operation: LegalOperation) -> dict[str, Js
         "text_split": text_split,
         "parameter_update": parameter_update,
     }
-    if range_migration is not None:
-        # Optional for v1 compatibility: ordinary operation commitments remain
-        # byte-identical, while a populated range rider is fully committed.
-        projection["range_migration"] = range_migration
+    # The mutation-boundary read set is fixed-width.  Keep the optional rider
+    # explicit as ``None`` for ordinary operations so the FI composite hash,
+    # promotion frame, and generic boundary frame commit the same shape while
+    # Japan may populate the typed range migration.
+    projection["range_migration"] = range_migration
     return projection
 
 
