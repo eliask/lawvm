@@ -2377,6 +2377,48 @@ def test_real_sv_base_source_wording_is_a_candidate_not_replay_authority() -> No
     not os.path.exists("data/finlex.farchive"),
     reason="Finlex corpus is not available",
 )
+def test_real_sv_oracle_base_duplicate_is_evidence_only() -> None:
+    """2007/1477 exposes an oracle-only duplicate of replaced base wording."""
+
+    master, _warnings = bench._run_replay_with_bench_warning_capture(
+        "2007/1477",
+        mode="legal_pit",
+        diagnostic_replay=False,
+        replay_kwargs={
+            "quiet": True,
+            "build_full_products": True,
+            "include_attachment_supplements": False,
+            "oracle_selector": bench._BENCH_CONSOLIDATED_SELECTOR,
+        },
+        lang="sv",
+    )
+    score = bench._semantic_section_score(
+        "2007/1477",
+        master,
+        text_scores=True,
+        lang="sv",
+        collect_event_rows=True,
+    )
+    rows = [
+        row
+        for row in score.event_rows
+        if row.comparison_disposition == "penalized"
+        and row.section_key == "section:1"
+        and row.semantic_path[-1] == "subsection:3"
+    ]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.attribution_causes == ("SV_ORACLE_SUSPECT",)
+    assert row.candidate_rule_ids == (
+        "fi.sv.base_source_oracle_duplicate_candidate.v1",
+    )
+    assert row.candidate_witness_refs
+
+
+@pytest.mark.skipif(
+    not os.path.exists("data/finlex.farchive"),
+    reason="Finlex corpus is not available",
+)
 @pytest.mark.parametrize(
     ("statute_id", "section_key"),
     (("2006/1395", "section:2"), ("2002/15", "section:2")),

@@ -71,7 +71,10 @@ from lawvm.core.bench_diff_events import (
     write_bench_semantic_event_rows,
 )
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
-from lawvm.finland.sv_difference_attribution import SvBaseSourceOracleCandidate
+from lawvm.finland.sv_difference_attribution import (
+    SvBaseSourceOracleCandidate,
+    SvBaseSourceOracleDuplicateCandidate,
+)
 from lawvm.finland.transparent_store import is_known_missing_source
 from lawvm.finland.xml_statute import serialize_text as _serialize_ir_text
 from lawvm.semantic.projection import get_oracle_text_normalizer
@@ -2121,6 +2124,38 @@ def _semantic_path_text(
     return None
 
 
+def _semantic_text_paths(
+    source_node: SemanticStructureNode,
+    prefix: tuple[str, ...] = (),
+) -> tuple[tuple[tuple[str, ...], str], ...]:
+    """Return typed source text units with their semantic paths.
+
+    This is a comparison helper over an already-built semantic tree.  It does
+    not inspect XML, rendered oracle text, or replay addresses, so matching a
+    wording witness here cannot grant mutation authority.
+    """
+
+    current_path = prefix or (f"{source_node.kind}:{source_node.label or ''}",)
+    rows: list[tuple[tuple[str, ...], str]] = []
+    if str(source_node.text or "").strip():
+        rows.append((current_path, str(source_node.text)))
+    for facet in source_node.facets:
+        facet_text = str(facet.text or "")
+        if facet_text.strip():
+            rows.append((current_path + (str(facet.kind),), facet_text))
+    for child in source_node.children:
+        child_path = current_path + (f"{child.kind}:{child.label or ''}",)
+        rows.extend(_semantic_text_paths(child, child_path))
+    return tuple(rows)
+
+
+def _normalize_source_oracle_witness(text: str) -> str:
+    """Normalize only transport whitespace for typed source/oracle witnesses."""
+
+    collapsed = " ".join(str(text or "").split())
+    return re.sub(r"\s+([,.;:!?])", r"\1", collapsed)
+
+
 def _source_effect_touches_event_path(
     effect: EffectRef,
     event_path: tuple[str, ...],
@@ -2193,7 +2228,7 @@ def _sv_base_source_oracle_candidate(
         return None
     source_text = _semantic_path_text(source_semantic, event_path)
     left_text = str(event.get("left_text") or "")
-    if source_text is None or " ".join(source_text.split()) != " ".join(left_text.split()):
+    if source_text is None or _normalize_source_oracle_witness(source_text) != _normalize_source_oracle_witness(left_text):
         return None
     if any(_source_effect_touches_event_path(effect, event_path) for effect in source_effects):
         return None
@@ -2234,6 +2269,115 @@ def _sv_base_source_oracle_candidate(
         source_unit_path="/".join(event_path),
         source_text_digest=source_text_digest,
         replay_text_digest=replay_text_digest,
+        oracle_manifestation_id=oracle_manifestation_id,
+        oracle_cutoff_date=oracle_cutoff_date,
+        oracle_checkpoint_proof_id=checkpoint_proof_id,
+        effect_scope_digest=effect_scope_digest,
+    )
+
+
+def _sv_base_source_oracle_duplicate_candidate(
+    *,
+    sid: str,
+    master: Any,
+    event: Mapping[str, object],
+    source_effects: tuple[EffectRef, ...],
+    commensurability: Any,
+    source_sections: Mapping[str, IRNode],
+) -> SvBaseSourceOracleDuplicateCandidate | None:
+    """Build a candidate for an oracle-only duplicate of a replaced base unit.
+
+    Admission requires one exact typed base-text match, an effect covering
+    that base path, and an oracle event at a disjoint path.  This deliberately
+    remains a comparison candidate: it cannot delete the oracle unit or alter
+    the replay fold.
+    """
+
+    from lawvm.replay_adjudication import OracleCommensurabilityStatus
+    from lawvm.semantic.structure import semantic_structure_from_ir
+
+    if getattr(commensurability, "status", None) is not OracleCommensurabilityStatus.EXACT_COMMENSURATE:
+        return None
+    if str(event.get("kind") or "").strip().lower() not in {
+        "unit_missing_left",
+        "empty_oracle_shell",
+    }:
+        return None
+    event_path_raw = event.get("semantic_path")
+    if not isinstance(event_path_raw, (tuple, list)):
+        return None
+    event_path = tuple(str(token) for token in event_path_raw)
+    if not event_path:
+        return None
+    right_text = _normalize_source_oracle_witness(str(event.get("right_text") or ""))
+    if not right_text:
+        return None
+    source_section = source_sections.get(event_path[0])
+    if source_section is None:
+        return None
+    source_semantic = semantic_structure_from_ir(source_section)
+    if source_semantic is None:
+        return None
+    matches = tuple(
+        (path, _normalize_source_oracle_witness(text))
+        for path, text in _semantic_text_paths(source_semantic)
+        if path[-1] not in {"heading", "intro", "wording", "wrapUp"}
+        if _normalize_source_oracle_witness(text) == right_text
+    )
+    if len(matches) != 1:
+        return None
+    source_path, source_text = matches[0]
+    if source_path == event_path:
+        return None
+    covering_effects = tuple(
+        effect
+        for effect in source_effects
+        if _source_effect_touches_event_path(effect, source_path)
+        and not _source_effect_touches_event_path(effect, event_path)
+    )
+    if not covering_effects:
+        return None
+    context = getattr(master, "ctx", None)
+    base_xml_bytes = getattr(context, "base_xml_bytes", None)
+    if not isinstance(base_xml_bytes, bytes) or not base_xml_bytes:
+        return None
+    oracle_manifestation_id = str(
+        getattr(commensurability, "observed_manifestation_id", "") or ""
+    ).strip()
+    oracle_cutoff_date = str(
+        getattr(commensurability, "keeper_date_consolidated", "") or ""
+    ).strip()
+    checkpoint_proof_id = str(
+        getattr(getattr(commensurability, "checkpoint_proof", None), "proof_id", "")
+        or ""
+    ).strip()
+    if not oracle_manifestation_id or not oracle_cutoff_date or not checkpoint_proof_id:
+        return None
+    effect_scope_digest = hashlib.sha256(
+        json.dumps(
+            [
+                {
+                    "effect_id": effect.effect_id,
+                    "target": str(effect.target_address),
+                    "effective": effect.source_instrument.effective,
+                }
+                for effect in covering_effects
+            ],
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
+    source_digest = hashlib.sha256(base_xml_bytes).hexdigest()
+    source_text_digest = hashlib.sha256(source_text.encode()).hexdigest()
+    oracle_text_digest = hashlib.sha256(right_text.encode()).hexdigest()
+    return SvBaseSourceOracleDuplicateCandidate(
+        source_artifact_id=f"base-expression:{sid}:sv",
+        source_artifact_digest=source_digest,
+        source_unit_path="/".join(source_path),
+        oracle_unit_path="/".join(event_path),
+        source_text_digest=source_text_digest,
+        oracle_text_digest=oracle_text_digest,
         oracle_manifestation_id=oracle_manifestation_id,
         oracle_cutoff_date=oracle_cutoff_date,
         oracle_checkpoint_proof_id=checkpoint_proof_id,
@@ -2563,6 +2707,16 @@ def _semantic_section_score(
                     commensurability=commensurability,
                     source_sections=source_sections,
                 )
+                base_source_oracle_duplicate_candidate = (
+                    _sv_base_source_oracle_duplicate_candidate(
+                        sid=sid,
+                        master=master,
+                        event=event,
+                        source_effects=tuple(source_effects),
+                        commensurability=commensurability,
+                        source_sections=source_sections,
+                    )
+                )
                 attribution_rows = attribute_sv_difference_events(
                     evidence=SvDifferenceEvidence(
                         work_id=sid,
@@ -2590,6 +2744,9 @@ def _semantic_section_score(
                         oracle_cutoff_date=oracle_cutoff_date,
                         oracle_checkpoint_proof_id=checkpoint_proof_id,
                         base_source_oracle_candidate=base_source_oracle_candidate,
+                        base_source_oracle_duplicate_candidate=(
+                            base_source_oracle_duplicate_candidate
+                        ),
                         **terminal_evidence,
                     ),
                     events=(event,),
@@ -2624,6 +2781,17 @@ def _semantic_section_score(
                                 for candidate in (
                                     (row.base_source_oracle_candidate,)
                                     if row.base_source_oracle_candidate is not None
+                                    else ()
+                                )
+                            ),
+                            *(
+                                f"base_source_duplicate:{candidate.source_artifact_id}:"
+                                f"{candidate.source_unit_path}->{candidate.oracle_unit_path}"
+                                for row in attribution_rows
+                                for candidate in (
+                                    (row.base_source_oracle_duplicate_candidate,)
+                                    if row.base_source_oracle_duplicate_candidate
+                                    is not None
                                     else ()
                                 )
                             ),

@@ -7,9 +7,11 @@ from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef, SourcePr
 from lawvm.core.ir import LegalAddress
 from lawvm.finland.sv_difference_attribution import (
     SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID,
+    SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID,
     SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID,
     SV_SOURCE_TYPO_CANDIDATE_RULE_ID,
     SvBaseSourceOracleCandidate,
+    SvBaseSourceOracleDuplicateCandidate,
     SvDifferenceCause,
     SvDifferenceEvidence,
     SvDifferenceAttribution,
@@ -56,6 +58,47 @@ def test_base_source_oracle_candidate_is_evidence_only() -> None:
     assert rows[0].base_source_oracle_candidate == candidate
     serialized = cast(dict[str, object], rows[0].to_dict())
     serialized_candidate = cast(dict[str, object], serialized["base_source_oracle_candidate"])
+    assert serialized_candidate["replay_authorized"] is False
+
+
+def test_base_source_oracle_duplicate_candidate_is_evidence_only() -> None:
+    candidate = SvBaseSourceOracleDuplicateCandidate(
+        source_artifact_id="base-expression:2007/1477:sv",
+        source_artifact_digest="a" * 64,
+        source_unit_path="section:1/subsection:2",
+        oracle_unit_path="section:1/subsection:3",
+        source_text_digest="b" * 64,
+        oracle_text_digest="b" * 64,
+        oracle_manifestation_id="finlex://sd-cons/2007/1477/swe@20110997/main.xml",
+        oracle_cutoff_date="2011-08-26",
+        oracle_checkpoint_proof_id="fi.oracle_checkpoint.proof.v1:2007/1477:test",
+        effect_scope_digest="c" * 64,
+    )
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="2007/1477",
+            address="section:1",
+            oracle_commensurability=OracleCommensurabilityStatus.EXACT_COMMENSURATE,
+            base_source_oracle_duplicate_candidate=candidate,
+        ),
+        events=(
+            {
+                "kind": "unit_missing_left",
+                "semantic_path": ["section:1", "subsection:3"],
+                "right_text": "Old base wording",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_ORACLE_SUSPECT
+    assert rows[0].candidate_rule_ids == (
+        SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID,
+    )
+    assert rows[0].base_source_oracle_duplicate_candidate == candidate
+    serialized = cast(dict[str, object], rows[0].to_dict())
+    serialized_candidate = cast(
+        dict[str, object], serialized["base_source_oracle_duplicate_candidate"]
+    )
     assert serialized_candidate["replay_authorized"] is False
 
 

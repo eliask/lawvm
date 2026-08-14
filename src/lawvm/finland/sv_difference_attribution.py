@@ -42,6 +42,15 @@ SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID = "fi.sv.oracle_suspect_candidate.v1"
 # wrong (a later correction may exist outside the replay account), and it never
 # authorizes a replay mutation.
 SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID = "fi.sv.base_source_oracle_candidate.v1"
+# A selected consolidated manifestation may repeat an immutable base-source
+# wording unit at a *different* structural address after a typed FI effect
+# replaced the source unit.  This is an evidence-only oracle/editorial
+# candidate, distinct from the untouched-base candidate above: the replay is
+# expected to retain the replacement, while the oracle appears to retain the
+# old text as an extra unit.
+SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID = (
+    "fi.sv.base_source_oracle_duplicate_candidate.v1"
+)
 # A paired FI→SV checkpoint can be identity-exact while the exact FI effect
 # joined to one event enters into force after that checkpoint.  This is a
 # comparison-only temporal witness: it explains why the Swedish manifestation
@@ -161,6 +170,87 @@ class SvBaseSourceOracleCandidate:
 
 
 @dataclass(frozen=True, slots=True)
+class SvBaseSourceOracleDuplicateCandidate:
+    """Candidate for a base-source wording unit duplicated by the oracle.
+
+    The candidate is admitted only when an exact typed effect covers the
+    matching base-source unit, the oracle-only event is at another address,
+    and the two text witnesses are equal after ordinary whitespace
+    normalization.  It never authorizes replay or neutralizes scoring.
+    """
+
+    source_artifact_id: str
+    source_artifact_digest: str
+    source_unit_path: str
+    oracle_unit_path: str
+    source_text_digest: str
+    oracle_text_digest: str
+    oracle_manifestation_id: str
+    oracle_cutoff_date: str
+    oracle_checkpoint_proof_id: str
+    effect_scope_digest: str
+    rule_id: str = SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID
+    replay_authorized: bool = False
+
+    def __post_init__(self) -> None:
+        for field_name in (
+            "source_artifact_id",
+            "source_artifact_digest",
+            "source_unit_path",
+            "oracle_unit_path",
+            "source_text_digest",
+            "oracle_text_digest",
+            "oracle_manifestation_id",
+            "oracle_cutoff_date",
+            "oracle_checkpoint_proof_id",
+            "effect_scope_digest",
+            "rule_id",
+        ):
+            value = getattr(self, field_name)
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"{field_name} must be non-empty text")
+        if self.rule_id != SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID:
+            raise ValueError("unsupported Swedish base-source duplicate rule id")
+        if type(self.replay_authorized) is not bool:
+            raise TypeError("replay_authorized must be bool")
+        if self.replay_authorized:
+            raise ValueError(
+                "base-source oracle duplicate candidates are never replay-authorized"
+            )
+        try:
+            date.fromisoformat(self.oracle_cutoff_date)
+        except ValueError as exc:
+            raise ValueError(
+                "oracle cutoff date must use ISO-8601 YYYY-MM-DD text"
+            ) from exc
+        for field_name in (
+            "source_artifact_digest",
+            "source_text_digest",
+            "oracle_text_digest",
+            "effect_scope_digest",
+        ):
+            digest = getattr(self, field_name)
+            if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError(f"{field_name} must be a lowercase SHA-256 digest")
+
+    def to_dict(self) -> dict[str, JsonValue]:
+        return {
+            "rule_id": self.rule_id,
+            "source_artifact_id": self.source_artifact_id,
+            "source_artifact_digest": self.source_artifact_digest,
+            "source_unit_path": self.source_unit_path,
+            "oracle_unit_path": self.oracle_unit_path,
+            "source_text_digest": self.source_text_digest,
+            "oracle_text_digest": self.oracle_text_digest,
+            "oracle_manifestation_id": self.oracle_manifestation_id,
+            "oracle_cutoff_date": self.oracle_cutoff_date,
+            "oracle_checkpoint_proof_id": self.oracle_checkpoint_proof_id,
+            "effect_scope_digest": self.effect_scope_digest,
+            "replay_authorized": self.replay_authorized,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class SvOracleSuspectCandidate:
     """A bounded source/oracle inconsistency candidate.
 
@@ -260,6 +350,9 @@ class SvDifferenceEvidence:
     oracle_cutoff_date: str = ""
     oracle_checkpoint_proof_id: str = ""
     base_source_oracle_candidate: SvBaseSourceOracleCandidate | None = None
+    base_source_oracle_duplicate_candidate: (
+        SvBaseSourceOracleDuplicateCandidate | None
+    ) = None
 
     def __post_init__(self) -> None:
         for field_name in (
@@ -318,6 +411,13 @@ class SvDifferenceEvidence:
             raise TypeError(
                 "base_source_oracle_candidate must be SvBaseSourceOracleCandidate or None"
             )
+        if self.base_source_oracle_duplicate_candidate is not None and type(
+            self.base_source_oracle_duplicate_candidate
+        ) is not SvBaseSourceOracleDuplicateCandidate:
+            raise TypeError(
+                "base_source_oracle_duplicate_candidate must be "
+                "SvBaseSourceOracleDuplicateCandidate or None"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -345,6 +445,9 @@ class SvDifferenceAttribution:
     candidate_rule_ids: tuple[str, ...] = ()
     oracle_suspect_candidates: tuple[SvOracleSuspectCandidate, ...] = ()
     base_source_oracle_candidate: SvBaseSourceOracleCandidate | None = None
+    base_source_oracle_duplicate_candidate: (
+        SvBaseSourceOracleDuplicateCandidate | None
+    ) = None
 
     @property
     def ctsf_edit_mass(self) -> int:
@@ -395,6 +498,13 @@ class SvDifferenceAttribution:
             raise TypeError(
                 "base_source_oracle_candidate must be SvBaseSourceOracleCandidate or None"
             )
+        if self.base_source_oracle_duplicate_candidate is not None and type(
+            self.base_source_oracle_duplicate_candidate
+        ) is not SvBaseSourceOracleDuplicateCandidate:
+            raise TypeError(
+                "base_source_oracle_duplicate_candidate must be "
+                "SvBaseSourceOracleDuplicateCandidate or None"
+            )
         if type(self.source_pathology_codes) is not tuple or any(
             type(code) is not str for code in self.source_pathology_codes
         ):
@@ -444,6 +554,11 @@ class SvDifferenceAttribution:
             "base_source_oracle_candidate": (
                 self.base_source_oracle_candidate.to_dict()
                 if self.base_source_oracle_candidate is not None
+                else None
+            ),
+            "base_source_oracle_duplicate_candidate": (
+                self.base_source_oracle_duplicate_candidate.to_dict()
+                if self.base_source_oracle_duplicate_candidate is not None
                 else None
             ),
             "source_pathology_codes": list(self.source_pathology_codes),
@@ -769,6 +884,14 @@ def _classify_event(
         return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
     if correction in {"corrigendum", "official_corrigendum"}:
         return SvDifferenceCause.SV_OFFICIAL_CORRIGENDUM_MISSING
+    if (
+        evidence.base_source_oracle_duplicate_candidate is not None
+        and event.kind.strip().lower()
+        in {"unit_missing_left", "empty_oracle_shell"}
+    ):
+        # A typed base-source/effect join proves an oracle-only duplicate; it
+        # does not authorize deleting either side or changing replay state.
+        return SvDifferenceCause.SV_ORACLE_SUSPECT
     if _has_payload_free_repeal_effect(evidence) and event.kind.strip().lower() in {
         "unit_missing_left",
         "unit_missing_right",
@@ -962,6 +1085,12 @@ def attribute_sv_difference_events(
             and cause is SvDifferenceCause.SV_ORACLE_SUSPECT
             else ()
         )
+        base_source_duplicate_candidates = (
+            (evidence.base_source_oracle_duplicate_candidate,)
+            if evidence.base_source_oracle_duplicate_candidate is not None
+            and cause is SvDifferenceCause.SV_ORACLE_SUSPECT
+            else ()
+        )
         candidate_rule_ids = tuple(
             sorted(
                 {
@@ -972,6 +1101,10 @@ def attribute_sv_difference_events(
                     ),
                     *(candidate.rule_id for candidate in oracle_suspect_candidates),
                     *(candidate.rule_id for candidate in base_source_candidates),
+                    *(
+                        candidate.rule_id
+                        for candidate in base_source_duplicate_candidates
+                    ),
                 }
             )
         )
@@ -999,6 +1132,11 @@ def attribute_sv_difference_events(
                 base_source_oracle_candidate=(
                     base_source_candidates[0] if base_source_candidates else None
                 ),
+                base_source_oracle_duplicate_candidate=(
+                    base_source_duplicate_candidates[0]
+                    if base_source_duplicate_candidates
+                    else None
+                ),
             )
         )
     return tuple(rows)
@@ -1009,6 +1147,7 @@ __all__ = [
     "SV_SOURCE_TYPO_CANDIDATE_RULE_ID",
     "SV_ORACLE_SUSPECT_CANDIDATE_RULE_ID",
     "SV_BASE_SOURCE_ORACLE_CANDIDATE_RULE_ID",
+    "SV_BASE_SOURCE_ORACLE_DUPLICATE_CANDIDATE_RULE_ID",
     "SV_EFFECT_AFTER_ORACLE_CUTOFF_RULE_ID",
     "SV_SPARSE_EVENT_MAPPING_RULE_ID",
     "SvDifferenceCause",
@@ -1016,5 +1155,6 @@ __all__ = [
     "SvDifferenceAttribution",
     "SvOracleSuspectCandidate",
     "SvBaseSourceOracleCandidate",
+    "SvBaseSourceOracleDuplicateCandidate",
     "attribute_sv_difference_events",
 ]
