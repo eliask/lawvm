@@ -18197,6 +18197,266 @@
       "proposition": "unrelated compile methods are not misclassified as raw regex construction",
       "independence": "the negative detector witness follows receiver identity and does not authorize replay or oracle meaning",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineRatchet::test_no_new_unwitnessed_decline",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "Gate 3 forbids new apply-path return-state declines without a typed pathology, finding, failed-op, or mutation-event witness",
+      "source_or_reviewer": "Python-audit Gate-3 apply-decline review inspected by complexity-reduction/test-evidence",
+      "proposition": "authored operations cannot disappear through an unwitnessed apply no-op",
+      "independence": "the AST ratchet compares apply-source counts with a reviewed baseline and does not authorize replay or operation meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineRatchet::test_ratchet_only_tightens",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the Gate 3 unwitnessed-decline baseline is a one-way upper bound that must be lowered when debt falls",
+      "source_or_reviewer": "Python-audit Gate-3 apply-decline review inspected by complexity-reduction/test-evidence",
+      "proposition": "apply-decline improvements remain conserved and cannot disappear behind stale evidence",
+      "independence": "the monotone source-count comparison does not grant replay authority or choose an operation outcome",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineRatchet::test_total_unwitnessed_matches_baseline_invariant",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "Gate 3 checks total unwitnessed declines against per-file accounting and the live upper bound",
+      "source_or_reviewer": "Python-audit Gate-3 apply-decline review inspected by complexity-reduction/test-evidence",
+      "proposition": "every silent apply decline remains conserved in the mutation-accounting ledger",
+      "independence": "the arithmetic invariant uses source scans only and does not authorize legal state or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineRatchet::test_witnessed_cross_check_sites_read_as_witnessed",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "Gate 3 cross-checks the recently audited item, structure, subsection, and typed-dispatch decline families as witnessed",
+      "source_or_reviewer": "Python-audit Gate-3 apply-decline review inspected by complexity-reduction/test-evidence",
+      "proposition": "known apply-decline families retain production-visible typed witnesses across their handlers",
+      "independence": "the function-family cross-check inspects static scanner records and does not authorize mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestPathologyCodeProducerRatchet::test_no_new_producerless_code",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the Gate 3 producer scan forbids newly registered source-pathology codes without a production emit site",
+      "source_or_reviewer": "Python-audit Gate-3 apply-decline review inspected by complexity-reduction/test-evidence",
+      "proposition": "registered blocking pathology codes cannot become dead guards with no construction path",
+      "independence": "the registry-to-constructor scan is static evidence and does not authorize replay or a finding merely by registration",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestPathologyCodeProducerRatchet::test_producerless_set_only_shrinks",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the Gate 3 producerless-code set is a one-way debt list that must be lowered when a producer appears",
+      "source_or_reviewer": "Python-audit Gate-3 apply-decline review inspected by complexity-reduction/test-evidence",
+      "proposition": "pathology producer improvements remain explicitly accounted and cannot be hidden by a stale registry baseline",
+      "independence": "the static set comparison does not grant replay authority or source-pathology meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestPathologyCodeProducerRatchet::test_every_non_debt_code_has_a_producer",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "Gate 3 defense-in-depth requires every registered code outside the recorded debt list to have a production producer",
+      "source_or_reviewer": "Python-audit Gate-3 apply-decline review inspected by complexity-reduction/test-evidence",
+      "proposition": "unaccounted registry-only pathology codes cannot pass as live evidence owners",
+      "independence": "the producer census is static implementation evidence and cannot authorize replay operations",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_bare_return_state_with_no_witness_is_unwitnessed",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic op-handler returning the unmodified state without a witness drives the production decline scanner",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a bare apply no-op is visible as an unwitnessed decline",
+      "independence": "the positive scanner witness exercises control-flow shape only and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_pathology_append_before_return_is_witnessed",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic typed source-pathology append before return state drives the witnessed-decline path",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a production pathology sink conserves an apply decline as a witnessed event",
+      "independence": "the positive witness checks domination and sink shape only and does not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_mutation_event_emit_before_return_is_witnessed",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic skipped mutation-event emission before return state drives the alternate witnessed-decline path",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "mutation-event receipts can own an apply decline without silently dropping the operation",
+      "independence": "the positive scanner witness checks named event-sink shape and does not authorize legal mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_return_none_is_not_a_decline",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic dispatch-protocol return None exercises the non-decline boundary",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "handler dispatch absence is not overclassified as a silent authored-operation drop",
+      "independence": "the negative scanner witness follows return-value shape and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_return_with_ir_is_not_a_decline",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic state.with_ir return exercises the real-state-change negative boundary",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "an actual IR transition is not misclassified as an unwitnessed no-op decline",
+      "independence": "the negative scanner witness follows typed state-change shape and does not authorize replay semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_function_without_state_param_is_skipped",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic builder-local state variable exercises the non-handler parameter-scope boundary",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "ordinary builders are not widened into apply-decline findings by a local variable named state",
+      "independence": "the negative scanner witness follows parameter ownership and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_witness_in_unrelated_later_branch_does_not_witness_return",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic later-branch emit exercises the Gate 3 dominance requirement",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a non-dominating later witness cannot launder an earlier silent apply decline",
+      "independence": "the control-flow witness checks dominance only and does not authorize replay or operation meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_renamed_replaystate_param_op_handler_decline_is_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic ReplayState-annotated parameter renamed from state drives the widened decline detector",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "apply-decline detection is typed by ReplayState ownership rather than a privileged parameter spelling",
+      "independence": "the positive scanner witness exercises annotation-based structure and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_renamed_replaystate_param_handler_witness_reads_witnessed",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a typed witness before return st exercises domination for a renamed ReplayState parameter",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "witness ownership remains stable when an apply handler uses a noncanonical state parameter name",
+      "independence": "the scanner witness checks typed parameter and sink shape only and does not grant mutation authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_replaystate_helper_without_witness_sink_is_not_flagged",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a ReplayState helper without a witness sink exercises the pure state-transform negative boundary",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "state-transform helpers are not mistaken for op handlers merely because they return ReplayState",
+      "independence": "the negative scanner witness follows sink ownership and does not authorize replay or operation drops",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_real_maybe_update_section_heading_is_excluded",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the live _maybe_update_section_heading helper is checked through the production scan and remains outside op-handler scope",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a real state-transform helper cannot become a false apply-decline residual through name matching",
+      "independence": "the production-path scan assertion is structural evidence and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_g1_bare_return_state_inside_case_arm_is_detected",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic match/case arm with bare return state drives the Gate 3 nested-control-flow sensor",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "case-arm apply declines cannot disappear from the scanner’s mutation account",
+      "independence": "the positive scanner witness checks AST descent only and does not authorize legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_g1_witnessed_return_state_inside_case_arm_reads_witnessed",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a typed emit in the same case arm before return state exercises nested witnessed-decline accounting",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "case-local typed witnesses continue to conserve their apply decline",
+      "independence": "the scanner witness checks arm-local dominance and does not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_g2_witness_in_disjoint_sibling_case_does_not_witness",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a witness in one match arm and a bare decline in a disjoint sibling exercise the Gate 3 path-separation guard",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a sibling case witness cannot launder a distinct apply decline",
+      "independence": "the control-flow witness checks disjoint-arm dominance and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_g2_witness_in_disjoint_sibling_if_does_not_witness",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a witness in an early-return if branch and a later fall-through decline exercise the Gate 3 path-separation guard",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a disjoint conditional witness cannot claim ownership of a later silent decline",
+      "independence": "the control-flow witness checks branch separation only and does not authorize mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_g2_falls_through_guard_if_still_witnesses",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a fall-through guard if that emits before return state exercises the valid Gate 3 dominance shape",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "ordinary guard-nested typed witnesses remain accepted rather than over-rejected",
+      "independence": "the scanner witness checks fall-through dominance only and does not authorize replay semantics",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_g3_discovery_globs_apply_files",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the Gate 3 discovery check requires apply_*.py files to enter the scanner without a silent allowlist gap",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "new apply handlers cannot evade decline accounting by landing in an undiscovered file",
+      "independence": "the file-discovery assertion is static coverage evidence and does not authorize legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_inline_waiver_marks_decline_waived",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "an inline lawvm-apply-decline rationale exercises explicit ownership of a provably satisfied no-op",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a deliberate no-op waiver remains visible as a typed accounting status rather than silent absence",
+      "independence": "the scanner witness checks waiver metadata only and cannot authorize replay by itself",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_apply_decline_ratchet.py::TestApplyDeclineGuardLiveness::test_producer_scan_reports_known_codes",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the live producer scan reports registered pathology codes and excludes known constructed codes from producerless debt",
+      "source_or_reviewer": "Python-audit Gate-3 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production pathology registry remains connected to named emit sites",
+      "independence": "the source-producer census is static evidence and does not authorize replay or findings by registry presence alone",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
