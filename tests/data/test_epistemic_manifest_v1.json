@@ -16007,6 +16007,86 @@
       "proposition": "lineage source identity is explicit and rejects unowned source strings",
       "independence": "the typed rejection follows the lineage-decision contract and does not use oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_slots_discipline.py::test_source_uses_stdlib_override_on_the_python314_floor",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "static_implementation_pin"],
+      "basis": "the source-wide AST curtain rejects typing_extensions.override imports on the Python 3.14 floor",
+      "source_or_reviewer": "Python-audit L5 annotation-runtime review inspected by complexity-reduction/test-evidence",
+      "proposition": "the semantic source tree uses the declared stdlib annotation runtime rather than a hidden compatibility dependency",
+      "independence": "the AST inventory checks source imports directly and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_slots_discipline.py::test_stdlib_override_marks_the_runtime_contract",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a test-local override decorator is checked for the runtime marker expected by the Python floor",
+      "source_or_reviewer": "Python-audit L5 annotation-runtime review inspected by complexity-reduction/test-evidence",
+      "proposition": "the declared override contract remains observable without production reflection becoming legal-state authority",
+      "independence": "the test-local marker follows stdlib typing behavior and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_slots_discipline.py::test_in_scope_carriers_are_frozen_and_slot",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "static_implementation_pin"],
+      "basis": "the in-scope semantic carrier curtain scans the production decorators for frozen and slots discipline",
+      "source_or_reviewer": "Python-audit L2 carrier-ratchet review inspected by complexity-reduction/test-evidence",
+      "proposition": "named phase-boundary carriers remain immutable and slotted rather than carrying ambient instance state",
+      "independence": "the AST carrier inventory follows the declared source contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_slots_discipline.py::test_blocked_migration_allowlist_names_consumer_sites",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "static_implementation_pin"],
+      "basis": "the frozen-carrier migration allowlist is checked for concrete consumer-site witnesses and stale entries",
+      "source_or_reviewer": "Python-audit L2 carrier-ratchet review inspected by complexity-reduction/test-evidence",
+      "proposition": "a deferred carrier migration must remain bounded by a named source witness and cannot become an unowned exception",
+      "independence": "the allowlist and witness checks follow the ratchet contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_slots_discipline.py::test_provision_version_setattr_is_blocked",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "ProvisionVersion rejects post-construction field mutation",
+      "source_or_reviewer": "Python-audit L2 legal-state carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "legal-state provision versions cannot be silently mutated after construction",
+      "independence": "the runtime FrozenInstanceError follows the carrier contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_slots_discipline.py::test_provision_timeline_setattr_is_blocked",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "ProvisionTimeline rejects post-construction version-tuple mutation",
+      "source_or_reviewer": "Python-audit L2 timeline carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline state remains immutable at the legal-state waist and must change through explicit replacement",
+      "independence": "the runtime FrozenInstanceError follows the carrier contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_slots_discipline.py::test_provision_timeline_versions_is_tuple_at_runtime",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "ProvisionTimeline converts iterable versions to an immutable tuple without append or sort methods",
+      "source_or_reviewer": "Python-audit L2 timeline carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline version collections do not retain mutable list aliases across the phase boundary",
+      "independence": "the tuple and method-surface assertions follow the carrier contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_frozen_slots_discipline.py::test_provision_timeline_construction_accepts_iterable_and_freezes",
+      "phase": "timeline",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "ProvisionTimeline detaches an input iterable and stores its versions immutably",
+      "source_or_reviewer": "Python-audit L2 timeline carrier review inspected by complexity-reduction/test-evidence",
+      "proposition": "timeline construction freezes caller input while retaining the explicit replacement seam for later changes",
+      "independence": "the detached tuple follows the carrier contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
