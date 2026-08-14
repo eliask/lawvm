@@ -31187,6 +31187,16 @@
       "proposition": "future-repeal target projection refuses an empty typed focus instead of widening or inventing a target",
       "independence": "the explicit None residual follows the typed selector boundary without legacy target_cols, replay, or oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_intent_facade.py::test_missing_intent_diagnostic_uses_typed_selector_focus",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "a public dispatch call sends an operation without a CanonicalIntent through the fail-loud apply boundary",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "the missing-intent residual remains fail-loud and formats its target from the stored TargetSelector focus",
+      "independence": "the assertion is driven through the public apply router and does not use replay output or oracle text as authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

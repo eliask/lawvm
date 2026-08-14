@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+import pytest
+
 from lawvm.core.canonical_intent import (
     ExecutionContract,
     IntentKind,
@@ -13,9 +15,11 @@ from lawvm.core.canonical_intent import (
 )
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.target_selector import AddressSegment, ScopeStatus, TargetScope, TargetSelector
 from lawvm.finland.apply_intent_facade import (
     APPLY_INTENT_LANES,
     LEGACY_DISPATCH_FALLBACK_KIND,
+    dispatch_apply_intent,
     apply_intent_lane_summary,
     classify_apply_dispatch_lane,
 )
@@ -92,3 +96,23 @@ def test_classify_apply_dispatch_lane_blocks_required_without_intent() -> None:
 
 def test_classify_apply_dispatch_lane_legacy_when_no_rop() -> None:
     assert classify_apply_dispatch_lane(None) == "legacy_strict_only"
+
+
+def test_missing_intent_diagnostic_uses_typed_selector_focus() -> None:
+    op = AmendmentOp(
+        op_id="missing_intent_typed_target",
+        op_type=cast(Any, "MOVE"),
+        target_selector=TargetSelector(
+            relative_path=(AddressSegment("chapter", "7"),),
+            scope=TargetScope(scope_status=ScopeStatus.UNSPECIFIED),
+        ),
+        source_statute="2020/7",
+    )
+
+    with pytest.raises(AssertionError, match=r"APPLY_INTENT_NONE_UNEXPECTED:.*MOVE 7"):
+        dispatch_apply_intent(
+            cast(Any, None),
+            op,
+            cast(Any, None),
+            None,
+        )

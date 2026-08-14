@@ -52,6 +52,18 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+
+def _amendment_target_label_for_diagnostic(op: AmendmentOp) -> str:
+    """Return the typed focus label used by fail-loud apply diagnostics.
+
+    ``AmendmentOp.target_selector`` is the stored FI target owner.  The legacy
+    ``target_cols`` value remains a read-only codec projection and must not be
+    consulted merely to format a residual when a missing-intent operation
+    reaches the strict apply boundary.
+    """
+
+    return op.target_selector.relative_path[0].label
+
 ApplyDispatchLane = Literal["typed_canonical", "legacy_strict_only"]
 ApplyGranularity = Literal[
     "dispatch",
@@ -330,7 +342,7 @@ def _dispatch_apply_intent_with_prepared_section_attempt(
     target_repr = (
         rop.target_norm
         if rop is not None
-        else (op.target_cols.target_section if op is not None else "<unknown>")
+        else (_amendment_target_label_for_diagnostic(op) if op is not None else "<unknown>")
     )
     action_repr = (
         rop.resolved_action_type
