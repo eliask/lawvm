@@ -31287,6 +31287,16 @@
       "proposition": "uncovered-recovery PEG ownership derives section focus and chapter scope from the stored TargetSelector without the legacy target_cols projection",
       "independence": "the partition is exercised at its production recovery seam and the expected chapter-keyed ownership follows the typed selector, not replay output or oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_recovery_helpers.py::test_uncovered_recovery_context_collects_part_insert_labels",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the uncovered-recovery context builder receives a typed part INSERT while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "part-insert context derives its normalized part label from the stored TargetSelector focus without the legacy target_cols projection",
+      "independence": "the context builder is exercised at its production recovery seam and the expected label follows the typed selector, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

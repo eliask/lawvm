@@ -71,10 +71,13 @@ class UncoveredRecoveryContext:
 def _part_insert_labels_from_ops(ops: Iterable[AmendmentOp]) -> frozenset[str]:
     labels: set[str] = set()
     for op in ops:
-        cols = op.target_cols
-        if op.op_type != OpType.INSERT or cols.target_unit_kind != "part":
+        if op.op_type != OpType.INSERT:
             continue
-        label = _norm_num_token(str(cols.target_section or cols.target_part or ""))
+        selector = op.target_selector
+        focus = selector.relative_path[0]
+        if focus.kind != "part":
+            continue
+        label = _norm_num_token(focus.label)
         if label:
             labels.add(label)
     return frozenset(labels)

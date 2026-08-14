@@ -1002,18 +1002,27 @@ def test_uncovered_recovery_context_collects_johto_moment_targets() -> None:
     assert context.johto_moment_targets["75"] == frozenset({3})
 
 
-def test_uncovered_recovery_context_collects_part_insert_labels() -> None:
-    op = SimpleNamespace(
+def test_uncovered_recovery_context_collects_part_insert_labels(
+    monkeypatch: Any,
+) -> None:
+    op = AmendmentOp(
+        op_id="insert_part_5",
         op_type=OpType.INSERT,
-        target_cols=_op_cols(
-            target_unit_kind="part",
-            target_section="5",
-            target_part=None,
-        ),
+        target_unit_kind="part",
+        target_section="5",
     )
+
+    def _forbidden_projection(_selector: Any) -> Any:
+        raise AssertionError("part-insert context must not project target_cols")
+
+    monkeypatch.setattr(
+        "lawvm.finland.target_selector_codec.TargetSelectorCodecV1.to_legacy",
+        staticmethod(_forbidden_projection),
+    )
+
     context = build_uncovered_recovery_context(
         preamble_text="",
-        ops=[cast(Any, op)],
+        ops=[op],
         new_chapter_labels=set(),
     )
     assert context.part_insert_labels == frozenset({"5"})
