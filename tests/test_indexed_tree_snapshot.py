@@ -191,6 +191,67 @@ def test_snapshot_change_frontier_covers_many_disjoint_reused_subtrees() -> None
     assert len(frontier.changed_addresses) == 2
 
 
+def test_snapshot_frontier_updater_matches_fresh_rebuild_and_reuses_entries() -> None:
+    before_root = _tree_with_duplicates()
+    before = IndexedTreeSnapshot.build(before_root)
+    after_root = IRNode(
+        kind=before_root.kind,
+        children=(
+            before_root.children[0],
+            IRNode(kind=IRNodeKind.SECTION, label="9", text="changed"),
+            IRNode(kind=IRNodeKind.SECTION, label="10", text="added"),
+        ),
+    )
+
+    frontier = before.change_frontier(after_root)
+    updated = before.updated_from_frontier(after_root, frontier)
+    rebuilt = IndexedTreeSnapshot.build(after_root)
+
+    frontier.assert_complete_against(before, rebuilt)
+    assert updated.root is after_root
+    assert updated.root_hash == rebuilt.root_hash
+    assert tuple(entry.address for entry in updated.entries) == tuple(
+        entry.address for entry in rebuilt.entries
+    )
+    assert updated.by_address == rebuilt.by_address
+    assert updated.subtree_hashes == rebuilt.subtree_hashes
+    assert updated.subtree_node_counts == rebuilt.subtree_node_counts
+    assert updated.sibling_facts == rebuilt.sibling_facts
+    reused_path = (("chapter", "1"), ("section", "2"))
+    assert updated.by_path[reused_path][0] is before.by_path[reused_path][0]
+
+
+def test_snapshot_frontier_updater_rejects_stale_after_root() -> None:
+    before_root = _tree_with_duplicates()
+    before = IndexedTreeSnapshot.build(before_root)
+    after_root = IRNode(
+        kind=before_root.kind,
+        children=(
+            before_root.children[0],
+            IRNode(kind=IRNodeKind.SECTION, label="9", text="changed"),
+        ),
+    )
+    frontier = before.change_frontier(after_root)
+    forged = replace(frontier, after_root_hash="0" * 64)
+
+    with pytest.raises(ValueError, match="different after-state root"):
+        before.updated_from_frontier(after_root, forged)
+
+
+def test_snapshot_frontier_updater_preserves_removed_subtree_accounting() -> None:
+    before_root = _tree_with_duplicates()
+    before = IndexedTreeSnapshot.build(before_root)
+    after_root = IRNode(kind=before_root.kind, children=(before_root.children[0],))
+    frontier = before.change_frontier(after_root)
+
+    updated = before.updated_from_frontier(after_root, frontier)
+    rebuilt = IndexedTreeSnapshot.build(after_root)
+
+    assert set(updated.by_address) == set(rebuilt.by_address)
+    assert LegalAddress(path=(("section", "9"),)) in frontier.removed_addresses
+    assert LegalAddress(path=(("section", "9"),)) not in updated.by_address
+
+
 def test_snapshot_lookup_rejects_forged_status() -> None:
     with pytest.raises(ValueError, match="status does not match"):
         # The constructor is an invariant boundary; a non-empty candidate set
