@@ -58,6 +58,7 @@ from lawvm.finland.fi_fi_checkpoints import (
     FiFiCheckpointResidual,
     FiFiFirstTransitionCheckpointCollector,
     FiFiOracleCheckpointRoots,
+    FiFiTransitionAccountRoots,
 )
 from lawvm.finland.oracle_comparison import strip_promulgation_closure_tail
 from lawvm.finland.process_acquisition import FiSourceWitnessProjection
@@ -5358,6 +5359,7 @@ __all__ = [
     "FiFiCheckpointWitness",
     "FiFiCheckpointCapture",
     "FiFiCheckpointResidual",
+    "FiFiTransitionAccountRoots",
     "FiFiCorpusLedger",
     "FiFiEventRow",
     "FiFiExactTextPatchWitness",

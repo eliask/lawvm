@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+from dataclasses import replace
+from typing import cast
+
 import pytest
 
 from lawvm.core.ir import IRNode
@@ -11,6 +15,7 @@ from lawvm.finland.fi_fi_checkpoints import (
     FiFiCheckpointResidual,
     FiFiFirstTransitionCheckpointCollector,
     FiFiOracleCheckpointRoots,
+    FiFiTransitionAccountRoots,
 )
 
 
@@ -19,6 +24,44 @@ def _checkpoint_tree(text: str) -> IRNode:
         kind=IRNodeKind.SECTION,
         label="1",
         children=(IRNode(kind=IRNodeKind.CONTENT, text=text),),
+    )
+
+
+def _root(label: str) -> str:
+    return f"sha256:{hashlib.sha256(label.encode()).hexdigest()}"
+
+
+def _transition_account_roots() -> FiFiTransitionAccountRoots:
+    return FiFiTransitionAccountRoots(
+        operation_root=_root("operations"),
+        apply_policy_root=_root("policy"),
+        profile_root=_root("profile"),
+        implementation_root=_root("implementation"),
+        receipt_root=_root("receipts"),
+        audit_root=_root("audits"),
+        migration_root=_root("migration"),
+        lineage_root=_root("lineage"),
+        temporal_root=_root("temporal"),
+        evidence_root=_root("evidence"),
+        residual_root=_root("residual"),
+        finding_root=_root("findings"),
+        coverage_root=_root("coverage"),
+        dependency_refs=(_root("source"),),
+    )
+
+
+def _checkpoint_capture() -> FiFiCheckpointCapture:
+    before = _checkpoint_tree("before")
+    after = _checkpoint_tree("after")
+    return FiFiCheckpointCapture(
+        parent_id="2006/395",
+        amendment_id="2007/1",
+        step_index=0,
+        replay_before_state_root=structural_subtree_hash(before),
+        replay_after_state_root=structural_subtree_hash(after),
+        oracle_before_state_root="oracle-before",
+        oracle_after_state_root="oracle-after",
+        oracle_manifestation_id="sha256:oracle-manifestation",
     )
 
 
@@ -120,3 +163,60 @@ def test_checkpoint_collector_requires_authoritative_snapshot() -> None:
                 serialize_text=lambda: "state",
             )
         )
+
+
+def test_checkpoint_capture_adapts_complete_inert_transition_artifact() -> None:
+    capture = _checkpoint_capture()
+    artifact = capture.to_transition_artifact(
+        _transition_account_roots(),
+        atomic_group_ref="fi-fi:2007/1",
+    )
+
+    assert artifact.transition_ref == capture.replay_transition_ref
+    assert artifact.pre_state_root == (
+        "sha256:" + capture.replay_before_state_root
+    )
+    assert artifact.post_state_root == (
+        "sha256:" + capture.replay_after_state_root
+    )
+    assert artifact.transition_key.startswith("sha256:")
+    assert artifact.complete_account_roots == (
+        artifact.post_state_root,
+        artifact.receipt_root,
+        artifact.audit_root,
+        artifact.migration_root,
+        artifact.lineage_root,
+        artifact.temporal_root,
+        artifact.evidence_root,
+        artifact.residual_root,
+        artifact.finding_root,
+        artifact.coverage_root,
+    )
+    assert capture.to_dict()["replay_authorized"] is False
+
+    assert artifact.from_bytes(artifact.canonical_bytes()) == artifact
+
+
+def test_checkpoint_replay_transition_identity_ignores_oracle_reroot() -> None:
+    capture = _checkpoint_capture()
+    rerooted = replace(
+        capture,
+        oracle_after_state_root="different-oracle-after",
+        oracle_manifestation_id="sha256:other-manifestation",
+    )
+
+    assert capture.replay_transition_ref == rerooted.replay_transition_ref
+    assert capture.transition_id != rerooted.transition_id
+
+
+def test_checkpoint_transition_adapter_requires_all_canonical_roots() -> None:
+    capture = _checkpoint_capture()
+    with pytest.raises(ValueError, match="lowercase SHA-256 root"):
+        replace(_transition_account_roots(), coverage_root="not-a-root")
+    with pytest.raises(ValueError, match="sorted and unique"):
+        replace(
+            _transition_account_roots(),
+            dependency_refs=("sha256:" + "f" * 64, "sha256:" + "0" * 64),
+        )
+    with pytest.raises(TypeError, match="exact FiFiTransitionAccountRoots"):
+        capture.to_transition_artifact(cast(FiFiTransitionAccountRoots, object()))

@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Mapping
 
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.replay_contracts import ReplayCheckpoint
+from lawvm.core.transition_artifact import ReplayTransitionArtifactV0
 
 if TYPE_CHECKING:
     from lawvm.finland.fi_fi_attribution import FiFiFirstTransitionCapture
@@ -31,6 +32,111 @@ if TYPE_CHECKING:
 FI_FI_CHECKPOINT_ROOTS_RULE_ID = "fi.fi.checkpoint_roots.v1"
 FI_FI_CHECKPOINT_CAPTURE_RULE_ID = "fi.fi.checkpoint_capture.v1"
 FI_FI_CHECKPOINT_RESIDUAL_RULE_ID = "fi.fi.checkpoint_capture_residual.v1"
+FI_FI_TRANSITION_ACCOUNT_ROOTS_RULE_ID = "fi.fi.transition_account_roots.v1"
+
+
+def _required_sha256_root(field_name: str, value: object) -> str:
+    if type(value) is not str or not value:
+        raise TypeError(f"{field_name} must be a non-empty string")
+    if value.startswith("sha256:"):
+        digest = value.removeprefix("sha256:")
+    else:
+        digest = value
+    if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+        raise ValueError(f"{field_name} must be a lowercase SHA-256 root")
+    return f"sha256:{digest}"
+
+
+def _replay_state_root(field_name: str, value: object) -> str:
+    """Normalize the legacy bare structural hash used by FI checkpoints."""
+
+    return _required_sha256_root(field_name, value)
+
+
+@dataclass(frozen=True, slots=True)
+class FiFiTransitionAccountRoots:
+    """Explicit non-state account roots for one FI checkpoint transition.
+
+    The checkpoint collector intentionally does not guess these roots from a
+    partial callback.  A caller must provide every operation, policy/profile,
+    implementation, receipt, audit, lineage, temporal, evidence, residual,
+    finding, and coverage root before a complete transition artifact can be
+    emitted.  This carrier is evidence-only and cannot authorize replay.
+    """
+
+    operation_root: str
+    apply_policy_root: str
+    profile_root: str
+    implementation_root: str
+    receipt_root: str
+    audit_root: str
+    migration_root: str
+    lineage_root: str
+    temporal_root: str
+    evidence_root: str
+    residual_root: str
+    finding_root: str
+    coverage_root: str
+    dependency_refs: tuple[str, ...] = ()
+    rule_id: str = FI_FI_TRANSITION_ACCOUNT_ROOTS_RULE_ID
+
+    def __post_init__(self) -> None:
+        if self.rule_id != FI_FI_TRANSITION_ACCOUNT_ROOTS_RULE_ID:
+            raise ValueError("unexpected FI-FI transition account roots rule")
+        for field_name in (
+            "operation_root",
+            "apply_policy_root",
+            "profile_root",
+            "implementation_root",
+            "receipt_root",
+            "audit_root",
+            "migration_root",
+            "lineage_root",
+            "temporal_root",
+            "evidence_root",
+            "residual_root",
+            "finding_root",
+            "coverage_root",
+        ):
+            object.__setattr__(
+                self,
+                field_name,
+                _required_sha256_root(
+                    f"FiFiTransitionAccountRoots.{field_name}",
+                    getattr(self, field_name),
+                ),
+            )
+        dependencies = tuple(self.dependency_refs)
+        if any(
+            type(ref) is not str or not ref or ref != ref.strip()
+            for ref in dependencies
+        ):
+            raise ValueError("FI-FI transition dependency refs must be canonical strings")
+        if dependencies != tuple(sorted(set(dependencies))):
+            raise ValueError(
+                "FI-FI transition dependency refs must be sorted and unique"
+            )
+        object.__setattr__(self, "dependency_refs", dependencies)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "rule_id": self.rule_id,
+            "operation_root": self.operation_root,
+            "apply_policy_root": self.apply_policy_root,
+            "profile_root": self.profile_root,
+            "implementation_root": self.implementation_root,
+            "receipt_root": self.receipt_root,
+            "audit_root": self.audit_root,
+            "migration_root": self.migration_root,
+            "lineage_root": self.lineage_root,
+            "temporal_root": self.temporal_root,
+            "evidence_root": self.evidence_root,
+            "residual_root": self.residual_root,
+            "finding_root": self.finding_root,
+            "coverage_root": self.coverage_root,
+            "dependency_refs": list(self.dependency_refs),
+            "replay_authorized": False,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +233,81 @@ class FiFiCheckpointCapture:
             separators=(",", ":"),
         ).encode("utf-8")
         return "fi-fi-transition:" + hashlib.sha256(payload).hexdigest()[:32]
+
+    @property
+    def replay_transition_ref(self) -> str:
+        """Return a transition identity independent of oracle manifestation.
+
+        ``transition_id`` is the FI--FI comparison identity and deliberately
+        includes oracle roots.  Incremental replay identity must not change
+        merely because an evidence manifestation is rerooted, so this separate
+        reference commits only to the replay boundary and state roots.
+        """
+
+        payload = json.dumps(
+            {
+                "rule_id": FI_FI_CHECKPOINT_CAPTURE_RULE_ID,
+                "parent_id": self.parent_id,
+                "amendment_id": self.amendment_id,
+                "step_index": self.step_index,
+                "replay_before": self.replay_before_state_root,
+                "replay_after": self.replay_after_state_root,
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return "fi-fi-replay-transition:" + hashlib.sha256(payload).hexdigest()[:32]
+
+    def to_transition_artifact(
+        self,
+        account_roots: FiFiTransitionAccountRoots,
+        *,
+        checkpoint_ref: str = "",
+        atomic_group_ref: str = "",
+    ) -> ReplayTransitionArtifactV0:
+        """Build one inert transition artifact from a complete account.
+
+        The method is intentionally an explicit adapter rather than a collector
+        shortcut: callers must first obtain every account root from the owning
+        replay/evidence stages.  Oracle roots remain comparison evidence and are
+        not substituted for any legal-state or account root.
+        """
+
+        if type(account_roots) is not FiFiTransitionAccountRoots:
+            raise TypeError(
+                "FI-FI transition adapter requires exact FiFiTransitionAccountRoots"
+            )
+        resolved_checkpoint_ref = checkpoint_ref or (
+            "fi-fi-checkpoint:" + self.replay_transition_ref
+        )
+        return ReplayTransitionArtifactV0(
+            transition_ref=self.replay_transition_ref,
+            checkpoint_ref=resolved_checkpoint_ref,
+            atomic_group_ref=atomic_group_ref,
+            pre_state_root=_replay_state_root(
+                "FiFiCheckpointCapture.replay_before_state_root",
+                self.replay_before_state_root,
+            ),
+            post_state_root=_replay_state_root(
+                "FiFiCheckpointCapture.replay_after_state_root",
+                self.replay_after_state_root,
+            ),
+            operation_root=account_roots.operation_root,
+            apply_policy_root=account_roots.apply_policy_root,
+            profile_root=account_roots.profile_root,
+            implementation_root=account_roots.implementation_root,
+            receipt_root=account_roots.receipt_root,
+            audit_root=account_roots.audit_root,
+            migration_root=account_roots.migration_root,
+            lineage_root=account_roots.lineage_root,
+            temporal_root=account_roots.temporal_root,
+            evidence_root=account_roots.evidence_root,
+            residual_root=account_roots.residual_root,
+            finding_root=account_roots.finding_root,
+            coverage_root=account_roots.coverage_root,
+            dependency_refs=account_roots.dependency_refs,
+        )
 
     def bind(
         self,
@@ -311,4 +492,6 @@ __all__ = [
     "FiFiCheckpointResidual",
     "FiFiFirstTransitionCheckpointCollector",
     "FiFiOracleCheckpointRoots",
+    "FiFiTransitionAccountRoots",
+    "FI_FI_TRANSITION_ACCOUNT_ROOTS_RULE_ID",
 ]
