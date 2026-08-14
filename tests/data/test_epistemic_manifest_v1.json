@@ -31277,6 +31277,16 @@
       "proposition": "coverage claims derive focus kind, label, and chapter scope from the stored TargetSelector while preserving the typed claim output",
       "independence": "the partition is exercised at its production coverage seam and the expected unit id follows the typed selector, not replay output or oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_uncovered_recovery_helpers.py::test_peg_owned_section_targets_uses_typed_selector_without_legacy_projection",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "the PEG-owned section partition is driven while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "uncovered-recovery PEG ownership derives section focus and chapter scope from the stored TargetSelector without the legacy target_cols projection",
+      "independence": "the partition is exercised at its production recovery seam and the expected chapter-keyed ownership follows the typed selector, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

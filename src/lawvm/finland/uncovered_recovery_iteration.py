@@ -57,13 +57,15 @@ class UncoveredSectionCandidate:
 
 def _is_payloadless_section_relabel_source(op: AmendmentOp, label: str) -> bool:
     """True when a whole-section RENUMBER's source label is not a payload claim."""
-    cols = op.target_cols
+    selector = op.target_selector
     if (
         op.op_type != OpType.RENUMBER
-        or cols.target_unit_kind != "section"
-        or cols.target_paragraph is not None
-        or cols.target_item
-        or cols.target_special
+        or selector.major_kind != "section"
+        or any(
+            segment.kind in {"subsection", "item"}
+            for segment in selector.relative_path[1:]
+        )
+        or selector.special_raw is not None
         or op.lo is None
         or op.lo.destination is None
         or not op.lo.destination.path
@@ -81,24 +83,37 @@ def peg_owned_section_targets(ops: Iterable[AmendmentOp]) -> PegOwnedSectionTarg
     descendant_labels: set[str] = set()
     payload_free_chapter_replacements: set[Tuple[Optional[str], str]] = set()
     for op in ops:
-        cols = op.target_cols
+        selector = op.target_selector
+        focus = selector.relative_path[0]
+        focus_label = focus.label
+        chapter = next(
+            (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
+            None,
+        )
+        part = next(
+            (segment.label for segment in selector.scope.path if segment.kind == "part"),
+            None,
+        )
         if (
             op.op_type == OpType.REPLACE
-            and cols.target_unit_kind == "chapter"
-            and cols.target_section
+            and focus.kind == "chapter"
+            and focus_label
             and op.lo is not None
             and op.lo.payload is None
             and op.lo.target.special is None
         ):
             payload_free_chapter_replacements.add(
-                (cols.target_part or None, _norm_num_token(cols.target_section))
+                (part, _norm_num_token(focus_label))
             )
-        if cols.target_unit_kind == "section" and cols.target_section:
-            label = _norm_num_token(cols.target_section)
+        if selector.major_kind == "section" and focus_label:
+            label = _norm_num_token(focus_label)
             if _is_payloadless_section_relabel_source(op, label):
                 continue
-            chapter = cols.target_chapter
-            if cols.target_paragraph is not None or cols.target_item or cols.target_special:
+            is_descendant = any(
+                segment.kind in {"subsection", "item"}
+                for segment in selector.relative_path[1:]
+            ) or selector.special_raw is not None
+            if is_descendant:
                 descendant_sections.add((chapter, label))
                 descendant_labels.add(label)
             else:

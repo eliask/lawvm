@@ -162,6 +162,28 @@ def test_peg_owned_section_targets_do_not_treat_relabel_source_as_payload_owner(
     assert "64" not in owned.labels
 
 
+def test_peg_owned_section_targets_uses_typed_selector_without_legacy_projection(monkeypatch: Any) -> None:
+    op = AmendmentOp(
+        op_id="replace_section_4",
+        op_type=OpType.REPLACE,
+        target_unit_kind="section",
+        target_section="4",
+        target_chapter="11",
+    )
+
+    def _forbidden_projection(_selector: Any) -> Any:
+        raise AssertionError("PEG-owned target partition must not project target_cols")
+
+    monkeypatch.setattr(
+        "lawvm.finland.target_selector_codec.TargetSelectorCodecV1.to_legacy",
+        staticmethod(_forbidden_projection),
+    )
+
+    owned = peg_owned_section_targets([op])
+
+    assert owned.by_chapter == frozenset({("11", "4")})
+
+
 def test_payload_free_whole_chapter_replace_does_not_hide_child_by_label_collision() -> None:
     """A rejected chapter shell leaves its exact body children for recovery."""
     chapter_replace = AmendmentOp(
