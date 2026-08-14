@@ -1166,6 +1166,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_fi_dossier_totality.py",
         "test_fi_fi_plan_surfaces.py",
         "test_fi_sv_difference_attribution.py",
+        # FI/SV semantic-event tally is a typed evidence-plane projection of
+        # the same comparison account; keep its contract test with the
+        # producer-owned replay/product evidence shard.
+        "test_fi_sv_event_tally.py",
         # Duplicate pure-kumotaan REPEAL suppression regression (kumotaan_replay.py:406 +
         # PureKumotaanInjectedRepeal witness for §2.10 monotone evidence).
         "test_fi_duplicate_repeal_suppression.py",
@@ -2880,6 +2884,17 @@ TOOL_SOURCE_SHARD_GROUPS: dict[tuple[str, ...], tuple[str, ...]] = {
         "src/lawvm/tools/fi_timeline_robust_sweep.py",
         "src/lawvm/tools/finland_rulebook.py",
         "src/lawvm/tools/sync_fi_proposals.py",
+    ),
+    # FI/SV semantic-event tally is a read-only projection of the typed
+    # comparison account; its contract test belongs to the producer-owned
+    # Finland replay/products evidence shard.
+    ("finland_replay_products_core",): (
+        "src/lawvm/tools/fi_sv_event_tally.py",
+    ),
+    # RC2 private A6 evidence-bundle preflight is exercised by the ordinary
+    # operation-account refusal/closure tests on the replay-rules shard.
+    ("finland_replay_rules",): (
+        "src/lawvm/tools/a6_private_bundle_preflight.py",
     ),
     ("finland", "tools_runtime_io"): (
         "src/lawvm/tools/branch_demo.py",

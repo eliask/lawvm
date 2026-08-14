@@ -1047,8 +1047,8 @@ class TestBaselineIntegrity:
     def test_entrypoint_roots_present(self) -> None:
         # The canonical [project.scripts] roots must resolve to real modules; a
         # vanished root would silently shrink the live set.
-        assert len(_state()["roots"]) == 7, (
-            f"Expected 7 [project.scripts] entrypoint roots, got "
+        assert len(_state()["roots"]) == 8, (
+            f"Expected 8 [project.scripts] entrypoint roots, got "
             f"{_state()['roots']}. A removed/renamed entrypoint would silently "
             "shrink the live set."
         )
