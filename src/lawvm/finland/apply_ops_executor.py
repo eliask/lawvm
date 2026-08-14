@@ -70,7 +70,6 @@ from lawvm.finland.restructure_plan_replay import (
 )
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.source_model import AmendmentSourceModel
-from lawvm.finland.source_normalize import project_source_semantic_resolved_op
 from lawvm.finland.standalone_targets import (
     build_standalone_section_targets as _build_standalone_section_targets,
 )
@@ -1012,12 +1011,11 @@ def _apply_ops_to_tree_typed(
         # though no write receipt exists.
         _state_before_ir = state.ir
         if pilot_prewrite_commit is None:
-            semantic_rop = project_source_semantic_resolved_op(rop)
             _apply_result = apply_resolved_op_with_audit(
                 ApplyResolvedOpRequest(
                     state=state,
                     ctx=ctx,
-                    rop=semantic_rop,
+                    rop=rop,
                     amendment_id=amendment_id,
                     replay_mode=replay_mode,
                     path_hint=grp.group_path_hint,
