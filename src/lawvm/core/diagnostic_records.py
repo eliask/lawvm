@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Optional
 
+from lawvm.contracts import WireValue, register_wire_codec
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.frozen_values import (
     require_frozen_diagnostic_mapping,
@@ -41,6 +42,14 @@ class DiagnosticDetail(dict[str, Any]):
     schema.  The carrier is evidence/projection only and never grants replay
     authority.
     """
+
+
+def _diagnostic_detail_wire_codec(value: object) -> WireValue:
+    """Project the named compatibility carrier through the exact wire waist."""
+
+    if type(value) is not DiagnosticDetail:
+        raise TypeError("diagnostic detail codec received the wrong value type")
+    return dict(value)
 
 
 def diagnostic_detail(
@@ -154,3 +163,6 @@ def _require_builder_string(value: object, field_name: str) -> str:
             f"rule_id={DIAGNOSTIC_DETAIL_REQUIRED_STRING_RULE_ID}"
         )
     return value
+
+
+register_wire_codec(DiagnosticDetail, _diagnostic_detail_wire_codec)
