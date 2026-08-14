@@ -16,6 +16,7 @@ from lawvm.core.ir import LegalAddress, OperationSource
 from lawvm.core.phase_result import Finding
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.target_selector import AddressSegment
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     ImmutableIRStateSnapshot as _ImmutableIRStateSnapshot,
 )
@@ -73,7 +74,6 @@ from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.standalone_targets import (
     build_standalone_section_targets as _build_standalone_section_targets,
 )
-from lawvm.finland.target_selector_facades import replace_target
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.no_write_observation import (
     FiNormalNoWriteObservation,
@@ -334,11 +334,24 @@ def _retarget_same_wave_shifted_subsection_repeals(
             continue
         old_label, new_label = retarget
         target_path = _replace_last_subsection_label(address.path, new_label)
-        op_target_paragraph = int(new_label) if new_label.isdigit() else rop.op.target_cols.target_paragraph
+        selector_path = _replace_last_subsection_label(
+            tuple(
+                (segment.kind, segment.label)
+                for segment in rop.op.target_selector.relative_path
+            ),
+            new_label,
+        )
+        target_selector = dc_replace(
+            rop.op.target_selector,
+            relative_path=tuple(AddressSegment(kind, label) for kind, label in selector_path),
+        )
         next_resolved.append(
             dc_replace(
                 rop,
-                op=dc_replace(rop.op, **replace_target(rop.op, target_paragraph=op_target_paragraph)),
+                op=dc_replace(
+                    rop.op,
+                    target_selector=target_selector,
+                ),
                 _target_address_override=LegalAddress(path=target_path, special=address.special),
                 scope_provenance_tags=tuple(
                     dict.fromkeys(

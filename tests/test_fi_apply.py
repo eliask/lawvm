@@ -3405,6 +3405,69 @@ def test_emit_section_snapshot_skips_shifted_child_that_same_group_repeals() -> 
     assert "old second to move" in irnode_to_text(sub3.payload)
 
 
+def test_same_wave_shifted_subsection_repeal_uses_resolved_paragraph(monkeypatch) -> None:
+    from lawvm.finland.apply_ops_executor import (
+        _retarget_same_wave_shifted_subsection_repeals,
+    )
+
+    insert2 = ResolvedOp.from_amendment_op(
+        dc_replace(_op(op_type=OpType.INSERT, target_section="32", target_paragraph=2), op_id="insert-2"),
+        muutos_ir=_sub("2", _content("new second")),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="32",
+        target_chapter=None,
+        target_address=LegalAddress(path=(("section", "32"), ("subsection", "2"))),
+    )
+    renumber2 = ResolvedOp.from_amendment_op(
+        dc_replace(
+            _op(op_type=OpType.RENUMBER, target_section="32", target_paragraph=2),
+            op_id="renumber-2-to-3",
+            lo=LegalOperation(
+                op_id="renumber-2-to-3",
+                sequence=0,
+                action=StructuralAction.RENUMBER,
+                target=LegalAddress(path=(("section", "32"), ("subsection", "2"))),
+                destination=LegalAddress(path=(("section", "32"), ("subsection", "3"))),
+            ),
+        ),
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="32",
+        target_chapter=None,
+        target_address=LegalAddress(path=(("section", "32"), ("subsection", "2"))),
+    )
+    repeal3 = ResolvedOp.from_amendment_op(
+        dc_replace(_op(op_type=OpType.REPEAL, target_section="32", target_paragraph=3), op_id="repeal-3"),
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="32",
+        target_chapter=None,
+        target_address=LegalAddress(path=(("section", "32"), ("subsection", "3"))),
+    )
+
+    from lawvm.finland.target_selector_codec import TargetSelectorCodecV1
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("same-wave retargeting must use resolved typed fields")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    findings: list[Finding] = []
+    retargeted = _retarget_same_wave_shifted_subsection_repeals(
+        [insert2, renumber2, repeal3],
+        amendment_id="1991/1081",
+        findings_out=findings,
+    )
+
+    shifted_repeal = next(rop for rop in retargeted if rop.op_id == "repeal-3")
+    assert shifted_repeal.op.target_selector.relative_path[-1].label == "4"
+    assert shifted_repeal.effective_target_paragraph == 4
+    assert findings[0].kind == "APPLY.SAME_WAVE_SHIFTED_SUBSECTION_REPEAL_TARGET"
+
+
 def test_emit_section_snapshot_sparse_chapter_replace_skips_missing_child_repeals() -> None:
     base_ir = _body(
         IRNode(
