@@ -18,6 +18,7 @@ from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import PhaseResult
 from lawvm.core.source_witness import DigestWitness
 from lawvm.finland.expression_lane import (
+    FI_EXPRESSION_DIRECT_SECTION_CHAPTER_PROJECTION_RULE_ID,
     FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID,
     FI_EXPRESSION_MISSING_PAYLOAD_SECTION_SHELL_RULE_ID,
     FI_EXPRESSION_MISSING_PAYLOAD_SUBSECTION_SHELL_RULE_ID,
@@ -222,6 +223,118 @@ def test_operation_structure_projection_preserves_existing_payload_part_wrapper(
     )
     assert b"svensk body" in etree.tostring(projected)
     assert b"finsk operation prose" not in etree.tostring(projected)
+
+
+def test_operation_structure_projection_reparents_direct_section_run_into_chapter() -> None:
+    """A flattened payload tail follows the exact FI chapter/eId witness."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    operation = etree.fromstring(
+        """
+        <akomaNtoso><act><body><hcontainer>
+          <chapter eId="chp_7"><num>7 luku</num>
+            <section eId="chp_7__sec_28"><num>28 §</num></section>
+            <crossHeading eId="chp_7__crossHeading"/>
+            <section eId="chp_7__sec_34"><num>34 §</num></section>
+            <crossHeading eId="chp_7__crossHeading_2"/>
+            <section eId="chp_7__sec_35"><num>35 §</num></section>
+          </chapter>
+          <chapter eId="chp_8"><num>8 luku</num></chapter>
+        </hcontainer></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+    payload = lane.normalized_payload_tree(
+        """
+        <akomaNtoso><act><body><hcontainer>
+          <chapter eId="chp_7"><num>7 kap.</num>
+            <section eId="chp_7__sec_28"><num>28 §</num><content><p>28</p></content></section>
+          </chapter>
+          <crossHeading eId="chp_7__crossHeading"/>
+          <section eId="chp_7__sec_34"><num>34 §</num><content><p>34</p></content></section>
+          <crossHeading eId="chp_7__crossHeading_2"/>
+          <section eId="chp_7__sec_35"><num>35 §</num><content><p>35</p></content></section>
+          <chapter eId="chp_8"><num>8 kap.</num></chapter>
+        </hcontainer></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+
+    projected, witness = lane.project_operation_structure_onto_payload(
+        operation_bytes=etree.tostring(operation),
+        payload_tree=payload,
+    )
+
+    chapter_7 = next(
+        element
+        for element in projected.iter()
+        if etree.QName(element).localname == "chapter"
+        and element.get("eId") == "chp_7"
+    )
+    assert [
+        (etree.QName(child).localname, child.get("eId"))
+        for child in chapter_7
+        if etree.QName(child).localname in {"section", "crossHeading"}
+    ] == [
+        ("section", "chp_7__sec_28"),
+        ("crossHeading", "chp_7__crossHeading"),
+        ("section", "chp_7__sec_34"),
+        ("crossHeading", "chp_7__crossHeading_2"),
+        ("section", "chp_7__sec_35"),
+    ]
+    assert not any(
+        element.getparent() is not None
+        and etree.QName(element.getparent()).localname == "hcontainer"
+        and etree.QName(element).localname == "section"
+        and element.get("eId") in {"chp_7__sec_34", "chp_7__sec_35"}
+        for element in projected.iter()
+    )
+    assert len(witness.direct_section_projections) == 1
+    assert witness.direct_section_projections[0].chapter_label == "7"
+    assert witness.direct_section_projections[0].section_labels == ("34", "35")
+    assert witness.direct_section_projections[0].as_detail()["rule_id"] == (
+        FI_EXPRESSION_DIRECT_SECTION_CHAPTER_PROJECTION_RULE_ID
+    )
+
+
+def test_operation_structure_projection_rejects_unbound_flattened_heading() -> None:
+    """A flattened section without a stable heading witness stays residual."""
+
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    operation = etree.fromstring(
+        """
+        <akomaNtoso><act><body><chapter><num>7 luku</num>
+          <section><num>1 §</num></section>
+          <crossHeading eId="chp_7__crossHeading"/>
+          <section><num>2 §</num></section>
+        </chapter></body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+    payload = lane.normalized_payload_tree(
+        """
+        <akomaNtoso><act><body>
+          <chapter><num>7 kap.</num><section><num>1 §</num></section></chapter>
+          <crossHeading/>
+          <section><num>2 §</num><content><p>svensk text</p></content></section>
+        </body></act></akomaNtoso>
+        """.encode("utf-8")
+    )
+
+    projected, witness = lane.project_operation_structure_onto_payload(
+        operation_bytes=etree.tostring(operation),
+        payload_tree=payload,
+    )
+
+    section_2 = next(
+        element
+        for element in projected.iter()
+        if etree.QName(element).localname == "section"
+        and _section_num_label(element) == "2§"
+    )
+    assert etree.QName(section_2.getparent()).localname == "body"
+    assert witness.direct_section_projections == ()
 
 
 def test_paired_base_context_keeps_metadata_and_body_sources_separate() -> None:
@@ -3092,6 +3205,55 @@ def test_real_1972_572_projects_fi_subsection_structure_onto_sv_base() -> None:
             "".join(str(fragment) for fragment in subsections[1].itertext()).split()
         )
         assert witness.subsection_structure_projection_labels == ("7",)
+    finally:
+        store.close()
+
+
+def test_real_2007_508_projects_sv_direct_sections_under_fi_chapter_7() -> None:
+    """The Swedish flat tail follows the Finnish chapter-7 source shape."""
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("the local Finlex archive is not present")
+
+    store = TransparentCorpusStore(Farchive(str(archive_path), readonly=True), cache_only=True)
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    try:
+        try:
+            pair = lane.source_pair(store, "2007/508")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the FI/SV 2007/508 expression pair")
+        payload = lane.normalized_payload_tree(pair.payload_bytes)
+        projected, witness = lane.project_operation_structure_onto_payload(
+            operation_bytes=pair.operation_bytes,
+            payload_tree=payload,
+        )
+        chapter_7 = next(
+            element
+            for element in projected.iter()
+            if etree.QName(element).localname == "chapter"
+            and element.get("eId") == "chp_7"
+        )
+        section_labels = tuple(
+            _section_num_label(child).replace(" §", "")
+            for child in chapter_7
+            if etree.QName(child).localname == "section"
+        )
+        assert section_labels == tuple(f"{number}§" for number in range(28, 50))
+        assert not any(
+            etree.QName(element).localname == "section"
+            and element.get("eId") in {f"chp_7__sec_{number}" for number in range(34, 50)}
+            and etree.QName(element.getparent()).localname != "chapter"
+            for element in projected.iter()
+            if element.getparent() is not None
+        )
+        assert witness.direct_section_projections
+        assert witness.direct_section_projections[0].chapter_label == "7"
+        assert witness.direct_section_projections[0].section_labels == tuple(
+            str(number) for number in range(34, 50)
+        )
     finally:
         store.close()
 

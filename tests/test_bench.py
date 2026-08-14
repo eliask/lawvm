@@ -2473,6 +2473,8 @@ def test_real_sv_oracle_base_duplicate_is_evidence_only() -> None:
 def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
     """2007/508 exports the chapter-qualified 2011/40 transition exactly."""
 
+    from lawvm.tools.section_keys import extract_ir_sections
+
     master, _warnings = bench._run_replay_with_bench_warning_capture(
         "2007/508",
         mode="legal_pit",
@@ -2491,6 +2493,14 @@ def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
         text_scores=True,
         lang="sv",
         collect_event_rows=True,
+    )
+    replay_sections = extract_ir_sections(bench._comparison_ir(master))
+    assert all(
+        f"chapter:7/section:{number}" in replay_sections
+        for number in range(28, 50)
+    )
+    assert not any(
+        f"section:{number}" in replay_sections for number in range(34, 50)
     )
     rows = [
         row
@@ -2512,12 +2522,15 @@ def test_real_sv_payload_free_repeal_uses_typed_effect_witness() -> None:
         for row in score.event_rows
     )
     subsection_timeline = master.timelines[
-        LegalAddress(path=(("section", "48"), ("subsection", "1")))
+        LegalAddress(
+            path=(("chapter", "7"), ("section", "48"), ("subsection", "1"))
+        )
     ]
     assert "2011-01-13" in {version.effective for version in subsection_timeline.versions}
     item_timeline = master.timelines[
         LegalAddress(
             path=(
+                ("chapter", "7"),
                 ("section", "35"),
                 ("subsection", "1"),
                 ("paragraph", "12"),

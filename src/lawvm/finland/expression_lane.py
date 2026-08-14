@@ -62,6 +62,9 @@ FI_EXPRESSION_SUBSECTION_STRUCTURE_PROJECTION_RULE_ID = (
 FI_EXPRESSION_MISSING_PAYLOAD_SUBSECTION_SHELL_RULE_ID = (
     "fi.expression_lane.missing_payload_subsection_structural_shell.v1"
 )
+FI_EXPRESSION_DIRECT_SECTION_CHAPTER_PROJECTION_RULE_ID = (
+    "fi.expression_lane.direct_section_chapter_projection.v1"
+)
 class ExpressionLaneSourceMissing(LookupError):
     """An exact expression required by a paired source lane is absent."""
 
@@ -176,6 +179,36 @@ class ExpressionSectionStructureDivergence:
 
 
 @dataclass(frozen=True, slots=True)
+class ExpressionDirectSectionProjection:
+    """Witness for moving one exact payload section run into an FI chapter.
+
+    The section labels are bound by the operation expression and each
+    cross-heading is bound to the next typed section boundary in that same
+    operation chapter.  Payload eIds are retained only as a source witness;
+    they need not use the Finnish eId spelling.  This is intentionally a
+    source-shape carrier, not an address or replay authorization.
+    """
+
+    chapter_label: str
+    section_labels: tuple[str, ...]
+    cross_heading_eids: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if not self.chapter_label:
+            raise ValueError("direct section projection requires a chapter")
+        if not self.section_labels:
+            raise ValueError("direct section projection requires sections")
+
+    def as_detail(self) -> dict[str, WireValue]:
+        return {
+            "chapter_label": self.chapter_label,
+            "section_labels": list(self.section_labels),
+            "cross_heading_eids": list(self.cross_heading_eids),
+            "rule_id": FI_EXPRESSION_DIRECT_SECTION_CHAPTER_PROJECTION_RULE_ID,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class ExpressionStructureProjection:
     """Witnessed FI-container projection over one paired payload body.
 
@@ -193,6 +226,7 @@ class ExpressionStructureProjection:
     subsection_structure_projection_labels: tuple[str, ...] = ()
     missing_payload_subsection_shell_labels: tuple[str, ...] = ()
     missing_payload_subsection_shell_eids: tuple[str, ...] = ()
+    direct_section_projections: tuple[ExpressionDirectSectionProjection, ...] = ()
 
     def as_detail(self) -> dict[str, WireValue]:
         return {
@@ -235,6 +269,10 @@ class ExpressionStructureProjection:
                 if self.missing_payload_subsection_shell_eids
                 else ""
             ),
+            "direct_section_projections": [
+                projection.as_detail()
+                for projection in self.direct_section_projections
+            ],
             "projection_status": (
                 "qualified"
                 if (
@@ -1162,19 +1200,6 @@ class FinlandExpressionLane:
                 chapter_to_parts.setdefault(chapter_label, []).append(part_label)
             part_specs.append((part_label, part, tuple(chapter_labels)))
 
-        if not part_specs:
-            return payload_tree, ExpressionStructureProjection(
-                subsection_structure_projection_labels=(
-                    subsection_structure_projection_labels
-                ),
-                missing_payload_subsection_shell_labels=(
-                    missing_payload_subsection_shell_labels
-                ),
-                missing_payload_subsection_shell_eids=(
-                    missing_payload_subsection_shell_eids
-                ),
-            )
-
         # Bind operation-source section labels to their exact FI part/chapter
         # wrapper.  This is a structural witness only: the section prose is
         # never copied from FI into the selected payload language.  When the
@@ -1182,6 +1207,10 @@ class FinlandExpressionLane:
         # number-only shell under the same chapter so later amendment replay
         # can resolve the FI-owned address without inventing Swedish text.
         operation_section_scopes: dict[str, set[tuple[str, str]]] = {}
+        operation_section_chapters: dict[str, set[str]] = {}
+        operation_chapter_sections: dict[str, set[str]] = {}
+        operation_chapter_parts: dict[str, set[str]] = {}
+        operation_chapter_cross_heading_next_sections: dict[str, tuple[str, ...]] = {}
 
         def collect_section_scopes(
             node: etree._Element,
@@ -1203,14 +1232,26 @@ class FinlandExpressionLane:
                 if num is not None and (num.text or "").strip():
                     raw = _norm_num_token(num.text or "").removesuffix("luku")
                     next_chapter = canonical_structural_label("chapter", raw) or None
-            elif local == "section" and next_part and next_chapter:
+                    if next_chapter:
+                        operation_chapter_sections.setdefault(next_chapter, set())
+                        operation_chapter_parts.setdefault(next_chapter, set()).add(
+                            next_part or ""
+                        )
+            elif local == "section" and next_chapter:
                 num = _first_child(node, "num")
                 if num is not None and (num.text or "").strip():
                     label = _section_label(node)
                     if label:
-                        operation_section_scopes.setdefault(label, set()).add(
-                            (next_part, next_chapter)
+                        operation_section_chapters.setdefault(label, set()).add(
+                            next_chapter
                         )
+                        operation_chapter_sections.setdefault(next_chapter, set()).add(
+                            label
+                        )
+                        if next_part:
+                            operation_section_scopes.setdefault(label, set()).add(
+                                (next_part, next_chapter)
+                            )
             for child in node:
                 collect_section_scopes(
                     child,
@@ -1219,6 +1260,38 @@ class FinlandExpressionLane:
                 )
 
         collect_section_scopes(operation_body)
+
+        # A translated expression may not preserve cross-heading eIds (the
+        # Swedish source uses ``crossHeading`` rather than the FI
+        # ``chp_N__crossHeading`` form).  Bind each heading to the next typed
+        # section label in the operation chapter so a payload heading can be
+        # admitted by source structure rather than by translated prose.
+        for chapter in operation_body.iter():
+            if _local_name(chapter) != "chapter":
+                continue
+            num = _first_child(chapter, "num")
+            if num is None or not (num.text or "").strip():
+                continue
+            raw = _norm_num_token(num.text or "").removesuffix("luku")
+            chapter_label = canonical_structural_label("chapter", raw)
+            heading_next_sections: list[str] = []
+            for index, child in enumerate(chapter):
+                if _local_name(child) != "crossHeading":
+                    continue
+                next_section = next(
+                    (
+                        _section_label(candidate)
+                        for candidate in tuple(chapter)[index + 1 :]
+                        if _local_name(candidate) == "section" and _section_label(candidate)
+                    ),
+                    "",
+                )
+                if next_section:
+                    heading_next_sections.append(next_section)
+            if heading_next_sections:
+                operation_chapter_cross_heading_next_sections[chapter_label] = tuple(
+                    heading_next_sections
+                )
 
         ambiguous = tuple(
             sorted(
@@ -1334,6 +1407,182 @@ class FinlandExpressionLane:
             parent[:] = replacement
 
         payload_section_labels = set(_section_labels(projected))
+        direct_section_projections: list[ExpressionDirectSectionProjection] = []
+
+        def chapter_label_for(element: etree._Element) -> str:
+            num = _first_child(element, "num")
+            if num is None or not (num.text or "").strip():
+                return ""
+            raw = _norm_num_token(num.text or "").removesuffix("kap").removesuffix(
+                "luku"
+            )
+            return canonical_structural_label("chapter", raw)
+
+        def payload_chapter_matches(
+            chapter_label: str,
+            *,
+            part_label: str | None,
+        ) -> list[etree._Element]:
+            matches: list[etree._Element] = []
+            for chapter in projected_body.iter():
+                if _local_name(chapter) != "chapter" or chapter_label_for(chapter) != chapter_label:
+                    continue
+                if part_label is None:
+                    matches.append(chapter)
+                    continue
+                parent_part = next(
+                    (
+                        ancestor
+                        for ancestor in chapter.iterancestors()
+                        if _local_name(ancestor) == "part"
+                    ),
+                    None,
+                )
+                if parent_part is None:
+                    continue
+                part_num = _first_child(parent_part, "num")
+                if part_num is None or not (part_num.text or "").strip():
+                    continue
+                raw_part = _norm_num_token(part_num.text or "")
+                raw_part = raw_part.removesuffix("osasto").removesuffix("osa")
+                if canonical_structural_label("part", raw_part) == part_label:
+                    matches.append(chapter)
+            return matches
+
+        # A translated source can flatten a chapter's tail into the body
+        # wrapper while retaining the same typed section sequence.  Move only
+        # a direct run whose section labels are owned by one FI chapter and
+        # whose cross-headings have the same typed next-section boundaries.
+        # This keeps the projection at the paired-source seam; replay never
+        # rescans Swedish prose to infer containment.
+        for chapter_label, operation_sections in sorted(
+            operation_chapter_sections.items(), key=lambda item: _norm_num_token(item[0])
+        ):
+            parts = operation_chapter_parts.get(chapter_label, set())
+            if len(parts) != 1:
+                continue
+            part_label = next(iter(parts)) or None
+            chapters = payload_chapter_matches(chapter_label, part_label=part_label)
+            if len(chapters) != 1:
+                continue
+            target_chapter = chapters[0]
+            target_section_labels = {
+                label
+                for element in target_chapter.iter()
+                if _local_name(element) == "section"
+                for label in (_section_label(element),)
+                if label
+            }
+            missing_sections = operation_sections - target_section_labels
+            if not missing_sections:
+                continue
+            operation_heading_next_sections = (
+                operation_chapter_cross_heading_next_sections.get(chapter_label, ())
+            )
+            for parent in tuple(projected_body.iter()):
+                if parent is target_chapter or _local_name(parent) not in {
+                    "body",
+                    "hcontainer",
+                    "part",
+                }:
+                    continue
+                children = list(parent)
+                candidate_indices = [
+                    index
+                    for index, child in enumerate(children)
+                    if _local_name(child) == "section"
+                    and _section_label(child) in missing_sections
+                    and operation_section_chapters.get(_section_label(child), set())
+                    == {chapter_label}
+                ]
+                if not candidate_indices:
+                    continue
+                first_index, last_index = min(candidate_indices), max(candidate_indices)
+                # Finlex headings introduce the following section run.  Include
+                # only immediately preceding headings with a stable payload
+                # eId; an unbound heading is a hard stop.
+                while first_index > 0:
+                    preceding = children[first_index - 1]
+                    if (
+                        _local_name(preceding) != "crossHeading"
+                        or not preceding.get("eId")
+                    ):
+                        break
+                    first_index -= 1
+                span = children[first_index : last_index + 1]
+                span_sections: list[str] = []
+                span_heading_eids: list[str] = []
+                span_heading_next_sections: list[str] = []
+                valid_span = True
+                for child_index, child in enumerate(span):
+                    local = _local_name(child)
+                    if local == "section":
+                        label = _section_label(child)
+                        if (
+                            not label
+                            or label not in missing_sections
+                            or operation_section_chapters.get(label, set())
+                            != {chapter_label}
+                        ):
+                            valid_span = False
+                            break
+                        span_sections.append(label)
+                    elif local == "crossHeading":
+                        cross_heading_eid = child.get("eId")
+                        if not cross_heading_eid:
+                            valid_span = False
+                            break
+                        span_heading_eids.append(cross_heading_eid)
+                        next_section = next(
+                            (
+                                _section_label(candidate)
+                                for candidate in span[child_index + 1 :]
+                                if _local_name(candidate) == "section"
+                                and _section_label(candidate)
+                            ),
+                            "",
+                        )
+                        if not next_section:
+                            valid_span = False
+                            break
+                        span_heading_next_sections.append(next_section)
+                    else:
+                        valid_span = False
+                        break
+                candidate_section_labels = {
+                    _section_label(children[index]) for index in candidate_indices
+                }
+                if not valid_span or set(span_sections) != candidate_section_labels:
+                    continue
+                expected_heading_next_sections = tuple(
+                    label
+                    for label in operation_heading_next_sections
+                    if label in candidate_section_labels
+                )
+                if tuple(span_heading_next_sections) != expected_heading_next_sections:
+                    continue
+                target_index = next(
+                    (
+                        index
+                        for index, child in enumerate(children)
+                        if child is target_chapter
+                    ),
+                    None,
+                )
+                if target_index is not None and target_index >= first_index:
+                    continue
+                for child in span:
+                    parent.remove(child)
+                for child in span:
+                    target_chapter.append(child)
+                direct_section_projections.append(
+                    ExpressionDirectSectionProjection(
+                        chapter_label=chapter_label,
+                        section_labels=tuple(span_sections),
+                        cross_heading_eids=tuple(span_heading_eids),
+                    )
+                )
+                break
 
         def find_payload_chapter(part_label: str, chapter_label: str) -> etree._Element | None:
             matches: list[etree._Element] = []
@@ -1403,6 +1652,7 @@ class FinlandExpressionLane:
                 missing_payload_subsection_shell_labels
             ),
             missing_payload_subsection_shell_eids=missing_payload_subsection_shell_eids,
+            direct_section_projections=tuple(direct_section_projections),
         )
         return projected, projection
 
@@ -1495,8 +1745,10 @@ def _first_child(element: etree._Element, local_name: str) -> etree._Element | N
 __all__ = [
     "FI_JOHTO_PAYLOAD_BODY_RULE_ID",
     "FI_JOHTO_SV_BODY_RULE_ID",
+    "FI_EXPRESSION_DIRECT_SECTION_CHAPTER_PROJECTION_RULE_ID",
     "ExpressionLaneSourceMalformed",
     "ExpressionLaneSourceMissing",
+    "ExpressionDirectSectionProjection",
     "ExpressionSectionStructure",
     "ExpressionSectionStructureDivergence",
     "ExpressionUnitCount",
