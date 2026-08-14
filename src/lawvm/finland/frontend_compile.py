@@ -224,6 +224,7 @@ from lawvm.finland.scope import (
 )
 from lawvm.finland.cited_scope_artifact import (
     CitedScopeQueryBatch,
+    CitedScopeQueryProduct,
     CitedScopeTopologyDigest,
     CitedVersionScopeArtifact,
     project_cited_scope_artifact,
@@ -2357,6 +2358,12 @@ _CITED_SCOPE_REFERENCE_ONLY: contextvars.ContextVar[bool] = contextvars.ContextV
     "lawvm_cited_scope_reference_only",
     default=False,
 )
+_CITED_SCOPE_QUERY_PRODUCTS: contextvars.ContextVar[
+    list[CitedScopeQueryProduct] | None
+] = contextvars.ContextVar(
+    "lawvm_cited_scope_query_products",
+    default=None,
+)
 
 
 @contextmanager
@@ -2375,6 +2382,27 @@ def cited_scope_reference_only() -> Iterator[None]:
         yield
     finally:
         _CITED_SCOPE_REFERENCE_ONLY.reset(token)
+
+
+@contextmanager
+def cited_scope_query_product_capture(
+    products_out: list[CitedScopeQueryProduct],
+) -> Iterator[None]:
+    """Capture root-free cited-scope query products from the real lane.
+
+    This is an observation-only shadow seam.  It captures the exact detached
+    artifact, live-topology projection, and subject receipt produced by the
+    incumbent caller; it never changes admission, replay, or cache behavior.
+    The caller owns the list and must keep it bounded for long corpus runs.
+    """
+
+    if type(products_out) is not list:
+        raise TypeError("cited scope query product capture requires an exact list")
+    token = _CITED_SCOPE_QUERY_PRODUCTS.set(products_out)
+    try:
+        yield
+    finally:
+        _CITED_SCOPE_QUERY_PRODUCTS.reset(token)
 
 _FP = ParamSpec("_FP")
 _FR = TypeVar("_FR")
@@ -3503,7 +3531,48 @@ def _cited_scope_artifact_projection(
         provision_index=master.provision_index,
         topology_digest=topology_digest,
     )
+
+    def _capture_query_product(
+        query_batch: CitedScopeQueryBatch,
+    ) -> None:
+        products_out = _CITED_SCOPE_QUERY_PRODUCTS.get()
+        if products_out is None:
+            return
+        products_out.append(
+            CitedScopeQueryProduct(
+                artifact=artifact,
+                projection=projection,
+                query_batch=query_batch,
+            )
+        )
+
     if projection.status == "declined":
+        # A declined projection normally has no admission path.  The opt-in
+        # shadow still gets a complete subject receipt when the caller supplied
+        # exact subjects (or the artifact itself retained facts/residuals), so
+        # the residual lane is not invisible merely because no map was returned.
+        products_out = _CITED_SCOPE_QUERY_PRODUCTS.get()
+        if products_out is not None:
+            requested_for_capture = (
+                tuple(required_sections)
+                if required_sections is not None
+                else tuple(
+                    sorted(
+                        {
+                            fact.section
+                            for fact in artifact.facts
+                        }.union(projection.unresolved_sections)
+                    )
+                )
+            )
+            if requested_for_capture:
+                _capture_query_product(
+                    CitedScopeQueryBatch.from_projection(
+                        artifact,
+                        projection,
+                        requested_for_capture,
+                    )
+                )
         return None
     # Rule id: perf.fi.cited_scope.complete_query_receipt.v1.  A complete
     # source artifact is not automatically a proof for every subject a
@@ -3518,6 +3587,7 @@ def _cited_scope_artifact_projection(
                 projection,
                 tuple(sorted(projection.scope_map)),
             )
+            _capture_query_product(complete_batch)
             if not complete_batch.all_resolved:
                 return None
             return projection.scope_map
@@ -3526,6 +3596,7 @@ def _cited_scope_artifact_projection(
             projection,
             required_sections,
         )
+        _capture_query_product(complete_query_batch)
         if not complete_query_batch.all_resolved:
             return None
         return projection.scope_map
@@ -3549,6 +3620,7 @@ def _cited_scope_artifact_projection(
         projection,
         required_sections,
     )
+    _capture_query_product(query_batch)
     if not query_batch.all_resolved:
         return None
     return projection.scope_map

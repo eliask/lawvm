@@ -17,6 +17,7 @@ from lawvm.finland.cited_scope_artifact import (
     CitedScopeDependencyCertificate,
     CitedScopeFact,
     CitedScopeQueryBatch,
+    CitedScopeQueryProduct,
     CitedScopeTopologyDigest,
     CitedVersionScopeArtifact,
     cited_scope_topology_digest,
@@ -1147,6 +1148,51 @@ def test_complete_cited_scope_artifact_declines_missing_exact_subject(
     )
 
     assert result is None
+
+
+def test_production_cited_scope_capture_retains_complete_query_product(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real projection seam can retain its complete query account for shadowing."""
+    from lawvm.finland import frontend_compile
+
+    parse_result = SimpleNamespace(
+        parse_error=None,
+        used_legacy_fallback=False,
+        residuals=(),
+    )
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "2"), ("section", "9"))),
+    )
+    products: list[CitedScopeQueryProduct] = []
+    frontend_compile._cited_scope_source_artifact_cache.clear()
+    try:
+        with frontend_compile.cited_scope_query_product_capture(products):
+            result = frontend_compile._cited_scope_artifact_projection(
+                cited_id="2018/575",
+                source_bytes=b"source",
+                parse_result=cast(ClauseParseResult, parse_result),
+                master=_master(),
+                legal_ops=(legal_op,),
+                parent_id="1968/360",
+                parse_totality_policy_key="off",
+                required_sections=("9",),
+            )
+    finally:
+        frontend_compile._cited_scope_source_artifact_cache.clear()
+
+    assert result == {"9": (None, "2")}
+    assert len(products) == 1
+    product = products[0]
+    assert isinstance(product, CitedScopeQueryProduct)
+    assert product.scope_map == result
+    assert product.query_batch.all_resolved
+    assert product.query_batch.dependency_certificate is not None
+    assert product.query_batch.dependency_certificate.requested_sections == ("9",)
+    assert product.digest
 
 
 def test_detached_cited_scope_artifact_reused_across_live_state_snapshots(
