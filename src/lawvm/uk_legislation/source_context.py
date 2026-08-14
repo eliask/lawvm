@@ -2948,7 +2948,10 @@ def _select_enacted_source_for_current_shell(
         *narrowed_enacted.observations,
     )
     enacted_text = _extracted_element_text(enacted_el)
-    if enacted_el is None or _looks_like_non_substantive_shell_element(enacted_el):
+    if enacted_el is None or _looks_like_non_substantive_shell_element(
+        enacted_el,
+        surface_text=enacted_text,
+    ):
         return UKSelectedAffectingSource(current_context, current_el, ())
 
     if current_shared_placement_candidate:
