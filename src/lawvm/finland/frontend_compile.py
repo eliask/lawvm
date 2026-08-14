@@ -231,6 +231,7 @@ from lawvm.finland.scope import (
 from lawvm.finland.cited_scope_artifact import (
     CitedScopeQueryBatch,
     CitedScopeQueryProduct,
+    CitedScopeSourceAccount,
     CitedScopeTopologyDigest,
     CitedVersionScopeArtifact,
     cited_scope_topology_digest,
@@ -2500,6 +2501,137 @@ def cited_scope_query_product_capture(
     finally:
         _CITED_SCOPE_QUERY_PRODUCTS.reset(token)
 
+
+def _cited_scope_source_account(
+    *,
+    source_bytes: bytes,
+    parse_result: "ClauseParseResult",
+    legal_ops: Sequence[LegalOperation],
+) -> CitedScopeSourceAccount | None:
+    """Build the detached parser/lowering account for the opt-in shadow lane.
+
+    The account is intentionally constructed only while a caller has enabled
+    query-product capture.  It hashes the already-owned typed products and
+    report projections; it never reparses ``source_bytes`` and never retains a
+    source root.  Unsupported projection shapes decline account retention so
+    the incumbent query and replay paths remain byte-for-byte unchanged.
+    """
+
+    if type(parse_result) is not ClauseParseResult:
+        return None
+    if type(source_bytes) is not bytes:
+        raise TypeError("cited scope source account requires source bytes")
+    if type(legal_ops) is not tuple or any(
+        type(operation) is not LegalOperation for operation in legal_ops
+    ):
+        raise TypeError("cited scope source account requires typed legal operations")
+
+    # The closed core projection owns every core LegalOperation field.  A FI
+    # scope-confidence rider is projected through the existing FI composite
+    # adapter; neither route re-derives semantics from raw clause text.
+    from lawvm.core.promotion_chain_carriers.execution_subject import (
+        closed_legal_operation_projection,
+    )
+
+    operation_rows: list[Mapping[str, object]] = []
+    for operation in legal_ops:
+        if operation.scope_confidence is None:
+            projection = closed_legal_operation_projection(operation)
+        else:
+            from lawvm.finland.execution_subject_adapter import (
+                fi_composite_operation_projection,
+            )
+
+            projection = fi_composite_operation_projection(operation).projection
+        operation_rows.append(projection)
+
+    finding_rows: list[dict[str, object]] = []
+    for finding in parse_result.findings:
+        finding_rows.append(
+            {
+                "kind": finding.kind,
+                "role": finding.role,
+                "stage": finding.stage,
+                "source_statute": finding.source_statute,
+                "blocking": finding.blocking,
+                "detail": finding.detail,
+            }
+        )
+
+    residual_kinds: list[str] = []
+    for index, residual in enumerate(parse_result.residuals):
+        if type(residual) is not dict:
+            raise TypeError(
+                "cited scope source account residuals must be dictionaries "
+                f"(index={index})"
+            )
+        kind = residual.get("kind")
+        if type(kind) is not str or not kind:
+            raise ValueError(
+                "cited scope source account residual kind is missing "
+                f"(index={index})"
+            )
+        residual_kinds.append(kind)
+
+    lowering_rows: list[dict[str, object]] = []
+    for diagnostic in parse_result.lowering_diagnostics:
+        if type(diagnostic) is not ClauseAstLoweringDiagnostic:
+            raise TypeError(
+                "cited scope source account lowering diagnostics are not typed"
+            )
+        lowering_rows.append(
+            {
+                "kind": diagnostic.kind,
+                "rule_id": diagnostic.rule_id,
+                "phase": diagnostic.phase,
+                "family": diagnostic.family,
+                "reason_code": diagnostic.reason_code,
+                "strict_disposition": diagnostic.strict_disposition,
+                "quirks_disposition": diagnostic.quirks_disposition,
+                "detail": diagnostic.detail,
+            }
+        )
+
+    totality_coverage = parse_result.parse_totality_coverage
+    totality_residuals = parse_result.parse_totality_residuals
+    coverage_projection: dict[str, object] | None = None
+    if totality_coverage is not None:
+        coverage_projection = {
+            "coverage": totality_coverage.to_detail(),
+            "residuals": [row.to_detail() for row in totality_residuals],
+        }
+    phase_surface_projection = (
+        parse_result.phase_surface.to_dict()
+        if parse_result.phase_surface is not None
+        else None
+    )
+    totality_status = (
+        totality_coverage.coverage_status.value
+        if totality_coverage is not None
+        else "unavailable"
+    )
+    complete = (
+        parse_result.parse_error is None
+        and parse_result.parser_lane == "grammar_owned"
+        and not parse_result.residuals
+        and not parse_result.lowering_diagnostics
+        and not totality_residuals
+        and not any(finding.blocking for finding in parse_result.findings)
+    )
+    return CitedScopeSourceAccount.from_projections(
+        source_bytes=source_bytes,
+        parser_lane=parse_result.parser_lane,
+        parse_error=parse_result.parse_error,
+        operation_projections=operation_rows,
+        finding_projections=finding_rows,
+        residual_kinds=residual_kinds,
+        lowering_projections=lowering_rows,
+        coverage_projection=coverage_projection,
+        phase_surface_projection=phase_surface_projection,
+        totality_status=totality_status,
+        complete=complete,
+    )
+
 _FP = ParamSpec("_FP")
 _FR = TypeVar("_FR")
 _CitedScopeMap = dict[str, tuple[str | None, str | None]]
@@ -3788,11 +3920,7 @@ def _cited_scope_artifact_projection(
             parse_totality_policy_key=parse_totality_policy_key,
         )
     source_account: CitedScopeSourceAccount | None = None
-    source_account_residual: CitedScopeSourceAccountResidual | None = None
-    if (
-        _CITED_SCOPE_QUERY_PRODUCTS.get() is not None
-        or _CITED_SCOPE_QUERY_PRODUCT_CACHE.get() is not None
-    ):
+    if _CITED_SCOPE_QUERY_PRODUCTS.get() is not None:
         # Account construction is a qualification aid only.  A malformed or
         # not-yet-projectable diagnostic shape declines the detached account;
         # it must never change the incumbent scope result or replay path.
@@ -3802,12 +3930,8 @@ def _cited_scope_artifact_projection(
                 parse_result=parse_result,
                 legal_ops=typed_legal_ops,
             )
-        except (TypeError, ValueError) as error:
-            source_account_residual = CitedScopeSourceAccountResidual.from_error(
-                source_bytes=source_bytes,
-                reason_code="FI_CITED_SCOPE_SOURCE_ACCOUNT_PROJECTION_DECLINED",
-                error=error,
-            )
+        except (TypeError, ValueError):
+            source_account = None
     projection = project_cited_scope_artifact(
         artifact,
         provision_index=master.provision_index,
@@ -3825,6 +3949,7 @@ def _cited_scope_artifact_projection(
                 artifact=artifact,
                 projection=projection,
                 query_batch=query_batch,
+                source_account=source_account,
             )
         )
 
