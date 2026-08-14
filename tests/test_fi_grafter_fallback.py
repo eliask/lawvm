@@ -261,7 +261,7 @@ from lawvm.finland.frontend_compile import (
     normalize_and_compile_ops,
 )
 from lawvm.finland.johtolause_supplements import _MIXED_EXPLICIT_TARGET_TAG
-from lawvm.finland.fallback_op_ids import stamp_fallback_op_ids
+from lawvm.finland.fallback_op_ids import mint_fallback_op_id, stamp_fallback_op_ids
 from lawvm.finland.apply_resolved_op import FI_APPLY_RESOLVED_OP_RULE_ID
 from lawvm.finland.future_repeal_prescan import (
     PRESCAN_REPEAL_TARGET_DIAGNOSTIC_RULE_ID,
@@ -9917,6 +9917,41 @@ def test_stamp_fallback_op_ids_distinguishes_descendant_targets() -> None:
     got = stamp_fallback_op_ids(ops, "1996/104")
 
     assert got[0].op_id != got[1].op_id
+
+
+def test_stamp_fallback_op_ids_uses_typed_selector_without_legacy_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fallback identity derives all target discriminators from TargetSelector."""
+
+    ops = [
+        AmendmentOp(
+            op_id="",
+            op_type=OpType.INSERT,
+            target_section="31",
+            target_paragraph=2,
+            target_item="7a",
+            target_unit_kind="section",
+        ),
+        AmendmentOp(
+            op_id="",
+            op_type=OpType.INSERT,
+            target_section="31",
+            target_paragraph=2,
+            target_item="9a",
+            target_unit_kind="section",
+        ),
+    ]
+
+    def _forbidden_legacy_projection(_: object) -> object:
+        raise AssertionError("fallback identity must not project target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    got = [mint_fallback_op_id("1996/104", op) for op in ops]
+
+    assert got[0] != got[1]
+    assert all(op_id.startswith("fi:1996/104:") for op_id in got)
 
 
 def test_extract_johtolause_legal_ops_preserves_renumber_clause_notes() -> None:

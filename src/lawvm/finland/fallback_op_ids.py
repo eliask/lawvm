@@ -117,21 +117,45 @@ def mint_fallback_op_id(scope_id: str, op: AmendmentOp, *, prefix: str = "fi") -
     discriminator, rather than asking a later replay/projection phase to
     recover the distinction from rendered text.
     """
-    target = op.target_cols
+    selector = op.target_selector
+    target_part: str | None = None
+    target_chapter: str | None = None
+    for segment in selector.scope.path:
+        if segment.kind == "part":
+            target_part = segment.label
+        elif segment.kind == "chapter":
+            target_chapter = segment.label
+
+    target_unit_kind: str | None = None
+    target_section = ""
+    target_paragraph: int | None = None
+    target_item: str | None = None
+    target_subitem: str | None = None
+    for segment in selector.relative_path:
+        if segment.kind in {"section", "chapter", "part"}:
+            target_unit_kind = segment.kind
+            target_section = segment.label
+        elif segment.kind == "subsection":
+            target_paragraph = int(segment.label)
+        elif segment.kind == "item":
+            target_item = segment.label
+        elif segment.kind == "subitem":
+            target_subitem = segment.label
+
     signature = "|".join(
         [
             scope_id,
             op.op_type,
-            target.target_unit_kind or "",
-            target.target_section or "",
-            str(target.target_paragraph)
-            if target.target_paragraph is not None
+            target_unit_kind or "",
+            target_section,
+            str(target_paragraph)
+            if target_paragraph is not None
             else "",
-            target.target_chapter or "",
-            target.target_special or "",
-            target.target_part or "",
-            target.target_item or "",
-            target.target_subitem or "",
+            target_chapter or "",
+            selector.special_raw or "",
+            target_part or "",
+            target_item or "",
+            target_subitem or "",
         ]
     )
     digest = hashlib.sha1(signature.encode("utf-8")).hexdigest()[:12]

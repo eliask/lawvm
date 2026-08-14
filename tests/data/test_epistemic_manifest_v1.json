@@ -31347,6 +31347,16 @@
       "proposition": "cited-scope facts derive section focus, explicit scope, descendant ownership, and conservative whole-section-insert decline from the stored TargetSelector",
       "independence": "the artifact constructor is exercised at its production evidence seam and the fact/decline result follows typed selector structure, not replay output or oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_stamp_fallback_op_ids_uses_typed_selector_without_legacy_projection",
+      "phase": "apply",
+      "categories": ["production_path_liveness"],
+      "basis": "fallback operation identity is minted from two descendant targets while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "fallback operation identity preserves distinct item discriminators from the stored TargetSelector without reading target_cols",
+      "independence": "the identity helper is exercised directly at the production fallback seam and the distinct IDs follow typed selector structure, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
