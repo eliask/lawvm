@@ -11,6 +11,7 @@ from lxml import etree
 import pytest
 
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
+from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
@@ -5422,7 +5423,7 @@ def test_real_fi_sv_replay_exports_tombstone_tail_section_shell() -> None:
             lane.source_pair(store, "2019/169")
         except ExpressionLaneSourceMissing:
             pytest.skip("the local archive lacks the FI/SV 2019/169 pair")
-        pathologies: list[object] = []
+        pathologies: list[SourcePathology] = []
         result = replay_xml(
             request=ReplayXmlRequest(
                 parent_id="2009/1686",
