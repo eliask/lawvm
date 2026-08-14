@@ -2740,6 +2740,16 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # the archive-backed acquisition path; route its production changes through
     # the UK shard instead of leaving ``--affected`` unable to classify them.
     "scripts/uk_fetch_effects.py": ("uk",),
+    # The remaining UK acquisition/replay command wrappers consume the same
+    # jurisdiction support surface and need the bounded UK shard as well.
+    "scripts/uk_fetch_affecting_acts.py": ("uk",),
+    "scripts/uk_inspect_metadata_effects.py": ("uk",),
+    "scripts/uk_replay_statute.py": ("uk",),
+    "scripts/uk_statute_audit.py": ("uk",),
+    # The discoverable US bench wrapper is a thin entry point over the federal
+    # frontend; route it to that shard rather than treating it as unowned
+    # generic tooling.
+    "scripts/us_bench.py": ("us_federal",),
     "scripts/test_shard.py": ("tools_audit_release",),
     "scripts/import_poland_eli.py": ("poland",),
     "scripts/acquire_poland_source_stack.py": ("poland",),
