@@ -27339,6 +27339,90 @@
       "proposition": "scope-lattice findings are emitted in deterministic legal-address order",
       "independence": "the result ordering is asserted from typed address keys and does not grant replay authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_section_label_positive_match",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope recognizer fixture checks positive section-label routing",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a chapter chunk naming a section with the section marker is recognized by the typed scope prefilter",
+      "independence": "the boolean recognizer contract is asserted directly and cannot authorize a target or replay mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_lo_positive_match_plain_section",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic scope recognizer fixture checks positive operation-to-section routing",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a plain section mention is recognized for a section-only operation target",
+      "independence": "the operation shape and boolean result are checked directly at the prefilter boundary, not used as replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_section_label_no_section_sign_is_fast",
+      "phase": "target_resolution",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "bounded 10 KB no-marker adversarial scope recognizer input checks the hot-path latency ceiling",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "a long chunk with no section markers is rejected within the bounded per-call budget",
+      "independence": "wall-clock budget and negative result are measured against the named recognizer contract without changing semantic authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_section_label_adversarial_many_signs_is_fast",
+      "phase": "target_resolution",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "bounded repeated-section-marker adversarial scope recognizer input checks the hot-path latency ceiling",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "many nonmatching section-marker lead-ins remain bounded under the section-label recognizer",
+      "independence": "the timing ceiling is a direct performance witness and does not infer legal target scope",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_lo_plain_adversarial_many_signs_is_fast",
+      "phase": "target_resolution",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "bounded repeated-section-marker adversarial scope recognizer input checks the plain-operation branch latency ceiling",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the plain section-operation recognizer remains bounded on a long many-marker chunk",
+      "independence": "the timing budget is measured at the production helper seam and grants no replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_lo_subsec_item_adversarial_is_fast",
+      "phase": "target_resolution",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "bounded repeated-section-marker adversarial scope recognizer input checks the subsection-item branch latency ceiling",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the subsection-item scope recognizer remains within the bounded adversarial-input budget",
+      "independence": "the measured ceiling is a performance property of the typed prefilter and not a semantic fallback",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_scope_regex_perf.py::test_chapter_chunk_mentions_lo_subsec_only_adversarial_is_fast",
+      "phase": "target_resolution",
+      "categories": [
+        "performance_budget"
+      ],
+      "basis": "bounded repeated-section-marker adversarial scope recognizer input checks the subsection-only branch latency ceiling",
+      "source_or_reviewer": "Python-audit regex/target-resolution review inspected by complexity-reduction/test-evidence",
+      "proposition": "the subsection-only scope recognizer remains within the bounded adversarial-input budget",
+      "independence": "the measured ceiling is a direct performance witness and does not decide legal scope or replay state",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
