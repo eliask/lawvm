@@ -17457,6 +17457,136 @@
       "proposition": "surface/legal text outside regex pattern declarations cannot become a frozen clause-boundary residue",
       "independence": "the negative expectation follows the AST pattern-context contract and does not use replay or oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelRatchet::test_no_new_hidden_kernel_signal",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "the XJUR-02 architecture scan forbids new frontend replay-kernel signals beyond the reviewed baseline",
+      "source_or_reviewer": "Python-audit XJUR-02 architecture review inspected by complexity-reduction/test-evidence",
+      "proposition": "frontend hidden replay kernels remain visible and cannot grow silently outside core timeline and tree-ops owners",
+      "independence": "the monotone static scan compares source structure with an explicit baseline and does not authorize replay or oracle meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelRatchet::test_ratchet_only_tightens",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "the XJUR-02 total and per-file signal counts are a one-way upper-bound ratchet",
+      "source_or_reviewer": "Python-audit XJUR-02 architecture review inspected by complexity-reduction/test-evidence",
+      "proposition": "hidden-kernel structural debt may fall only through an explicit baseline update and cannot be hidden by stale accounting",
+      "independence": "the count comparison follows the static baseline contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelBaselineShape::test_every_signal_file_has_a_stated_reason",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "every recorded XJUR-02 signal file must carry a non-empty finding reason",
+      "source_or_reviewer": "Python-audit XJUR-02 architecture review inspected by complexity-reduction/test-evidence",
+      "proposition": "existing hidden-kernel debt remains owned by a named source reason rather than an opaque baseline count",
+      "independence": "the baseline-shape check inspects evidence metadata only and does not grant replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelBaselineShape::test_remaining_parse_shadow_is_recorded_without_pit_kernel",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "the reviewed Sweden parse-time shadow is recorded as one benign signal after PIT-kernel removal",
+      "source_or_reviewer": "Python-audit XJUR-02 architecture review inspected by complexity-reduction/test-evidence",
+      "proposition": "the honest residual frontier preserves the parse-builder witness without claiming a frontend PIT implementation",
+      "independence": "the exact baseline witness is static architecture evidence and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelGuardLiveness::test_mutable_ir_shadow_is_a_kernel_signal",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic non-frozen dataclass mirroring children plus attrs/text drives the production hidden-kernel scanner",
+      "source_or_reviewer": "Python-audit XJUR-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a mutable frontend IR shadow is detected as a parallel replay-kernel substrate",
+      "independence": "the positive guard witness exercises the scanner shape and does not derive legal state or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelGuardLiveness::test_frozen_dataclass_is_not_a_shadow",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic frozen dataclass exercises the immutable-IR negative boundary of the hidden-kernel scanner",
+      "source_or_reviewer": "Python-audit XJUR-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "immutable typed structure is not misclassified as an in-place frontend replay shadow",
+      "independence": "the negative guard witness follows the AST shape contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelGuardLiveness::test_dataclass_without_attrs_or_text_is_not_a_shadow",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic children-only grouping dataclass exercises the IR-mirror field boundary",
+      "source_or_reviewer": "Python-audit XJUR-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "ordinary grouping/index carriers are not widened into hidden replay-kernel findings",
+      "independence": "the negative guard witness follows the structural field contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelGuardLiveness::test_handrolled_pit_materialization_is_a_kernel_signal",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic materialize function that date-filters and rebuilds IR without core delegation drives the PIT-kernel scanner",
+      "source_or_reviewer": "Python-audit XJUR-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "frontend hand-rolled point-in-time reconstruction is visible as a hidden replay kernel",
+      "independence": "the positive guard witness exercises static delegation and constructor detection only, not legal replay output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelGuardLiveness::test_adapter_calling_core_materialize_pit_is_silent",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic adapter delegating to core compile_timelines/materialize_pit exercises the sanctioned thin-adapter boundary",
+      "source_or_reviewer": "Python-audit XJUR-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "frontend wrappers that call the canonical core PIT waist are not falsely classified as replay kernels",
+      "independence": "the negative guard witness proves delegation shape only and cannot authorize replay from a projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelGuardLiveness::test_adapter_calling_core_restriction_materializer_is_silent",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic adapter delegating to the shared core restriction materializer exercises the alternate sanctioned waist",
+      "source_or_reviewer": "Python-audit XJUR-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "frontend calls into the canonical core materialization owner remain outside the hidden-kernel finding",
+      "independence": "the negative guard witness inspects delegation and does not use replay or oracle output as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelGuardLiveness::test_op_effect_adapter_routing_through_tree_ops_is_silent",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic operation adapter routing mutations through core tree_ops exercises the shared legal-state owner boundary",
+      "source_or_reviewer": "Python-audit XJUR-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "frontend adapters do not become hidden replay kernels when legal-state mutation remains in core tree_ops",
+      "independence": "the negative guard witness checks core routing shape and does not infer replay authority from source text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelGuardLiveness::test_materialize_orchestrator_constructing_no_ir_is_silent",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic materialize orchestrator returning a builder-owned IR without constructing IR in its body exercises the constructor-scope boundary",
+      "source_or_reviewer": "Python-audit XJUR-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "orchestration names alone do not create a hidden PIT-kernel finding when the owner remains elsewhere",
+      "independence": "the negative guard witness follows local-body ownership and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_hidden_replay_kernel_ratchet.py::TestHiddenReplayKernelGuardLiveness::test_non_pit_named_ir_builder_is_silent",
+      "phase": "timeline",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic parse-time IR builder with no PIT name or date filtering exercises the forward-builder negative boundary",
+      "source_or_reviewer": "Python-audit XJUR-02 guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "ordinary forward parsing builders are not widened into hidden replay-kernel findings",
+      "independence": "the negative guard witness follows function naming and body-shape scope and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
