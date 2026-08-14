@@ -1369,36 +1369,43 @@ def _apply_intent_section_level(
         replaced_paths: TreePaths = ()
         removed_paths: TreePaths = ()
         placeholder_created_paths: TreePaths = ()
-        if rop.resolved_action_type == "INSERT":
-            if resolved_target_path is not None:
-                created_paths = (resolved_target_path,)
-            if rebind_paths:
-                removed_paths = rebind_paths
-            if migration_rebase_source_path is not None:
-                removed_paths = tuple(dict.fromkeys((*removed_paths, migration_rebase_source_path)))
-        elif rop.resolved_action_type == "REPLACE":
-            if resolved_target_path is not None:
-                if sec_path is None:
-                    if resolved_target_path[-1][0] == "section":
-                        created_paths = (resolved_target_path,)
-                    else:
-                        replaced_paths = (resolved_target_path,)
-                else:
-                    replaced_paths = (resolved_target_path,)
+        # Mutation-event paths are an observed write footprint, not a
+        # prediction from the requested action.  Several whole-section
+        # helpers legitimately return the exact input state for an unresolved
+        # or idempotent operation; emitting the nominal remove/create path in
+        # that case manufactured ``REPLAY_FAILED_OP_MUTATED_TREE`` findings.
+        # Keep the target coordinate as evidence, but only declare paths when
+        # the helper returned a distinct replay state.
+        if whole_result is not state:
+            if rop.resolved_action_type == "INSERT":
+                if resolved_target_path is not None:
+                    created_paths = (resolved_target_path,)
                 if rebind_paths:
                     removed_paths = rebind_paths
                 if migration_rebase_source_path is not None:
                     removed_paths = tuple(dict.fromkeys((*removed_paths, migration_rebase_source_path)))
-                if consumed_unscoped_duplicate_paths:
-                    removed_paths = tuple(
-                        dict.fromkeys((*removed_paths, *consumed_unscoped_duplicate_paths))
-                    )
-        elif rop.resolved_action_type == "REPEAL":
-            if profile.synthesize_repeal_placeholders:
+            elif rop.resolved_action_type == "REPLACE":
                 if resolved_target_path is not None:
-                    placeholder_created_paths = (resolved_target_path,)
-            else:
-                if resolved_target_path is not None:
+                    if sec_path is None:
+                        if resolved_target_path[-1][0] == "section":
+                            created_paths = (resolved_target_path,)
+                        else:
+                            replaced_paths = (resolved_target_path,)
+                    else:
+                        replaced_paths = (resolved_target_path,)
+                    if rebind_paths:
+                        removed_paths = rebind_paths
+                    if migration_rebase_source_path is not None:
+                        removed_paths = tuple(dict.fromkeys((*removed_paths, migration_rebase_source_path)))
+                    if consumed_unscoped_duplicate_paths:
+                        removed_paths = tuple(
+                            dict.fromkeys((*removed_paths, *consumed_unscoped_duplicate_paths))
+                        )
+            elif rop.resolved_action_type == "REPEAL":
+                if profile.synthesize_repeal_placeholders:
+                    if resolved_target_path is not None:
+                        placeholder_created_paths = (resolved_target_path,)
+                elif resolved_target_path is not None:
                     removed_paths = (resolved_target_path,)
         _emit_apply_mutation_event_for_rop(
             mutation_events_out,
@@ -1449,7 +1456,7 @@ def _apply_intent_section_level(
             root_move_paths = _materialization_root_move_paths(state, rop, muutos_ir, sec_path)
             materialized_created_paths: TreePaths = ()
             materialized_replaced_paths: TreePaths = ()
-            if resolved_target_path is not None:
+            if mat_result is not state and resolved_target_path is not None:
                 if resolved_target_path[-1][0] == "section":
                     materialized_created_paths = (resolved_target_path,)
                 else:
@@ -1464,7 +1471,7 @@ def _apply_intent_section_level(
                 declared_allowances=_materialization_root_move_allowances(state, rop, muutos_ir, sec_path),
                 created_paths=materialized_created_paths,
                 replaced_paths=materialized_replaced_paths,
-                removed_paths=root_move_paths,
+                removed_paths=root_move_paths if mat_result is not state else (),
                 used_fallback_tags=used_fallback_tags,
             )
             return mat_result

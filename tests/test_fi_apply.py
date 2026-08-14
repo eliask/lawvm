@@ -13432,6 +13432,10 @@ def test_apply_op_emits_failed_mutation_event_for_missing_section() -> None:
     assert len(mutation_events) == 1
     assert mutation_events[0].helper == "_apply_whole_section_op"
     assert mutation_events[0].outcome == "failed"
+    assert not mutation_events[0].created_paths
+    assert not mutation_events[0].removed_paths
+    assert not mutation_events[0].replaced_paths
+    assert not mutation_events[0].placeholder_created_paths
 
     def test_not_applicable_for_repeal(self):
         state, sec_path, sec = self._make_sec_and_path()
@@ -19362,6 +19366,52 @@ def test_typed_repeal_missing_section_emits_failed_mutation_event() -> None:
     assert event.op_id == op.op_id
     assert event.action == "repeal"
     assert event.resolved_target_path == (("section", "999"),)
+    # The target coordinate remains a failure witness, but no legal tree path
+    # may be reported as touched when the whole-section helper returned the
+    # exact pre-op state.
+    assert not event.consumed_paths
+    assert not event.created_paths
+    assert not event.removed_paths
+    assert not event.replaced_paths
+    assert not event.placeholder_created_paths
+
+
+def test_real_1960_170_failed_events_are_no_write_accounted() -> None:
+    """A real no-write whole-section failure must not look like a tree touch."""
+    from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
+    from lawvm.finland.replay_entrypoint import replay_xml
+    from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks
+
+    mutation_events: list[ApplyMutationEvent] = []
+    replay = replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="1960/170",
+            mode="legal_pit",
+            quiet=True,
+            oracle_selector=ConsolidatedArtifactSelector.exact_embedded_version(
+                "20000034"
+            ),
+        ),
+        sinks=ReplayXmlSinks(mutation_events_out=mutation_events),
+    )
+
+    failed_events = [event for event in mutation_events if event.outcome == "failed"]
+    assert failed_events
+    assert all(
+        not (
+            event.consumed_paths
+            or event.created_paths
+            or event.removed_paths
+            or event.replaced_paths
+            or event.placeholder_created_paths
+        )
+        for event in failed_events
+    )
+    assert not [
+        finding
+        for finding in replay.findings
+        if finding.kind == "REPLAY_FAILED_OP_MUTATED_TREE"
+    ]
 
 
 def test_typed_repeal_missing_parent_section_emits_skipped_event_with_target_address() -> None:
