@@ -19037,6 +19037,186 @@
       "proposition": "a retired raw-text recognizer cannot remain duplicated in a later semantic module",
       "independence": "source absence evidence does not authorize replay or oracle meaning",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestBaselineIntegrity::test_baseline_total_is_consistent",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the committed target-write baseline total equals its per-file accounting",
+      "source_or_reviewer": "Python-audit target-write review inspected by complexity-reduction/test-evidence",
+      "proposition": "direct target-field authority debt remains conserved in the baseline ledger",
+      "independence": "baseline arithmetic is structural evidence and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestBaselineIntegrity::test_baseline_files_exist_and_are_in_scan_dir",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "every target-write baseline path is a real scanned source file",
+      "source_or_reviewer": "Python-audit target-write review inspected by complexity-reduction/test-evidence",
+      "proposition": "target-write residual ownership cannot drift to absent or out-of-scope files",
+      "independence": "path-integrity evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestBaselineIntegrity::test_codec_and_facades_are_excluded",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "sanctioned target codecs and selector facades remain outside raw-write debt",
+      "source_or_reviewer": "Python-audit target-write review inspected by complexity-reduction/test-evidence",
+      "proposition": "the detector distinguishes migration owners from forbidden direct writes",
+      "independence": "scan-scope evidence does not authorize target selection or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestTargetWriteRatchet::test_no_new_raw_target_writes",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the live tree has no new direct AmendmentOp target_* writes above the frozen baseline",
+      "source_or_reviewer": "Python-audit target-write review inspected by complexity-reduction/test-evidence",
+      "proposition": "new target authority crossings remain visible for typed-facade migration",
+      "independence": "monotone scan evidence does not authorize replay or target binding",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestTargetWriteRatchet::test_ratchet_only_tightens",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "a reduced raw target-write count requires a committed lower baseline",
+      "source_or_reviewer": "Python-audit target-write review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed target-selector migration gains cannot be silently forgotten",
+      "independence": "ratchet evidence does not authorize legal-state mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestTargetWriteRatchet::test_total_is_upper_bounded_by_baseline",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "the current total raw target-write count remains bounded by its frozen ledger",
+      "source_or_reviewer": "Python-audit target-write review inspected by complexity-reduction/test-evidence",
+      "proposition": "target-field debt cannot grow through unaccounted lowering sites",
+      "independence": "aggregate static evidence does not grant a target or replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestRatchetGuardLiveness::test_constructor_raw_write_is_detected",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic AmendmentOp constructor with target_* keywords reaches the production scanner",
+      "source_or_reviewer": "Python-audit target-write guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "constructor target writes cannot evade the ratchet",
+      "independence": "guard liveness is structural evidence and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestRatchetGuardLiveness::test_dataclasses_replace_raw_write_is_detected",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "a dataclasses.replace target_* write is detected as a production lowering site",
+      "source_or_reviewer": "Python-audit target-write guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "replacement-based target mutation remains visible",
+      "independence": "AST guard evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestRatchetGuardLiveness::test_aliased_replace_raw_write_is_detected",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "an aliased replace helper carrying target_* keywords is detected",
+      "source_or_reviewer": "Python-audit target-write guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "helper aliasing cannot launder a direct target-field write",
+      "independence": "alias detection evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestRatchetGuardLiveness::test_construction_without_target_kwargs_is_not_counted",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "an AmendmentOp construction without target_* keywords is a negative scanner witness",
+      "source_or_reviewer": "Python-audit target-write guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "non-target operation construction is not overclassified as a target write",
+      "independence": "negative structural evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestRatchetGuardLiveness::test_attribute_read_is_not_a_write",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "reading op.target_section is excluded from target-write detection",
+      "source_or_reviewer": "Python-audit target-write guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "target observation is distinct from target authority mutation",
+      "independence": "read/write taxonomy evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestRatchetGuardLiveness::test_string_replace_without_target_kwarg_is_not_counted",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "an unrelated string.replace call is excluded from target-write detection",
+      "source_or_reviewer": "Python-audit target-write guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "method-name coincidence cannot create a target-write residual",
+      "independence": "receiver-aware negative evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestRatchetGuardLiveness::test_field_declaration_is_not_a_write",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "a dataclass target_section field declaration is excluded from call-site writes",
+      "source_or_reviewer": "Python-audit target-write guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "schema declaration text is not mistaken for a runtime target mutation",
+      "independence": "AST shape evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestRatchetGuardLiveness::test_facade_lowering_is_not_a_write",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "a sanctioned selector-facade expansion is excluded from raw target-write debt",
+      "source_or_reviewer": "Python-audit target-write guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed target-selector lowering remains the canonical owner",
+      "independence": "facade classification evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestRatchetGuardLiveness::test_unparseable_text_yields_no_hits",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "malformed synthetic source yields a bounded empty scan rather than guessed writes",
+      "source_or_reviewer": "Python-audit target-write guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unparseable input remains a typed bounded residual and cannot authorize a target",
+      "independence": "fail-closed scanner behavior does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestRatchetGuardLiveness::test_multiple_target_kwargs_count_separately",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "multiple target_* keywords in one constructor are counted individually",
+      "source_or_reviewer": "Python-audit target-write guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "target-field accounting is total across a single lowering call",
+      "independence": "counting evidence does not authorize target binding or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestRatchetTrap::test_synthetic_new_write_would_exceed_baseline",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic increment trips the same per-file monotone comparison as production",
+      "source_or_reviewer": "Python-audit target-write trap review inspected by complexity-reduction/test-evidence",
+      "proposition": "the target-write guard is live against a new authority crossing",
+      "independence": "trap evidence proves guard reachability only and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_target_write_ratchet.py::TestRatchetTrap::test_synthetic_new_file_would_be_flagged",
+      "phase": "lowering",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic new scanned file with a raw target write is rejected by the baseline comparison",
+      "source_or_reviewer": "Python-audit target-write trap review inspected by complexity-reduction/test-evidence",
+      "proposition": "new-file target authority debt cannot appear outside the frozen ledger",
+      "independence": "trap evidence is observation-only and does not authorize replay",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
