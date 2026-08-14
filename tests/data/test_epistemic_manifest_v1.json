@@ -30947,6 +30947,76 @@
       "proposition": "the historical appendix keeps its own qualified date and does not mint a cross-act residual",
       "independence": "the expected authority and residual absence are reviewed from acquired source structure, not oracle output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_standalone_section_targets_reject_legacy_tuple_shape",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a legacy positional standalone-section tuple is submitted to the typed normalizer",
+      "source_or_reviewer": "E1 FI apply-carrier boundary slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the standalone-section seam rejects a legacy tuple instead of guessing field ownership",
+      "independence": "the fail-loud type boundary follows the typed carrier contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_standalone_section_target_is_normalized_typed_record",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a standalone section target is normalized from whitespace and invalid empty-label input",
+      "source_or_reviewer": "E1 FI apply-carrier boundary slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the standalone target carrier normalizes owned labels and rejects an empty legal label",
+      "independence": "the carrier result follows the explicit constructor contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_build_standalone_section_targets_does_not_let_unscoped_replace_shadow_new_chapter_child",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "unscoped replace, unscoped insert, and scoped replace operations are compared for standalone-target ownership",
+      "source_or_reviewer": "E1 FI apply-carrier boundary slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an unscoped replace cannot shadow a new chapter child while a scoped target remains explicit",
+      "independence": "the target-set result follows the typed scope contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_replay_state_section_path_and_resolve_caches_are_state_local",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "a replay state resolves and caches a section path before and after replacing its IR",
+      "source_or_reviewer": "E1 FI apply-carrier boundary slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "resolution caches are reused within one state and invalidated on a new state without leaking identity",
+      "independence": "the state-local cache contract is checked directly without replay output or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_post_repeal_item_shift_effect_rejects_noncanonical_migration_claim",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "noncanonical item-shift source and rule claims are submitted to the migration carrier",
+      "source_or_reviewer": "E1 FI apply-carrier boundary slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the migration carrier rejects noncanonical shift claims instead of minting lineage",
+      "independence": "the constructor refusal follows the typed migration witness contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_post_repeal_item_shift_effect_rejects_noncanonical_runtime_shapes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "runtime-shaped lists, malformed spans, and noncanonical labels are submitted to the migration carrier",
+      "source_or_reviewer": "E1 FI apply-carrier boundary slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "malformed runtime shapes fail closed at the migration carrier rather than being coerced",
+      "independence": "the typed runtime-shape validator is checked directly without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::test_section_resolution_preparation_is_inert_and_self_consistent",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "section resolution preparation is constructed from a typed resolved operation and tampered with afterward",
+      "source_or_reviewer": "E1 FI apply-carrier boundary slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "preparation carries a self-consistent non-authorizing resolution and rejects a forged resolution mismatch",
+      "independence": "the inert preparation and fail-loud mismatch follow the typed apply seam without replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
