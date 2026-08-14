@@ -1602,6 +1602,16 @@ def execute_replay_plan(
         # caller-owned typed signal sinks without racing a late append.
         if checkpoint_callback is not None:
             _cp_state = state  # capture for lazy closure
+            if signal_counts_before is None:
+                raise RuntimeError(
+                    "checkpoint signal counts were not captured before the amendment"
+                )
+            signal_counts_after = _checkpoint_signal_counts(
+                signals,
+                compiled_ops_out=compiled_ops_out,
+                lo_ops_out=lo_ops_out,
+                failed_ops_out=failed_ops_out,
+            )
             checkpoint_callback(ReplayCheckpoint(
                 parent_id=plan.parent_id,
                 amendment_id=mid,
@@ -1609,6 +1619,10 @@ def execute_replay_plan(
                 total_steps=len(plan.amendment_ids),
                 serialize_text=lambda _s=_cp_state: _serialize_text(_s.ir),
                 ir_snapshot=lambda _s=_cp_state: _s.ir,
+                signal_offsets=_checkpoint_signal_ranges(
+                    signal_counts_before,
+                    signal_counts_after,
+                ),
             ))
 
     state = state.with_ir(post_process_tree(state.ir, plan.replay_profile.normalize_replay_text))

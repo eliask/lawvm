@@ -9,8 +9,6 @@ from inspect import Parameter, signature
 from typing import TYPE_CHECKING, Any, Callable, Dict, Literal, Optional
 
 if TYPE_CHECKING:
-    from lawvm.core.replay_contracts import ReplayCheckpoint
-    from lawvm.core.transition_artifact import ReplayTransitionArtifactV0
     from lawvm.core.phase_result import Finding
     from lawvm.core.stage_result import StageResult
     from lawvm.core.write_receipt import WriteReceipt
