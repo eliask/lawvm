@@ -21403,6 +21403,654 @@
         "proposition": "timeline invariant validators preserve typed overlap, ownership, temporal overlay, and materialization consistency without masking descendants",
         "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
         "reviewed_on": "2026-08-14"
-      }
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_coverage_normalizes_required_dimensions",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_coverage_rejects_scalar_string_dimensions",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_result_rejects_scalar_string_dimensions",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_coverage_rejects_invalid_rail",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_coverage_rejects_invalid_query_date",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_coverage_rejects_unknown_query_type",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_coverage_rejects_invalid_selected_dates",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_coverage_rejects_negative_candidate_count",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_coverage_rejects_incomplete_rail_account",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_coverage_rejects_ambiguity_with_selected_dates",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_result_rejects_selected_without_version",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_result_rejects_scope_dimensions_on_selected_result",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_result_rejects_scope_dimensions_outside_missing_scope",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_result_rejects_certificate_scope_drift",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_result_rejects_certificate_version_drift",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_result_rejects_ambiguous_without_scope_dimensions",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_result_rejects_equal_rank_without_conflict_witness",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_result_carries_equal_rank_conflict_witness",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_conflict_rejects_kind_source_mismatch",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_conflict_rejects_duplicate_candidate_witness",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_active_selection_withholds_cross_source_same_moment_in_any_input_order",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_active_selection_ignores_superseded_equal_rank_collision",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_active_selection_withholds_equal_rank_expiry_disagreement",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_active_selection_withholds_equal_rank_source_witness_disagreement",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_version_selection_result_rejects_absent_with_version",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_same_wave_migration_binding_has_its_own_nonblocking_finding",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_missing_materialization_base_identity_is_an_observation",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_active_ancestor_target_binding_has_its_own_nonblocking_finding",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_materialize_pit_validates_selection_query_once",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_temporal_event_account_owns_resolution_and_source_stamp_comparison",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_source_stamp_agreement_only_compares_selected_authority_families",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_duplicate_temporal_event_identity_is_deterministically_accounted",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_temporal_event_account_rejects_duplicate_account_lane_ids",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_temporal_event_account_rejects_incomplete_selected_source_witness",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_temporal_event_row_rejects_duplicate_disposition_ids",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_temporal_event_row_rejects_duplicate_supersession_witnesses",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_temporal_event_account_rejects_mismatched_duplicate_identity_receipt",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_temporal_event_account_rejects_duplicate_unique_events",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_temporal_event_account_rejects_claimed_globally_invalid_event",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_temporal_event_account_rejects_standalone_event_not_matching_unique_input",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_exact_temporal_selector_validation_diagnostics_are_parity_pinned",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_temporal_same_kind_conflict_is_deterministic_and_never_standalone",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_cross_kind_temporal_authority_conflict_is_withheld",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_exact_supersession_displaces_grouped_authority_family",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "version-selection contracts preserve typed coverage, precedence, ambiguity, and migration-binding observations without order-dependent choice",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_group_conflict_disposition_is_per_operation",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_temporal_conflict_and_supersession_do_not_leak_group_events",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_explicit_grouped_standalone_event_is_not_inferred_from_match_failure",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_unmatched_group_event_is_withheld_and_cannot_expire_all_state",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_unsuperseded_exact_group_date_and_input_permutations_are_owned",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_compatible_selected_event_order_and_applicability_are_canonical",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_account_proves_operation_input_coverage_and_selector_addressability",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_duplicate_operation_witnesses_preserve_ordinal_target_identity",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_d7_consumes_destination_scoped_exact_selection_without_rematching",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_timeline_selection_contracts.py::test_contingent_temporal_status_and_source_mismatch_stay_typed",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "targeted regression witness banked from synthetic timeline-selection analysis",
+      "source_or_reviewer": "Python-audit timeline-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "temporal-event selection accounts preserve source-stamp authority, conflict/supersession dispositions, and selector coverage without standalone inference",
+      "independence": "direct synthetic core evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    }
   ]
 }
