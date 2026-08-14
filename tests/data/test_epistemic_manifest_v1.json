@@ -29181,6 +29181,42 @@
       "proposition": "destination occupancy blocks recovery and preserves the existing sibling under the mutation-boundary invariant",
       "independence": "the occupied destination and unchanged tree are checked at the typed IR/apply seam without relying on oracle overlap",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_post_process_repeal_consolidation.py::test_contiguous_subsection_repeals_merge_into_range",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic IR repeal placeholders exercise the contiguous subsection range-consolidation rule and assert the individual placeholders are replaced by one witnessed range",
+      "source_or_reviewer": "Python-audit normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "contiguous subsection repeals may be consolidated into one range while preserving the repeal attribution",
+      "independence": "the expected range and removed individual placeholders are asserted from typed IR without oracle text or a rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_post_process_repeal_consolidation.py::test_contiguous_section_repeals_merge_into_range",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic body IR exercises contiguous section repeal consolidation including the letter-suffix shadow rule",
+      "source_or_reviewer": "Python-audit normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "contiguous section repeals collapse to one range-labelled section only when their typed structural adjacency is proven",
+      "independence": "the resulting typed section label and cardinality are checked directly without deriving authority from a rendered or oracle projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_post_process_repeal_consolidation.py::test_noncontiguous_subsection_repeals_not_merged",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic non-adjacent subsection repeal placeholders provide the negative witness for the consolidation rule",
+      "source_or_reviewer": "Python-audit mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "noncontiguous repeal placeholders remain distinct and cannot be merged by text similarity alone",
+      "independence": "both original typed repeal texts and the absence of a range are asserted directly, preserving the sibling-deletion guard",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
