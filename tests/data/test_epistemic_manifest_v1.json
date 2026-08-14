@@ -28183,6 +28183,176 @@
       "proposition": "a blocking temporal residual prevents construction of a partial replay plan instead of allowing unresolved ordering to mutate state",
       "independence": "the typed exception and exact residual tuple are asserted directly at the plan boundary",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_soft_hyphen_join_is_not_a_payload_mismatch",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic XML/PDF payload fixture checks soft-hyphen line joins are removed only as legally inert encoding noise",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "a soft-hyphen word join does not create a payload divergence while the compared target remains accounted",
+      "independence": "folded payloads, divergence count, and compared/deferred/skipped counts are asserted directly without oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_whitespace_and_cf_differences_are_not_payload_mismatches",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic payload fixture checks whitespace and format-character normalization does not invent a mismatch",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "legally inert whitespace and Cf differences fold to equivalent payloads for every compared operation",
+      "independence": "the typed comparison result and exact compared count are checked without rendered-text or oracle selection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_genuine_number_difference_is_a_payload_mismatch",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic payload fixture checks a numeric body difference survives normalization as a typed divergence",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "a genuine number difference yields one payload_mismatch with target and fold-audit evidence",
+      "independence": "divergence kind, target, operation text, detail, and accounting counts are asserted directly",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_visible_dash_difference_survives_as_payload_mismatch",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic payload fixture checks visible dash changes are not speculatively folded away",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "a visible en-dash versus em-dash difference remains a payload mismatch for adjudication",
+      "independence": "the typed divergence kind is asserted directly without a surface predicate authorizing mutation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_repeal_op_is_skipped_even_when_bodies_differ",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic repeal payload fixture checks repeal operations are skipped rather than compared against stray body text",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "a repeal op carries no replacement payload and therefore contributes to skipped, not mismatched, accounting",
+      "independence": "the typed divergence and compared/skipped counts are asserted directly without deleting or rewriting repeal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_body_absent_on_one_witness_is_deferred_not_forced",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic partial-witness fixture checks an absent PDF body is deferred rather than forced into a mismatch",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "missing payload evidence produces a counted deferred result and no invented divergence",
+      "independence": "deferred and compared counts are asserted from the typed result without oracle fallback",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_body_absent_on_xml_witness_is_deferred",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic partial-witness fixture checks an absent XML body is deferred rather than treated as a mismatch",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "payload comparison remains conservative when the XML witness has no inventoried body",
+      "independence": "the typed deferred result is asserted directly and cannot authorize a mutation from missing evidence",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_xml_body_payloads_keys_align_with_op_target_refs",
+      "phase": "normalization",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "hermetic XML inventory fixture pins direct payload keys to the flattened operation target references",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "XML body extraction and operation flattening share the same canonical target-reference key set",
+      "independence": "the key-set equality is checked at the helper seam without using rendered oracle text as identity",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_pdf_body_payloads_last_section_stops_at_appendix_boundary",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic PDF segmentation fixture checks a last section stops before appendix and gazette footer material",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "appendix headings bound payload extraction so unrelated table and directive text is not admitted into a section body",
+      "independence": "the extracted key and bounded body text are asserted directly with explicit negative markers",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_pdf_body_payloads_inline_liite_reference_does_not_clip_body",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic PDF segmentation fixture checks an inline inflected appendix reference does not clip genuine body prose",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "only a bare appendix heading is a payload boundary; in-prose references remain in the extracted body",
+      "independence": "the exact retained prose is asserted from the typed extraction result rather than a broad substring route",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_pdf_body_payloads_segments_after_johtolause",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "hermetic PDF segmentation fixture checks section-like numbers inside the enacting clause are not body headers",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "body segmentation begins after the operative clause and emits only the actual section payloads",
+      "independence": "extracted keys and body markers are asserted directly without a raw surface match authorizing extra sections",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_compare_result_payload_mismatch_defeats_exact_equivalence",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "hermetic CompareResult fixture pins payload divergence accounting and JSON projection of exact-equivalence status",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "one payload mismatch defeats exact equivalence and remains visible in typed counts and serialized output",
+      "independence": "the public result carrier and wire projection are checked directly without treating the projection as legal-state authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_compare_statute_wires_payload_stage_all_equivalent",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_differential",
+        "production_path_liveness"
+      ],
+      "basis": "hermetic compare_statute fixture drives independent XML and PDF witness lanes through the production payload stage",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "matching XML and PDF payload witnesses remain exactly equivalent with all four operations accounted",
+      "independence": "the XML farchive lane and injected PDF reading lane are compared through production wiring without oracle text deciding the result",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_ir_payload.py::test_compare_statute_surfaces_payload_mismatch",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_differential",
+        "production_path_liveness"
+      ],
+      "basis": "hermetic compare_statute fixture drives a genuine PDF numeric divergence through the production payload stage",
+      "source_or_reviewer": "Python-audit payload-comparison review inspected by complexity-reduction/test-evidence",
+      "proposition": "an independent XML/PDF body difference remains a typed payload mismatch while op structure stays matched",
+      "independence": "production differential counts, target, and exact-equivalence flag are asserted directly without rewriting replay state",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
