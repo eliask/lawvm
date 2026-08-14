@@ -57,6 +57,36 @@ _NUMBERED_TABLE_CHILD_GROUP_SPLIT_RULE = "ELAB.NUMBERED_TABLE_CHILD_GROUP_SPLIT"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class _NumberedTableTargetView:
+    """Typed target fields used by numbered-table group partitioning."""
+
+    target_unit_kind: str
+    target_section: str
+    target_paragraph: int | None
+    target_item: str | None
+    target_special: str | None
+
+
+def _numbered_table_target_view(op: AmendmentOp) -> _NumberedTableTargetView:
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    target_paragraph: int | None = None
+    target_item: str | None = None
+    for segment in selector.relative_path[1:]:
+        if segment.kind == "subsection":
+            target_paragraph = int(segment.label)
+        elif segment.kind == "item":
+            target_item = segment.label
+    return _NumberedTableTargetView(
+        target_unit_kind=focus.kind,
+        target_section=focus.label,
+        target_paragraph=target_paragraph,
+        target_item=target_item,
+        target_special=selector.special_raw,
+    )
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class _CanonicalOpResidualCarrier:
     """One blocking canonical-op residual paired with the Finding it carries.
 
@@ -187,17 +217,19 @@ def _op_coverage_gap_residual(*, owned: int, violation: int, total: int) -> Resi
 
 
 def _is_numbered_table_proxy_op(op: AmendmentOp) -> bool:
+    view = _numbered_table_target_view(op)
     return (
-        op.target_cols.target_unit_kind == "section"
+        view.target_unit_kind == "section"
         and bool(op.numbered_table_targets)
-        and op.target_cols.target_paragraph is None
-        and not op.target_cols.target_item
-        and not op.target_cols.target_special
+        and view.target_paragraph is None
+        and not view.target_item
+        and not view.target_special
     )
 
 
 def _has_child_target(op: AmendmentOp) -> bool:
-    return op.target_cols.target_paragraph is not None or bool(op.target_cols.target_item) or bool(op.target_cols.target_special)
+    view = _numbered_table_target_view(op)
+    return view.target_paragraph is not None or bool(view.target_item) or bool(view.target_special)
 
 
 def _split_numbered_table_child_group_ops(group_ops: list[AmendmentOp]) -> tuple[list[AmendmentOp], ...]:
@@ -224,14 +256,20 @@ def _numbered_table_child_group_split_finding(
     subgroups: tuple[list[AmendmentOp], ...],
     source_ref: str,
 ) -> Finding:
+    table_views = {
+        id(op): _numbered_table_target_view(op)
+        for group in subgroups
+        for op in group
+    }
     table_op_ids = [
-        op.op_id or op.target_cols.target_section
+        op.op_id or table_views[id(op)].target_section
         for group in subgroups
         for op in group
         if _is_numbered_table_proxy_op(op)
     ]
     child_op_ids = [
-        op.op_id or f"{op.target_cols.target_section}:{op.target_cols.target_paragraph or ''}:{op.target_cols.target_item or ''}"
+        op.op_id
+        or f"{table_views[id(op)].target_section}:{table_views[id(op)].target_paragraph or ''}:{table_views[id(op)].target_item or ''}"
         for group in subgroups
         for op in group
         if _has_child_target(op)

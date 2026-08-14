@@ -16827,7 +16827,12 @@ def test_parse_ops_fallback_recovers_colonless_moment_target_list() -> None:
     ]
 
 
-def test_numbered_table_proxy_splits_from_child_targets_before_group_compile() -> None:
+def test_numbered_table_proxy_splits_from_child_targets_before_group_compile(monkeypatch) -> None:
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("numbered-table grouping must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
     table_proxy = AmendmentOp(
         op_id="table_proxy",
         op_type=OpType.REPLACE,

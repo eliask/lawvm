@@ -31537,6 +31537,16 @@
       "proposition": "whole-container and fragmentary-child decisions derive target kind, scope, descendants, and raw facet from the stored TargetSelector without reading target_cols",
       "independence": "the production witness rejects a fragmentary chapter member through typed selector structure, not replay output or oracle text",
       "reviewed_on": "2026-08-15"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_numbered_table_proxy_splits_from_child_targets_before_group_compile",
+      "phase": "lowering",
+      "categories": ["production_path_liveness"],
+      "basis": "numbered-table proxy and child-operation partitioning is exercised while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "numbered-table group ownership and child-target detection derive from typed selector focus and descendants without reading target_cols",
+      "independence": "the production split preserves operation identity and subgroup boundaries from typed selector structure, not replay output or oracle text",
+      "reviewed_on": "2026-08-15"
     }
   ]
 }
