@@ -40,7 +40,10 @@ from lawvm.finland.johtolause.surface_model import (
     MetaClauseTemporalShape,
 )
 from lawvm.finland.references.sections import BodyProvisionTarget, parse_body_provision_tail, parse_body_provision_tail_spanned
-from lawvm.finland.source_formula import finlex_formula_has_operative_cue
+from lawvm.finland.source_formula import (
+    finlex_formula_has_operative_cue,
+    finlex_repeal_has_operative_cue,
+)
 from lawvm.finland.temporal_lowering import _extract_expiry_date_from_text
 
 if TYPE_CHECKING:
@@ -537,7 +540,7 @@ def _operative_body_repeal_candidate(tree: "etree._Element") -> str:
 
     raw = _element_text(body_copy)
     # lawvm-regex: prefilter cheap literal presence guard before the body-repeal candidate path; no op minted here
-    if not re.search(r"\bkumotaan\b", raw, re.IGNORECASE):
+    if not finlex_repeal_has_operative_cue(raw):
         return ""
     return _strip_cross_law_description(raw)
 

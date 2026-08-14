@@ -37,6 +37,11 @@ from lawvm.finland.references.freetext_addresses import scan_legal_addresses
 from lawvm.finland.citation_routing import _head_genitive_title
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
+from lawvm.finland.source_formula import (
+    FINLEX_REPEAL_FORM_RE,
+    FINLEX_REPEAL_FORMS,
+    finlex_repeal_has_operative_cue,
+)
 
 if TYPE_CHECKING:
     from lawvm.core.compile_result import StrictProfile
@@ -70,7 +75,9 @@ FI_VTS_VOIMAANTULO_REPEAL_RULE_ID = "fi.repeal_vts_voimaantulo"
 def _source_may_contain_vts_repeal(xml_bytes: bytes) -> bool:
     """Return True when raw XML contains a VTS repeal trigger family."""
     lowered = xml_bytes.lower()
-    return b"kumotaan" in lowered or (b"ottamatta" in lowered and b"voimaan" in lowered)
+    return any(form.encode("utf-8") in lowered for form in FINLEX_REPEAL_FORMS) or (
+        b"ottamatta" in lowered and b"voimaan" in lowered
+    )
 
 
 @dataclass(frozen=True)
@@ -382,7 +389,7 @@ def _classify_vts_source_diagnostic(
             source_statute=parent_id,
             source_excerpt=_vts_source_excerpt(xml_bytes),
         )
-    if b"kumotaan" not in xml_bytes.lower():
+    if not any(form.encode("utf-8") in xml_bytes.lower() for form in FINLEX_REPEAL_FORMS):
         return None
     citation_re = _vts_parent_citation_re(parent_id)
     title_variants = _parent_title_variants(parent_title)
@@ -391,7 +398,7 @@ def _classify_vts_source_diagnostic(
         if not paragraphs:
             continue
         full_text = etree.tostring(container, method="text", encoding="unicode")
-        if "kumotaan" not in full_text.lower():
+        if not finlex_repeal_has_operative_cue(full_text):
             continue
         has_citation = bool(citation_re.search(full_text)) if citation_re is not None else False
         title_start, _title_end = _find_parent_title_span(full_text, title_variants)
@@ -415,28 +422,67 @@ def _classify_vts_source_diagnostic(
 # ---------------------------------------------------------------------------
 
 
-# Enacting verb of a transitional repeal clause. Genuine clauses read
-# "Tällä lailla kumotaan …" / "Sillä kumotaan …" — the verb governs the parent
-# reference that follows it. The verb "kumotaan" can also appear as an ordinary
-# subordinate-clause verb ("… sovelletaan myös, jos äitiys kumotaan …"), where it
-# is NOT a repeal enactment and the parent reference is the object of another verb
-# ("sovelletaan"). Distinguishing the two requires checking that an enacting
-# "kumotaan" precedes the parent reference within the same sentence.
-_VTS_REPEAL_ENACT_RE = re.compile(r"\bkumotaan\b", re.IGNORECASE)
+# Enacting verbs of a transitional repeal clause. Genuine clauses use both
+# passive ``kumotaan`` and active ``kumoaa`` (especially in older body
+# provisions). Either form governs the parent reference that follows it. The
+# same words can also occur as an ordinary subordinate-clause verb (for
+# example ``... sovelletaan ..., jos tuomioistuin kumoaa ...``), where the
+# parent reference comes first and must not be treated as a repeal.
+_VTS_REPEAL_ENACT_RE = FINLEX_REPEAL_FORM_RE
+_VTS_REPEAL_LIST_MARKER_RE = re.compile(
+    r"(?:tämä\s+laki|tällä\s+lailla|sillä)\s+(?:kumotaan|kumoaa)\s*:\s*",
+    re.IGNORECASE,
+)
 _CHAPTER_MARKER_RE = re.compile(r'(\d{1,4}\s{1,4}[a-z]|\d{1,4})\s{1,8}luvun\b', re.IGNORECASE)
 
 
-def _has_repeal_enactment_before(text: str, ref_start: int) -> bool:
-    """Return True if an enacting ``kumotaan`` governs the parent reference.
+def _vts_repeal_list_parents(section: etree._Element) -> set[etree._Element]:
+    """Return structural parents that own a repeal paragraph list.
 
-    A genuine voimaantulo repeal reads ``… kumotaan … <parent ref> …``: the
-    enacting verb precedes the parent citation/title within the same sentence.
+    Finlex has two equivalent list encodings.  Newer XML places a repeal
+    marker in an ``intro`` beside its ``paragraph`` children; older XML (for
+    example 1958/170) puts ``Tämä laki kumoaa:`` in one subsection and the
+    numbered paragraphs in the immediately following subsection.  Both are
+    source structure, not a cross-paragraph text guess: only an explicit
+    marker and its structural list parent are admitted.
+    """
+
+    parents: set[etree._Element] = set()
+    for intro in section.findall(".//{*}intro"):
+        intro_text = etree.tostring(intro, method="text", encoding="unicode") or ""
+        if finlex_repeal_has_operative_cue(intro_text):
+            parent = intro.getparent()
+            if parent is not None:
+                parents.add(parent)
+
+    for subsection in section.findall(".//{*}subsection"):
+        marker_text = re.sub(
+            r"\s+", " ", etree.tostring(subsection, method="text", encoding="unicode") or ""
+        ).strip()
+        if not _VTS_REPEAL_LIST_MARKER_RE.fullmatch(marker_text):
+            continue
+        # A marker subsection may itself contain the paragraphs, or the
+        # numbered list may be the next sibling (the historical Finlex shape).
+        if subsection.findall(".//{*}paragraph"):
+            parents.add(subsection)
+        sibling = subsection.getnext()
+        if sibling is not None and sibling.findall(".//{*}paragraph"):
+            parents.add(sibling)
+    return parents
+
+
+def _has_repeal_enactment_before(text: str, ref_start: int) -> bool:
+    """Return True if an enacting repeal verb governs the parent reference.
+
+    A genuine voimaantulo repeal reads ``… kumotaan/kumoaa … <parent ref> …``:
+    the enacting verb precedes the parent citation/title within the same
+    sentence.
     The false-positive shape is ``<parent ref> … sovelletaan …, jos … kumotaan
     …`` (an application/conditional clause) where the parent reference comes
-    first and ``kumotaan`` only appears later as a subordinate-clause verb.
+    first and the repeal verb only appears later as a subordinate-clause verb.
 
     *ref_start* is the offset of the parent reference (citation or title) inside
-    *text*. We accept the span only if some ``kumotaan`` occurs before
+    *text*. We accept the span only if a repeal verb occurs before
     *ref_start* with no sentence boundary (``.``) separating it from the
     reference.
     """
@@ -461,7 +507,7 @@ def _voimaantulo_repeal_fragment_for_parent(
     """Return the repeal clause text fragment that targets *parent_id*.
 
     Searches the last few sections of the amendment XML for a
-    ``Tällä lailla kumotaan`` clause.  Returns the plain-text fragment
+    ``Tällä lailla kumotaan`` / ``Tämä laki kumoaa`` clause.  Returns the plain-text fragment
     starting right after either:
     - the citation ``(NUM/YY[YY])`` that matches *parent_id*, or
     - a bare parent-title mention that matches *parent_title*
@@ -470,7 +516,9 @@ def _voimaantulo_repeal_fragment_for_parent(
 
     Two XML shapes are handled:
 
-    1. Numbered list — ``<intro>Tällä lailla kumotaan:</intro>`` followed by
+    1. Numbered list — ``<intro>Tällä lailla kumotaan:</intro>`` (or the
+       historical sibling-subsection marker ``<p>Tämä laki kumoaa:</p>``)
+       followed by
        ``<paragraph>`` items.  The citation is inside one of the items.
     2. Inline prose — ``Tällä lailla kumotaan X (NUM/YY) provisions …``
        as a single block of text.
@@ -499,8 +547,7 @@ def _voimaantulo_repeal_fragment_for_parent(
 
     for sec in candidate_sections:
         full_text = etree.tostring(sec, method="text", encoding="unicode")
-        full_lower = full_text.lower()
-        if "kumotaan" not in full_lower:
+        if not finlex_repeal_has_operative_cue(full_text):
             continue
         has_citation = bool(citation_re.search(full_text))
         title_start, _title_end = _find_parent_title_span(full_text, title_variants)
@@ -512,27 +559,23 @@ def _voimaantulo_repeal_fragment_for_parent(
         # contains the citation.
         paragraphs = sec.findall(".//{*}paragraph")
         if paragraphs:
-            # When the section has a subsection/intro saying "kumotaan", every
-            # paragraph under that intro is a repeal list item — even if the
-            # word "kumotaan" is absent from the individual paragraph text.
-            kumotaan_intro_subsections: set[etree._Element] = {
-                parent
-                for intro in sec.findall(".//{*}intro")
-                if "kumotaan" in (etree.tostring(intro, method="text", encoding="unicode") or "").lower()
-                for parent in (intro.getparent(),)
-                if parent is not None
-            }
+            # When the section has an explicit repeal marker, every paragraph
+            # under its structural list parent is a repeal item — even if the
+            # verb is absent from the individual paragraph text.  This covers
+            # both the modern ``intro`` shape and the historical sibling-
+            # subsection shape without stitching unrelated paragraphs.
+            repeal_list_parents = _vts_repeal_list_parents(sec)
             for para in paragraphs:
                 para_text = etree.tostring(para, method="text", encoding="unicode")
                 para_plain = re.sub(r"\s+", " ", para_text).strip()
                 para_lower = para_plain.lower()
-                # Check whether the paragraph is under a "kumotaan" intro subsection.
-                # If not, we still require "kumotaan" in the paragraph itself to
+                # Check whether the paragraph is under an explicit repeal list
+                # marker. If not, we still require a repeal verb in the paragraph itself to
                 # avoid stitching a cross-paragraph false repeal.
                 para_parent = para.getparent()
-                under_kumotaan_intro = para_parent in kumotaan_intro_subsections
-                if not under_kumotaan_intro:
-                    if "kumotaan" not in para_lower and "lukuun ottamatta" not in para_lower:
+                under_repeal_list_marker = para_parent in repeal_list_parents
+                if not under_repeal_list_marker:
+                    if not finlex_repeal_has_operative_cue(para_plain) and "lukuun ottamatta" not in para_lower:
                         continue
                 # Remove leading item label "N)" or "N." before locating the
                 # parent reference, so the enactment-ordering check measures the
@@ -542,7 +585,7 @@ def _voimaantulo_repeal_fragment_for_parent(
                 citation_has_repeal_authority = bool(
                     cite_match
                     and (
-                        under_kumotaan_intro
+                        under_repeal_list_marker
                         or _has_repeal_enactment_before(para_plain, cite_match.start())
                     )
                 )
@@ -554,7 +597,7 @@ def _voimaantulo_repeal_fragment_for_parent(
                 if has_title:
                     title_pos, _ = _find_parent_title_span(para_plain, title_variants)
                     title_has_repeal_authority = title_pos >= 0 and (
-                        under_kumotaan_intro
+                        under_repeal_list_marker
                         or _has_repeal_enactment_before(para_plain, title_pos)
                     )
                     if title_has_repeal_authority:

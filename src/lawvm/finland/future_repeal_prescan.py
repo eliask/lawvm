@@ -16,6 +16,7 @@ from lawvm.finland.future_repeal import RepealTargetRef
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.johtolause import extract_legal_ops as extract_johtolause_legal_ops
 from lawvm.finland.metadata import _amendment_effective_date
+from lawvm.finland.source_formula import finlex_repeal_has_operative_cue
 from lawvm.finland.vts import VtsSkippedTarget, VtsSourceDiagnostic, extract_voimaantulo_repeals
 from lawvm.core.quirks_disposition import QuirksDisposition
 
@@ -153,7 +154,7 @@ def _pre_scan_repeal_targets(
             if cutoff_date is not None and eff_date is not None and eff_date > cutoff_date:
                 per_amendment.append(targets)
                 continue
-            if b"kumotaan" in xml_bytes.lower():
+            if finlex_repeal_has_operative_cue(xml_bytes.decode("utf-8", errors="replace")):
                 acquisition = build_amendment_acquisition_result(
                     xml_bytes=xml_bytes,
                     parent_id=parent_id,
@@ -164,7 +165,7 @@ def _pre_scan_repeal_targets(
                 johto = acquisition.decision.chosen_normalized_text
             else:
                 johto = ""
-            if johto and "kumotaan" in johto.lower():
+            if johto and finlex_repeal_has_operative_cue(johto):
                 legal_ops = extract_johtolause_legal_ops(johto)
                 for lo in legal_ops:
                     if lo.action is not StructuralAction.REPEAL:
