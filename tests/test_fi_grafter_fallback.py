@@ -8854,6 +8854,33 @@ def test_stabilize_insert_order_prefers_insert_first_when_replace_target_only_ex
     ]
 
 
+def test_stabilize_insert_order_places_item_replace_after_same_target_insert() -> None:
+    """A descendant write must see the subsection inserted in the same wave."""
+    item_replace = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="4",
+        target_paragraph=5,
+        target_item="1",
+    )
+    subsection_insert = AmendmentOp(
+        op_type=OpType.INSERT,
+        target_kind=TargetKind.SECTION,
+        target_section="4",
+        target_paragraph=5,
+    )
+    target_ctx = SimpleNamespace(
+        subsection_slots=tuple(SimpleNamespace(label=str(i)) for i in (1, 2, 3, 4, 6))
+    )
+
+    got = _stabilize_insert_order(
+        [item_replace, subsection_insert],
+        cast(Any, target_ctx),
+    )
+
+    assert got == [subsection_insert, item_replace]
+
+
 def test_stabilize_insert_order_keeps_replace_first_when_live_target_exists() -> None:
     ops = [
         AmendmentOp(

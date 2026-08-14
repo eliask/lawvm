@@ -210,6 +210,15 @@ class RecognizerId(Enum):
     Written into the target-guessing bag, then stripped before serialization;
     typed here so the write site is covered by the closed namespace."""
 
+    PRESERVE_SAME_WAVE_INSERT_DESCENDANT = "preserve_same_wave_insert_descendant"
+    """An exact payload slot proves a descendant belongs to a same-wave insert.
+
+    The migration ledger may also contain the old address (for example, an
+    old subsection 5 moved to 6).  A same-target subsection INSERT plus an
+    item-level binding to that INSERT's payload slot proves that the descendant
+    targets the newly inserted provision, so migration-follow is suppressed.
+    """
+
     # --- scope_provenance_tags: serialized tags ---
     SCOPE_CARRY_FORWARD = "chapter_scope_carry_forward"
     """Chapter scope carried forward from a prior op (scope resolution)."""
@@ -611,6 +620,7 @@ _RECOGNIZER_BAG: dict[RecognizerId, ProvenanceBag] = {
     RecognizerId.REBASE_SPARSE_STALE_PREDECESSOR: ProvenanceBag.TARGET_GUESSING,
     RecognizerId.NUMBERED_TABLE_XML_SUBSECTION_OFFSET: ProvenanceBag.TARGET_GUESSING,
     RecognizerId.FOLLOW_SAME_WAVE_MIGRATION: ProvenanceBag.TARGET_GUESSING,
+    RecognizerId.PRESERVE_SAME_WAVE_INSERT_DESCENDANT: ProvenanceBag.TARGET_GUESSING,
     # scope_provenance_tags (and the core LegalOperation provenance_tags that the
     # scope authority reads as a scope tag).
     RecognizerId.CHAPTER_SCOPE_FROM_UNIQUE_LIVE_SECTION: ProvenanceBag.SCOPE,

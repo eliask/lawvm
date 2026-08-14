@@ -313,14 +313,25 @@ def collect_test_evidence(
             continue
         declarations.extend(_test_declarations(tree, relative))
     by_id = {declaration.test_id: declaration for declaration in declarations}
-    unknown_manifest_ids = sorted(set(annotations) - set(by_id))
+    # One manifest may cover several inventory scopes.  Validate only rows
+    # whose source test file belongs to the selected tree; a valid annotation
+    # for an excluded scope is intentionally carried by the shared manifest
+    # but must not make a narrower report fail.  Unknown rows inside the
+    # selected tree remain fail-loud.
+    selected_paths = {declaration.path for declaration in declarations}
+    scoped_annotations = {
+        test_id: annotation
+        for test_id, annotation in annotations.items()
+        if test_id.split("::", 1)[0] in selected_paths
+    }
+    unknown_manifest_ids = sorted(set(scoped_annotations) - set(by_id))
     if unknown_manifest_ids:
         raise ManifestError(
             "manifest names tests outside the selected tree: " + ", ".join(unknown_manifest_ids)
         )
     records: list[TestEvidenceRecord] = []
     for declaration in declarations:
-        annotation = annotations.get(declaration.test_id)
+        annotation = scoped_annotations.get(declaration.test_id)
         if annotation is None:
             records.append(
                 TestEvidenceRecord(

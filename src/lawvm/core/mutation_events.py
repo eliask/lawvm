@@ -306,11 +306,15 @@ def build_mutation_event_path_set_report(
     declared_recovery_rule_ids = mutation_event_allowance_rule_ids_by_kind(event, "recovery", "recovery_path")
     declared_migration_paths = mutation_event_allowance_paths_by_kind(event, "migration", "migration_path")
     declared_migration_rule_ids = mutation_event_allowance_rule_ids_by_kind(event, "migration", "migration_path")
+    # Every declared allowance family participates in the mutation boundary,
+    # not only recovery/migration.  Editorial projections are typed boundary
+    # declarations too (§1.0); dropping them here would make the shared
+    # accounting seam disagree with the per-op proof gate and turn an owned
+    # source projection into a false REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET.
     permitted_paths = dedupe_tree_paths(
         (
             *allowed_roots,
-            *declared_recovery_paths,
-            *declared_migration_paths,
+            *declared_allowance_paths,
         )
     )
     partition = partition_changed_paths(touched_paths, permitted_paths)

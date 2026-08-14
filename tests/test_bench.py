@@ -283,6 +283,39 @@ def test_sv_expression_projection_join_uses_typed_operation_source_address() -> 
     )
 
 
+def test_sv_expression_pair_contradiction_join_uses_missing_section_labels() -> None:
+    """A multi-section FI/SV source contradiction joins only named sections."""
+
+    finding = SimpleNamespace(
+        kind="SOURCE.EXPRESSION_PAIR_CONTRADICTION",
+        source_statute="1992/172",
+        detail={
+            "missing_payload_section_labels": ["3", "4", "6"],
+        },
+    )
+    row = SimpleNamespace(source_statute="1992/172", op_id="op-4")
+
+    matching_event = {
+        "semantic_path": ["section:4", "heading"],
+    }
+    assert bench._source_pathology_codes_for_event(
+        matching_event,
+        (finding,),
+        (row,),
+        section_key="section:4",
+    ) == ("SOURCE.EXPRESSION_PAIR_CONTRADICTION",)
+
+    non_matching_event = {
+        "semantic_path": ["section:5", "heading"],
+    }
+    assert bench._source_pathology_codes_for_event(
+        non_matching_event,
+        (finding,),
+        (row,),
+        section_key="section:5",
+    ) == ()
+
+
 def test_sv_source_pathology_join_maps_paragraph_to_semantic_item_exactly() -> None:
     """Source ``paragraph`` witnesses align to semantic ``item`` nodes only."""
 

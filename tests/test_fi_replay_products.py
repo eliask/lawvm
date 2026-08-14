@@ -34,6 +34,7 @@ from lawvm.core.ir import TargetVersionDependency
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.stage_result import StageResult
 from lawvm.core.provenance import MigrationEvent
+from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.temporal import (
     TemporalEvent,
@@ -4110,6 +4111,50 @@ def test_typed_replay_entrypoint_preserves_requested_mutation_evidence() -> None
     assert mutation_events
     assert write_audits
     assert all(getattr(event, "source_statute", "") for event in mutation_events)
+
+
+@pytest.mark.slow
+def test_replay_1989_495_same_wave_insert_item_bundle_stays_on_target_items() -> None:
+    """2007/923 must not redirect new subsection-5 items to old subsection-6."""
+    mutation_events: list[MutationEvent] = []
+    findings: list[object] = []
+    replay_xml(
+        request=ReplayXmlRequest(
+            parent_id="1989/495",
+            mode="legal_pit",
+            quiet=True,
+            build_full_products=False,
+            oracle_selector=ConsolidatedArtifactSelector.exact_embedded_version(
+                "20111492"
+            ),
+        ),
+        sinks=ReplayXmlSinks(
+            mutation_events_out=mutation_events,
+            findings_out=findings,
+        ),
+    )
+
+    expected_items = {"op_16": "1", "op_17": "2", "op_18": "3", "op_19": "5", "op_20": "6"}
+    rows = [
+        event
+        for event in mutation_events
+        if getattr(event, "source_statute", "") == "2007/923"
+        and getattr(event, "op_id", "") in expected_items
+    ]
+    assert {getattr(event, "op_id", "") for event in rows} == set(expected_items)
+    for event in rows:
+        assert event.replaced_paths
+        assert all(
+            len(path) == 5
+            and path[-1] == ("item", expected_items[event.op_id])
+            for path in event.replaced_paths
+        )
+
+    assert not any(
+        getattr(finding, "kind", "") == "REPLAY_APPLY_BOUNDARY_TOUCH_OUTSIDE_TARGET"
+        and getattr(finding, "source_statute", "") == "2007/923"
+        for finding in findings
+    )
 
 
 def test_fold_timeline_audit_preserves_typed_renumber_and_rejects_fold_only_section() -> None:

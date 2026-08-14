@@ -266,6 +266,7 @@ def test_recognizer_id_namespace_is_exhaustive_over_serialized_tag_bags() -> Non
         "rebase_sparse_stale_predecessor",
         "numbered_table_xml_subsection_offset",
         "follow_same_wave_migration",
+        "preserve_same_wave_insert_descendant",
         # scope_provenance_tags serialized + closed read/write set.
         "chapter_scope_from_unique_live_section",
         "chapter_scope_from_base_unique_section",

@@ -48,6 +48,7 @@ from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.corpus_store import get_corpus_store
 from lawvm.finland.apply import apply_op
 from lawvm.finland.apply_resolved_op import (
+    _proves_exact_relabel_transition,
     _qualify_exact_vts_repeal_target_from_event,
     _source_witness_projected_observed_paths,
 )
@@ -19005,6 +19006,229 @@ def test_scope_recovery_field_declares_no_placeholder_move_allowance() -> None:
     allowances = _whole_section_move_rebind_allowances(state, rop, payload, None)
 
     assert allowances == ()
+
+
+def test_exact_same_parent_relabel_preserves_omission_slot() -> None:
+    """A relabel changes one child identity without re-sorting context carriers."""
+    source_path = (
+        ("chapter", "1"),
+        ("section", "4a"),
+        ("subsection", "4"),
+    )
+    destination_path = (
+        ("chapter", "1"),
+        ("section", "4a"),
+        ("subsection", "6"),
+    )
+    before = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(
+                _sec(
+                    "4a",
+                    _sub("3", _content("three")),
+                    _sub("4", _content("four")),
+                    IRNode(kind=IRNodeKind.OMISSION),
+                    _sub("7", _content("seven")),
+                ),
+            ),
+        ),
+    )
+    after = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(
+                _sec(
+                    "4a",
+                    _sub("3", _content("three")),
+                    _sub("6", _content("four")),
+                    IRNode(kind=IRNodeKind.OMISSION),
+                    _sub("7", _content("seven")),
+                ),
+            ),
+        ),
+    )
+    assert _proves_exact_relabel_transition(
+        before,
+        after,
+        source_path=source_path,
+        destination_path=destination_path,
+    )
+
+    omission_moved = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(
+                _sec(
+                    "4a",
+                    _sub("3", _content("three")),
+                    IRNode(kind=IRNodeKind.OMISSION),
+                    _sub("6", _content("four")),
+                    _sub("7", _content("seven")),
+                ),
+            ),
+        ),
+    )
+    assert not _proves_exact_relabel_transition(
+        before,
+        omission_moved,
+        source_path=source_path,
+        destination_path=destination_path,
+    )
+
+
+def test_same_parent_item_relabel_proof_tracks_visible_number_marker() -> None:
+    """Item relabel proofs use the canonical helper's updated ``N)`` marker."""
+    source_path = (
+        ("chapter", "2"),
+        ("section", "9"),
+        ("subsection", "1"),
+        ("paragraph", "4"),
+    )
+    destination_path = (*source_path[:-1], ("paragraph", "9"))
+    before = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="2",
+            children=(
+                _sec(
+                    "9",
+                    _sub(
+                        "1",
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="3",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="3)"),
+                                _content("three"),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="4",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="4)"),
+                                _content("four"),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="5",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="5)"),
+                                _content("five"),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    after = _body(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="2",
+            children=(
+                _sec(
+                    "9",
+                    _sub(
+                        "1",
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="3",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="3)"),
+                                _content("three"),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="5",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="5)"),
+                                _content("five"),
+                            ),
+                        ),
+                        IRNode(
+                            kind=IRNodeKind.PARAGRAPH,
+                            label="9",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="9)"),
+                                _content("four"),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    )
+    assert _proves_exact_relabel_transition(
+        before,
+        after,
+        source_path=source_path,
+        destination_path=destination_path,
+    )
+
+
+def test_whole_section_rebind_prefers_explicit_part_scope_over_root_duplicate() -> None:
+    """A scoped move must account for its live same-part source, not a root duplicate."""
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="deliv",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.CHAPTER,
+                                label="25",
+                                children=(_sec("26", _content("source")),),
+                            ),
+                        ),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.PART,
+                        label="delviii",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.CHAPTER,
+                                label="26",
+                                children=(_sec("26", _content("target")),),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            _sec("26", _content("root duplicate")),
+        )
+    )
+    payload = _sec("26", _content("replacement"))
+    op = _op(
+        op_type=OpType.REPLACE,
+        target_section="26",
+        target_chapter="26",
+        target_part="deliv",
+    )
+    rop = _make_rop(op, None, muutos_ir=payload)
+
+    allowances = _whole_section_move_rebind_allowances(state, rop, payload, None)
+
+    source_path = (
+        ("hcontainer", ""),
+        ("part", "deliv"),
+        ("chapter", "25"),
+        ("section", "26"),
+    )
+    source_host = source_path[:-1]
+    assert allowances
+    assert all(path != (("section", "26"),) for allowance in allowances for path in allowance.paths)
+    assert all(source_path in allowance.paths for allowance in allowances)
+    assert all(source_host in allowance.paths for allowance in allowances)
 
 
 def test_apply_mutation_accounting_flags_successful_out_of_scope_touch() -> None:

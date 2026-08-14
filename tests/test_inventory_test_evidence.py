@@ -93,6 +93,30 @@ def test_manifest_unknown_test_is_fail_loud(tmp_path: Path) -> None:
         collect_test_evidence(tmp_path, scope="all", manifest_path=manifest)
 
 
+def test_narrow_scope_ignores_valid_annotations_for_excluded_test_files(tmp_path: Path) -> None:
+    _write(tmp_path / "tests/test_fi_example.py", "def test_fi_reviewed():\n    assert True\n")
+    _write(tmp_path / "tests/test_example.py", "def test_shared_reviewed():\n    assert True\n")
+    manifest = tmp_path / "manifest.json"
+    _manifest(
+        manifest,
+        [
+            _entry("tests/test_fi_example.py::test_fi_reviewed"),
+            _entry("tests/test_example.py::test_shared_reviewed"),
+        ],
+    )
+
+    records, failures, receipt = collect_test_evidence(
+        tmp_path, scope="fi", manifest_path=manifest
+    )
+
+    assert not failures
+    assert receipt.status == "measured"
+    assert [record.test_id for record in records] == [
+        "tests/test_fi_example.py::test_fi_reviewed"
+    ]
+    assert records[0].status == "annotated"
+
+
 def test_parse_failure_is_a_typed_residual(tmp_path: Path) -> None:
     _write(tmp_path / "tests/test_broken.py", "def test_broken(:\n    pass\n")
 

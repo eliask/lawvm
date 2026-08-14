@@ -391,6 +391,13 @@ def mixed_subsection_group_requires_insert_first(
         and not o.target_cols.target_item
         and not o.target_cols.target_special
     ]
+    descendant_replaces = [
+        o
+        for o in ops
+        if o.op_type == OpType.REPLACE
+        and o.target_cols.target_paragraph is not None
+        and (o.target_cols.target_item or o.target_cols.target_special)
+    ]
     subsec_renumbers = [
         o
         for o in ops
@@ -399,11 +406,17 @@ def mixed_subsection_group_requires_insert_first(
         and not o.target_cols.target_item
         and not o.target_cols.target_special
     ]
-    if not subsec_inserts or not subsec_replaces:
+    if not subsec_inserts or not (subsec_replaces or descendant_replaces):
         return False
 
     insert_targets = {int(o.target_cols.target_paragraph or 0) for o in subsec_inserts}
     renumber_targets = {int(o.target_cols.target_paragraph or 0) for o in subsec_renumbers}
+    if any(
+        int(replace_op.target_cols.target_paragraph or 0) in insert_targets
+        and int(replace_op.target_cols.target_paragraph or 0) not in live_numeric_labels
+        for replace_op in descendant_replaces
+    ):
+        return True
     if insert_targets & renumber_targets:
         for replace_op in subsec_replaces:
             if not has_recognizer(replace_op.provenance, RecognizerId.REBASE_DUPLICATE_TARGET_SHIFTED_REPLACE):
@@ -445,7 +458,14 @@ def stabilize_insert_order(ops: List[AmendmentOp], target_ctx: TargetContext) ->
         and not o.target_cols.target_item
         and not o.target_cols.target_special
     ]
-    if not subsec_inserts or not subsec_replaces:
+    descendant_replaces = [
+        o
+        for o in ops
+        if o.op_type == OpType.REPLACE
+        and o.target_cols.target_paragraph is not None
+        and (o.target_cols.target_item or o.target_cols.target_special)
+    ]
+    if not subsec_inserts or not (subsec_replaces or descendant_replaces):
         return ops
 
     other_ops = [o for o in ops if o not in subsec_inserts and o not in subsec_replaces]
@@ -454,6 +474,18 @@ def stabilize_insert_order(ops: List[AmendmentOp], target_ctx: TargetContext) ->
         subsec_inserts,
         key=lambda o: (o.target_cols.target_paragraph or 0, o.target_cols.target_item or ""),
     )
+    insert_targets = {
+        int(op.target_cols.target_paragraph or 0) for op in subsec_inserts
+    }
+    same_target_descendant_ops = [
+        op
+        for op in other_ops
+        if (
+            op.target_cols.target_paragraph is not None
+            and int(op.target_cols.target_paragraph) in insert_targets
+            and (op.target_cols.target_item or op.target_cols.target_special)
+        )
+    ]
     same_wave_shift_renumbers = [
         o
         for o in other_ops
@@ -472,9 +504,19 @@ def stabilize_insert_order(ops: List[AmendmentOp], target_ctx: TargetContext) ->
             )
         )
     ]
-    retained_other_ops = [o for o in other_ops if o not in same_wave_shift_renumbers]
+    retained_other_ops = [
+        o
+        for o in other_ops
+        if o not in same_wave_shift_renumbers and o not in same_target_descendant_ops
+    ]
     if mixed_subsection_group_requires_insert_first(ops, target_ctx):
-        return retained_other_ops + ascending_inserts + ordered_replaces + same_wave_shift_renumbers
+        return (
+            retained_other_ops
+            + ascending_inserts
+            + same_target_descendant_ops
+            + ordered_replaces
+            + same_wave_shift_renumbers
+        )
     return retained_other_ops + ordered_replaces + ascending_inserts + same_wave_shift_renumbers
 
 

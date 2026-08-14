@@ -1493,6 +1493,104 @@ def _assign_multi_paragraph_item_slot_ops(
         state.used_subs.add(idx)
 
 
+def _assign_same_target_item_slot_bundles(
+    slot_inputs: SubsectionSlotInputs,
+    state: SubsectionSlotAssignmentState,
+) -> None:
+    """Bind one source slot carrying a complete same-moment item bundle.
+
+    A sparse amendment may replace several items in one legal subsection while
+    the amendment body repeats that item numbering in other subsections. A
+    per-item first-match scan is then not a legal binding: it can consume one
+    slot per duplicate label and make later operations share a different
+    moment's payload. When exactly one unused payload slot contains *every*
+    item named for the same target moment, that all-items witness is stronger
+    than any individual label match, so bind the whole group before the
+    per-item matcher runs.
+
+    Prefer a complete slot whose structural paragraph label is the explicit
+    target moment.  This coordinate witness disambiguates the common case
+    where several other slots happen to contain the same item labels.  If no
+    such coordinate witness exists, require one unique complete slot.  Any
+    unresolved shape is left to the normal matcher and its
+    ambiguity/fallback accounting; this helper never guesses across competing
+    payload slots.
+    """
+    grouped: dict[int, list[AmendmentOp]] = {}
+    for op in slot_inputs.payload_subsec_ops:
+        if (
+            op in state.subsec_map
+            or not op.target_cols.target_item
+            or op.target_cols.target_paragraph is None
+        ):
+            continue
+        grouped.setdefault(int(op.target_cols.target_paragraph), []).append(op)
+
+    for target_paragraph, ops in grouped.items():
+        if len(ops) < 2 or any(op.op_type is not OpType.REPLACE for op in ops):
+            continue
+        item_labels = tuple(
+            dict.fromkeys(str(op.target_cols.target_item or "") for op in ops)
+        )
+        if any(not item_label for item_label in item_labels):
+            continue
+        complete_candidates: list[tuple[int, IRNode]] = []
+        for idx, subsection in enumerate(slot_inputs.amend_subs):
+            if not all(
+                _slot_ir_has_item(subsection, item_label)
+                for item_label in item_labels
+            ):
+                continue
+            if idx not in state.used_subs:
+                complete_candidates.append((idx, subsection))
+                continue
+            # A plain INSERT/REPLACE for the same moment may already own this
+            # source slot. Sharing it is sound only when every existing owner
+            # has the same explicit target moment; a slot owned by another
+            # moment remains unavailable and cannot be widened here.
+            owners = tuple(
+                owner
+                for owner in slot_inputs.payload_subsec_ops
+                if state.subsec_map.for_op(owner) is subsection
+            )
+            if owners and any(
+                owner.target_cols.target_item is None
+                and owner.target_cols.target_special is None
+                for owner in owners
+            ) and all(
+                owner.target_cols.target_paragraph == target_paragraph
+                for owner in owners
+            ):
+                complete_candidates.append((idx, subsection))
+        exact_candidates = [
+            (idx, subsection)
+            for idx, subsection in complete_candidates
+            if _norm_num_token(subsection.label or "") == str(target_paragraph)
+        ]
+        if len(exact_candidates) == 1:
+            candidates = exact_candidates
+        elif exact_candidates or len(complete_candidates) != 1:
+            continue
+        else:
+            candidates = complete_candidates
+        idx, subsection = candidates[0]
+        for op in ops:
+            state.subsec_map.assign(op, subsection)
+            state.binding_rule_by_op_id[id(op)] = "same_target_item_slot_bundle"
+        state.used_subs.add(idx)
+        state.binding_observations.append(
+            _obs(
+                "ELAB.SAME_TARGET_ITEM_SLOT_SHARING",
+                "sparse_subsection_elaboration",
+                target_paragraph=target_paragraph,
+                target_items=list(item_labels),
+                payload_slot_label=str(subsection.label or ""),
+                op_descriptions=[op.description() for op in ops],
+                sharing_reason="same_target_complete_item_bundle",
+            )
+        )
+
+
 def _table_rows_from_content_only_subsection(subsection: IRNode) -> tuple[str, ...]:
     if subsection.kind is not IRNodeKind.SUBSECTION:
         return ()
@@ -6172,6 +6270,7 @@ def _assign_subsection_slots(
     _assign_insert_before_moved_same_target_slot_ops(slot_inputs, state)
     _assign_duplicate_target_slot_ops(slot_inputs, state)
     _assign_multi_paragraph_item_slot_ops(slot_inputs, state)
+    _assign_same_target_item_slot_bundles(slot_inputs, state)
     _assign_unlabeled_table_item_row_ops(slot_inputs, state)
     _assign_item_matched_slot_ops(slot_inputs, state)
     _assign_shared_sparse_item_slot_ops(slot_inputs, state)

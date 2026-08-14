@@ -442,6 +442,45 @@ def test_build_mutation_event_path_set_report_partitions_target_allowances_and_o
     )
 
 
+def test_build_mutation_event_path_set_report_accounts_editorial_projection_allowance() -> None:
+    """All typed allowance families participate in the shared boundary seam."""
+    event = MutationEvent(
+        op_id="heading-op",
+        source_statute="src",
+        action="replace",
+        helper="helper",
+        outcome="applied",
+        resolved_target_path=(("section", "1"), ("subsection", "1")),
+        replaced_paths=(
+            (("section", "1"), ("subsection", "1")),
+            (("section", "1"), ("heading", "")),
+        ),
+        declared_allowances=(
+            DeclaredMutationAllowance(
+                kind="editorial_projection",
+                paths=((("section", "1"), ("heading", "")),),
+                rule_id="heading-payload-projection",
+            ),
+        ),
+    )
+
+    report = build_mutation_event_path_set_report(
+        event,
+        ((("section", "1"), ("subsection", "1")),),
+    )
+
+    assert report.path_set_invariant_holds
+    assert report.unexplained_changed_paths == ()
+    assert report.permitted_paths == (
+        (("section", "1"), ("subsection", "1")),
+        (("section", "1"), ("heading", "")),
+    )
+    assert report.allowed_non_target_paths == (
+        (("section", "1"), ("heading", "")),
+    )
+    assert report.matched_allowance_rule_ids == ("heading-payload-projection",)
+
+
 @settings(max_examples=100)
 @given(
     consumed_paths=TREE_PATH_SETS,
