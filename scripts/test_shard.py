@@ -1974,7 +1974,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_performance_manifest.py",
         "test_performance_dossier.py",
         "test_stage_artifact_runtime.py",
-        "test_proof_transaction.py",
         "test_transition_artifact.py",
         "test_transition_artifact_compare.py",
         # Read-only CNF projection and independent expected-universe checks.
@@ -4383,23 +4382,10 @@ class ParallelShardResult:
     elapsed_seconds: float
     exit_code: int
     output: str
-    output_ordinal: int = 0
-    peak_rss_bytes: int | None = None
 
     @property
     def status(self) -> str:
         return "passed" if self.exit_code == 0 else "failed"
-
-    @property
-    def disposition(self) -> WorkDisposition:
-        """Expose a complete typed disposition for the attempted child."""
-        return disposition_for_exit_code(
-            work_id=f"pytest-shard:{self.shard}",
-            output_ordinal=self.output_ordinal,
-            elapsed_seconds=float(self.elapsed_seconds),
-            exit_code=self.exit_code,
-            peak_rss_bytes=self.peak_rss_bytes,
-        )
 
 
 def parallel_shard_batches(
@@ -4459,10 +4445,6 @@ def run_shard_batch(
     if max_parallel > 1 and not os.environ.get("LAWVM_CI_MEMCAP", "").strip():
         raise ValueError("max_parallel > 1 requires LAWVM_CI_MEMCAP")
     batches = parallel_shard_batches(shards, max_parallel=max_parallel)
-    canonical_ordinals = {
-        shard: ordinal
-        for ordinal, shard in enumerate(shard for batch in batches for shard in batch)
-    }
     assignments = shard_assignments()
     child_environment = _native_thread_env()
     # The batch parent owns timing records.  Do not let children append to the
@@ -4471,14 +4453,7 @@ def run_shard_batch(
     child_script = Path(__file__).resolve()
 
     for batch in batches:
-        processes: list[
-            tuple[
-                str,
-                subprocess.Popen[str],
-                float,
-                tuple[threading.Event, threading.Thread, _PeakRssState],
-            ]
-        ] = []
+        processes: list[tuple[str, subprocess.Popen[str], float]] = []
         try:
             for shard in batch:
                 command = [sys.executable, str(child_script), "run", shard]
@@ -4491,51 +4466,31 @@ def run_shard_batch(
                     stderr=subprocess.STDOUT,
                     text=True,
                 )
-                sampler = _start_peak_rss_sampler(process.pid)
-                processes.append((shard, process, started, sampler))
+                processes.append((shard, process, started))
         except OSError:
-            for _, process, _, sampler in processes:
-                sampler[0].set()
+            for _, process, _ in processes:
                 process.terminate()
-            for _, process, _, sampler in processes:
+            for _, process, _ in processes:
                 process.communicate()
-                sampler[1].join(timeout=1.0)
             raise
 
-        def collect_process(
-            process_entry: tuple[
-                str,
-                subprocess.Popen[str],
-                float,
-                tuple[threading.Event, threading.Thread, _PeakRssState],
-            ],
-        ) -> ParallelShardResult:
-            shard, process, started, sampler = process_entry
-            try:
-                output, _ = process.communicate()
-            finally:
-                peak_rss_bytes = _finish_peak_rss_sampler(sampler)
+        results: list[ParallelShardResult] = []
+        for shard, process, started in processes:
+            output, _ = process.communicate()
             exit_code = process.returncode
             if exit_code is None:
                 raise RuntimeError(
                     f"parallel shard {shard!r} completed without an exit code"
                 )
-            return ParallelShardResult(
-                shard=shard,
-                file_count=len(assignments[shard]),
-                # Collection runs concurrently in one bounded worker per
-                # child.  Recording this timestamp inside the worker avoids
-                # charging a short shard for time spent waiting on an earlier
-                # lexical sibling's output.
-                elapsed_seconds=time.perf_counter() - started,
-                exit_code=exit_code,
-                output=output,
-                output_ordinal=canonical_ordinals[shard],
-                peak_rss_bytes=peak_rss_bytes,
+            results.append(
+                ParallelShardResult(
+                    shard=shard,
+                    file_count=len(assignments[shard]),
+                    elapsed_seconds=time.perf_counter() - started,
+                    exit_code=exit_code,
+                    output=output,
+                )
             )
-
-        with ThreadPoolExecutor(max_workers=len(processes)) as executor:
-            results = list(executor.map(collect_process, processes))
         results.sort(key=lambda result: result.shard)
 
         for result in results:
@@ -4560,7 +4515,6 @@ def run_shard_batch(
                         elapsed_seconds=result.elapsed_seconds,
                         exit_code=result.exit_code,
                         run_id=os.environ.get("LAWVM_SHARD_TIMING_RUN_ID"),
-                        disposition=result.disposition,
                     ),
                 )
 

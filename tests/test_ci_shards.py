@@ -1215,13 +1215,9 @@ def test_parallel_shard_batch_runs_children_and_merges_timing_in_order(
     class _FakeProcess:
         def __init__(self, command: list[str]) -> None:
             self.command = command
-            # The production sampler observes Popen.pid; use the test process
-            # as a stable procfs witness for this in-memory child double.
-            self.pid = os.getpid()
             self.returncode = 0
 
         def communicate(self) -> tuple[str, None]:
-            time.sleep(0.08 if self.command[-1] == "norway" else 0.01)
             return (f"output:{self.command[-1]}\n", None)
 
         def terminate(self) -> None:
@@ -1249,8 +1245,6 @@ def test_parallel_shard_batch_runs_children_and_merges_timing_in_order(
     ]
     assert [record["shard"] for record in records] == ["norway", "sweden_fetch"]
     assert all(record["status"] == "passed" for record in records)
-    elapsed_by_shard = {record["shard"]: record["elapsed_seconds"] for record in records}
-    assert elapsed_by_shard["norway"] > elapsed_by_shard["sweden_fetch"] + 0.04
 
 
 def test_test_shard_filters_files_when_pytest_selectors_are_supplied() -> None:
