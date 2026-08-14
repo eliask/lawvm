@@ -1404,6 +1404,55 @@ class CitedScopeSourceAccountResidual:
             "message": self.message,
         }
 
+    def canonical_bytes(self) -> bytes:
+        return _canonical_json(self.to_wire())
+
+    @classmethod
+    def from_bytes(cls, raw: bytes) -> "CitedScopeSourceAccountResidual":
+        if type(raw) is not bytes:
+            raise TypeError("CitedScopeSourceAccountResidual.from_bytes expects bytes")
+        try:
+            decoded = json.loads(
+                raw.decode("utf-8"),
+                object_pairs_hook=_reject_duplicate_keys,
+                parse_constant=_reject_nonfinite_constant,
+            )
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(
+                "cited scope source-account residual is not valid UTF-8 JSON"
+            ) from exc
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
+        if not isinstance(decoded, dict) or set(decoded) != {
+            "schema",
+            "source_sha256",
+            "source_byte_length",
+            "reason_code",
+            "error_type",
+            "message",
+        }:
+            raise ValueError(
+                "cited scope source-account residual fields do not match schema"
+            )
+        try:
+            residual = cls(
+                schema=decoded["schema"],
+                source_sha256=decoded["source_sha256"],
+                source_byte_length=decoded["source_byte_length"],
+                reason_code=decoded["reason_code"],
+                error_type=decoded["error_type"],
+                message=decoded["message"],
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "cited scope source-account residual contains invalid fields"
+            ) from exc
+        if residual.canonical_bytes() != raw:
+            raise ValueError(
+                "cited scope source-account residual is not canonically encoded"
+            )
+        return residual
+
     @property
     def digest(self) -> str:
         return hashlib.sha256(_canonical_json(self.to_wire())).hexdigest()
@@ -1626,6 +1675,81 @@ class CitedScopeSourceAccount:
             "totality_status": self.totality_status,
             "complete": self.complete,
         }
+
+    def canonical_bytes(self) -> bytes:
+        return _canonical_json(self.to_wire())
+
+    @classmethod
+    def from_bytes(cls, raw: bytes) -> "CitedScopeSourceAccount":
+        if type(raw) is not bytes:
+            raise TypeError("CitedScopeSourceAccount.from_bytes expects bytes")
+        try:
+            decoded = json.loads(
+                raw.decode("utf-8"),
+                object_pairs_hook=_reject_duplicate_keys,
+                parse_constant=_reject_nonfinite_constant,
+            )
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("cited scope source account is not valid UTF-8 JSON") from exc
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
+        if not isinstance(decoded, dict) or set(decoded) != {
+            "schema",
+            "source_sha256",
+            "source_byte_length",
+            "parser_lane",
+            "parse_error",
+            "operation_root",
+            "finding_root",
+            "residual_root",
+            "lowering_root",
+            "coverage_root",
+            "phase_surface_root",
+            "operation_count",
+            "finding_count",
+            "residual_count",
+            "lowering_diagnostic_count",
+            "residual_kinds",
+            "totality_status",
+            "complete",
+        }:
+            raise ValueError("cited scope source account fields do not match schema")
+        residual_kinds = decoded["residual_kinds"]
+        if not isinstance(residual_kinds, list) or not all(
+            type(kind) is str for kind in residual_kinds
+        ):
+            raise ValueError("cited scope source account residual_kinds are malformed")
+        parse_error = decoded["parse_error"]
+        if parse_error is not None and not isinstance(parse_error, str):
+            raise ValueError("cited scope source account parse_error is malformed")
+        if not isinstance(decoded["complete"], bool):
+            raise ValueError("cited scope source account complete is malformed")
+        try:
+            account = cls(
+                schema=decoded["schema"],
+                source_sha256=decoded["source_sha256"],
+                source_byte_length=decoded["source_byte_length"],
+                parser_lane=decoded["parser_lane"],
+                parse_error=parse_error,
+                operation_root=decoded["operation_root"],
+                finding_root=decoded["finding_root"],
+                residual_root=decoded["residual_root"],
+                lowering_root=decoded["lowering_root"],
+                coverage_root=decoded["coverage_root"],
+                phase_surface_root=decoded["phase_surface_root"],
+                operation_count=decoded["operation_count"],
+                finding_count=decoded["finding_count"],
+                residual_count=decoded["residual_count"],
+                lowering_diagnostic_count=decoded["lowering_diagnostic_count"],
+                residual_kinds=tuple(residual_kinds),
+                totality_status=decoded["totality_status"],
+                complete=decoded["complete"],
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError("cited scope source account contains invalid fields") from exc
+        if account.canonical_bytes() != raw:
+            raise ValueError("cited scope source account is not canonically encoded")
+        return account
 
     @property
     def digest(self) -> str:
