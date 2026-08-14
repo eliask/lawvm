@@ -624,6 +624,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "finland_replay_compile": (
         "test_fi_compile.py",
         "test_fi_cited_scope_artifact.py",
+        "test_fi_cited_scope_stage.py",
     ),
     "finland_replay_grafter": (
         "test_fi_grafter_fallback.py",
