@@ -191,6 +191,41 @@ def test_snapshot_change_frontier_covers_many_disjoint_reused_subtrees() -> None
     assert len(frontier.changed_addresses) == 2
 
 
+def test_snapshot_frontier_rejects_overclaimed_changed_or_ancestor_sets() -> None:
+    before_root = _tree_with_duplicates()
+    before = IndexedTreeSnapshot.build(before_root)
+    after_root = IRNode(
+        kind=before_root.kind,
+        children=(
+            before_root.children[0],
+            IRNode(kind=IRNodeKind.SECTION, label="9", text="changed"),
+        ),
+    )
+    after = IndexedTreeSnapshot.build(after_root)
+    frontier = before.change_frontier(after_root)
+    reused = next(iter(frontier.reused_subtree_roots))
+
+    forged_changed = replace(
+        frontier,
+        changed_addresses=frontier.changed_addresses + (reused,),
+    )
+    with pytest.raises(ValueError, match="changed-address set mismatch"):
+        forged_changed.assert_complete_against(before, after)
+
+    non_frontier_changed = next(
+        address
+        for address in frontier.changed_addresses
+        if address not in frontier.changed_ancestor_frontier
+    )
+    forged_ancestors = replace(
+        frontier,
+        changed_ancestor_frontier=frontier.changed_ancestor_frontier
+        + (non_frontier_changed,),
+    )
+    with pytest.raises(ValueError, match="changed-ancestor set mismatch"):
+        forged_ancestors.assert_complete_against(before, after)
+
+
 def test_snapshot_frontier_updater_matches_fresh_rebuild_and_reuses_entries() -> None:
     before_root = _tree_with_duplicates()
     before = IndexedTreeSnapshot.build(before_root)

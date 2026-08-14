@@ -209,8 +209,33 @@ class SnapshotChangeFrontier:
                 != after.by_address[address].label_ordinal
             )
         }
-        if not expected_changed <= set(self.changed_addresses):
-            raise ValueError("snapshot frontier misses a changed address")
+        expected_changed |= expected_added
+        actual_changed = set(self.changed_addresses)
+        if actual_changed != expected_changed:
+            missing = expected_changed - actual_changed
+            extra = actual_changed - expected_changed
+            raise ValueError(
+                "snapshot frontier changed-address set mismatch: "
+                f"missing={sorted(missing, key=str)!r}, "
+                f"extra={sorted(extra, key=str)!r}"
+            )
+        def parent_for(address: LegalAddress) -> LegalAddress | None:
+            entry = after.by_address.get(address)
+            if entry is None:
+                entry = before.by_address.get(address)
+            return entry.parent if entry is not None else None
+
+        expected_ancestor_frontier = {
+            address
+            for address in expected_changed
+            if parent_for(address) not in expected_changed
+        }
+        if set(self.changed_ancestor_frontier) != expected_ancestor_frontier:
+            raise ValueError(
+                "snapshot frontier changed-ancestor set mismatch: "
+                f"expected={sorted(expected_ancestor_frontier, key=str)!r}, "
+                f"actual={sorted(self.changed_ancestor_frontier, key=str)!r}"
+            )
         if set(self.reused_subtree_roots) & set(self.changed_addresses):
             raise ValueError("a snapshot address cannot be both reused and changed")
         for address in self.reused_subtree_roots:
