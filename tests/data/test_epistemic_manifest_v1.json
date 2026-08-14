@@ -13997,6 +13997,66 @@
       "proposition": "the target-resolution repair reaches the source-faithful post-amendment section and leaves no stale agency text",
       "independence": "oracle overlap is treated as a regression comparison surface only; the source witness and production replay own the target claim",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_all_fail_loud.py::test_main_retains_typed_replay_failure",
+      "phase": "apply",
+      "categories": ["public_contract", "production_path_liveness"],
+      "basis": "the replay-all command entrypoint is driven through its production main function with a typed per-statute failure",
+      "source_or_reviewer": "E1 FI replay-accounting review inspected by complexity-reduction/test-evidence",
+      "proposition": "replay-all keeps a failed statute visible in its typed failure count and diagnostic stream instead of silently dropping the lane",
+      "independence": "the expected accounting and stderr contract is asserted directly and does not use oracle text or Python iteration order as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_all_fail_loud.py::test_failure_witness_fields_are_bounded",
+      "phase": "apply",
+      "categories": ["independent_semantic", "public_contract"],
+      "basis": "a synthetic ReplayAllFailure carrier is constructed with oversized witness fields and checked at the typed diagnostic boundary",
+      "source_or_reviewer": "E1 FI replay-accounting review inspected by complexity-reduction/test-evidence",
+      "proposition": "replay failure evidence remains bounded by the named carrier limits while retaining its distinct statute, stage, detail, and rule fields",
+      "independence": "the bounds follow the diagnostic carrier contract and are not derived from a replay result, rendered oracle, or generic repr fallback",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_cache_scope.py::test_fi_amendment_cache_scope_clears_all_owned_caches_on_failure",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "synthetic owned cache entries are seeded and a failing amendment scope is exercised through its cleanup boundary",
+      "source_or_reviewer": "E1 FI replay-cache lifecycle review inspected by complexity-reduction/test-evidence",
+      "proposition": "an amendment-local failure clears every registered cache owner, preserving source-root lifecycle accounting instead of retaining hidden replay state",
+      "independence": "the expected empty-cache postcondition follows the named lifecycle contract and does not rely on corpus output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_cache_scope.py::test_public_amendment_entrypoint_cleans_before_resolution_returns",
+      "phase": "apply",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the public one-amendment entrypoint is driven through its resolution failure while seeded local caches are inspected afterward",
+      "source_or_reviewer": "E1 FI replay-cache lifecycle review inspected by complexity-reduction/test-evidence",
+      "proposition": "the production amendment boundary cleans owned caches even when source resolution raises before replay can begin",
+      "independence": "the cleanup assertion follows the typed entrypoint contract and does not infer legal state from exception text or a rendered projection",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_horizon_coordinate.py::test_explicit_pit_coordinate_constrains_expiry_horizon",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a typed replay-horizon request with an explicit point-in-time coordinate is passed to horizon selection",
+      "source_or_reviewer": "E1 FI replay-horizon review inspected by complexity-reduction/test-evidence",
+      "proposition": "an explicit PIT coordinate constrains materialization and expiry without allowing a future repeal to alter the requested historical state",
+      "independence": "the expected dates follow the typed temporal-selection contract and do not come from oracle text or collection order",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_horizon_coordinate.py::test_detached_official_materialization_uses_oracle_cutoff_for_expiry",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a detached official-materialization request without an as-of coordinate is passed to the typed horizon selector",
+      "source_or_reviewer": "E1 FI replay-horizon review inspected by complexity-reduction/test-evidence",
+      "proposition": "detached official materialization uses the amendment cutoff for expiry while retaining the effective date as its materialization horizon",
+      "independence": "the expected split follows the explicit replay-horizon contract and does not use rendered oracle output as authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
