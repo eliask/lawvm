@@ -1195,6 +1195,50 @@ def test_production_cited_scope_capture_retains_complete_query_product(
     assert product.digest
 
 
+def test_production_cited_scope_capture_retains_typed_source_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A grammar-owned parse carries its detached source roots into shadow data."""
+    from lawvm.finland import frontend_compile
+    from lawvm.finland.johtolause.api import parse_clause
+
+    parse_result = parse_clause("Muutetaan 2 § seuraavasti:")
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "2"), ("section", "9"))),
+    )
+    products: list[CitedScopeQueryProduct] = []
+    frontend_compile._cited_scope_source_artifact_cache.clear()
+    try:
+        with frontend_compile.cited_scope_query_product_capture(products):
+            result = frontend_compile._cited_scope_artifact_projection(
+                cited_id="2018/575",
+                source_bytes=b"source",
+                parse_result=parse_result,
+                master=_master(),
+                legal_ops=(legal_op,),
+                parent_id="1968/360",
+                parse_totality_policy_key="off",
+                required_sections=("9",),
+            )
+    finally:
+        frontend_compile._cited_scope_source_artifact_cache.clear()
+
+    assert result == {"9": (None, "2")}
+    assert len(products) == 1
+    account = products[0].source_account
+    assert account is not None
+    assert account.complete
+    assert account.operation_count == 1
+    assert account.finding_count == 0
+    assert account.residual_count == 0
+    assert account.lowering_diagnostic_count == 0
+    assert account.totality_status == "off"
+    assert account.digest
+
+
 def test_detached_cited_scope_artifact_reused_across_live_state_snapshots(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

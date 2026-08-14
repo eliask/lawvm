@@ -54,6 +54,7 @@ _LIVE_UNIQUE_RULE_ID = "fi_cited_scope_live_unique"
 _SOURCE_BODY_UNIQUE_RULE_ID = "fi_body_chapter_scope_from_source_body"
 CITED_SCOPE_ARTIFACT_SCHEMA = "lawvm.fi.cited_scope_artifact.v2"
 CITED_SCOPE_COMPILED_LAYER_ID = "fi.cited_scope.syntax"
+CITED_SCOPE_SOURCE_ACCOUNT_SCHEMA = "lawvm.fi.cited_scope_source_account.v1"
 
 # These are the only source-stage declines that may retain a usable subset of
 # facts.  Every other decline is treated as opaque by the projection seam;
@@ -1337,6 +1338,229 @@ class CitedScopeQueryBatch:
 
 
 @dataclass(frozen=True, slots=True)
+class CitedScopeSourceAccount:
+    """Detached roots for the parser/lowering account behind one query.
+
+    The cited-scope artifact answers one narrow topology question.  This
+    account binds that query to the *other* source-stage products that must be
+    compared before a future incremental compiler can serve it: parser lane,
+    typed operation projections, findings, residuals, lowering diagnostics,
+    totality coverage, and the report-facing phase surface.  Only canonical
+    roots cross this waist; no ClauseParseResult, XML element, or replay state
+    is retained.  A root is evidence, never replay authority.
+
+    ``complete`` is deliberately a qualification claim, not a parser-success
+    shortcut.  Construction enforces that a complete account has no parse
+    error, fallback lane, residual, lowering diagnostic, or totality-check
+    error/residual.  Accounts with those conditions remain retainable but are
+    explicitly incomplete and therefore cannot be served by an incremental
+    lane.
+    """
+
+    source_sha256: str
+    source_byte_length: int
+    parser_lane: str
+    parse_error: str | None
+    operation_root: str
+    finding_root: str
+    residual_root: str
+    lowering_root: str
+    coverage_root: str
+    phase_surface_root: str
+    operation_count: int
+    finding_count: int
+    residual_count: int
+    lowering_diagnostic_count: int
+    residual_kinds: tuple[str, ...] = ()
+    totality_status: str = "unavailable"
+    complete: bool = False
+    schema: str = CITED_SCOPE_SOURCE_ACCOUNT_SCHEMA
+
+    def __post_init__(self) -> None:
+        if self.schema != CITED_SCOPE_SOURCE_ACCOUNT_SCHEMA:
+            raise ValueError(
+                f"unsupported cited scope source account schema: {self.schema!r}"
+            )
+        if (
+            type(self.source_sha256) is not str
+            or not self.source_sha256.startswith("sha256:")
+            or len(self.source_sha256.removeprefix("sha256:")) != 64
+            or any(
+                char not in "0123456789abcdef"
+                for char in self.source_sha256.removeprefix("sha256:")
+            )
+        ):
+            raise ValueError("cited scope source account source_sha256 is malformed")
+        if type(self.source_byte_length) is not int or self.source_byte_length < 0:
+            raise ValueError("cited scope source account source_byte_length is invalid")
+        if type(self.parser_lane) is not str or not self.parser_lane:
+            raise ValueError("cited scope source account parser_lane is required")
+        if self.parse_error is not None and (
+            type(self.parse_error) is not str or not self.parse_error
+        ):
+            raise ValueError("cited scope source account parse_error is malformed")
+        for name in (
+            "operation_root",
+            "finding_root",
+            "residual_root",
+            "lowering_root",
+            "coverage_root",
+            "phase_surface_root",
+        ):
+            value = getattr(self, name)
+            if (
+                type(value) is not str
+                or not value.startswith("sha256:")
+                or len(value.removeprefix("sha256:")) != 64
+                or any(
+                    char not in "0123456789abcdef"
+                    for char in value.removeprefix("sha256:")
+                )
+            ):
+                raise ValueError(f"cited scope source account {name} is malformed")
+        for name in (
+            "operation_count",
+            "finding_count",
+            "residual_count",
+            "lowering_diagnostic_count",
+        ):
+            value = getattr(self, name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f"cited scope source account {name} is invalid")
+        if type(self.residual_kinds) is not tuple or any(
+            type(kind) is not str or not kind for kind in self.residual_kinds
+        ):
+            raise ValueError("cited scope source account residual_kinds are malformed")
+        if self.residual_count != len(self.residual_kinds):
+            raise ValueError(
+                "cited scope source account residual count disagrees with kinds"
+            )
+        if type(self.totality_status) is not str or not self.totality_status:
+            raise ValueError("cited scope source account totality_status is required")
+        if type(self.complete) is not bool:
+            raise TypeError("cited scope source account complete must be bool")
+        if self.complete and (
+            self.parse_error is not None
+            or self.parser_lane != "grammar_owned"
+            or self.residual_count
+            or self.lowering_diagnostic_count
+            or self.totality_status in {"checked_residuals", "check_error"}
+        ):
+            raise ValueError(
+                "cited scope source account cannot claim complete with residuals"
+            )
+
+    @classmethod
+    def from_projections(
+        cls,
+        *,
+        source_bytes: bytes,
+        parser_lane: str,
+        parse_error: str | None,
+        operation_projections: Iterable[Mapping[str, object]],
+        finding_projections: Iterable[Mapping[str, object]],
+        residual_kinds: Iterable[str],
+        lowering_projections: Iterable[Mapping[str, object]],
+        coverage_projection: Mapping[str, object] | None,
+        phase_surface_projection: Mapping[str, object] | None,
+        totality_status: str,
+        complete: bool,
+    ) -> "CitedScopeSourceAccount":
+        if type(source_bytes) is not bytes:
+            raise TypeError("cited scope source account source_bytes must be bytes")
+
+        def _projection_tuple(
+            values: Iterable[Mapping[str, object]],
+            *,
+            name: str,
+        ) -> tuple[Mapping[str, object], ...]:
+            result = tuple(values)
+            if any(not isinstance(value, Mapping) for value in result):
+                raise TypeError(f"cited scope source account {name} must be mappings")
+            # Hashing performs the strict JSON boundary check.  Keeping the
+            # tuple local avoids retaining arbitrary projection objects.
+            _canonical_json(list(result))
+            return result
+
+        operation_rows = _projection_tuple(
+            operation_projections,
+            name="operation_projections",
+        )
+        finding_rows = _projection_tuple(
+            finding_projections,
+            name="finding_projections",
+        )
+        lowering_rows = _projection_tuple(
+            lowering_projections,
+            name="lowering_projections",
+        )
+        kinds = tuple(residual_kinds)
+        if any(type(kind) is not str or not kind for kind in kinds):
+            raise TypeError("cited scope source account residual kinds must be strings")
+        coverage = (
+            None
+            if coverage_projection is None
+            else dict(coverage_projection)
+        )
+        surface = (
+            None
+            if phase_surface_projection is None
+            else dict(phase_surface_projection)
+        )
+        if coverage is not None:
+            _canonical_json(coverage)
+        if surface is not None:
+            _canonical_json(surface)
+        return cls(
+            source_sha256=_source_digest(source_bytes),
+            source_byte_length=len(source_bytes),
+            parser_lane=parser_lane,
+            parse_error=parse_error,
+            operation_root=_plane_root(operation_rows),
+            finding_root=_plane_root(finding_rows),
+            residual_root=_plane_root(
+                {"kinds": list(kinds), "count": len(kinds)}
+            ),
+            lowering_root=_plane_root(lowering_rows),
+            coverage_root=_plane_root(coverage),
+            phase_surface_root=_plane_root(surface),
+            operation_count=len(operation_rows),
+            finding_count=len(finding_rows),
+            residual_count=len(kinds),
+            lowering_diagnostic_count=len(lowering_rows),
+            residual_kinds=kinds,
+            totality_status=totality_status,
+            complete=complete,
+        )
+
+    def to_wire(self) -> Mapping[str, object]:
+        return {
+            "schema": self.schema,
+            "source_sha256": self.source_sha256,
+            "source_byte_length": self.source_byte_length,
+            "parser_lane": self.parser_lane,
+            "parse_error": self.parse_error,
+            "operation_root": self.operation_root,
+            "finding_root": self.finding_root,
+            "residual_root": self.residual_root,
+            "lowering_root": self.lowering_root,
+            "coverage_root": self.coverage_root,
+            "phase_surface_root": self.phase_surface_root,
+            "operation_count": self.operation_count,
+            "finding_count": self.finding_count,
+            "residual_count": self.residual_count,
+            "lowering_diagnostic_count": self.lowering_diagnostic_count,
+            "residual_kinds": list(self.residual_kinds),
+            "totality_status": self.totality_status,
+            "complete": self.complete,
+        }
+
+    @property
+    def digest(self) -> str:
+        return hashlib.sha256(_canonical_json(self.to_wire())).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
 class CitedScopeQueryProduct:
     """Root-free source/query account for one exact cited-scope projection.
 
@@ -1350,6 +1574,7 @@ class CitedScopeQueryProduct:
     artifact: CitedVersionScopeArtifact
     projection: CitedScopeProjection
     query_batch: CitedScopeQueryBatch
+    source_account: CitedScopeSourceAccount | None = None
 
     def __post_init__(self) -> None:
         if type(self.artifact) is not CitedVersionScopeArtifact:
@@ -1362,6 +1587,9 @@ class CitedScopeQueryProduct:
             raise ValueError("cited scope query product cited ids disagree")
         if self.query_batch.artifact_digest != self.artifact.digest:
             raise ValueError("cited scope query product artifact digests disagree")
+        if self.source_account is not None:
+            if self.source_account.source_sha256 != self.artifact.source_sha256:
+                raise ValueError("cited scope query product source digests disagree")
         certificate = self.query_batch.dependency_certificate
         if certificate is None:
             if self.projection.topology_digest is not None:
@@ -1416,6 +1644,9 @@ class CitedScopeQueryProduct:
                 "topology_digest": self.projection.topology_digest,
             },
             "rows": rows,
+            "source_account": (
+                None if self.source_account is None else self.source_account.to_wire()
+            ),
         }
         return hashlib.sha256(_canonical_json(payload)).hexdigest()
 
@@ -1569,6 +1800,7 @@ def project_cited_scope_artifact(
 __all__ = [
     "CITED_SCOPE_ARTIFACT_SCHEMA",
     "CITED_SCOPE_COMPILED_LAYER_ID",
+    "CITED_SCOPE_SOURCE_ACCOUNT_SCHEMA",
     "CITED_SCOPE_DEPENDENCY_CERTIFICATE_SCHEMA",
     "CitedScopeArtifactCodec",
     "CitedScopeDependencyCertificate",
@@ -1576,6 +1808,7 @@ __all__ = [
     "CitedScopeProjection",
     "CitedScopeQueryBatch",
     "CitedScopeQueryProduct",
+    "CitedScopeSourceAccount",
     "CitedScopeQueryRow",
     "CitedScopeTopologyDigest",
     "CitedVersionScopeArtifact",
