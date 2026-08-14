@@ -34,6 +34,7 @@ _SHARD_PYTEST_WORKER_DEFAULTS: dict[str, str] = {
     "finland_sources": "8",
     "tools_cli_debug": "8",
 }
+_VALID_CI_MEMCAPS = frozenset(f"{gib}G" for gib in range(1, 17))
 
 # LawVM's deterministic compiler does not use BLAS-style numeric kernels.  A
 # transitive optional dependency (for example NumPy imported by a test helper)
@@ -3062,8 +3063,7 @@ def _memcap_wrap_cmd(cmd: list[str]) -> list[str]:
     # canonical ``scripts/ci.sh`` entrypoint.  A direct shard is allowed to
     # choose a lower cap, but must never turn the helper into an uncapped or
     # 24/32 GiB escape hatch.
-    gib_text = memcap[:-1] if memcap.endswith("G") else ""
-    if not gib_text.isdigit() or not 1 <= int(gib_text) <= 16:
+    if memcap not in _VALID_CI_MEMCAPS:
         raise RuntimeError(
             "LAWVM_CI_RESOURCE_CAP_INVALID: aggregate cap must be 1G..16G "
             f"(got {memcap})"
