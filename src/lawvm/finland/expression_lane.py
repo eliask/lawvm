@@ -59,6 +59,9 @@ FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID = (
 FI_EXPRESSION_SUBSECTION_STRUCTURE_PROJECTION_RULE_ID = (
     "fi.expression_lane.operation_subsection_structure_payload_text.v1"
 )
+FI_EXPRESSION_MISSING_PAYLOAD_SUBSECTION_SHELL_RULE_ID = (
+    "fi.expression_lane.missing_payload_subsection_structural_shell.v1"
+)
 class ExpressionLaneSourceMissing(LookupError):
     """An exact expression required by a paired source lane is absent."""
 
@@ -188,6 +191,8 @@ class ExpressionStructureProjection:
     ambiguous_chapter_labels: tuple[str, ...] = ()
     missing_payload_section_shell_labels: tuple[str, ...] = ()
     subsection_structure_projection_labels: tuple[str, ...] = ()
+    missing_payload_subsection_shell_labels: tuple[str, ...] = ()
+    missing_payload_subsection_shell_eids: tuple[str, ...] = ()
 
     def as_detail(self) -> dict[str, WireValue]:
         return {
@@ -219,12 +224,24 @@ class ExpressionStructureProjection:
                 if self.subsection_structure_projection_labels
                 else ""
             ),
+            "missing_payload_subsection_shell_labels": list(
+                self.missing_payload_subsection_shell_labels
+            ),
+            "missing_payload_subsection_shell_eids": list(
+                self.missing_payload_subsection_shell_eids
+            ),
+            "missing_payload_subsection_shell_rule_id": (
+                FI_EXPRESSION_MISSING_PAYLOAD_SUBSECTION_SHELL_RULE_ID
+                if self.missing_payload_subsection_shell_eids
+                else ""
+            ),
             "projection_status": (
                 "qualified"
                 if (
                     self.ambiguous_chapter_labels
                     or self.missing_payload_section_shell_labels
                     or self.subsection_structure_projection_labels
+                    or self.missing_payload_subsection_shell_eids
                 )
                 else "proved"
             ),
@@ -485,14 +502,16 @@ def _payload_subsection_with_operation_identity(
 def _project_payload_subsection_boundaries(
     operation_tree: etree._Element,
     payload_tree: etree._Element,
-) -> tuple[etree._Element, tuple[str, ...]]:
+) -> tuple[etree._Element, tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     """Project FI-owned subsection runs onto a sentence-shaped payload.
 
     The admission is deliberately narrow: one uniquely matched section, more
-    FI direct subsections than payload subsections, exactly one plain payload
-    subsection, and an exact sentence-count match.  If any part is absent the
-    payload is returned unchanged and the caller records the ordinary source
-    divergence instead of guessing a boundary.
+    FI direct subsections than payload subsections, and either (a) exactly one
+    plain payload subsection with an exact sentence-count match or (b) a
+    payload eId prefix of the FI eId run, allowing only numberless structural
+    shells for the missing FI tail.  If any part is absent the payload is
+    returned unchanged and the caller records the ordinary source divergence
+    instead of guessing a boundary.
     """
 
     operation_sections: dict[str, list[etree._Element]] = {}
@@ -519,6 +538,8 @@ def _project_payload_subsection_boundaries(
         for label in payload_sections
     }
     projected_labels: list[str] = []
+    missing_shell_labels: list[str] = []
+    missing_shell_eids: list[str] = []
     for label, operation_matches in operation_sections.items():
         payload_matches = payload_sections.get(label, [])
         if len(operation_matches) != 1 or len(payload_matches) != 1:
@@ -536,37 +557,80 @@ def _project_payload_subsection_boundaries(
         )
         if len(operation_subsections) <= len(payload_subsections):
             continue
-        if len(payload_subsections) != 1:
-            continue
-        payload_text = _plain_subsection_payload_text(payload_subsections[0])
-        if payload_text is None:
-            continue
-        segments = _source_sentence_segments(payload_text[1])
-        if len(segments) != len(operation_subsections):
-            continue
+        if len(payload_subsections) == 1:
+            payload_text = _plain_subsection_payload_text(payload_subsections[0])
+            if payload_text is not None:
+                segments = _source_sentence_segments(payload_text[1])
+                if len(segments) == len(operation_subsections):
+                    replacement_by_identity = {
+                        id(payload_subsections[0]): tuple(
+                            _payload_subsection_with_operation_identity(
+                                payload_subsections[0], operation_subsection, segment
+                            )
+                            for operation_subsection, segment in zip(
+                                operation_subsections, segments, strict=True
+                            )
+                        )
+                    }
+                    children: list[etree._Element] = []
+                    inserted = False
+                    for child in list(payload_section):
+                        if child is payload_subsections[0]:
+                            children.extend(replacement_by_identity[id(child)])
+                            inserted = True
+                        else:
+                            children.append(child)
+                    if inserted:
+                        payload_section[:] = children
+                        projected_labels.append(label)
+                        continue
 
-        replacement_by_identity = {
-            id(payload_subsections[0]): tuple(
-                _payload_subsection_with_operation_identity(
-                    payload_subsections[0], operation_subsection, segment
-                )
-                for operation_subsection, segment in zip(
-                    operation_subsections, segments, strict=True
-                )
+        operation_eids = tuple(
+            subsection.get("eId", "") for subsection in operation_subsections
+        )
+        payload_eids = tuple(
+            subsection.get("eId", "") for subsection in payload_subsections
+        )
+        if (
+            not all(operation_eids)
+            or len(set(operation_eids)) != len(operation_eids)
+            or not all(payload_eids)
+            or payload_eids != operation_eids[: len(payload_eids)]
+        ):
+            continue
+        missing_subsections = operation_subsections[len(payload_subsections) :]
+        namespace = etree.QName(payload_section).namespace
+        subsection_tag = (
+            f"{{{namespace}}}subsection" if namespace else "subsection"
+        )
+        section_shell_eids: list[str] = []
+        for operation_subsection in missing_subsections:
+            operation_eid = operation_subsection.get("eId", "")
+            if not operation_eid:
+                continue
+            shell = etree.Element(subsection_tag)
+            shell.set("eId", operation_eid)
+            operation_num = next(
+                (
+                    child
+                    for child in operation_subsection
+                    if _local_name(child) == "num"
+                ),
+                None,
             )
-        }
-        children: list[etree._Element] = []
-        inserted = False
-        for child in list(payload_section):
-            if child is payload_subsections[0]:
-                children.extend(replacement_by_identity[id(child)])
-                inserted = True
-            else:
-                children.append(child)
-        if inserted:
-            payload_section[:] = children
-            projected_labels.append(label)
-    return projected, tuple(projected_labels)
+            if operation_num is not None:
+                shell.append(copy.deepcopy(operation_num))
+            payload_section.append(shell)
+            section_shell_eids.append(operation_eid)
+        if section_shell_eids:
+            missing_shell_labels.append(label)
+            missing_shell_eids.extend(section_shell_eids)
+    return (
+        projected,
+        tuple(projected_labels),
+        tuple(missing_shell_labels),
+        tuple(missing_shell_eids),
+    )
 
 
 def _expression_pair_coverage_from_bytes(
@@ -928,7 +992,12 @@ class FinlandExpressionLane:
         operation_tree = _parse_expression_tree(operation_bytes, role="operation")
         operation_body = self._single_body(operation_tree, role="operation structure")
         self._single_body(payload_tree, role="payload structure")
-        payload_tree, subsection_structure_projection_labels = (
+        (
+            payload_tree,
+            subsection_structure_projection_labels,
+            missing_payload_subsection_shell_labels,
+            missing_payload_subsection_shell_eids,
+        ) = (
             _project_payload_subsection_boundaries(operation_tree, payload_tree)
         )
 
@@ -965,7 +1034,13 @@ class FinlandExpressionLane:
             return payload_tree, ExpressionStructureProjection(
                 subsection_structure_projection_labels=(
                     subsection_structure_projection_labels
-                )
+                ),
+                missing_payload_subsection_shell_labels=(
+                    missing_payload_subsection_shell_labels
+                ),
+                missing_payload_subsection_shell_eids=(
+                    missing_payload_subsection_shell_eids
+                ),
             )
 
         # Bind operation-source section labels to their exact FI part/chapter
@@ -1192,6 +1267,10 @@ class FinlandExpressionLane:
             subsection_structure_projection_labels=(
                 subsection_structure_projection_labels
             ),
+            missing_payload_subsection_shell_labels=(
+                missing_payload_subsection_shell_labels
+            ),
+            missing_payload_subsection_shell_eids=missing_payload_subsection_shell_eids,
         )
         return projected, projection
 
