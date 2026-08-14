@@ -25,6 +25,7 @@ from lawvm.uk_legislation.provision_extractor import (
     _build_extraction_context,
     _norm_prov_ref,
     _source_elements_by_id,
+    _node_raw_number_values,
 )
 
 
@@ -64,6 +65,42 @@ _ACT_XML_B = """\
 def test_norm_provision_reference_memo_is_exact_and_bounded() -> None:
     """Repeated source-reference normalization is cached without widening semantics."""
     _norm_prov_ref.cache_clear()
+
+
+def test_node_raw_number_values_preserves_namespaces_tails_and_empty_text() -> None:
+    """The hot-path number extractor keeps the incumbent XML witness rules."""
+    parser = ET.XMLParser(remove_comments=False, remove_pis=False)
+    root = ET.fromstring(
+        """
+        <Root xmlns:leg="urn:leg">
+          <Node Number=" 7 ">
+            <leg:Pnumber>8<leg:Inline/> .</leg:Pnumber>
+            <leg:Number></leg:Number>
+            <leg:Num>ignored</leg:Num>
+            <leg:Other>9</leg:Other>
+            <!-- not a number -->
+          </Node>
+          <?source marker?>
+        </Root>
+        """,
+        parser,
+    )
+    node = root.find("Node")
+    assert node is not None
+    empty_number = node.find("{urn:leg}Number")
+    assert empty_number is not None
+    # lxml represents an empty parsed element as ``None``; an explicitly
+    # assigned empty string exercises the incumbent ``text is not None`` arm.
+    empty_number.text = ""
+    assert tuple(_node_raw_number_values(node)) == (" 7 ", "8 .", "", "ignored")
+
+
+def test_node_raw_number_values_returns_empty_immutable_sentinel() -> None:
+    root = ET.fromstring("<Root><Node><Text>no number</Text></Node></Root>")
+    node = root[0]
+    values = _node_raw_number_values(node)
+    assert values == ()
+    assert isinstance(values, tuple)
 
     assert _norm_prov_ref("Section-1 (a)") == "section1a"
     first = _norm_prov_ref.cache_info()

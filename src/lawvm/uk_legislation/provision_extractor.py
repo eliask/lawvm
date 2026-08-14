@@ -5,7 +5,7 @@ import re
 from lxml import etree as ET
 from functools import lru_cache
 from pathlib import Path
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, NamedTuple, Optional, cast
 
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -164,6 +164,8 @@ def _source_elements_by_id(
 # completed affecting-act root is not retained by a hidden ``lru_cache`` key.
 _FIRST_COMPONENT_NUMBER_INDEX_CACHE: _RootScopedCache = _RootScopedCache()
 _FIRST_COMPONENT_MATCHES_CACHE: _RootScopedCache = _RootScopedCache()
+_EMPTY_RAW_NUMBER_VALUES: tuple[str, ...] = ()
+_RAW_NUMBER_TAGS = frozenset(("pnumber", "number", "num"))
 
 
 def _instruction_text_before_amendment_container(el: ET._Element) -> str:
@@ -437,23 +439,39 @@ def _normalized_provision_num(num: str) -> str:
     return _ROMAN_NUMERAL_LABELS.get(target_num, target_num)
 
 
-def _node_raw_number_values(el: ET._Element) -> list[str]:
-    found_raw_nums: list[str] = []
+def _node_raw_number_values(el: ET._Element) -> Sequence[str]:
+    """Return the node's visible number values without changing XML semantics.
+
+    This helper runs once for every element while a first-component index is
+    built.  Keep the exact incumbent rules (``Number`` attribute, namespaced
+    ``Pnumber``/``Number``/``Num`` children, child tails, and the distinction
+    between empty text and missing text), but avoid allocating an empty list or
+    routing every child through the general ``_tag`` helper on this hot path.
+    """
+    found_raw_nums: list[str] | None = None
     number = el.get("Number")
     if number:
-        found_raw_nums.append(number)
+        found_raw_nums = [number]
     for child in el:
-        ctag = _tag(child).lower()
-        if ctag in ("pnumber", "number", "num"):
-            raw_text = child.text or ""
-            for grandchild in child:
-                if grandchild.tail:
-                    raw_text += grandchild.tail
-            if raw_text.strip():
-                found_raw_nums.append(raw_text.strip())
-            elif child.text is not None:
-                found_raw_nums.append(child.text)
-    return found_raw_nums
+        raw_tag = child.tag
+        if not isinstance(raw_tag, str):
+            continue
+        ctag = raw_tag.split("}", 1)[1] if "}" in raw_tag else raw_tag
+        if ctag.lower() not in _RAW_NUMBER_TAGS:
+            continue
+        raw_text = child.text or ""
+        for grandchild in child:
+            if grandchild.tail:
+                raw_text += grandchild.tail
+        if raw_text.strip():
+            if found_raw_nums is None:
+                found_raw_nums = []
+            found_raw_nums.append(raw_text.strip())
+        elif child.text is not None:
+            if found_raw_nums is None:
+                found_raw_nums = []
+            found_raw_nums.append(child.text)
+    return _EMPTY_RAW_NUMBER_VALUES if found_raw_nums is None else found_raw_nums
 
 
 def _match_node_prepared(
