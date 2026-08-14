@@ -44,6 +44,7 @@ from typing import Any, Iterable, Optional
 from lawvm.core.statute_tree_paths import rooted_tree_path_from_legal_address
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
 from lawvm.uk_legislation.phase_discipline import UK_PHASE_EFFECT_METADATA_FRONTEND
@@ -213,7 +214,7 @@ def legacy_oracle_suspect_profile_diagnostic(
         "phase": "benchmark_compare",
         "blocking": False,
         "strict_disposition": "record",
-        "quirks_disposition": "record",
+        "quirks_disposition": QuirksDisposition.RECORD,
         "family": "oracle_suspect_claim",
         "reason": (
             "legacy bare-EID oracle_suspect claim remains comparison-only; "

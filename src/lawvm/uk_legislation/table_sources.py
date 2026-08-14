@@ -9,6 +9,7 @@ from typing import Any, NamedTuple, Optional, Sequence
 
 from lawvm.core.ir import LegalAddress
 from lawvm.core.mutation_boundary import TreePath
+from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.timeline_addresses import legal_address_identity_token
@@ -5380,7 +5381,7 @@ def lower_uk_table_driven_corresponding_entry_word_substitution(
                     "table_index": substitution.table_index,
                     "row_text": substitution.row_text,
                     "strict_disposition": "record",
-                    "quirks_disposition": "apply",
+                    "quirks_disposition": QuirksDisposition.APPLY,
                 },
             )
         return UKTableWordSubstitutionLowering(
