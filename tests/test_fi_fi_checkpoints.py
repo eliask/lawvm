@@ -19,7 +19,10 @@ from lawvm.finland.fi_fi_checkpoints import (
     FiFiCheckpointResidual,
     FiFiFirstTransitionCheckpointCollector,
     FiFiOracleCheckpointRoots,
+    FiFiReplayTransitionArtifactCollector,
+    FiFiReplayTransitionArtifactResidual,
     FiFiTransitionAccountRoots,
+    FiFiTransitionAccountRootResolution,
 )
 
 
@@ -233,3 +236,106 @@ def test_checkpoint_transition_adapter_requires_all_canonical_roots() -> None:
         )
     with pytest.raises(TypeError, match="exact FiFiTransitionAccountRoots"):
         capture.to_transition_artifact(cast(FiFiTransitionAccountRoots, object()))
+
+
+def test_replay_transition_artifact_collector_emits_only_with_complete_roots() -> None:
+    initial = _checkpoint_tree("before")
+    after = _checkpoint_tree("after")
+    artifacts: list[ReplayTransitionArtifactV0] = []
+    residuals: list[FiFiReplayTransitionArtifactResidual] = []
+    collector = FiFiReplayTransitionArtifactCollector(
+        parent_id="2006/395",
+        initial_replay_state_root=structural_subtree_hash(initial),
+        account_root_provider=lambda _checkpoint: (
+            FiFiTransitionAccountRootResolution.complete(_transition_account_roots())
+        ),
+        artifacts_out=artifacts,
+        residuals_out=residuals,
+    )
+
+    collector(
+        ReplayCheckpoint(
+            parent_id="2006/395",
+            amendment_id="2007/1",
+            step_index=0,
+            total_steps=1,
+            serialize_text=lambda: "after",
+            ir_snapshot=lambda: after,
+            signal_offsets=ReplayCheckpointSignalOffsets(),
+        )
+    )
+
+    assert residuals == []
+    assert len(artifacts) == 1
+    artifact = artifacts[0]
+    assert artifact.pre_state_root == "sha256:" + structural_subtree_hash(initial)
+    assert artifact.post_state_root == "sha256:" + structural_subtree_hash(after)
+    assert artifact.transition_ref.startswith("fi-fi-replay-transition:")
+    assert "replay_authorized" not in artifact.to_wire()
+
+
+def test_replay_transition_artifact_collector_conserves_missing_root_residual() -> None:
+    tree = _checkpoint_tree("state")
+    artifacts: list[ReplayTransitionArtifactV0] = []
+    residuals: list[FiFiReplayTransitionArtifactResidual] = []
+    collector = FiFiReplayTransitionArtifactCollector(
+        parent_id="2006/395",
+        initial_replay_state_root=structural_subtree_hash(tree),
+        account_root_provider=lambda _checkpoint: (
+            FiFiTransitionAccountRootResolution.incomplete(
+                reason="receipt and finding account producers are not yet connected",
+                missing_proofs=("receipt_root", "finding_root"),
+            )
+        ),
+        artifacts_out=artifacts,
+        residuals_out=residuals,
+    )
+
+    collector(
+        ReplayCheckpoint(
+            parent_id="2006/395",
+            amendment_id="2007/1",
+            step_index=0,
+            total_steps=1,
+            serialize_text=lambda: "state",
+            ir_snapshot=lambda: tree,
+            signal_offsets=ReplayCheckpointSignalOffsets(),
+        )
+    )
+
+    assert artifacts == []
+    assert len(residuals) == 1
+    assert residuals[0].missing_proofs == ("receipt_root", "finding_root")
+    assert residuals[0].to_dict()["safe_default"] == (
+        "preserve_residual_without_replay_mutation"
+    )
+
+
+def test_replay_transition_artifact_collector_requires_complete_signal_boundary() -> None:
+    tree = _checkpoint_tree("state")
+    artifacts: list[ReplayTransitionArtifactV0] = []
+    residuals: list[FiFiReplayTransitionArtifactResidual] = []
+    collector = FiFiReplayTransitionArtifactCollector(
+        parent_id="2006/395",
+        initial_replay_state_root=structural_subtree_hash(tree),
+        account_root_provider=lambda _checkpoint: (
+            FiFiTransitionAccountRootResolution.complete(_transition_account_roots())
+        ),
+        artifacts_out=artifacts,
+        residuals_out=residuals,
+    )
+
+    collector(
+        ReplayCheckpoint(
+            parent_id="2006/395",
+            amendment_id="2007/1",
+            step_index=0,
+            total_steps=1,
+            serialize_text=lambda: "state",
+            ir_snapshot=lambda: tree,
+        )
+    )
+
+    assert artifacts == []
+    assert len(residuals) == 1
+    assert residuals[0].missing_proofs == ("checkpoint_signal_offsets",)
