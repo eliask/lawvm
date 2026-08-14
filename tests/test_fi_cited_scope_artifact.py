@@ -1280,6 +1280,211 @@ def test_production_cited_scope_capture_retains_typed_source_account(
     assert codec.decode(codec.encode(product)) == product
 
 
+def test_cited_scope_query_product_cache_serves_only_after_fresh_admission(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A qualified product skips parsing on an equivalent immutable state."""
+    from lawvm.finland import frontend_compile
+    from lawvm.finland.johtolause.api import parse_clause
+
+    source_bytes = b"<body><section><num>9</num></section></body>"
+    parse_result = parse_clause("Muutetaan 2 luvun 9 § seuraavasti:")
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "2"), ("section", "9"))),
+    )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return source_bytes
+
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(
+        frontend_compile,
+        "get_johtolause",
+        lambda _source: "Muutetaan 2 luvun 9 § seuraavasti:",
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda _result, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result, diagnostics_out=None: (legal_op,),
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "normalize_and_compile_ops",
+        lambda *_args, **_kwargs: pytest.fail(
+            "complete cached cited scope must not invoke recursive compilation"
+        ),
+    )
+
+    cache = frontend_compile.CitedScopeQueryProductCache(max_entries=2)
+    products: list[CitedScopeQueryProduct] = []
+    frontend_compile.clear_cited_scope_caches()
+    frontend_compile._cited_scope_source_artifact_cache.clear()
+    try:
+        with frontend_compile.cited_scope_query_product_cache_scope(cache):
+            with frontend_compile.cited_scope_query_product_capture(products):
+                first = frontend_compile._compiled_cited_section_scopes(
+                    cited_id="2018/575",
+                    amendment_id="1993/1501",
+                    parent_id="1968/360",
+                    master=_master(),
+                    required_sections=("9",),
+                )
+        assert first == {"9": (None, "2")}
+        assert len(products) == 1
+        assert len(cache.entries) == 1
+        assert tuple(cache.entries)[0].topology_digest == cited_scope_topology_digest(
+            _master().provision_index
+        )
+
+        frontend_compile.clear_cited_scope_caches()
+        monkeypatch.setattr(
+            frontend_compile,
+            "get_johtolause",
+            lambda _source: pytest.fail("cache hit must not parse cited prose"),
+        )
+        monkeypatch.setattr(
+            frontend_compile,
+            "_cached_cited_parse_result",
+            lambda *_args, **_kwargs: pytest.fail("cache hit must not parse cited source"),
+        )
+        current_master = _master()
+        current_digest = CitedScopeTopologyDigest(
+            digest=cited_scope_topology_digest(current_master.provision_index),
+            provision_index_identity=id(current_master.provision_index),
+        )
+        with frontend_compile.cited_scope_query_product_cache_scope(cache):
+            assert frontend_compile._admit_cited_scope_query_product(
+                product=products[0],
+                cited_id="2018/575",
+                master=current_master,
+                topology_digest=current_digest,
+                required_sections=("9",),
+            ) == {"9": (None, "2")}
+            second = frontend_compile._compiled_cited_section_scopes(
+                cited_id="2018/575",
+                amendment_id="1993/1501",
+                parent_id="1968/360",
+                # A new ReplayState has a different live index identity but the
+                # same canonical topology; admission must re-project it rather
+                # than relying on positional/object identity.
+                master=current_master,
+                required_sections=("9",),
+            )
+        assert second == first
+    finally:
+        frontend_compile.clear_cited_scope_caches()
+        frontend_compile._cited_scope_source_artifact_cache.clear()
+
+
+def test_cited_scope_query_product_cache_rejects_changed_topology(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A topology digest mismatch falls back to the incumbent source lane."""
+    from lawvm.finland import frontend_compile
+    from lawvm.finland.johtolause.api import parse_clause
+
+    source_bytes = b"<body><section><num>9</num></section></body>"
+    parse_result = parse_clause("Muutetaan 2 luvun 9 § seuraavasti:")
+    legal_op = LegalOperation(
+        op_id="replace-9",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("chapter", "2"), ("section", "9"))),
+    )
+
+    class _Corpus:
+        def read_source(self, _statute_id: str) -> bytes:
+            return source_bytes
+
+    seen_parse = 0
+
+    def _get_johtolause(_source: bytes) -> str:
+        nonlocal seen_parse
+        seen_parse += 1
+        return "Muutetaan 2 luvun 9 § seuraavasti:"
+
+    monkeypatch.setattr(frontend_compile, "get_corpus", lambda: _Corpus())
+    monkeypatch.setattr(frontend_compile, "get_johtolause", _get_johtolause)
+    monkeypatch.setattr(
+        frontend_compile,
+        "_cached_cited_parse_result",
+        lambda *_args, **_kwargs: parse_result,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "_direct_cited_section_scopes_from_parse_result",
+        lambda _result, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        frontend_compile,
+        "extract_johtolause_legal_ops_from_parse_result",
+        lambda _result, diagnostics_out=None: (legal_op,),
+    )
+    cache = frontend_compile.CitedScopeQueryProductCache(max_entries=2)
+    frontend_compile.clear_cited_scope_caches()
+    frontend_compile._cited_scope_source_artifact_cache.clear()
+    try:
+        seed_master = _master()
+        with frontend_compile.cited_scope_query_product_cache_scope(cache):
+            # Seed through the production artifact projection seam without
+            # the evidence-list capture; cache qualification must own the
+            # source account when its context is explicitly enabled.
+            frontend_compile._cited_scope_artifact_projection(
+                cited_id="2018/575",
+                source_bytes=source_bytes,
+                parse_result=parse_result,
+                master=seed_master,
+                legal_ops=(legal_op,),
+                parent_id="1968/360",
+                parse_totality_policy_key="off",
+                required_sections=("9",),
+                topology_digest=CitedScopeTopologyDigest(
+                    digest=cited_scope_topology_digest(seed_master.provision_index),
+                    provision_index_identity=id(seed_master.provision_index),
+                ),
+            )
+        assert len(cache.entries) == 1
+        monkeypatch.setattr(
+            frontend_compile,
+            "_cited_scope_artifact_projection",
+            lambda **_kwargs: None,
+        )
+        monkeypatch.setattr(
+            frontend_compile,
+            "_cited_scope_preflight_has_candidate",
+            lambda **_kwargs: False,
+        )
+        frontend_compile.clear_cited_scope_caches()
+        with frontend_compile.cited_scope_query_product_cache_scope(cache):
+            result = frontend_compile._compiled_cited_section_scopes(
+                cited_id="2018/575",
+                amendment_id="1993/1501",
+                parent_id="1968/360",
+                master=_master(chapter="3"),
+                required_sections=("9",),
+            )
+    finally:
+        frontend_compile.clear_cited_scope_caches()
+        frontend_compile._cited_scope_source_artifact_cache.clear()
+
+    assert result == {}
+    assert seen_parse == 1
+
+
 def test_cited_scope_capture_retains_source_account_projection_residual(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -2462,6 +2462,12 @@ _CITED_SCOPE_QUERY_PRODUCTS: contextvars.ContextVar[
     "lawvm_cited_scope_query_products",
     default=None,
 )
+_CITED_SCOPE_QUERY_PRODUCT_CACHE: contextvars.ContextVar[
+    "CitedScopeQueryProductCache | None"
+] = contextvars.ContextVar(
+    "lawvm_cited_scope_query_product_cache",
+    default=None,
+)
 
 
 @contextmanager
@@ -2501,6 +2507,30 @@ def cited_scope_query_product_capture(
         yield
     finally:
         _CITED_SCOPE_QUERY_PRODUCTS.reset(token)
+
+
+@contextmanager
+def cited_scope_query_product_cache_scope(
+    cache: "CitedScopeQueryProductCache",
+) -> Iterator[None]:
+    """Enable the explicit, root-free cited-scope product cache lane.
+
+    The cache is deliberately opt-in.  A hit is admitted only by the
+    phase-local validator in ``_admit_cited_scope_query_product``; the
+    incumbent parser/compiler remains the fallback for every miss, stale
+    topology, incomplete source account, or receipt mismatch.  The cache
+    stores detached products only and therefore never retains an IR/XML root.
+    """
+
+    if type(cache) is not CitedScopeQueryProductCache:
+        raise TypeError(
+            "cited scope query product cache scope requires an exact cache"
+        )
+    token = _CITED_SCOPE_QUERY_PRODUCT_CACHE.set(cache)
+    try:
+        yield
+    finally:
+        _CITED_SCOPE_QUERY_PRODUCT_CACHE.reset(token)
 
 
 def _cited_scope_source_account(
@@ -3922,7 +3952,10 @@ def _cited_scope_artifact_projection(
         )
     source_account: CitedScopeSourceAccount | None = None
     source_account_residual: CitedScopeSourceAccountResidual | None = None
-    if _CITED_SCOPE_QUERY_PRODUCTS.get() is not None:
+    if (
+        _CITED_SCOPE_QUERY_PRODUCTS.get() is not None
+        or _CITED_SCOPE_QUERY_PRODUCT_CACHE.get() is not None
+    ):
         # Account construction is a qualification aid only.  A malformed or
         # not-yet-projectable diagnostic shape declines the detached account;
         # it must never change the incumbent scope result or replay path.
@@ -3948,17 +3981,45 @@ def _cited_scope_artifact_projection(
         query_batch: CitedScopeQueryBatch,
     ) -> None:
         products_out = _CITED_SCOPE_QUERY_PRODUCTS.get()
-        if products_out is None:
+        product_cache = _CITED_SCOPE_QUERY_PRODUCT_CACHE.get()
+        if products_out is None and product_cache is None:
             return
-        products_out.append(
-            CitedScopeQueryProduct(
-                artifact=artifact,
-                projection=projection,
-                query_batch=query_batch,
-                source_account=source_account,
-                source_account_residual=source_account_residual,
-            )
+        product = CitedScopeQueryProduct(
+            artifact=artifact,
+            projection=projection,
+            query_batch=query_batch,
+            source_account=source_account,
+            source_account_residual=source_account_residual,
         )
+        if products_out is not None:
+            products_out.append(product)
+        cache_eligible = (
+            product_cache is not None
+            and source_account is not None
+            and source_account.complete
+            and projection.status == "complete"
+            and query_batch.all_resolved
+        )
+        if cache_eligible and required_sections is not None:
+            # ``put`` is intentionally fail-closed for incomplete source
+            # accounts/residuals.  Do not turn a qualification-only product
+            # into a serving entry; the capture list above still preserves it
+            # for the evidence lane.
+            product_cache.put(
+                parent_id=parent_id,
+                parse_totality_policy_key=parse_totality_policy_key,
+                required_sections=tuple(
+                    _norm_num_token(section) for section in required_sections
+                ),
+                product=product,
+            )
+        elif cache_eligible:
+            product_cache.put(
+                parent_id=parent_id,
+                parse_totality_policy_key=parse_totality_policy_key,
+                required_sections=None,
+                product=product,
+            )
 
     if projection.status == "declined":
         # A declined projection normally has no admission path.  The opt-in
