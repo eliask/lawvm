@@ -27988,6 +27988,201 @@
       "proposition": "an ambiguous exact temporal selector emits a quarantine issue and withholds both candidate addresses from raw timelines",
       "independence": "the typed issue and withheld address set are asserted directly; iteration order cannot choose a winner",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_missing_source_surfaces_residual_selected_set_unchanged",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic partial-corpus fixture checks missing amendment bytes become a typed residual without changing present-source selection",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "a missing child source is conserved as an acquisition pathology while the selected candidate set remains unchanged",
+      "independence": "typed AmendmentSourcePathology fields and selected IDs are asserted directly without oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_all_sources_present_yields_no_residual",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic complete-corpus fixture checks the conservation path has no false residual when every source is present",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "complete amendment-source acquisition yields the expected candidate and an empty residual account",
+      "independence": "candidate identity and empty typed residual tuple are checked directly at the selection seam",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_real_selection_title_seed_rebinds_to_same_xml_fact",
+      "phase": "normalization",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus 2026/234 selection fixture checks metadata seeding is rebound to the same source XML fact",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "selected amendment metadata preserves the source title when the typed source model is reconstructed from the same XML",
+      "independence": "the corpus source and AmendmentSourceModel projection are compared directly without official consolidated-text oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_closed_cross_act_opening_variant_is_selected_with_residual",
+      "phase": "commencement",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus cross-act commencement fixtures check the selected date and preserved unrepresented trigger residual",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "closed cross-act opening variants remain selected with their typed commencement qualification and residual intact",
+      "independence": "effective date, qualification, and residual fields are asserted from source selection rather than oracle-text overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_selection_qualifies_corrected_source_before_ordering",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic ordering comparison checks corrected source metadata is qualified before replay-plan ordering",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "source correction changes the selected effective date and its authority qualification before candidates are ordered",
+      "independence": "corrected and raw typed candidate fields are compared directly without replaying a guessed fallback date",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_real_corrected_source_residual_retains_correction_evidence",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus 2009/132 correction fixture checks compatibility residuals retain typed source-correction operation evidence",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "a corrected source remains selected while its strict-blocking compatibility evidence is preserved on the residual",
+      "independence": "source correction operation IDs are asserted from the typed residual rather than inferred from rendered text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_replay_plan_cutoff_uses_corrected_date_and_conserves_strict_rejection",
+      "phase": "commencement",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "synthetic replay-plan fixture drives corrected-date ordering and strict source-correction rejection through the production plan seam",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "the replay plan orders the corrected source lane while conserving its strict rejection evidence and selected records",
+      "independence": "plan records and typed residual evidence are asserted directly; no oracle text decides ordering",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_legacy_compatibility_handoff_is_visible_and_strict_blocking",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic legacy multi-paragraph commencement fixture checks compatibility handoff remains visible and strict-blocking",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "a deferred legacy compatibility family emits a source-snippet-bearing blocking residual instead of silently authorizing replay",
+      "independence": "rule ID, disposition, blocking status, and source snippet are asserted on the typed residual",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_real_fixed_application_selects_exact_own_date_and_keeps_residual",
+      "phase": "commencement",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus 1992/1164 amendment pair checks exact application date selection and preserved fixed-application residuals",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "both selected amendments retain their exact typed effective date and non-authorizing cross-act residual clause",
+      "independence": "date, reason code, clause snippet, and replay_authorized fields are checked from typed qualifications without oracle overlap",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_real_cross_act_temporal_trigger_is_selected_with_preserved_residual",
+      "phase": "commencement",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus 1996/931 cross-act trigger fixture checks localized witness routing and pending-decree residual preservation",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "cross-source commencement selection records the exact trigger witness and leaves unresolved timing as a non-authorizing residual",
+      "independence": "target routing, source anchors, and residual fields are asserted directly from typed selection output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_real_attachment_commencement_target_stays_localized_at_selection",
+      "phase": "commencement",
+      "categories": [
+        "historical_corpus_witness"
+      ],
+      "basis": "real-corpus 1998/238 attachment commencement fixture checks unresolved target scope is retained as a blocking residual",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "an attachment-scoped commencement target is not broadened; selection is withheld with its typed target-unqualified residual",
+      "independence": "candidate absence, rule ID, blocking disposition, and source snippet are asserted without a fallback target",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_selection_blocks_ambiguous_direct_act_or_body_population",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic ambiguous XML population fixtures check direct act/body ambiguity blocks candidate admission",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "ambiguous act or body populations produce a blocking typed residual and no selected candidate",
+      "independence": "the expected ambiguity rule and strict disposition are asserted directly; iteration order cannot select a node",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_tuple_adapter_carries_residuals_through_residuals_out",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "synthetic live resolver fixture drives the backward tuple adapter and verifies residuals_out conservation",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "the compatibility tuple adapter preserves missing-source residuals while keeping selected records stable with or without a sink",
+      "independence": "selected IDs and typed residual rule IDs are checked at the resolver boundary rather than inferred from final text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_build_amendment_selection_source_pathologies_projects_to_sink",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "synthetic projection fixture pins the typed SourcePathology fields emitted from an amendment-selection residual",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "selection residuals project to the canonical source-pathology sink without losing rule, source, parent, or family identity",
+      "independence": "the projection carrier and exact detail mapping are checked directly without granting replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_prepare_replay_plan_carries_amendment_selection_residuals",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "production_path_liveness"
+      ],
+      "basis": "synthetic replay-plan fixture drives residuals_out through the production plan boundary and checks selected-record conservation",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "the replay plan carries amendment-selection residuals as a production-visible typed account while preserving selected records",
+      "independence": "plan residual and record IDs are asserted from the real preparation seam, not from oracle agreement",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_amendment_selection_residuals.py::test_prepare_replay_plan_blocks_unresolved_ordering_authority",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "synthetic blocking-selection fixture drives the replay-plan production boundary and verifies fail-closed ordering authority",
+      "source_or_reviewer": "Python-audit source-selection review inspected by complexity-reduction/test-evidence",
+      "proposition": "a blocking temporal residual prevents construction of a partial replay plan instead of allowing unresolved ordering to mutate state",
+      "independence": "the typed exception and exact residual tuple are asserted directly at the plan boundary",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
