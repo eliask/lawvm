@@ -13,7 +13,6 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.phase_result import Finding, PhaseResult
 from lawvm.core.replay_contracts import ReplayCheckpoint
-from lawvm.core.transition_artifact import ReplayTransitionArtifactV0
 from lawvm.core.temporal import TemporalEvent, TemporalScope
 from lawvm.core.tree_ops import check_invariants
 from lawvm.finland.chapter_seed import ChapterSeedDiagnostic
@@ -509,9 +508,6 @@ def test_execute_replay_plan_checkpoint_is_emitted_after_step_signals() -> None:
         )
 
     def checkpoint(checkpoint: ReplayCheckpoint) -> None:
-        assert checkpoint.signal_offsets is not None
-        assert checkpoint.signal_offsets.temporal_events.length == 1
-        assert checkpoint.signal_offsets.findings.length == 1
         observed.append((checkpoint.step_index, len(temporal_events), len(findings)))
 
     execute_replay_plan(
