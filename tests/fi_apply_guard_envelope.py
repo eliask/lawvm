@@ -47,7 +47,6 @@ class ApplyGuardEnvelopeResult:
     finding_code: str
     drill_function: str
     status: EnvelopeStatus
-    expected_blocking: bool
     registry_enforcement: str
     production_entrypoint: str
 
@@ -218,13 +217,11 @@ def run_envelope(envelope: ApplyGuardEnvelope) -> ApplyGuardEnvelopeResult:
             f"envelope names an unmanaged drill {envelope.drill_function!r}; "
             "rule_id=fi_apply_guard_envelope.drill"
         )
-    registry_blocking = row.default_enforcement in ("hard_fail", "strict_fail")
     drill()
     return ApplyGuardEnvelopeResult(
         finding_code=envelope.finding_code,
         drill_function=envelope.drill_function,
         status="pass",
-        expected_blocking=registry_blocking,
         registry_enforcement=row.default_enforcement,
         production_entrypoint=envelope.production_entrypoint,
     )

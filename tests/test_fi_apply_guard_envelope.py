@@ -8,6 +8,7 @@ import pytest
 
 from tests.fi_apply_guard_envelope import (
     ApplyGuardEnvelope,
+    build_generated_view,
     load_envelopes,
     run_envelope,
 )
@@ -22,7 +23,14 @@ def test_declared_envelopes_have_exact_registry_polarity() -> None:
     results = tuple(run_envelope(envelope) for envelope in envelopes)
 
     assert all(result.status == "pass" for result in results)
-    assert {result.expected_blocking for result in results} == {True, False}
+    registry_polarity = {
+        row.finding_code: row.default_enforcement in ("hard_fail", "strict_fail")
+        for row in build_generated_view().rows
+    }
+    assert {
+        result.finding_code: result.registry_enforcement in ("hard_fail", "strict_fail")
+        for result in results
+    } == registry_polarity
     assert all(
         result.production_entrypoint
         == "lawvm.finland.apply_resolved_op._enforce_per_op_apply_authority"
