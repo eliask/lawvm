@@ -155,6 +155,7 @@ from lawvm.finland.normalize import (
     _extract_insert_subsection_ops_fallback,
     _extract_replace_ops_from_muutetaan_tail,
     _extract_root_replace_ops_from_body_fallback,
+    _prune_shadowed_parent_subsection_insert_fallbacks,
     parse_ops_fallback_heuristic,
     parse_ops_fallback_heuristic_with_coverage,
 )
@@ -9584,6 +9585,36 @@ def test_fallback_recovers_explicit_item_insert_and_prunes_shadowed_parent_subse
 
     assert ("INSERT", "49a", 1, "10") in got
     assert ("INSERT", "49a", 1, None) not in got
+
+
+def test_prune_shadowed_parent_subsection_insert_uses_typed_selector_without_legacy_projection(
+    monkeypatch,
+) -> None:
+    ops = [
+        AmendmentOp(
+            op_type=OpType.INSERT,
+            target_unit_kind="section",
+            target_section="49a",
+            target_paragraph=1,
+        ),
+        AmendmentOp(
+            op_type=OpType.INSERT,
+            target_unit_kind="section",
+            target_section="49a",
+            target_paragraph=1,
+            target_item="10",
+        ),
+    ]
+
+    def _forbidden_legacy_projection(_selector):
+        raise AssertionError("fallback pruning must not read target_cols")
+
+    monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+    kept = _prune_shadowed_parent_subsection_insert_fallbacks(ops)
+
+    assert len(kept) == 1
+    assert kept[0].target_selector.relative_path[-1].kind == "item"
 
 
 def test_fallback_preserves_explicit_subsection_and_section_inserts_in_mixed_clause() -> None:

@@ -482,25 +482,48 @@ def _extract_insert_item_ops_fallback_with_coverage(
 def _prune_shadowed_parent_subsection_insert_fallbacks(ops: List[AmendmentOp]) -> List[AmendmentOp]:
     """Drop coarse fallback subsection inserts shadowed by explicit item inserts."""
     explicit_item_targets = {
-        (_norm_num_token(op.target_cols.target_section), op.target_cols.target_paragraph)
+        (
+            _norm_num_token(selector.relative_path[0].label),
+            next(
+                int(segment.label)
+                for segment in selector.relative_path
+                if segment.kind == "subsection"
+            ),
+        )
         for op in ops
         if op.op_type == OpType.INSERT
-        and op.target_cols.target_section
-        and op.target_cols.target_paragraph is not None
-        and op.target_cols.target_item
+        for selector in (op.target_selector,)
+        if selector.relative_path[0].kind == "section"
+        and selector.relative_path[0].label
+        and any(segment.kind == "subsection" for segment in selector.relative_path)
+        and any(segment.kind == "item" and segment.label for segment in selector.relative_path)
     }
     if not explicit_item_targets:
         return ops
     pruned: List[AmendmentOp] = []
     for op in ops:
-        cols = op.target_cols
+        selector = op.target_selector
+        target_section = selector.relative_path[0]
+        target_paragraph = next(
+            (
+                int(segment.label)
+                for segment in selector.relative_path
+                if segment.kind == "subsection"
+            ),
+            None,
+        )
+        target_item = next(
+            (segment.label for segment in selector.relative_path if segment.kind == "item"),
+            None,
+        )
         if (
             op.op_type == OpType.INSERT
-            and cols.target_section
-            and (_norm_num_token(cols.target_section), cols.target_paragraph) in explicit_item_targets
-            and cols.target_paragraph is not None
-            and cols.target_item is None
-            and cols.target_special is None
+            and target_section.kind == "section"
+            and target_section.label
+            and (_norm_num_token(target_section.label), target_paragraph) in explicit_item_targets
+            and target_paragraph is not None
+            and target_item is None
+            and selector.special_raw is None
         ):
             continue
         pruned.append(op)
