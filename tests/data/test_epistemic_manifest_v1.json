@@ -13957,6 +13957,46 @@
       "proposition": "receipt and declared-footprint coverage are independently witnessed conservation requirements, not optional projections",
       "independence": "the kill partition follows typed receipt and coverage contracts and does not treat report existence as execution authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_chapter_nimike_heading_recovery.py::test_chapter_nimike_heading_recovered",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "canonical parse_clause receives three source-derived nimike chapter-heading forms and is checked against explicitly stated typed operation codes",
+      "source_or_reviewer": "E1 FI chapter-heading grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "the nimike spelling owns a chapter HEADING facet and preserves later chapter-scoped targets instead of truncating the list",
+      "independence": "expected operation codes are manually derived from the source wording and negative truncation behavior, not from an oracle or a rival parser",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_chapter_nimike_heading_recovery.py::test_chapter_nimike_equals_otsikko",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the canonical parser is driven with equivalent nimike and otsikko chapter-heading spellings",
+      "source_or_reviewer": "E1 FI chapter-heading grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "alternate source spellings for the same chapter heading produce the same typed operation family and scope",
+      "independence": "the equality is a source-language grammar property and does not use rendered oracle text or collection order",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_chapter_bleed_root_section_momentti.py::test_2004_629_section_18_momentti_replace_binds_root_level_section",
+      "phase": "target_resolution",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the pinned 2009/1304 amendment is replayed through the production trace bundle across a chapter-bleed/root-level section boundary",
+      "source_or_reviewer": "E1 FI chapter-bleed regression review inspected by complexity-reduction/test-evidence",
+      "proposition": "a chapter-scoped momentti replacement may bind the globally unique chapter-less host section without rehoming the section or dropping the edit",
+      "independence": "the before/after witness is taken from the historical source and production replay path; it does not grant authority to an oracle or a fallback resolver",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_chapter_bleed_root_section_momentti.py::test_2004_629_section_18_matches_oracle_after_amendment",
+      "phase": "target_resolution",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the same pinned replay witness compares the rescued momentti result with the published consolidation after target binding",
+      "source_or_reviewer": "E1 FI chapter-bleed regression review inspected by complexity-reduction/test-evidence",
+      "proposition": "the target-resolution repair reaches the source-faithful post-amendment section and leaves no stale agency text",
+      "independence": "oracle overlap is treated as a regression comparison surface only; the source witness and production replay own the target claim",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
