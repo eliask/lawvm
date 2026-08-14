@@ -919,6 +919,16 @@ def test_build_chain_replay_over_fixture_chain(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(
         mod, "build_nz_chain", lambda _pf, _surface, families=None: ((transition,), ())
     )
+    index_calls: list[str] = []
+    original_index_builder = mod._node_and_stable_text_indexes
+
+    def count_index_builds(
+        document: NZSourceDocument,
+    ) -> tuple[dict[tuple[str, ...], NZSourceNode], dict[tuple[str, ...], list[NZSourceNode]]]:
+        index_calls.append(document.version_id)
+        return original_index_builder(document)
+
+    monkeypatch.setattr(mod, "_node_and_stable_text_indexes", count_index_builds)
 
     report = build_chain_replay(
         archive,
@@ -936,6 +946,11 @@ def test_build_chain_replay_over_fixture_chain(monkeypatch: pytest.MonkeyPatch) 
     assert report.oracle_tombstone_disagreements == 0
     # Curve has one point per archived version, both high (only prov:3 differs).
     assert len(report.similarity_curve) == 2
+    # The production path supplies the evolving tree's already-maintained exact
+    # index plus one stable-path walk per current tree state.  The combined
+    # builder therefore runs only for the immutable oracle once per curve point;
+    # it must not rescan the carried replay tree at every archived version.
+    assert len(index_calls) == len(report.similarity_curve)
     assert report.similarity_curve[0].combined_similarity == pytest.approx(1.0)
     assert 0.0 < report.similarity_curve[-1].combined_similarity < 1.0
     # Honesty flags hold.
