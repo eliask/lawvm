@@ -56,6 +56,9 @@ FI_EXPRESSION_MISSING_PAYLOAD_SECTION_SHELL_RULE_ID = (
 FI_EXPRESSION_EXISTING_PAYLOAD_PART_WRAPPER_RULE_ID = (
     "fi.expression_lane.preserve_existing_payload_part_wrapper.v1"
 )
+FI_EXPRESSION_SUBSECTION_STRUCTURE_PROJECTION_RULE_ID = (
+    "fi.expression_lane.operation_subsection_structure_payload_text.v1"
+)
 class ExpressionLaneSourceMissing(LookupError):
     """An exact expression required by a paired source lane is absent."""
 
@@ -90,6 +93,16 @@ _STRUCTURAL_CONTAINER_MARKERS = (
 # qualification rather than using it to authorize replay.
 _SECTION_STRUCTURE_UNIT_TAGS = frozenset(
     {"subsection", "paragraph", "item", "subitem", "point"}
+)
+
+# Source-shape scanner vocabulary.  These are punctuation tokens that occur in
+# both Finnish and Swedish Finlex prose; they are not language-specific legal
+# recognizers and never authorize an operation.  Keeping the small list here
+# prevents a citation such as ``3 mom. är`` from becoming a false subsection
+# boundary while leaving unknown prose conservative (it must still satisfy the
+# exact FI sibling count below).
+_SOURCE_NONTERMINAL_ABBREVIATIONS = frozenset(
+    {"art", "bl.a", "dvs", "jfr", "kap", "m.fl", "m.m", "mom", "p", "st", "t.ex"}
 )
 
 
@@ -174,6 +187,7 @@ class ExpressionStructureProjection:
     preserved_payload_part_labels: tuple[str, ...] = ()
     ambiguous_chapter_labels: tuple[str, ...] = ()
     missing_payload_section_shell_labels: tuple[str, ...] = ()
+    subsection_structure_projection_labels: tuple[str, ...] = ()
 
     def as_detail(self) -> dict[str, WireValue]:
         return {
@@ -197,11 +211,20 @@ class ExpressionStructureProjection:
                 if self.missing_payload_section_shell_labels
                 else ""
             ),
+            "subsection_structure_projection_labels": list(
+                self.subsection_structure_projection_labels
+            ),
+            "subsection_structure_projection_rule_id": (
+                FI_EXPRESSION_SUBSECTION_STRUCTURE_PROJECTION_RULE_ID
+                if self.subsection_structure_projection_labels
+                else ""
+            ),
             "projection_status": (
                 "qualified"
                 if (
                     self.ambiguous_chapter_labels
                     or self.missing_payload_section_shell_labels
+                    or self.subsection_structure_projection_labels
                 )
                 else "proved"
             ),
@@ -329,6 +352,221 @@ def _expression_structure_coverage(
         )
         and structure.section_label in payload_by_label
     )
+
+
+def _source_sentence_segments(text: str) -> tuple[str, ...]:
+    """Split one plain payload paragraph at bounded sentence boundaries.
+
+    This is a source-shape projection helper, not a legal-language recognizer:
+    it never selects an operation or target.  The caller admits the result only
+    when the FI operation tree supplies the exact number of structural siblings
+    and every payload unit is a single plain prose carrier.  Keeping the scan
+    linear and punctuation-bounded also avoids turning a translated body into a
+    hot-path regex classifier.
+    """
+
+    normalized = " ".join(text.split())
+    if not normalized:
+        return ()
+    segments: list[str] = []
+    start = 0
+    for index, char in enumerate(normalized):
+        if char not in ".!?":
+            continue
+        next_index = index + 1
+        if next_index < len(normalized) and not normalized[next_index].isspace():
+            continue
+        lookahead = next_index
+        while lookahead < len(normalized) and normalized[lookahead].isspace():
+            lookahead += 1
+        if char == ".":
+            token_start = index - 1
+            while token_start >= 0 and (
+                normalized[token_start].isalnum()
+                or normalized[token_start] in ".-"
+            ):
+                token_start -= 1
+            token = normalized[token_start + 1 : index].lower()
+            if token in _SOURCE_NONTERMINAL_ABBREVIATIONS:
+                continue
+            # A full stop followed by lower-case continuation is normally an
+            # abbreviation/citation in these source exports.  Do not split it
+            # unless the FI source supplied a stronger structural witness; the
+            # exact sibling-count admission below will reject uncertain runs.
+            if lookahead < len(normalized) and normalized[lookahead].islower():
+                continue
+        segment = normalized[start:next_index].strip()
+        if segment:
+            segments.append(segment)
+        start = next_index
+        while start < len(normalized) and normalized[start].isspace():
+            start += 1
+    tail = normalized[start:].strip()
+    if tail:
+        segments.append(tail)
+    return tuple(segments)
+
+
+def _plain_subsection_payload_text(
+    subsection: etree._Element,
+) -> tuple[etree._Element, str] | None:
+    """Return the one plain content paragraph owned by a payload subsection."""
+
+    direct_content = tuple(
+        child
+        for child in subsection
+        if _local_name(child) in {"content", "intro"}
+    )
+    if len(direct_content) != 1:
+        return None
+    carrier = direct_content[0]
+    if any(
+        _local_name(child)
+        in {"subsection", "paragraph", "item", "subitem", "point"}
+        for child in carrier.iter()
+    ):
+        return None
+    paragraphs = tuple(
+        child for child in carrier.iter() if _local_name(child) == "p"
+    )
+    if len(paragraphs) > 1:
+        return None
+    text = " ".join("".join(carrier.itertext()).split())
+    if not text:
+        return None
+    return (paragraphs[0] if paragraphs else carrier, text)
+
+
+def _payload_subsection_with_operation_identity(
+    payload_subsection: etree._Element,
+    operation_subsection: etree._Element,
+    text: str,
+) -> etree._Element:
+    """Copy payload prose while carrying only FI structural identity."""
+
+    projected = copy.deepcopy(payload_subsection)
+    operation_eid = operation_subsection.get("eId")
+    if operation_eid:
+        projected.set("eId", operation_eid)
+
+    operation_num = next(
+        (
+            child
+            for child in operation_subsection
+            if _local_name(child) == "num"
+        ),
+        None,
+    )
+    payload_num = next(
+        (child for child in projected if _local_name(child) == "num"),
+        None,
+    )
+    if operation_num is not None:
+        replacement_num = copy.deepcopy(operation_num)
+        if payload_num is None:
+            projected.insert(0, replacement_num)
+        else:
+            index = list(projected).index(payload_num)
+            projected.remove(payload_num)
+            projected.insert(index, replacement_num)
+    elif payload_num is not None:
+        projected.remove(payload_num)
+
+    payload_text = _plain_subsection_payload_text(projected)
+    if payload_text is None:
+        return projected
+    carrier, _old_text = payload_text
+    for child in list(carrier):
+        carrier.remove(child)
+    carrier.text = text
+    return projected
+
+
+def _project_payload_subsection_boundaries(
+    operation_tree: etree._Element,
+    payload_tree: etree._Element,
+) -> tuple[etree._Element, tuple[str, ...]]:
+    """Project FI-owned subsection runs onto a sentence-shaped payload.
+
+    The admission is deliberately narrow: one uniquely matched section, more
+    FI direct subsections than payload subsections, exactly one plain payload
+    subsection, and an exact sentence-count match.  If any part is absent the
+    payload is returned unchanged and the caller records the ordinary source
+    divergence instead of guessing a boundary.
+    """
+
+    operation_sections: dict[str, list[etree._Element]] = {}
+    payload_sections: dict[str, list[etree._Element]] = {}
+    for root, target in (
+        (operation_tree, operation_sections),
+        (payload_tree, payload_sections),
+    ):
+        for element in root.iter():
+            if _local_name(element) != "section":
+                continue
+            label = _section_label(element)
+            if label:
+                target.setdefault(label, []).append(element)
+
+    projected = copy.deepcopy(payload_tree)
+    projected_sections = {
+        label: tuple(
+            element
+            for element in projected.iter()
+            if _local_name(element) == "section"
+            and _section_label(element) == label
+        )
+        for label in payload_sections
+    }
+    projected_labels: list[str] = []
+    for label, operation_matches in operation_sections.items():
+        payload_matches = payload_sections.get(label, [])
+        if len(operation_matches) != 1 or len(payload_matches) != 1:
+            continue
+        operation_section = operation_matches[0]
+        payload_section = projected_sections.get(label, ())
+        if len(payload_section) != 1:
+            continue
+        payload_section = payload_section[0]
+        operation_subsections = tuple(
+            child for child in operation_section if _local_name(child) == "subsection"
+        )
+        payload_subsections = tuple(
+            child for child in payload_section if _local_name(child) == "subsection"
+        )
+        if len(operation_subsections) <= len(payload_subsections):
+            continue
+        if len(payload_subsections) != 1:
+            continue
+        payload_text = _plain_subsection_payload_text(payload_subsections[0])
+        if payload_text is None:
+            continue
+        segments = _source_sentence_segments(payload_text[1])
+        if len(segments) != len(operation_subsections):
+            continue
+
+        replacement_by_identity = {
+            id(payload_subsections[0]): tuple(
+                _payload_subsection_with_operation_identity(
+                    payload_subsections[0], operation_subsection, segment
+                )
+                for operation_subsection, segment in zip(
+                    operation_subsections, segments, strict=True
+                )
+            )
+        }
+        children: list[etree._Element] = []
+        inserted = False
+        for child in list(payload_section):
+            if child is payload_subsections[0]:
+                children.extend(replacement_by_identity[id(child)])
+                inserted = True
+            else:
+                children.append(child)
+        if inserted:
+            payload_section[:] = children
+            projected_labels.append(label)
+    return projected, tuple(projected_labels)
 
 
 def _expression_pair_coverage_from_bytes(
@@ -690,6 +928,9 @@ class FinlandExpressionLane:
         operation_tree = _parse_expression_tree(operation_bytes, role="operation")
         operation_body = self._single_body(operation_tree, role="operation structure")
         self._single_body(payload_tree, role="payload structure")
+        payload_tree, subsection_structure_projection_labels = (
+            _project_payload_subsection_boundaries(operation_tree, payload_tree)
+        )
 
         part_specs: list[tuple[str, etree._Element, tuple[str, ...]]] = []
         chapter_to_parts: dict[str, list[str]] = {}
@@ -721,7 +962,11 @@ class FinlandExpressionLane:
             part_specs.append((part_label, part, tuple(chapter_labels)))
 
         if not part_specs:
-            return payload_tree, ExpressionStructureProjection()
+            return payload_tree, ExpressionStructureProjection(
+                subsection_structure_projection_labels=(
+                    subsection_structure_projection_labels
+                )
+            )
 
         # Bind operation-source section labels to their exact FI part/chapter
         # wrapper.  This is a structural witness only: the section prose is
@@ -944,6 +1189,9 @@ class FinlandExpressionLane:
             preserved_payload_part_labels=tuple(dict.fromkeys(preserved_parts)),
             ambiguous_chapter_labels=ambiguous,
             missing_payload_section_shell_labels=tuple(dict.fromkeys(missing_shells)),
+            subsection_structure_projection_labels=(
+                subsection_structure_projection_labels
+            ),
         )
         return projected, projection
 

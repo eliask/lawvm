@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 import hashlib
+import json
 from pathlib import Path
+from typing import cast
 
 from lawvm.core.bench_contract import BenchStatus
 from lawvm.contracts import WireValue, to_wire_jsonable
@@ -15,6 +17,7 @@ from lawvm.substrate.verification_identity import (
     CapabilityProfileIdentity,
     CorpusSnapshotIdentity,
     ExecutionEnvironmentIdentity,
+    VerificationIdentityError,
     VerificationRunIdentity,
 )
 from lawvm.substrate.roots import leaf_hash
@@ -50,6 +53,35 @@ class FinlandBenchVerificationIdentityCode(StrEnum):
     SELECTION_POLICY_MISMATCH = "GB5.SELECTION_POLICY_MISMATCH"
     CAPABILITY_JURISDICTION_MISMATCH = "GB5.CAPABILITY_JURISDICTION_MISMATCH"
     CHECKER_PROFILE_ROOT_INVALID = "GB5.CHECKER_PROFILE_ROOT_INVALID"
+
+
+class FinlandBenchVerificationBindingStatus(StrEnum):
+    """Passive comparability status for two benchmark verification runs."""
+
+    MATCH = "match"
+    MISMATCH = "mismatch"
+    MISSING = "missing"
+
+
+class FinlandBenchVerificationBindingCode(StrEnum):
+    """Stable diagnostics for the benchmark comparability consumer."""
+
+    LEFT_MANIFEST_MISSING = "GB5.LEFT_MANIFEST_MISSING"
+    RIGHT_MANIFEST_MISSING = "GB5.RIGHT_MANIFEST_MISSING"
+    LEFT_IDENTITY_MISSING = "GB5.LEFT_IDENTITY_MISSING"
+    RIGHT_IDENTITY_MISSING = "GB5.RIGHT_IDENTITY_MISSING"
+    CORPUS_SNAPSHOT_MISMATCH = "GB5.CORPUS_SNAPSHOT_MISMATCH"
+    SOURCE_BUNDLE_MISMATCH = "GB5.SOURCE_BUNDLE_MISMATCH"
+    EXECUTION_ENVIRONMENT_MISMATCH = "GB5.EXECUTION_ENVIRONMENT_MISMATCH"
+    CAPABILITY_PROFILE_MISMATCH = "GB5.CAPABILITY_PROFILE_MISMATCH"
+    CHECKER_PROFILE_MISMATCH = "GB5.CHECKER_PROFILE_MISMATCH"
+    CHECKER_PROFILE_ROOT_MISMATCH = "GB5.CHECKER_PROFILE_ROOT_MISMATCH"
+    SELECTION_POLICY_MISMATCH = "GB5.SELECTION_POLICY_MISMATCH"
+    VERIFICATION_SCOPE_MISMATCH = "GB5.VERIFICATION_SCOPE_MISMATCH"
+
+
+class FinlandBenchVerificationBindingError(ValueError):
+    """Malformed persisted benchmark identity at the JSON boundary."""
 
 
 class FinlandBenchVerificationIdentityError(ValueError):
@@ -236,6 +268,393 @@ class FinlandBenchVerificationIdentity:
 
     def to_dict(self) -> dict[str, WireValue]:
         return self.to_canonical_dict()
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandBenchVerificationBindingResidual:
+    """One retained difference in the passive benchmark comparison key."""
+
+    code: FinlandBenchVerificationBindingCode
+    field_name: str
+    detail: str
+    left: str | None = None
+    right: str | None = None
+    residual_id: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.code, FinlandBenchVerificationBindingCode):
+            raise FinlandBenchVerificationBindingError(
+                "binding residual code must be FinlandBenchVerificationBindingCode"
+            )
+        object.__setattr__(self, "field_name", _identity_text(self.field_name, "field_name"))
+        object.__setattr__(self, "detail", _identity_text(self.detail, "detail"))
+        for field_name in ("left", "right"):
+            value = getattr(self, field_name)
+            if value is not None:
+                object.__setattr__(self, field_name, _identity_text(value, field_name))
+        object.__setattr__(
+            self,
+            "residual_id",
+            leaf_hash(
+                "fi_bench_verification_binding_residual",
+                self.to_canonical_dict(include_id=False),
+            ),
+        )
+
+    def to_canonical_dict(self, *, include_id: bool = True) -> dict[str, WireValue]:
+        value: dict[str, WireValue] = {
+            "schema": "lawvm.finland_bench_verification_binding.v1",
+            "rule_id": "fi.bench.verification_binding.v1",
+            "code": self.code.value,
+            "field_name": self.field_name,
+            "detail": self.detail,
+            "left": self.left,
+            "right": self.right,
+        }
+        if include_id:
+            value["residual_id"] = self.residual_id
+        return value
+
+
+@dataclass(frozen=True, slots=True)
+class FinlandBenchVerificationBinding:
+    """Passive comparison account for two saved benchmark identities.
+
+    The comparison key is made only from source, environment, capability,
+    checker, policy, and scope identities.  Numerical benchmark results,
+    display labels, timestamps, and run-result roots never decide this status.
+    """
+
+    left_label: str
+    right_label: str
+    status: FinlandBenchVerificationBindingStatus
+    left_verification_run_id: str | None
+    right_verification_run_id: str | None
+    residuals: tuple[FinlandBenchVerificationBindingResidual, ...] = ()
+    account_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "left_label", _identity_text(self.left_label, "left_label"))
+        object.__setattr__(self, "right_label", _identity_text(self.right_label, "right_label"))
+        if not isinstance(self.status, FinlandBenchVerificationBindingStatus):
+            raise FinlandBenchVerificationBindingError(
+                "binding status must be FinlandBenchVerificationBindingStatus"
+            )
+        for field_name in ("left_verification_run_id", "right_verification_run_id"):
+            value = getattr(self, field_name)
+            if value is not None:
+                object.__setattr__(self, field_name, _identity_hash(value, field_name))
+        if type(self.residuals) is not tuple or any(
+            type(item) is not FinlandBenchVerificationBindingResidual
+            for item in self.residuals
+        ):
+            raise FinlandBenchVerificationBindingError(
+                "residuals must be a tuple of exact binding residuals"
+            )
+        ordered = tuple(sorted(self.residuals, key=lambda item: item.residual_id))
+        object.__setattr__(self, "residuals", ordered)
+        if self.status is FinlandBenchVerificationBindingStatus.MATCH and ordered:
+            raise FinlandBenchVerificationBindingError(
+                "matching binding cannot retain residuals"
+            )
+        if self.status is not FinlandBenchVerificationBindingStatus.MATCH and not ordered:
+            raise FinlandBenchVerificationBindingError(
+                "non-matching binding must retain a diagnostic"
+            )
+        object.__setattr__(
+            self,
+            "account_root",
+            leaf_hash(
+                "fi_bench_verification_binding",
+                self.to_canonical_dict(include_root=False),
+            ),
+        )
+
+    def to_canonical_dict(self, *, include_root: bool = True) -> dict[str, WireValue]:
+        value: dict[str, WireValue] = {
+            "schema": "lawvm.finland_bench_verification_binding.v1",
+            "rule_id": "fi.bench.verification_binding.v1",
+            "left_label": self.left_label,
+            "right_label": self.right_label,
+            "status": self.status.value,
+            "left_verification_run_id": self.left_verification_run_id,
+            "right_verification_run_id": self.right_verification_run_id,
+            "residuals": [item.to_canonical_dict() for item in self.residuals],
+        }
+        if include_root:
+            value["account_root"] = self.account_root
+        return value
+
+    def to_dict(self) -> dict[str, WireValue]:
+        return self.to_canonical_dict()
+
+
+@dataclass(frozen=True, slots=True)
+class _VerificationBindingComponent:
+    """Named comparison component; field order is never semantic identity."""
+
+    code: FinlandBenchVerificationBindingCode
+    field_name: str
+    left: str
+    right: str
+
+
+def compare_finland_bench_verification_identities(
+    *,
+    left: FinlandBenchVerificationIdentity | None,
+    right: FinlandBenchVerificationIdentity | None,
+    left_label: str,
+    right_label: str,
+    left_manifest_available: bool = True,
+    right_manifest_available: bool = True,
+) -> FinlandBenchVerificationBinding:
+    """Compare two passive identities without filtering benchmark rows."""
+
+    residuals: list[FinlandBenchVerificationBindingResidual] = []
+    if not left_manifest_available:
+        residuals.append(
+            FinlandBenchVerificationBindingResidual(
+                code=FinlandBenchVerificationBindingCode.LEFT_MANIFEST_MISSING,
+                field_name="manifest",
+                detail="left benchmark manifest is absent",
+            )
+        )
+    elif left is None or left.status is not FinlandBenchVerificationIdentityStatus.COMPLETE:
+        residuals.append(
+            FinlandBenchVerificationBindingResidual(
+                code=FinlandBenchVerificationBindingCode.LEFT_IDENTITY_MISSING,
+                field_name="verification_identity",
+                detail="left benchmark identity is not complete",
+                left=(left.status.value if left is not None else None),
+            )
+        )
+    if not right_manifest_available:
+        residuals.append(
+            FinlandBenchVerificationBindingResidual(
+                code=FinlandBenchVerificationBindingCode.RIGHT_MANIFEST_MISSING,
+                field_name="manifest",
+                detail="right benchmark manifest is absent",
+            )
+        )
+    elif right is None or right.status is not FinlandBenchVerificationIdentityStatus.COMPLETE:
+        residuals.append(
+            FinlandBenchVerificationBindingResidual(
+                code=FinlandBenchVerificationBindingCode.RIGHT_IDENTITY_MISSING,
+                field_name="verification_identity",
+                detail="right benchmark identity is not complete",
+                right=(right.status.value if right is not None else None),
+            )
+        )
+    if residuals:
+        return FinlandBenchVerificationBinding(
+            left_label=left_label,
+            right_label=right_label,
+            status=FinlandBenchVerificationBindingStatus.MISSING,
+            left_verification_run_id=(
+                left.verification_run_id
+                if left is not None
+                else None
+            ),
+            right_verification_run_id=(
+                right.verification_run_id
+                if right is not None
+                else None
+            ),
+            residuals=tuple(residuals),
+        )
+
+    assert left is not None and left.run_identity is not None
+    assert right is not None and right.run_identity is not None
+    components = (
+        _VerificationBindingComponent(
+            code=FinlandBenchVerificationBindingCode.CORPUS_SNAPSHOT_MISMATCH,
+            field_name="corpus_snapshot_id",
+            left=left.run_identity.corpus_snapshot_id,
+            right=right.run_identity.corpus_snapshot_id,
+        ),
+        _VerificationBindingComponent(
+            code=FinlandBenchVerificationBindingCode.SOURCE_BUNDLE_MISMATCH,
+            field_name="source_bundle_version_id",
+            left=left.run_identity.source_bundle_version_id,
+            right=right.run_identity.source_bundle_version_id,
+        ),
+        _VerificationBindingComponent(
+            code=FinlandBenchVerificationBindingCode.EXECUTION_ENVIRONMENT_MISMATCH,
+            field_name="execution_environment_id",
+            left=left.run_identity.execution_environment_id,
+            right=right.run_identity.execution_environment_id,
+        ),
+        _VerificationBindingComponent(
+            code=FinlandBenchVerificationBindingCode.CAPABILITY_PROFILE_MISMATCH,
+            field_name="capability_profile_identity_id",
+            left=left.run_identity.capability_profile_identity_id,
+            right=right.run_identity.capability_profile_identity_id,
+        ),
+        _VerificationBindingComponent(
+            code=FinlandBenchVerificationBindingCode.CHECKER_PROFILE_MISMATCH,
+            field_name="checker_profile_id",
+            left=left.run_identity.checker_profile_id,
+            right=right.run_identity.checker_profile_id,
+        ),
+        _VerificationBindingComponent(
+            code=FinlandBenchVerificationBindingCode.CHECKER_PROFILE_ROOT_MISMATCH,
+            field_name="checker_profile_root",
+            left=left.run_identity.checker_profile_root,
+            right=right.run_identity.checker_profile_root,
+        ),
+        _VerificationBindingComponent(
+            code=FinlandBenchVerificationBindingCode.SELECTION_POLICY_MISMATCH,
+            field_name="selection_policy_id",
+            left=left.run_identity.selection_policy_id,
+            right=right.run_identity.selection_policy_id,
+        ),
+        _VerificationBindingComponent(
+            code=FinlandBenchVerificationBindingCode.VERIFICATION_SCOPE_MISMATCH,
+            field_name="verification_scope",
+            left=left.run_identity.verification_scope,
+            right=right.run_identity.verification_scope,
+        ),
+    )
+    residuals = [
+        FinlandBenchVerificationBindingResidual(
+            code=component.code,
+            field_name=component.field_name,
+            detail=f"benchmark verification component differs: {component.field_name}",
+            left=component.left,
+            right=component.right,
+        )
+        for component in components
+        if component.left != component.right
+    ]
+    return FinlandBenchVerificationBinding(
+        left_label=left_label,
+        right_label=right_label,
+        status=(
+            FinlandBenchVerificationBindingStatus.MATCH
+            if not residuals
+            else FinlandBenchVerificationBindingStatus.MISMATCH
+        ),
+        left_verification_run_id=left.verification_run_id,
+        right_verification_run_id=right.verification_run_id,
+        residuals=tuple(residuals),
+    )
+
+
+def _parse_verification_run_identity(value: object) -> VerificationRunIdentity:
+    if type(value) is not dict:
+        raise FinlandBenchVerificationBindingError(
+            "verification_identity.run_identity must be a JSON object"
+        )
+    typed_value = cast(dict[str, object], value)
+    try:
+        return VerificationRunIdentity(
+            run_label=_identity_text(typed_value["run_label"], "run_label"),
+            corpus_snapshot_id=_identity_hash(
+                typed_value["corpus_snapshot_id"], "corpus_snapshot_id"
+            ),
+            source_bundle_version_id=_identity_hash(
+                typed_value["source_bundle_version_id"], "source_bundle_version_id"
+            ),
+            execution_environment_id=_identity_hash(
+                typed_value["execution_environment_id"], "execution_environment_id"
+            ),
+            capability_profile_identity_id=_identity_hash(
+                typed_value["capability_profile_identity_id"],
+                "capability_profile_identity_id",
+            ),
+            checker_profile_id=_identity_text(
+                typed_value["checker_profile_id"], "checker_profile_id"
+            ),
+            checker_profile_root=_identity_hash(
+                typed_value["checker_profile_root"], "checker_profile_root"
+            ),
+            selection_policy_id=_identity_text(
+                typed_value["selection_policy_id"], "selection_policy_id"
+            ),
+            verification_scope=_identity_text(
+                typed_value["verification_scope"], "verification_scope"
+            ),
+            schema=_identity_text(typed_value["schema"], "schema"),
+        )
+    except (KeyError, TypeError, VerificationIdentityError) as error:
+        raise FinlandBenchVerificationBindingError(
+            f"invalid verification run identity: {error}"
+        ) from error
+
+
+def load_finland_bench_verification_identity(
+    path: Path,
+) -> FinlandBenchVerificationIdentity:
+    """Load and recompute one manifest identity at the local JSON boundary."""
+
+    if not isinstance(path, Path):
+        raise FinlandBenchVerificationBindingError("manifest path must be a pathlib Path")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise FinlandBenchVerificationBindingError(
+            f"benchmark manifest could not be read: {error}"
+        ) from error
+    if type(payload) is not dict:
+        raise FinlandBenchVerificationBindingError("benchmark manifest must be a JSON object")
+    value = payload.get("verification_identity")
+    if type(value) is not dict:
+        raise FinlandBenchVerificationBindingError(
+            "benchmark manifest has no typed verification_identity object"
+        )
+    typed_value = cast(dict[str, object], value)
+    try:
+        status = FinlandBenchVerificationIdentityStatus(typed_value["status"])
+        run_identity_value = typed_value.get("run_identity")
+        run_identity = (
+            None
+            if run_identity_value is None
+            else _parse_verification_run_identity(run_identity_value)
+        )
+        residual_values = typed_value.get("residuals")
+        if type(residual_values) is not list:
+            raise FinlandBenchVerificationBindingError(
+                "verification_identity.residuals must be a JSON list"
+            )
+        residuals: list[FinlandBenchVerificationIdentityResidual] = []
+        for row in residual_values:
+            if type(row) is not dict:
+                raise FinlandBenchVerificationBindingError(
+                    "verification identity residual must be a JSON object"
+                )
+            typed_row = cast(dict[str, object], row)
+            residuals.append(
+                FinlandBenchVerificationIdentityResidual(
+                    code=FinlandBenchVerificationIdentityCode(typed_row["code"]),
+                    detail=_identity_text(typed_row["detail"], "detail"),
+                    expected=(
+                        None
+                        if typed_row.get("expected") is None
+                        else _identity_text(typed_row["expected"], "expected")
+                    ),
+                    actual=(
+                        None
+                        if typed_row.get("actual") is None
+                        else _identity_text(typed_row["actual"], "actual")
+                    ),
+                )
+            )
+        identity = FinlandBenchVerificationIdentity(
+            run_label=_identity_text(typed_value["run_label"], "run_label"),
+            status=status,
+            run_identity=run_identity,
+            residuals=tuple(residuals),
+        )
+    except (KeyError, TypeError, ValueError, FinlandBenchVerificationIdentityError) as error:
+        raise FinlandBenchVerificationBindingError(
+            f"invalid benchmark verification identity: {error}"
+        ) from error
+    supplied_root = typed_value.get("account_root")
+    if supplied_root != identity.account_root:
+        raise FinlandBenchVerificationBindingError(
+            "benchmark verification identity account_root does not recompute"
+        )
+    return identity
 
 
 def _missing_identity_residual(
@@ -601,6 +1020,11 @@ __all__ = (
     "FINLAND_BENCH_VERIFICATION_IDENTITY_SCHEMA",
     "FinlandBenchVerificationIdentity",
     "FinlandBenchVerificationIdentityCode",
+    "FinlandBenchVerificationBinding",
+    "FinlandBenchVerificationBindingCode",
+    "FinlandBenchVerificationBindingError",
+    "FinlandBenchVerificationBindingResidual",
+    "FinlandBenchVerificationBindingStatus",
     "FinlandBenchVerificationIdentityError",
     "FinlandBenchVerificationIdentityInputs",
     "FinlandBenchVerificationIdentityResidual",
@@ -609,4 +1033,6 @@ __all__ = (
     "FinlandBenchRunManifest",
     "build_finland_bench_verification_identity",
     "build_finland_bench_run_manifest",
+    "compare_finland_bench_verification_identities",
+    "load_finland_bench_verification_identity",
 )

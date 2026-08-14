@@ -18,10 +18,14 @@ from lawvm.core.effect_lifecycle import EffectRef, SourceInstrumentRef, SourcePr
 from lawvm.core.bench_diff_events import BenchSemanticDiffEventRow
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.bench_run_manifest import (
+    FinlandBenchVerificationBindingCode,
+    FinlandBenchVerificationBindingStatus,
     FinlandBenchVerificationIdentityCode,
     FinlandBenchVerificationIdentityInputs,
     FinlandBenchVerificationIdentityStatus,
     build_finland_bench_verification_identity,
+    compare_finland_bench_verification_identities,
+    load_finland_bench_verification_identity,
 )
 from lawvm.substrate.source import SourceBundleVersion
 from lawvm.substrate.verification_identity import (
@@ -875,6 +879,120 @@ def test_finland_bench_verification_identity_missing_context_is_typed() -> None:
     assert account.run_identity is None
     assert len(account.residuals) == 9
     assert len({residual.residual_id for residual in account.residuals}) == 9
+
+
+def test_gb5_binding_matches_context_with_different_display_labels() -> None:
+    left = build_finland_bench_verification_identity(
+        run_label="run-left",
+        inputs=_bench_identity_inputs(),
+    )
+    right = build_finland_bench_verification_identity(
+        run_label="run-right",
+        inputs=_bench_identity_inputs(),
+    )
+
+    binding = compare_finland_bench_verification_identities(
+        left=left,
+        right=right,
+        left_label="run-left",
+        right_label="run-right",
+    )
+
+    assert binding.status is FinlandBenchVerificationBindingStatus.MATCH
+    assert binding.residuals == ()
+    assert binding.left_verification_run_id != binding.right_verification_run_id
+    assert "valid" not in binding.to_dict()
+    assert "current" not in binding.to_dict()
+    assert "certified" not in binding.to_dict()
+
+
+def test_gb5_binding_retains_identity_component_mismatch() -> None:
+    left = build_finland_bench_verification_identity(
+        run_label="run-left",
+        inputs=_bench_identity_inputs(),
+    )
+    right = build_finland_bench_verification_identity(
+        run_label="run-right",
+        inputs=_bench_identity_inputs(selection_policy_id="selection.fi.other.v1"),
+    )
+
+    binding = compare_finland_bench_verification_identities(
+        left=left,
+        right=right,
+        left_label="run-left",
+        right_label="run-right",
+    )
+
+    assert binding.status is FinlandBenchVerificationBindingStatus.MISMATCH
+    assert {
+        residual.code for residual in binding.residuals
+    } >= {
+        FinlandBenchVerificationBindingCode.CORPUS_SNAPSHOT_MISMATCH,
+        FinlandBenchVerificationBindingCode.SELECTION_POLICY_MISMATCH,
+    }
+    assert all(residual.left != residual.right for residual in binding.residuals)
+
+
+def test_gb5_binding_retains_missing_manifest_or_identity() -> None:
+    right = build_finland_bench_verification_identity(
+        run_label="run-right",
+        inputs=_bench_identity_inputs(),
+    )
+    binding = compare_finland_bench_verification_identities(
+        left=None,
+        right=right,
+        left_label="run-left",
+        right_label="run-right",
+        left_manifest_available=False,
+    )
+
+    assert binding.status is FinlandBenchVerificationBindingStatus.MISSING
+    assert {
+        residual.code for residual in binding.residuals
+    } == {FinlandBenchVerificationBindingCode.LEFT_MANIFEST_MISSING}
+
+
+def test_gb5_manifest_identity_loader_recomputes_account_root(tmp_path) -> None:
+    identity = build_finland_bench_verification_identity(
+        run_label="run-loader",
+        inputs=_bench_identity_inputs(),
+    )
+    path = tmp_path / "run.manifest.json"
+    path.write_text(
+        json.dumps({"verification_identity": identity.to_dict()}),
+        encoding="utf-8",
+    )
+
+    loaded = load_finland_bench_verification_identity(path)
+
+    assert loaded == identity
+
+
+def test_gb5_compare_display_consumes_saved_manifest_binding(monkeypatch, tmp_path, capsys) -> None:
+    identities = {
+        "left": build_finland_bench_verification_identity(
+            run_label="left",
+            inputs=_bench_identity_inputs(),
+        ),
+        "right": build_finland_bench_verification_identity(
+            run_label="right",
+            inputs=_bench_identity_inputs(selection_policy_id="selection.fi.other.v1"),
+        ),
+    }
+    paths = {label: tmp_path / f"20260814_{label}.csv" for label in identities}
+    for label, identity in identities.items():
+        paths[label].with_suffix(".manifest.json").write_text(
+            json.dumps({"verification_identity": identity.to_dict()}),
+            encoding="utf-8",
+        )
+    monkeypatch.setattr(bench, "_run_path_by_label", lambda label: paths[label])
+    monkeypatch.setattr(bench, "_load_run_by_label", lambda _label: [("2000/1", 1.0)])
+
+    bench._show_compare("left", "right")
+
+    output = capsys.readouterr().out
+    assert "Verification identity: mismatch" in output
+    assert "GB5.CORPUS_SNAPSHOT_MISMATCH" in output
 
 
 @pytest.mark.parametrize(
