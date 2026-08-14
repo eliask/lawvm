@@ -62,6 +62,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import List, Dict
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.uk_legislation.source_text_normalization import normalize_uk_parser_text
 from lawvm.uk_legislation.text_selectors import (
     AfterAnchorToEndSelector,
@@ -715,20 +716,25 @@ _AFTER_QUOTED_ANCHOR_DANGLING_INSERT_QUOTE_RE = re.compile(
     rf"(?:\s+(?:the\s+)?words?)?\s+[“\"'‘](?P<inserted>{_NON_QUOTE}{{1,700}})\s*$",
     re.I,
 )
-_AFTER_QUOTED_ANCHOR_NESTED_PAYLOAD_INSERT_RE = re.compile(
-    rf"\bafter\s+(?:(?:the\s+)?words?\s+)?"
-    rf"[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}})[”\"'’]\s+"
-    r"(?:there\s+is\s+inserted|there\s+are\s+inserted|there\s+shall\s+be\s+inserted|insert)"
-    r"\s*(?:[—–-]\s*)?[“\"'‘](?P<inserted>.{1,900})[”\"'’]"
-    r"\s*(?:,\s*(?:and|or))?\s*[.;]?\s*$",
+_AFTER_QUOTED_ANCHOR_NESTED_PAYLOAD_INSERT_RE = compile_classifier_regex(
+    # Possessive separators and a lazy, bounded payload keep this classifier
+    # deterministic while retaining the historical allowance for apostrophes
+    # and nested punctuation inside the inserted text.
+    rf"\bafter\s+(?>(?:(?:the\s++)?+words?\s++)?+)"
+    rf"[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}}+)[”\"'’]\s++"
+    r"(?:there\s++is\s++inserted|there\s++are\s++inserted|there\s++shall\s++be\s++inserted|insert)"
+    r"\s*+(?:[—–-]\s*+)?+[“\"'‘](?P<inserted>.{1,900}?)[”\"'’]"
+    r"\s*+(?:,\s*+(?:and|or))?+\s*+[.;]?+\s*+$",
     re.I | re.S,
+    classifier_id="uk.nlp.after_quoted_anchor_nested_payload_insert",
 )
-_AFTER_QUOTED_ANCHOR_PUNCTUATED_PAYLOAD_INSERT_RE = re.compile(
-    rf"\bafter\s+(?:(?:the\s+)?words?\s+)?"
-    rf"[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}})[”\"'’]\s+"
-    r"(?:there\s+is\s+inserted|there\s+are\s+inserted|there\s+shall\s+be\s+inserted|insert)"
-    r"\s*(?P<inserted>[;,]\s*[^\"'“”‘’]{1,900}?)\s*\.\s*$",
+_AFTER_QUOTED_ANCHOR_PUNCTUATED_PAYLOAD_INSERT_RE = compile_classifier_regex(
+    rf"\bafter\s+(?>(?:(?:the\s++)?+words?\s++)?+)"
+    rf"[“\"'‘](?P<original>{_NON_QUOTE}{{1,500}}+)[”\"'’]\s++"
+    r"(?:there\s++is\s++inserted|there\s++are\s++inserted|there\s++shall\s++be\s++inserted|insert)"
+    rf"\s*+(?P<inserted>[;,]\s*+{_NON_QUOTE}{{1,900}}?)\s*+\.\s*+$",
     re.I | re.S,
+    classifier_id="uk.nlp.after_quoted_anchor_punctuated_payload_insert",
 )
 _FROM_BEGINNING_ACTIVE_COMMA_SUBSTITUTED_RE = re.compile(
     r"(?:for|from)\s+(?:the\s+)?words?\s+from\s+the\s+beginning"

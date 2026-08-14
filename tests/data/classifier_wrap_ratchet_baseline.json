@@ -213,12 +213,12 @@
     "src/lawvm/us_federal/import_statute.py": 1,
     "src/lawvm/us_federal/import_table3.py": 3,
     "src/lawvm/us_federal/import_usc_release.py": 1,
-    "src/lawvm/us_federal/nonpositive.py": 6,
+    "src/lawvm/us_federal/nonpositive.py": 5,
     "src/lawvm/us_federal/source_tree.py": 10,
     "src/lawvm/us_federal/sources.py": 9,
     "src/lawvm/us_federal/sunset.py": 4,
     "src/lawvm/us_federal/table3.py": 10,
     "src/lawvm/us_federal/usc_witness.py": 4
   },
-  "total_raw_re_compile": 1451
+  "total_raw_re_compile": 1450
 }

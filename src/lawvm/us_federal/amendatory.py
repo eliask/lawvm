@@ -5506,8 +5506,9 @@ def _quoted_content_structural_members_for_kind(
 
 
 _STRUCTURAL_QUOTE_MARKER_RE = re.compile(r"“(?=\([0-9A-Za-z]+\))")
-_STRUCTURAL_MARKER_PREFIX_RE = re.compile(
-    r"^\s*[“\"]?\((?P<label>[0-9A-Za-z]+)\)"
+_STRUCTURAL_MARKER_PREFIX_RE = compile_classifier_regex(
+    r"^\s*[“\"]?\((?P<label>[0-9A-Za-z]+)\)",
+    classifier_id="us.amendatory.structural_marker_prefix",
 )
 
 
@@ -6478,8 +6479,10 @@ _EXPLICIT_SUBUNIT_TARGET_LIST_STRIKE_PREFIX_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="us.amendatory.explicit_subunit_target_list_strike_prefix",
 )
-_EXPLICIT_SUBUNIT_TARGET_LIST_QUOTED_RE = re.compile(
-    r"“[^”]{0,400}”|\"[^\"]{0,400}\""
+_EXPLICIT_SUBUNIT_TARGET_LIST_QUOTED_RE = compile_classifier_regex(
+    r"“[^”]{0,400}”|\"[^\"]{0,400}\"",
+    classifier_id="us.amendatory.explicit_subunit_target_list_quoted",
+    enable_prefilter=False,
 )
 # A bounded parent qualifier in the same chapeau family, for example
 # ``in paragraphs (1) and (2) of subsection (b), by inserting ...``.  This

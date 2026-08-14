@@ -6,6 +6,7 @@ from lxml import etree as ET
 from typing import Any, NamedTuple, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.definition_grammar import (
     predicate_substring_regex,
@@ -96,40 +97,48 @@ UK_SOURCE_DEFINITION_ENTRY_INTERNAL_SUBSTITUTION_RULE_ID = (
 
 _SOURCE_DEFINITION_ENTRY_QUOTED_TERM = r"[\u201c\"'\u2018](?P<term>[^\u201d\"'\u2019]{1,240})[\u201d\"'\u2019]"
 _SOURCE_DEFINITION_ENTRY_QUOTED_TEXT = r"[\u201c\"'\u2018](?P<text>[^\u201d\"'\u2019]{1,500})[\u201d\"'\u2019]"
-_SOURCE_DEFINITION_ENTRY_TRAILING_CONJUNCTION_RE = re.compile(
-    r"^(?:[,;]\s*)?(?:and|or)$",
+_SOURCE_DEFINITION_ENTRY_TRAILING_CONJUNCTION_RE = compile_classifier_regex(
+    r"^(?:[,;]\s*+)?+(?:and|or)$",
     flags=re.I,
+    classifier_id="uk.source_definition.trailing_conjunction",
 )
-_SOURCE_DEFINITION_ENTRY_SUBSTITUTION_RE = re.compile(
-    r"(?:\bin\s+(?:the\s+)?definition\s+of|\bof\s+the\s+definition\s+of)\s+"
+_SOURCE_DEFINITION_ENTRY_SUBSTITUTION_RE = compile_classifier_regex(
+    r"(?:\bin\s++(?:the\s++)?+definition\s++of|\bof\s++the\s++definition\s++of)\s++"
     r"[\u201c\"'\u2018](?P<definition_term>[^\u201d\"'\u2019]{1,240})"
     r"[\u201d\"'\u2019]"
     # Some Parliamentary drafting inserts the abbreviation ``etc.`` between
     # the named definition and the operative ``for ... substitute`` formula.
     # Consume that one bounded abbreviation explicitly; the ordinary bounded
     # span then remains unable to cross an unrelated sentence boundary.
-    r"(?:\s+etc\.)?"
-    r"[^.;]{0,320}?\bfor\s+(?:the\s+)?(?:words?\s+)?"
+    r"(?:\s++etc\.)?+"
+    r"[^.;]{0,320}?\bfor\s++(?:the\s++)?+(?:words?\s++)?+"
     r"[\u201c\"'\u2018](?P<anchor>[^\u201d\"'\u2019]{1,500})"
     r"[\u201d\"'\u2019]"
-    r"[^.;]{0,120}?(?:there\s+shall\s+be\s+)?substitut(?:e|ed)\s+"
-    r"(?:(?:the\s+)?words?\s+)?"
+    r"[^.;]{0,120}?(?:there\s++shall\s++be\s++)?+substitut(?:e|ed)\s++"
+    r"(?:(?:the\s++)?+words?\s++)?+"
     r"[\u201c\"'\u2018](?P<replacement>[^\u201d\"'\u2019]{1,500})"
     r"[\u201d\"'\u2019]",
     flags=re.I | re.S,
+    classifier_id="uk.source_definition.entry_substitution",
 )
-_SOURCE_DEFINITION_ENTRY_FOR_SUBSTITUTION_RE = re.compile(
-    r"\bin\s+(?:the\s+)?entry\s+(?:headed|that\s+begins|for)\s+"
+_SOURCE_DEFINITION_ENTRY_FOR_SUBSTITUTION_RE = compile_classifier_regex(
+    r"\bin\s++(?:the\s++)?+entry\s++(?:headed|that\s++begins|for)\s++"
     r"[\u201c\"'\u2018](?P<definition_term>[^\u201d\"'\u2019]{1,240})"
     r"[\u201d\"'\u2019]"
-    r"[^.;]{0,320}?\bfor\s+(?:the\s+)?(?:words?\s+)?"
+    r"[^.;]{0,320}?\bfor\s++(?:the\s++)?+(?:words?\s++)?+"
     r"[\u201c\"'\u2018](?P<anchor>[^\u201d\"'\u2019]{1,500})"
     r"[\u201d\"'\u2019]"
-    r"[^.;]{0,120}?(?:there\s+shall\s+be\s+)?substitut(?:e|ed)\s+"
-    r"(?:(?:the\s+)?words?\s+)?"
+    r"[^.;]{0,120}?(?:there\s++shall\s++be\s++)?+substitut(?:e|ed)\s++"
+    r"(?:(?:the\s++)?+words?\s++)?+"
     r"[\u201c\"'\u2018](?P<replacement>[^\u201d\"'\u2019]{1,500})"
     r"[\u201d\"'\u2019]",
     flags=re.I | re.S,
+    classifier_id="uk.source_definition.entry_for_substitution",
+)
+_SOURCE_DEFINITION_CONTEXT_RE = compile_classifier_regex(
+    r"\b(?:definitions?|words?\s+and\s+expressions?\s+defined)\b",
+    flags=re.I,
+    classifier_id="uk.source_definition.definition_context",
 )
 
 
@@ -148,15 +157,11 @@ def _has_definition_entry_context(
     context vocabulary to explicit definitions phrases; ``defined expressions``
     in an index schedule does not qualify.
     """
-    definition_context_re = re.compile(
-        r"\b(?:definitions?|words?\s+and\s+expressions?\s+defined)\b",
-        flags=re.I,
-    )
-    if definition_context_re.search(text):
+    if _SOURCE_DEFINITION_CONTEXT_RE.search(text):
         return True
     for ancestor in _source_ancestor_chain(source_root, extracted_el):
         lead = _source_text_before_extracted_child(ancestor, extracted_el)
-        if definition_context_re.search(lead):
+        if _SOURCE_DEFINITION_CONTEXT_RE.search(lead):
             return True
     return False
 
@@ -1694,10 +1699,11 @@ _UK_APPROPRIATE_PLACE_DEFINITION_FORMULA_RE = re.compile(
     r")",
     flags=re.I,
 )
-_UK_MULTIPLE_DEFINITION_ENTRY_TAIL_RE = re.compile(
+_UK_MULTIPLE_DEFINITION_ENTRY_TAIL_RE = compile_classifier_regex(
     r";\s*[“\"'‘][^”\"'’]{1,240}[”\"'’]\s+"
     r"(?:means|has\s+the\s+same\s+meaning|includes|is|are|shall\s+be)\b",
     flags=re.I,
+    classifier_id="uk.source_definition.multiple_entry_tail",
 )
 
 

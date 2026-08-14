@@ -31,6 +31,7 @@ from lawvm.core.filter_result import (
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import OperationSource
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.us_federal.release_points import ReleasePointCoordinate, ReleasePointRole
 from lawvm.us_federal.sunset import (
@@ -969,6 +970,47 @@ def build_us_sunset_overlay(
     )
 
 
+def build_us_sunset_overlay_contents(
+    *,
+    title: int,
+    section: str,
+    before_year: str,
+    after_year: str,
+    before_text: str,
+    after_text: str,
+) -> tuple[IRNode, IRNode]:
+    """Build the typed source contents for one proven sunset overlay.
+
+    This is a source/overlay construction seam, not PIT materialization.  The
+    dry-run owns classification and selection; keeping the IR construction here
+    prevents the orchestration function from becoming a second replay kernel.
+    """
+
+    permanent_content = IRNode(
+        kind=IRNodeKind.SECTION,
+        label=section,
+        text=after_text,
+        attrs={
+            "title": str(title),
+            "section": section,
+            "source_year": after_year,
+            "source_role": "usc_after",
+        },
+    )
+    temporary_content = IRNode(
+        kind=IRNodeKind.SECTION,
+        label=section,
+        text=before_text,
+        attrs={
+            "title": str(title),
+            "section": section,
+            "source_year": before_year,
+            "source_role": "usc_before",
+        },
+    )
+    return permanent_content, temporary_content
+
+
 __all__ = [
     "US_TEMPORAL_DISPOSITION_ACCOUNT_RULE_ID",
     "US_TEMPORAL_SOURCE_MISSING_RULE_ID",
@@ -1011,4 +1053,5 @@ __all__ = [
     "USOverlayMaterialization",
     "materialize_us_temporary_overlay",
     "build_us_sunset_overlay",
+    "build_us_sunset_overlay_contents",
 ]

@@ -56,6 +56,7 @@ from lawvm.tools.uk_structural_comparison_v2 import (
     snapshot_from_ir,
 )
 from lawvm.core.ir import LegalOperation
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.uk_legislation.effect_feed_account import UKEffectFeedAccountHead
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.observed_write_audit import ObservedWriteAudit
@@ -95,7 +96,10 @@ _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
 
 _NONWORD_RE = re.compile(r"[^\w\s]")
 _WS_RE = re.compile(r"\s+")
-_ISO_DATE_RE = re.compile(r"\A\d{4}-\d{2}-\d{2}\Z")
+_ISO_DATE_RE = compile_classifier_regex(
+    r"\A\d{4}-\d{2}-\d{2}\Z",
+    classifier_id="uk.structural_review.iso_date",
+)
 
 
 def _normalize_text(text: str) -> str:

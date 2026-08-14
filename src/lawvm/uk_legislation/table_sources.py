@@ -4773,10 +4773,12 @@ def _uk_table_rows_with_rowspans(table: ET._Element) -> list[list[str]]:
     return rows
 
 
-_UK_SCHEDULE_TERMINOLOGY_NOTE_RE = re.compile(
+_UK_SCHEDULE_TERMINOLOGY_NOTE_RE = compile_classifier_regex(
     r"\s*\(to\s+be\s+substituted\s+in\s+the\s+appropriate\s+place\s+"
     r"in\s+the\s+schedule\)\s*$",
     flags=re.I,
+    classifier_id="uk.table_sources.schedule_terminology_note",
+    enable_prefilter=False,
 )
 
 

@@ -404,10 +404,15 @@ _NAMED_ACT_CITE_RE = compile_classifier_regex(
     r"(?=[\s,.;:)\[]|$)",
     classifier_id="us_nonpositive_named_act_citation",
 )
-_NAMED_ACT_OF_YEAR_RE = re.compile(r"\s+of\s+\d{4}\b", re.IGNORECASE)
-_NAMED_ACT_FISCAL_PREFIX_RE = re.compile(
+_NAMED_ACT_OF_YEAR_RE = compile_classifier_regex(
+    r"\s+of\s+\d{4}\b",
+    re.IGNORECASE,
+    classifier_id="us.nonpositive.named_act_of_year",
+)
+_NAMED_ACT_FISCAL_PREFIX_RE = compile_classifier_regex(
     r"(?:\s+for\s+Fiscal\s+Years?|\s*,\s*Fiscal\s+Years?)\s+",
     re.IGNORECASE,
+    classifier_id="us.nonpositive.named_act_fiscal_prefix",
 )
 # A named-act target may carry the originating Public Law explicitly even when
 # the grounded popular-name registry has no short-title row (older acts and

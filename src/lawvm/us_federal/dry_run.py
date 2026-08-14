@@ -51,7 +51,7 @@ from dataclasses import replace as _dc_replace
 from datetime import date
 from functools import lru_cache
 from enum import StrEnum
-from typing import Any, Iterable, Mapping, Sequence, assert_never
+from typing import Any, Iterable, Mapping, Sequence, assert_never, cast
 
 from lawvm.core.agreement_residual import (
     AgreementResidual,
@@ -167,6 +167,7 @@ from lawvm.us_federal.temporal_overlays import (
     USOverlayMaterialization,
     USOverlaySelection,
     build_us_sunset_overlay,
+    build_us_sunset_overlay_contents,
     build_us_temporal_account,
     materialize_us_temporary_overlay,
 )
@@ -891,7 +892,11 @@ _EDITORIAL_CONJ_PAREN_MARKER_SPACE_RE = re.compile(
 # ordinary word boundary in the annual Code.  This comparison-only projection is
 # deliberately the single attested compound; it must not become a blanket
 # whitespace repair or alter materialized legal text.
-_EDITORIAL_UNDERSECTION_SPACE_RE = re.compile(r"\bundersection\b")
+_EDITORIAL_UNDERSECTION_SPACE_RE = compile_classifier_regex(
+    r"\bundersection\b",
+    classifier_id="us.dry_run.editorial_undersection_space",
+    enable_prefilter=False,
+)
 # OLRC hyphenated-compound line-wrap space (F1, ``non- Federal`` -> ``non-Federal``)
 # is the jurisdiction-agnostic ``editorial_hyphen_wrap_space`` primitive, now owned
 # by the shared comparison-normalization registry
@@ -3351,15 +3356,21 @@ def _has_source_truncated_headingless_subsection_payload(
     return False
 
 
-_ORACLE_THIS_TITLE_SUFFIX_RE = re.compile(
-    r"\s+of\s+this\s+title\b", re.IGNORECASE
+_ORACLE_THIS_TITLE_SUFFIX_RE = compile_classifier_regex(
+    r"\s+of\s+this\s+title\b",
+    re.IGNORECASE,
+    classifier_id="us.dry_run.oracle_this_title_suffix",
 )
-_ORACLE_TITLE_SUFFIX_RE = re.compile(
-    r"\s+of\s+title\s+(?P<title>\d{1,3})\b", re.IGNORECASE
+_ORACLE_TITLE_SUFFIX_RE = compile_classifier_regex(
+    r"\s+of\s+title\s+(?P<title>\d{1,3})\b",
+    re.IGNORECASE,
+    classifier_id="us.dry_run.oracle_title_suffix",
 )
 
-_ACT_SECTION_REFERENCE_SOURCE_SUFFIX_RE = re.compile(
-    r"\s+of\s+(?:(?:this|such)\s+Act|the\s+Act)\b", re.IGNORECASE
+_ACT_SECTION_REFERENCE_SOURCE_SUFFIX_RE = compile_classifier_regex(
+    r"\s+of\s+(?:(?:this|such)\s+Act|the\s+Act)\b",
+    re.IGNORECASE,
+    classifier_id="us.dry_run.act_section_reference_source_suffix",
 )
 
 
@@ -7238,8 +7249,22 @@ def _compile_whitespace_equivalent_pattern(text: str) -> re.Pattern[str]:
     """Compile a bounded whitespace-only locator for one typed live span."""
     words = tuple(re.findall(r"\S+", text))
     if not words:
-        return re.compile(r"(?!)")
-    return re.compile(r"\s+".join(re.escape(word) for word in words))
+        return cast(
+            re.Pattern[str],
+            compile_classifier_regex(
+                r"(?!)",
+                classifier_id="us.dry_run.whitespace_equivalent_empty",
+                enable_prefilter=False,
+            ),
+        )
+    return cast(
+        re.Pattern[str],
+        compile_classifier_regex(
+            r"\s+".join(re.escape(word) for word in words),
+            classifier_id="us.dry_run.whitespace_equivalent_locator",
+            enable_prefilter=False,
+        ),
+    )
 
 
 def _refresh_sibling_overrides(
@@ -13270,27 +13295,13 @@ def _materialize_sunset_overlays(
             )
             continue
 
-        permanent_content = IRNode(
-            kind=IRNodeKind.SECTION,
-            label=section,
-            text=after_texts[0],
-            attrs={
-                "title": str(title),
-                "section": section,
-                "source_year": after_year,
-                "source_role": "usc_after",
-            },
-        )
-        temporary_content = IRNode(
-            kind=IRNodeKind.SECTION,
-            label=section,
-            text=before_texts[0],
-            attrs={
-                "title": str(title),
-                "section": section,
-                "source_year": before_year,
-                "source_role": "usc_before",
-            },
+        permanent_content, temporary_content = build_us_sunset_overlay_contents(
+            title=title,
+            section=section,
+            before_year=before_year,
+            after_year=after_year,
+            before_text=before_texts[0],
+            after_text=after_texts[0],
         )
         overlay = build_us_sunset_overlay(
             classification,

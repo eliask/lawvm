@@ -24,6 +24,7 @@ import unicodedata
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress
 from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.uk_legislation.state_coordinate import (
     UKCheckpointCommensurability,
@@ -771,7 +772,11 @@ def snapshot_from_ir(statute: IRStatute) -> UKComparisonSnapshot:
     )
 
 
-_PRESENTATION_WHITESPACE_RE = re.compile(r"\s+")
+_PRESENTATION_WHITESPACE_RE = compile_classifier_regex(
+    r"\s+",
+    classifier_id="uk.comparison_v2.presentation_whitespace",
+    enable_prefilter=False,
+)
 
 
 def _canonical_text(value: str) -> str:

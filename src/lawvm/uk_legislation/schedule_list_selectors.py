@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Any, Optional
 
 from lawvm.core.ir import LegalAddress
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.timeline_addresses import legal_address_identity_token
 from lawvm.uk_legislation.addressing import _addr_container, _addr_leaf_kind
 from lawvm.uk_legislation.heading_facets import _is_heading_only_ref
@@ -56,12 +57,13 @@ _CONNECTOR_PRECEDING_CHILD_LIST_ENTRY_SUBSTITUTION_RE = re.compile(
     r"substitute\s*[—–-]?\s*(?P<payload>.+)$",
     re.I,
 )
-_OFFENCE_DEFINITION_ENTRY_INSERT_RE = re.compile(
-    r"\bafter\s+(?:the\s+)?entry\s+requiring\s+the\s+definitions\s+"
-    r"relating\s+to\s+offences\s+to\s+be\s+construed\s+without\s+"
-    r"regard\s+to\s+section\s+22\s+of\s+the\s+Magistrates[’']?\s+"
-    r"Courts\s+Act\s+1980\s+insert\s*[—–-]?\s*(?P<payload>.{1,4000})$",
+_OFFENCE_DEFINITION_ENTRY_INSERT_RE = compile_classifier_regex(
+    r"\bafter\s++(?:the\s++)?+entry\s++requiring\s++the\s++definitions\s++"
+    r"relating\s++to\s++offences\s++to\s++be\s++construed\s++without\s++"
+    r"regard\s++to\s++section\s++22\s++of\s++the\s++Magistrates[’']?+\s++"
+    r"Courts\s++Act\s++1980\s++insert\s*+(?:[—–-]\s*+)?+(?P<payload>.{1,4000}?)$",
     re.I,
+    classifier_id="uk.schedule_list.offence_definition_entry_insert",
 )
 
 _ENTRY_ORDINALS = {
@@ -77,12 +79,13 @@ _ENTRY_ORDINALS = {
     "5th": 5,
 }
 
-_HEADING_QUALIFIED_ENTRY_ANCHOR_RE = re.compile(
-    r"^(?P<anchor>.+?)\s*\(\s*but\s+after\s+the\s+"
-    r"(?:(?:italic|bold|underlined)\s+)?heading\s+"
-    r"[\u201c\"'\u2018](?P<heading>[^\u201d\"']{1,240})"
-    r"[\u201d\"'\u2019]\s*\)$",
+_HEADING_QUALIFIED_ENTRY_ANCHOR_RE = compile_classifier_regex(
+    r"^(?P<anchor>.+?)\s*+\(\s*+but\s++after\s++the\s++"
+    r"(?:(?:italic|bold|underlined)\s++)?+heading\s++"
+    r"[\u201c\"'\u2018](?P<heading>[^\u201d\"']{1,240}+)"
+    r"[\u201d\"'\u2019]\s*+\)$",
     re.I,
+    classifier_id="uk.schedule_list.heading_qualified_entry_anchor",
 )
 
 
