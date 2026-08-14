@@ -19357,6 +19357,86 @@
       "proposition": "definitions cannot be mistaken for raw XML parser execution",
       "independence": "negative syntax evidence does not authorize source parsing or replay",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_source_witness_liveness_ratchet.py::TestSourceWitnessLivenessRatchet::test_un_severed_witnesses_have_a_production_consumer",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "every retained source witness symbol has at least one production caller",
+      "source_or_reviewer": "Python-audit source-witness review inspected by complexity-reduction/test-evidence",
+      "proposition": "source evidence cannot remain an orphaned semantic-looking carrier",
+      "independence": "caller census evidence does not authorize replay or source meaning",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_source_witness_liveness_ratchet.py::TestSourceWitnessLivenessRatchet::test_caller_counts_only_rise",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the committed source-witness caller census is a monotone lower-bound ledger",
+      "source_or_reviewer": "Python-audit source-witness review inspected by complexity-reduction/test-evidence",
+      "proposition": "new production consumers remain visible rather than silently changing ownership",
+      "independence": "monotone caller evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_source_witness_liveness_ratchet.py::TestSourceWitnessLivenessRatchet::test_rise_must_be_committed",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an observed caller-count increase requires a committed baseline update",
+      "source_or_reviewer": "Python-audit source-witness review inspected by complexity-reduction/test-evidence",
+      "proposition": "source-witness liveness changes are accounted for explicitly",
+      "independence": "baseline accounting does not authorize source interpretation or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_source_witness_liveness_ratchet.py::TestSourceWitnessLivenessRatchet::test_baseline_total_is_consistent",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "the source-witness baseline total equals its per-symbol caller accounting",
+      "source_or_reviewer": "Python-audit source-witness review inspected by complexity-reduction/test-evidence",
+      "proposition": "witness liveness evidence remains conserved in its ledger",
+      "independence": "arithmetic evidence does not authorize replay or legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_source_witness_liveness_ratchet.py::TestWitnessLivenessGuardLiveness::test_attribute_call_is_a_caller",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an attribute call through a witness symbol is counted by the production census",
+      "source_or_reviewer": "Python-audit source-witness guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "ordinary production calls keep source-witness liveness visible",
+      "independence": "guard liveness is structural evidence and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_source_witness_liveness_ratchet.py::TestWitnessLivenessGuardLiveness::test_self_call_is_a_caller",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a self-call through a witness symbol is retained as a production caller",
+      "source_or_reviewer": "Python-audit source-witness guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "same-module witness consumers cannot evade the liveness census",
+      "independence": "call-shape evidence does not authorize source meaning or replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_source_witness_liveness_ratchet.py::TestWitnessLivenessGuardLiveness::test_method_definition_is_not_a_caller",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "a method definition mentioning a witness symbol is excluded from caller counts",
+      "source_or_reviewer": "Python-audit source-witness guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "definitions are not mistaken for production witness consumers",
+      "independence": "negative syntax evidence does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_source_witness_liveness_ratchet.py::TestWitnessLivenessGuardLiveness::test_unrelated_method_is_ignored",
+      "phase": "source_pathology_authorization",
+      "categories": ["static_implementation_pin"],
+      "basis": "an unrelated method call is excluded from source-witness caller accounting",
+      "source_or_reviewer": "Python-audit source-witness guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "receiver-aware negative evidence prevents false witness ownership",
+      "independence": "negative receiver evidence does not authorize replay or source semantics",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
