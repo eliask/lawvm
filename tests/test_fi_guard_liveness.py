@@ -1180,7 +1180,10 @@ def drill_paired_expression_operation_structure_projection() -> None:
     ]
     assert hits, "paired-expression structure projection did not reach the finding ledger"
     assert hits[0].detail.get("projection_status") == "proved"
-    assert "fi.expression_payload.embedded_numeric_item.v1" in hits[0].detail.get(
+    assert "fi.expression_payload.exact_structure_projection.v1" in hits[0].detail.get(
+        "proof_refs", ()
+    )
+    assert "fi_operation_embedded_item_marker_witness" in hits[0].detail.get(
         "proof_refs", ()
     )
     assert result.output.body_ir is not None

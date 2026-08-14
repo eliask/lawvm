@@ -5508,9 +5508,10 @@ class AmendmentSourceModel:
             payload_ir,
             EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR,
         )
-        positional_relabel_label: str | None = None
-        positional_relabel_from_explicit_target = False
-        whole_section_positional_projection = False
+        operation_embedded_split_nodes = positional_nodes(
+            operation_ir,
+            FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR,
+        )
 
         def contains_nested_shape(root: IRNode) -> bool:
             pending = [root]
@@ -5520,6 +5521,35 @@ class AmendmentSourceModel:
                     return True
                 pending.extend(reversed(node.children))
             return False
+
+        # The FI normalizer may carry a positional subsection witness even
+        # when the operation and payload have an otherwise exact, flat item
+        # shape.  A witnessed embedded-item split is not a reason to route
+        # that exact shape through the fold-back recovery below: the FI tree
+        # already owns the sibling label and the payload supplies its body.
+        simple_embedded_exact_candidate = (
+            bool(operation_embedded_split_nodes)
+            and len(operation_positional_nodes) == 1
+            and len(payload_positional_nodes) == 1
+            and _norm_num_token(str(operation_positional_nodes[0].label or ""))
+            == _norm_num_token(str(payload_positional_nodes[0].label or ""))
+            and (
+                not target_subsection
+                or _norm_num_token(str(operation_positional_nodes[0].label or ""))
+                == _norm_num_token(target_subsection)
+            )
+            and not any(
+                contains_nested_shape(root)
+                for root in (operation_ir, payload_ir)
+            )
+        )
+        if simple_embedded_exact_candidate:
+            operation_positional_nodes = ()
+            payload_positional_nodes = ()
+
+        positional_relabel_label: str | None = None
+        positional_relabel_from_explicit_target = False
+        whole_section_positional_projection = False
 
         if operation_positional_nodes or payload_positional_nodes:
             if (
@@ -5626,8 +5656,6 @@ class AmendmentSourceModel:
         def carries_specialized_shape_witness(node: IRNode) -> bool:
             """Leave source-normalized shapes to their named projection rule."""
 
-            if FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR in node.attrs:
-                return True
             if (
                 "lawvm_source_positional_label" in node.attrs
                 or EXPRESSION_PAYLOAD_SOURCE_POSITIONAL_WITNESS_ATTR in node.attrs
@@ -5694,7 +5722,12 @@ class AmendmentSourceModel:
             attrs = _expression_payload_projection_attrs(
                 operation_node.attrs
                 if operation_node.kind in structural_kinds
-                else payload_attrs
+                else payload_attrs,
+                strip_fi_split_witness=(
+                    operation_node.kind in structural_kinds
+                    and FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR
+                    in operation_node.attrs
+                ),
             )
             return IRNode(
                 kind=operation_node.kind,
@@ -5754,6 +5787,11 @@ class AmendmentSourceModel:
                             "sv_payload_whole_section_positional_witness",
                         )
                         if whole_section_positional_projection
+                        else ()
+                    ),
+                    *(
+                        ("fi_operation_embedded_item_marker_witness",)
+                        if operation_embedded_split_nodes
                         else ()
                     ),
                     *(

@@ -638,7 +638,7 @@ def test_expression_payload_profile_does_not_split_unwitnessed_numeric_prose() -
 
 
 def test_expression_payload_projects_numeric_item_split_witness() -> None:
-    """FI's source-split item 4 remains Swedish body text under item 3."""
+    """FI's source-split item 4 keeps its Swedish body at the FI address."""
 
     lane = FinlandExpressionLane.fi_johtolause_payload_body(
         payload_language=FinlandExpressionLanguage.SV,
@@ -676,7 +676,10 @@ def test_expression_payload_projects_numeric_item_split_witness() -> None:
     )
 
     assert projection.status == "proved"
-    assert "fi.expression_payload.embedded_numeric_item.v1" in projection.proof_refs
+    assert (
+        projection.projection_rule_id
+        == EXPRESSION_PAYLOAD_EXACT_STRUCTURE_PROJECTION_RULE_ID
+    )
     assert projection.payload_ir is not None
     subsection = next(
         child
@@ -684,9 +687,16 @@ def test_expression_payload_projects_numeric_item_split_witness() -> None:
         if child.kind is IRNodeKind.SUBSECTION
     )
     paragraphs = [child for child in subsection.children if child.kind is IRNodeKind.PARAGRAPH]
-    assert [paragraph.label for paragraph in paragraphs] == ["3", "5"]
-    assert "3) sv three, 4) sv four," in irnode_to_text(paragraphs[0])
+    assert [paragraph.label for paragraph in paragraphs] == ["3", "4", "5"]
+    assert irnode_to_text(paragraphs[0]) == "3) sv three,"
+    assert irnode_to_text(paragraphs[1]) == "4) sv four,"
     assert FI_EMBEDDED_PARAGRAPH_SPLIT_LABELS_ATTR not in paragraphs[0].attrs
+    assert "fi_operation_embedded_item_marker_witness" in projection.proof_refs
+
+    mismatched_target = model.project_expression_payload_operation_structure(
+        "section", "17", None, None, "99", payload
+    )
+    assert mismatched_target.status != "proved"
 
 
 def test_expression_payload_numeric_item_split_requires_typed_fi_witness() -> None:
@@ -3059,8 +3069,8 @@ def test_real_1997_671_projects_nested_swedish_moments_onto_fi_structure() -> No
         store.close()
 
 
-def test_real_2011_266_projects_swedish_item_four_onto_fi_item_three() -> None:
-    """The 2011/266 17 § source split is paired without creating SV p4."""
+def test_real_2011_266_projects_swedish_item_four_onto_fi_item_four() -> None:
+    """The 2011/266 17 § source split preserves the FI p4 address."""
 
     archive_path = Path("data/finlex.farchive")
     if not archive_path.exists():
@@ -3098,10 +3108,13 @@ def test_real_2011_266_projects_swedish_item_four_onto_fi_item_three() -> None:
         paragraphs = [
             child for child in subsection.children if child.kind is IRNodeKind.PARAGRAPH
         ]
-        assert "4) handläggning av ansökan," in irnode_to_text(
+        assert [paragraph.label for paragraph in paragraphs][2:5] == ["3", "4", "5"]
+        assert irnode_to_text(
             next(paragraph for paragraph in paragraphs if paragraph.label == "3")
-        )
-        assert all(paragraph.label != "4" for paragraph in paragraphs)
+        ) == "3) upptagande av en ansökan till prövning,"
+        assert irnode_to_text(
+            next(paragraph for paragraph in paragraphs if paragraph.label == "4")
+        ) == "4) handläggning av ansökan,"
     finally:
         store.close()
 
@@ -3199,8 +3212,8 @@ def test_real_1988_460_keeps_missing_swedish_amendment_body_blocked() -> None:
         store.close()
 
 
-def test_real_301_2004_sv_replay_keeps_2011_item_four_under_fi_item_three() -> None:
-    """The production paired lane does not mint the Swedish-only p4 address."""
+def test_real_301_2004_sv_replay_preserves_2011_item_four_address() -> None:
+    """The production paired lane keeps FI's witnessed p4 with SV text."""
 
     archive_path = Path("data/finlex.farchive")
     if not archive_path.exists():
@@ -3302,7 +3315,9 @@ def test_real_301_2004_sv_replay_keeps_2011_item_four_under_fi_item_three() -> N
         ]
         assert len(p3_versions) == 1
         assert p3_versions[0].content is not None
-        assert "4) handläggning av ansökan," in irnode_to_text(p3_versions[0].content)
+        assert irnode_to_text(p3_versions[0].content) == (
+            "3) upptagande av en ansökan till prövning,"
+        )
 
         p4_address = LegalAddress(
             path=(
@@ -3313,14 +3328,21 @@ def test_real_301_2004_sv_replay_keeps_2011_item_four_under_fi_item_three() -> N
             )
         )
         p4_timeline = result.timelines.get(p4_address)
-        assert p4_timeline is None or not any(
-            version.source is not None and version.source.statute_id == "2011/266"
+        assert p4_timeline is not None
+        p4_versions = [
+            version
             for version in p4_timeline.versions
-        )
+            if version.source is not None and version.source.statute_id == "2011/266"
+        ]
+        assert len(p4_versions) == 1
+        assert p4_versions[0].content is not None
+        assert irnode_to_text(p4_versions[0].content) == "4) handläggning av ansökan,"
         assert any(
             finding.kind == "ELAB.PAIRED_EXPRESSION_OPERATION_STRUCTURE_PROJECTION"
             and finding.source_statute == "2011/266"
-            and "fi.expression_payload.embedded_numeric_item.v1"
+            and "fi.expression_payload.exact_structure_projection.v1"
+            in finding.detail.get("proof_refs", ())
+            and "fi_operation_embedded_item_marker_witness"
             in finding.detail.get("proof_refs", ())
             for finding in result.findings
         )
