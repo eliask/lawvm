@@ -208,8 +208,8 @@ in parallel, but shared semantic owners retain one serialized writer.
   landed documentation decision; inventories immutable stage, source, claim,
   provenance, API/SQLite, and performance stores; records the reviewed SM1 NZ
   manifestation-history and GB5 FI verification-observation consumers; and
-  defines the CAS/crash/reopen/idempotency requirements without adding a
-  semantic store or authority.
+  defines the CAS/crash/reopen/idempotency requirements; bounded opaque-store
+  mechanics are landed, while domain migration and authority remain closed.
 - [FI_R6B_ARCHIVE_HISTORY_CENSUS_2026-08-12.md](FI_R6B_ARCHIVE_HISTORY_CENSUS_2026-08-12.md) —
   archive-backed FI source-history census; records the available source spans
   and explicitly leaves keeper/current head and revision history uncomputed.

@@ -1,12 +1,15 @@
 # STORE0 — semantic stream boundary and storage requirements ADR
 
-**Status:** documentation decision landed after the bounded consumer review;
-backend implementation remains conditional and is not authorized by this ADR.
+**Status:** documentation decision and bounded storage mechanics landed after
+the consumer review (`e0bfb841c`); domain adoption, migration, and any public
+or authority use remain conditional and are not authorized by this ADR.
 
 **Scope:** inventory the existing persistence surfaces and define the smallest
-future storage-neutral contract for source and claim lifecycle streams. This
-ADR does not add a store, change a schema, migrate data, or grant any replay,
-selection, identity, correction, reliance, authority, or finality meaning.
+future storage-neutral contract for source and claim lifecycle streams. The
+bounded backend adds only opaque immutable-object and per-stream append/CAS
+evidence mechanics. It does not migrate existing data, change a domain schema,
+or grant any replay, selection, identity, correction, reliance, authority, or
+finality meaning.
 
 ## Decision in brief
 
@@ -222,8 +225,9 @@ Sol/human review is required before implementation. Stop and bank this ADR if:
 - the design would require AF imports, public-schema changes, or authority
   terminology.
 
-**Next admissible step:** review the SM1 and GB5 codecs against this envelope,
-then specify the smallest backend and its crash/CAS/fault-injection tests.
-That review may reject the generic substrate if their ordering or retention
-needs diverge. No storage implementation, public claim, currentness result, or
-authority transition is part of STORE0.
+**Next admissible step:** prove storage-disabled/storage-enabled projection
+parity for SM1 and GB5, then review old-schema migration readers, crash/CAS
+receipts, and deterministic rebuild before any incumbent owner is replaced.
+That review may reject or narrow the generic substrate if ordering or retention
+needs diverge. No public claim, currentness result, or authority transition is
+part of STORE0.
