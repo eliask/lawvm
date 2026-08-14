@@ -31387,6 +31387,16 @@
       "proposition": "scope-anchor observations derive target kind, focus label, chapter scope, and descendant detail from the stored TargetSelector without reading target_cols",
       "independence": "the production observation emitter is exercised with carried scope operations and the emitted findings follow typed selector structure, not replay output or oracle text",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply.py::TestGroupPlanRomanNormalization::test_group_target_key_uses_typed_selector_without_legacy_projection",
+      "phase": "elaboration",
+      "categories": ["production_path_liveness"],
+      "basis": "the FI group-planning target key is formed while the legacy TargetSelector codec projection is forbidden",
+      "source_or_reviewer": "C1 FI target-selector successor review inspected by complexity-reduction/test-evidence",
+      "proposition": "group target identity derives focus kind, normalized focus label, and typed part/chapter scope from the stored TargetSelector without reading target_cols",
+      "independence": "the production grouping seam is exercised on a chapter-scoped section operation and the expected key follows typed selector structure, not replay output or oracle text",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }

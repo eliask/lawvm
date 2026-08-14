@@ -9285,6 +9285,27 @@ class TestGroupPlanRomanNormalization:
         assert chapter is None
         assert part == "5"
 
+    def test_group_target_key_uses_typed_selector_without_legacy_projection(self, monkeypatch):
+        """Grouping owns target identity on the stored selector."""
+        from lawvm.finland.group_plan import GroupTargetKey, target_group_key
+        from lawvm.finland.target_kind import TargetKind
+
+        op = AmendmentOp(
+            op_id="typed_group_key",
+            op_type=OpType.REPLACE,
+            target_section="8",
+            target_kind=TargetKind.SECTION,
+            target_chapter="2",
+            target_part="V",
+        )
+
+        def _forbidden_legacy_projection(_selector):
+            raise AssertionError("group-key formation must not read target_cols")
+
+        monkeypatch.setattr(TargetSelectorCodecV1, "to_legacy", _forbidden_legacy_projection)
+
+        assert target_group_key(op) == GroupTargetKey(IRNodeKind.SECTION, "8", "2", "5")
+
 
 def test_apply_part_insert_cross_heading_marker_creates_part_scaffold() -> None:
     state = _make_state(

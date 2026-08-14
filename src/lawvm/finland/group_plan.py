@@ -91,19 +91,30 @@ def target_group_key(op: AmendmentOp) -> GroupTargetKey:
     # For osa/part targets, use _norm_num_token which converts Roman numerals
     # to Arabic (III→3, V→5). The master tree stores parts with Arabic labels
     # but the PEG parser emits Roman numeral labels from the johtolause.
-    cols = op.target_cols
-    section_norm = (
-        _norm_num_token(cols.target_section)
-        if cols.target_unit_kind == "part" and cols.target_section
-        else norm(cols.target_section)
+    selector = op.target_selector
+    focus = selector.relative_path[0]
+    target_unit_kind = focus.kind
+    target_section = focus.label
+    target_chapter = next(
+        (segment.label for segment in selector.scope.path if segment.kind == "chapter"),
+        None,
     )
-    chapter = norm(cols.target_chapter) if cols.target_unit_kind == "section" and cols.target_chapter else None
+    target_part = next(
+        (segment.label for segment in selector.scope.path if segment.kind == "part"),
+        None,
+    )
+    section_norm = (
+        _norm_num_token(target_section)
+        if target_unit_kind == "part" and target_section
+        else norm(target_section)
+    )
+    chapter = norm(target_chapter) if target_unit_kind == "section" and target_chapter else None
     part = (
-        _norm_num_token(cols.target_part)
-        if cols.target_unit_kind in {"section", "chapter"} and cols.target_part
+        _norm_num_token(target_part)
+        if target_unit_kind in {"section", "chapter"} and target_part
         else None
     )
-    return GroupTargetKey(IRNodeKind(cols.target_unit_kind), section_norm, chapter, part)
+    return GroupTargetKey(IRNodeKind(target_unit_kind), section_norm, chapter, part)
 
 
 def normalize_group_target_key(
