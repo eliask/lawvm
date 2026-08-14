@@ -12804,6 +12804,58 @@
       "proposition": "the production CLI census contract holds for cli corpus selector binds explicit universe and workers",
       "independence": "this liveness/contract witness does not derive authority from a rendered oracle or replay comparison",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_rulebook_registries.py::test_finland_rulebook_registry_covers_current_vocabulary",
+      "phase": "elaboration",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the Finland rulebook registry is checked against its declared rule, guard, and emission vocabulary",
+      "source_or_reviewer": "E1 FI rulebook-registry slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the current Finland rulebook retains a unique, registry-covered vocabulary for every declared rule, guard, and emission",
+      "independence": "registry metadata and uniqueness assertions are checked directly; no replay output, oracle comparison, or second parser grants authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_source_formula.py::test_real_1995_1171_swedish_formula_keeps_all_operative_clauses",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "the pinned 1995/1171 Swedish Finlex source drives the expression-lane and johtolause parser path",
+      "source_or_reviewer": "E1 FI source-formula slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the real Swedish enacting formula retains its operative repeal, amendment, and insertion clauses instead of truncating the tail",
+      "independence": "this is a historical source and production-path witness, not an independent consolidation or oracle-overlap claim",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_reference_span_alignment.py::test_reference_spans_are_not_mis_anchored_into_longer_numbers",
+      "phase": "citation_routing",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness",
+        "performance_budget"
+      ],
+      "basis": "a seeded bounded Finlex sample drives the production reference extractor and checks span bounds and digit-prefix anchoring",
+      "source_or_reviewer": "E1 FI reference-span alignment slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "sampled real reference mentions remain in bounds and are never anchored inside a longer numeric citation",
+      "independence": "the invariant is stated from source bytes and typed span contracts; it does not compare against replay, rendered output, or a rival extractor",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_corrigendum_johtolause_parse_flips.py::test_corrigendum_flips_declining_johtolause_into_parsing",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "embedded source-pathology witnesses exercise the live corrigendum patch table and canonical johtolause parser decline-to-parse transition",
+      "source_or_reviewer": "E1 FI corrigendum parse-flip slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "each named source defect leaves its target absent before correction and restores that target after the owned text patch",
+      "independence": "expected before/after op membership follows the typed corrigendum and parser contract; no replay output, oracle, or parallel parser is used",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
