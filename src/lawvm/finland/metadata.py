@@ -394,8 +394,16 @@ _CHAPTER_EXPIRY_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _EFFECTIVE_DATE_RE = re.compile(
-    r"Tämä\s+(?:laki|asetus|päätös)\s+tulee\s+voimaan\s+"
-    r"(\d{1,2})\s+päivänä\s+([a-zäöå]+)\s+(\d{4})",
+    r"Tämä\s+(?:laki|asetus|päätös)\s+tulee\s+voimaan\s*"
+    # Older Finlex entry-into-force clauses may state the ordinary date as
+    # "unless otherwise provided below" before the date.  The phrase is a
+    # scope qualifier, not a second commencement date; keep it inside the
+    # owning sentence recognizer so the first law-wide date remains visible.
+    r"(?:,\s*jollei\s+jäljempänä\s+toisin\s+säädetä\s*,\s*)?"
+    # The date lexer below owns the calendar forms; this locator only binds
+    # the date to the law-wide commencement sentence.
+    r"(?:\d{1,2}\s+päivänä\s+[a-zäöå]+\s+\d{4}"
+    r"|\d{1,2}\.\s?\d{1,2}\.\s?\d{4})",
     re.IGNORECASE,
 )
 _APPLICATION_DATE_RE = re.compile(
@@ -3614,10 +3622,15 @@ def _amendment_effective_date_with_step(
     #    Sanity check: if extracted date < issuance date, the match is from the
     #    AMENDED statute's voimaantulo text (context in the amendment XML), not
     #    from the amendment itself.  Fall through to issuance date.
-    # lawvm-regex: owning_parser E-effective effective-date sentence LOCATOR; date lexed by parse_fi_day_month_year below — anchor only
+    # lawvm-regex: owning_parser E-effective effective-date sentence LOCATOR;
+    # the shared Finnish date lexer owns the calendar form — anchor only
     m = _EFFECTIVE_DATE_RE.search(full_text)
     if m:
-        text_date = parse_fi_day_month_year(m.group(1), m.group(2), m.group(3))
+        date_match = match_fi_date(
+            m.group(0),
+            forms={FiDateForm.ESSIVE, FiDateForm.DOTTED},
+        )
+        text_date = date_match.value if date_match is not None else None
         # Sanity: effective date must be >= issuance date
         if text_date is not None and (issued is None or text_date >= issued):
             return text_date, 'text_regex'

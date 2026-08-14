@@ -13,7 +13,7 @@ import pytest
 from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
 from lawvm.core.ir_helpers import irnode_to_text
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.phase_result import PhaseResult
 from lawvm.core.source_witness import DigestWitness
@@ -4447,6 +4447,70 @@ def test_real_fi_sv_replay_preserves_source_owned_subsection_ordinals() -> None:
         text = irnode_to_text(section)
         assert "1. En påhängsvagn skall kunna vända" in text
         assert "2. På tillverkarens begäran kan kraven" in text
+    finally:
+        store.close()
+
+
+def test_real_fi_sv_replay_orders_conditional_commencement_before_later_amendment() -> None:
+    """The FI date parser must preserve the source-declared insertion family.
+
+    1994/773's ordinary commencement is 1995-01-01; its later paragraph only
+    delays selected repeals.  If the ordinary date is mistaken for the later
+    date, the Swedish expression lane sees an occupied target and publishes a
+    replacement instead of the source's section insertion.
+    """
+
+    archive_path = Path("data/finlex.farchive")
+    if not archive_path.exists():
+        pytest.skip("real Finlex archive is not present")
+
+    store = TransparentCorpusStore(
+        Farchive(str(archive_path), readonly=True),
+        cache_only=True,
+    )
+    lane = FinlandExpressionLane.fi_johtolause_payload_body(
+        payload_language=FinlandExpressionLanguage.SV,
+    )
+    operations: list[LegalOperation] = []
+    try:
+        try:
+            lane.source_pair(store, "1992/1256")
+            lane.source_pair(store, "1994/773")
+            lane.source_pair(store, "1995/849")
+        except ExpressionLaneSourceMissing:
+            pytest.skip("the local archive lacks the 1992/1256 FI/SV expression pair")
+
+        replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="1992/1256",
+                mode="legal_pit",
+                as_of="2026-08-14",
+                corpus=store,
+                quiet=True,
+                build_full_products=True,
+                expression_lane=lane,
+            ),
+            sinks=ReplayXmlSinks(lo_ops_out=operations),
+        )
+
+        inserted_targets = {
+            str(operation.target)
+            for operation in operations
+            if getattr(getattr(operation, "source", None), "statute_id", "")
+            == "1994/773"
+            and str(getattr(operation, "target", ""))
+            in {
+                "chapter:5/section:32a",
+                "chapter:6/section:53a",
+                "chapter:8/section:152a",
+            }
+            and operation.action is StructuralAction.INSERT
+        }
+        assert inserted_targets == {
+            "chapter:5/section:32a",
+            "chapter:6/section:53a",
+            "chapter:8/section:152a",
+        }
     finally:
         store.close()
 

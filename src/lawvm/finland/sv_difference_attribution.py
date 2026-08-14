@@ -643,6 +643,18 @@ def _classify_event(
     )
     if commensurability_cause is not None:
         return commensurability_cause
+    # A paired-expression contradiction is the source-level proof that the
+    # Finnish operation expression has no corresponding Swedish payload for
+    # this exact section.  It owns the residual even when a lower comparison
+    # layer (for example CTSF) also reports that it cannot represent the
+    # resulting shape.  Otherwise the more generic CTSF residual hides the
+    # phase-local source cause and makes a large table mismatch look like a
+    # canonical-form limitation.
+    if any(
+        "EXPRESSION_PAIR_CONTRADICTION" in code.upper()
+        for code in evidence.source_pathology_codes
+    ):
+        return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
     if evidence.ctsf_residuals:
         return SvDifferenceCause.SV_CTSF_UNSUPPORTED
     if evidence.ctsf_equal is True:
@@ -656,16 +668,6 @@ def _classify_event(
         return SvDifferenceCause.SV_SOURCE_OCR_OR_TRANSCRIPTION
     if correction in {"corrigendum", "official_corrigendum"}:
         return SvDifferenceCause.SV_OFFICIAL_CORRIGENDUM_MISSING
-    # A paired-expression contradiction is the source-level proof that the
-    # Finnish operation expression has no corresponding Swedish payload for
-    # this exact section.  It therefore explains a downstream
-    # ``BLOCKED_PAYLOAD_MISSING`` terminal; do not misreport that consequence
-    # as a Swedish payload-binding defect.
-    if any(
-        "EXPRESSION_PAIR_CONTRADICTION" in code.upper()
-        for code in evidence.source_pathology_codes
-    ):
-        return SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
     if _has_payload_free_repeal_effect(evidence) and event.kind.strip().lower() in {
         "unit_missing_left",
         "unit_missing_right",

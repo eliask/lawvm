@@ -405,6 +405,69 @@ def test_amendment_effective_date_prefers_metadata_over_text_regex() -> None:
     assert result == dt.date(2021, 2, 1)
 
 
+def test_amendment_effective_date_parses_conditional_default_date() -> None:
+    """The ordinary date follows the ``jollei jäljempänä`` scope qualifier."""
+
+    tree = _make_tree(
+        "<meta>"
+        "  <identification><FRBRWork>"
+        "    <FRBRdate name='dateIssued' date='1994-08-25'/>"
+        "  </FRBRWork></identification>"
+        "</meta>"
+        "<body><hcontainer name='entryIntoForce'><content>"
+        "<p>1. Tämä asetus tulee voimaan, jollei jäljempänä toisin säädetä, "
+        "1 päivänä tammikuuta 1995.</p>"
+        "<p>2. Asetuksen 131 §:n kumoamisen osalta tämä asetus tulee voimaan "
+        "1 päivänä marraskuuta 1995.</p>"
+        "</content></hcontainer></body>"
+    )
+
+    result, step = _amendment_effective_date_with_step(tree)
+
+    assert result == dt.date(1995, 1, 1)
+    assert step == "text_regex"
+
+
+def test_real_1994_773_uses_conditional_default_commencement_date() -> None:
+    source = get_corpus().read_source("1994/773")
+    if source is None:
+        pytest.skip("the local archive lacks 1994/773")
+
+    result, step = _amendment_effective_date_with_step(etree.fromstring(source))
+
+    assert result == dt.date(1995, 1, 1)
+    assert step == "text_regex"
+
+
+def test_amendment_effective_date_parses_dotted_commencement_date() -> None:
+    tree = _make_tree(
+        "<meta>"
+        "  <identification><FRBRWork>"
+        "    <FRBRdate name='dateIssued' date='2025-06-10'/>"
+        "  </FRBRWork></identification>"
+        "</meta>"
+        "<body><hcontainer name='entryIntoForce'><content>"
+        "<p>Tämä asetus tulee voimaan 1.6.2026.</p>"
+        "</content></hcontainer></body>"
+    )
+
+    result, step = _amendment_effective_date_with_step(tree)
+
+    assert result == dt.date(2026, 6, 1)
+    assert step == "text_regex"
+
+
+def test_real_2025_299_uses_dotted_commencement_date() -> None:
+    source = get_corpus().read_source("2025/299")
+    if source is None:
+        pytest.skip("the local archive lacks 2025/299")
+
+    result, step = _amendment_effective_date_with_step(etree.fromstring(source))
+
+    assert result == dt.date(2026, 6, 1)
+    assert step == "text_regex"
+
+
 def test_amendment_effective_date_marks_decree_set_commencement_as_contingent() -> None:
     tree = _make_tree(
         "<meta>"

@@ -230,6 +230,37 @@ def test_ctsf_telemetry_precedes_private_text_guess() -> None:
     assert rows[0].ctsf_residuals == (residual,)
 
 
+def test_source_pair_contradiction_precedes_ctsf_residual() -> None:
+    """A source contradiction is more specific than a downstream CTSF gap."""
+
+    residual = CTSFResidual(
+        kind="CNF_UNSUPPORTED_TABLE",
+        address="section:1",
+        witness="hash/'table'",
+    )
+    rows = attribute_sv_difference_events(
+        evidence=SvDifferenceEvidence(
+            work_id="1993/821",
+            address="section:1",
+            source_pathology_codes=(
+                "SOURCE.EXPRESSION_PAIR_CONTRADICTION",
+            ),
+            ctsf_residuals=(residual,),
+        ),
+        events=(
+            {
+                "kind": "unit_missing_left",
+                "semantic_path": ["section:1", "subsection:1"],
+                "left_text": "",
+                "right_text": "Swedish table payload",
+            },
+        ),
+    )
+
+    assert rows[0].cause is SvDifferenceCause.SV_SOURCE_EXPRESSION_CONTRADICTION
+    assert rows[0].ctsf_residuals == (residual,)
+
+
 def test_linebreak_hyphenation_is_source_presentation_only() -> None:
     rows = attribute_sv_difference_events(
         evidence=SvDifferenceEvidence(work_id="2000/269", address="chapter:1/section:5"),
