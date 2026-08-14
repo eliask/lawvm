@@ -16517,6 +16517,166 @@
       "proposition": "an absent return annotation is not guessed into a StageResult carrier",
       "independence": "the residual classification follows the AST rule and does not infer legal meaning from runtime output",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract01StageResultFields::test_no_new_stubbed_field",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the CONTRACT-01 AST ratchet detects a waist that stops passing a StageResult field",
+      "source_or_reviewer": "Python-audit L2 waist-field review inspected by complexity-reduction/test-evidence",
+      "proposition": "StageResult field coverage cannot regress silently at a named pipeline waist",
+      "independence": "the module-local construction scan is compared with its monotone baseline, not replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract01StageResultFields::test_stub_set_only_shrinks",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a CONTRACT-01 field completion must be banked by lowering the committed stub set",
+      "source_or_reviewer": "Python-audit L2 waist-field review inspected by complexity-reduction/test-evidence",
+      "proposition": "typed-waist field gains remain accounted for and cannot disappear through stale evidence",
+      "independence": "the one-way stub-set contract is derived from source constructions and baseline rows, not an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract01StageResultFields::test_every_waist_in_baseline",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the CONTRACT-01 baseline is checked for exact coverage of the canonical XP-02 waist registry",
+      "source_or_reviewer": "Python-audit L2 waist-field review inspected by complexity-reduction/test-evidence",
+      "proposition": "no named waist can evade the six-field accounting by being omitted from the baseline",
+      "independence": "the population equality follows the shared registry and source scan, not replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract01StageResultFields::test_scan_observes_some_completion",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "CONTRACT-01 guard liveness requires the source scan to observe at least one populated non-value field",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the six-field scan cannot pass vacuously with every waist appearing uniformly stubbed",
+      "independence": "the witness exercises the repository AST scan and does not use replay or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract01GuardLiveness::test_full_construction_has_empty_stub",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic StageResult construction passing all six fields exercises the CONTRACT-01 parser",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a complete six-field construction leaves no stubbed field in the static account",
+      "independence": "the expected set follows the AST contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract01GuardLiveness::test_value_only_construction_stubs_five",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic value-only StageResult construction exercises the CONTRACT-01 stub detector",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "omitted evidence, residuals, findings, coverage, and authority remain visible as five typed-waist stubs",
+      "independence": "the expected set follows the AST contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract01GuardLiveness::test_positional_value_counts",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic positional value plus keyword coverage construction exercises the CONTRACT-01 argument accounting",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the static field account recognizes the value positional slot while retaining explicit keyword fields",
+      "independence": "the expected set follows the AST rule and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract01GuardLiveness::test_non_stage_call_ignored",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic non-StageResult call exercises the CONTRACT-01 constructor-family negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unrelated constructors cannot be mistaken for StageResult field evidence",
+      "independence": "the negative expectation follows the AST constructor allowlist and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract02TypeConformance::test_no_new_conformance_gap",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the CONTRACT-02 document-derived scan detects newly added TODAY type-conformance gaps",
+      "source_or_reviewer": "Python-audit L2 waist-field review inspected by complexity-reduction/test-evidence",
+      "proposition": "the documented waist conformance backlog cannot grow without an explicit reviewed change",
+      "independence": "the count is derived from the canonical pipeline contract and baseline, not replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract02TypeConformance::test_gap_count_only_falls",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a removed CONTRACT-02 TODAY parenthetical must lower the committed conformance-gap baseline",
+      "source_or_reviewer": "Python-audit L2 waist-field review inspected by complexity-reduction/test-evidence",
+      "proposition": "documented type-conformance gains remain accounted for and cannot be hidden by a stale count",
+      "independence": "the one-way document-gap contract is stated from the pipeline contract and baseline rows, not an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract02TypeConformance::test_total_consistent_and_nonzero",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the CONTRACT-02 per-waist gap rows are checked against their aggregate and retained residual population",
+      "source_or_reviewer": "Python-audit L2 waist-field review inspected by complexity-reduction/test-evidence",
+      "proposition": "the conformance-gap report conserves its per-waist rows and remains honest while gaps exist",
+      "independence": "the arithmetic comes from the canonical contract scan and baseline, not replay or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract02GuardLiveness::test_row_with_today_is_counted",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic contract row with one TODAY parenthetical exercises the CONTRACT-02 gap parser",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "one documented type-conformance gap is counted exactly once",
+      "independence": "the expected count follows the document parser and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract02GuardLiveness::test_row_with_two_today_counted_twice",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic contract row with two TODAY parentheticals exercises multiplicity accounting",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "multiple documented gaps in one row remain separately conserved rather than collapsed",
+      "independence": "the expected multiplicity follows the document parser and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract02GuardLiveness::test_clean_row_is_zero",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic contract row without TODAY parentheticals exercises the CONTRACT-02 negative boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "a fully specified row contributes no conformance-gap residual",
+      "independence": "the negative expectation follows the document parser and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract02GuardLiveness::test_unknown_waist_row_ignored",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "a synthetic row for an unknown waist exercises the CONTRACT-02 registry-scope boundary",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "unregistered document rows do not silently become canonical waist debt",
+      "independence": "the scope expectation follows the shared registry contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_waist_field_contract_ratchet.py::TestContract02GuardLiveness::test_live_doc_has_gaps",
+      "phase": "apply",
+      "categories": ["static_implementation_pin"],
+      "basis": "the live pipeline contract is required to expose its remaining TODAY gap population",
+      "source_or_reviewer": "Python-audit guard-liveness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the CONTRACT-02 evidence lane remains non-vacuous while documented type-conformance residuals are open",
+      "independence": "the witness reads the canonical contract text and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
