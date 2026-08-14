@@ -13345,6 +13345,224 @@
       "proposition": "each requested projection table is accounted with one JSONL artifact and an exact row count",
       "independence": "expected files and counts follow the persistence projection contract and do not become a source of legal-state truth",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_canonical_op_stage_carrier.py::test_canonical_op_stage_carrier_populated_partition",
+      "phase": "apply",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "a real 1985/336 replay drives the additive canonical-op carrier and its candidate-operation partition",
+      "source_or_reviewer": "E1 FI canonical-op carrier slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the replay product carries a partitioned canonical-op account with owned and declined candidate operations while remaining finding-free and non-authorizing",
+      "independence": "this is a production replay and historical corpus witness of carrier threading, not an independent consolidation or oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_canonical_op_stage_carrier.py::test_canonical_op_stage_carrier_is_faithful_producer_aggregate",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "the production replay captures each per-amendment StageResult and independently folds those exact producer objects",
+      "source_or_reviewer": "E1 FI canonical-op carrier slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the replay carrier is the faithful aggregate of producer-side typed stages rather than a re-derived union-findings approximation",
+      "independence": "the expected field equality follows the explicit aggregate contract over captured producer objects and does not use an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_intent_facade.py::test_apply_intent_lanes_catalog_covers_sixteen_slices",
+      "phase": "apply",
+      "categories": [
+        "static_implementation_pin"
+      ],
+      "basis": "the apply-intent lane catalog is inspected for its current sixteen typed slices and retired legacy lane absence",
+      "source_or_reviewer": "E1 FI apply-intent facade slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the canonical typed dispatch and executor lanes remain registered while the deleted legacy dispatcher is not silently retained",
+      "independence": "catalog membership is checked directly and does not authorize an operation or use replay output as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_intent_facade.py::test_apply_intent_lane_summary_machine_shape",
+      "phase": "apply",
+      "categories": [
+        "public_contract"
+      ],
+      "basis": "the apply-intent lane summary is projected into its machine-readable catalog shape",
+      "source_or_reviewer": "E1 FI apply-intent facade slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the summary retains the catalog kind, lane count, fallback classification, and granularity grouping fields",
+      "independence": "expected wire fields follow the public catalog contract and do not derive legal state from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_intent_facade.py::test_classify_apply_dispatch_lane_typed_canonical",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a typed Replace intent is attached to a resolved operation and passed through dispatch-lane classification",
+      "source_or_reviewer": "E1 FI apply-intent facade slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "an operation carrying a canonical typed intent is classified into the typed-canonical lane",
+      "independence": "the expected lane follows the intent carrier contract and does not use replay output, surface prose, or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_intent_facade.py::test_classify_apply_dispatch_lane_legacy_for_move_without_intent",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a MOVE operation without a typed intent exercises the explicit strict-only compatibility lane",
+      "source_or_reviewer": "E1 FI apply-intent facade slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "missing intent is classified into the named legacy-strict-only residual lane rather than guessed into typed canonical dispatch",
+      "independence": "expected classification follows the dispatch contract and does not grant replay authority or use an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_intent_facade.py::test_classify_apply_dispatch_lane_blocks_required_without_intent",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a required-intent REPLACE operation is supplied without an intent carrier",
+      "source_or_reviewer": "E1 FI apply-intent facade slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a required typed intent missing at the apply boundary yields no dispatch lane instead of a silent fallback",
+      "independence": "the expected None result follows the fail-closed dispatch contract and is independent of replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_intent_facade.py::test_classify_apply_dispatch_lane_legacy_when_no_rop",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the dispatch classifier receives no resolved operation",
+      "source_or_reviewer": "E1 FI apply-intent facade slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "an absent resolved operation remains on the explicit legacy-strict-only lane rather than being treated as a canonical operation",
+      "independence": "expected classification follows the adapter contract and does not use replay, surface text, or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_replay_authority.py::test_receipt_boundary_authorized_none_bound_authorizes_by_absence",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a minimal op-level receipt without a resolver binding exercises the vacuous boundary arm",
+      "source_or_reviewer": "E1 FI apply-replay consistency slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "absence of a bound target is represented as no boundary divergence, not as an invented target binding",
+      "independence": "the expected boolean follows the receipt contract and does not mint legal-state authority or use replay output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_replay_authority.py::test_receipt_boundary_authorized_bound_equals_landed",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a receipt whose bound and landed paths are identical exercises the exact-boundary arm",
+      "source_or_reviewer": "E1 FI apply-replay consistency slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "an exact bound-to-landed path match is boundary-consistent",
+      "independence": "the expected result follows the typed write-receipt contract and does not depend on replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_replay_authority.py::test_receipt_boundary_authorized_unexplained_divergence_returns_false",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a bound-to-landed path divergence is supplied without a named recovery, migration, or fallback rule",
+      "source_or_reviewer": "E1 FI apply-replay consistency slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "an unexplained mutation-boundary divergence is rejected rather than authorized by receipt existence",
+      "independence": "the expected refusal follows the mutation-boundary contract and does not use replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_replay_authority.py::test_receipt_boundary_authorized_explained_divergence_returns_true",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a bound-to-landed path divergence carries a named migration rule",
+      "source_or_reviewer": "E1 FI apply-replay consistency slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a declared migration explanation authorizes the receipt boundary divergence without treating the raw path as authority",
+      "independence": "the expected result follows the named migration-evidence contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_replay_authority.py::test_assess_empty_write_set_is_no_write_observed_not_consistent",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the consistency assessment receives no write receipts and no findings",
+      "source_or_reviewer": "E1 FI apply-replay consistency slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "an empty write set remains NO_WRITE_OBSERVED and cannot become a trivially consistent or mutation-authorizing result",
+      "independence": "expected status and booleans follow the explicit assessment contract and do not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_replay_authority.py::test_assess_none_bound_receipt_is_consistent",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a landed op-level receipt without a binding is assessed with no blocking findings",
+      "source_or_reviewer": "E1 FI apply-replay consistency slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a written, unbound receipt is structurally consistent when the blocking-finding conjunct is clean",
+      "independence": "the expected assessment follows the typed receipt contract and does not compare replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_replay_authority.py::test_assess_inconsistent_on_boundary_finding",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a blocking boundary-touch finding is paired with an otherwise clean landed receipt",
+      "source_or_reviewer": "E1 FI apply-replay consistency slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a blocking apply boundary finding makes the outcome INCONSISTENT despite a landed write",
+      "independence": "the expected status follows the orthogonal blocking-finding conjunct and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_replay_authority.py::test_assess_landed_apply_failed_is_not_consistent_from_disposition_alone",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a landed receipt is paired with an APPLY_FAILED disposition and no blocking finding",
+      "source_or_reviewer": "E1 FI apply-replay consistency slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a failed landed-write disposition keeps the consistency result INCONSISTENT even when side-channel findings are empty",
+      "independence": "the expected assessment follows the structural disposition contract and does not derive authority from replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_replay_authority.py::test_landed_non_applied_write_dispositions_reads_firewall_findings",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "typed write-receipt firewall findings contain one failed disposition and one undeclared-touch row without a disposition",
+      "source_or_reviewer": "E1 FI apply-replay consistency slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the disposition helper retains only landed non-APPLIED failures and the aggregate remains inconsistent",
+      "independence": "expected filtering and status follow the typed finding contract and do not use replay output or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_apply_replay_authority.py::test_assess_inconsistent_on_unexplained_divergence_receipt",
+      "phase": "apply",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a constructed receipt diverges from its bound path without a named explanatory rule",
+      "source_or_reviewer": "E1 FI apply-replay consistency slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the aggregate marks an unexplained bound-to-landed divergence INCONSISTENT",
+      "independence": "the expected status follows the mutation-boundary assessment contract and does not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
