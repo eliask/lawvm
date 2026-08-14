@@ -3747,6 +3747,26 @@ def test_replay_xml_keeps_1994_1486_uncovered_sections_under_part_scoped_chapter
 
 
 @pytest.mark.slow
+def test_replay_xml_2003_1301_keeps_undeclared_section_outside_new_chapter() -> None:
+    """A complete FI chapter payload must not widen into a numeric span.
+
+    2003/1301 declares only 149 a--149 e and 208 a in the new 14 a chapter;
+    the neighbouring live 163 section is not part of that source payload and
+    must remain at its native body address.
+    """
+    replay = replay_xml_for_test(
+        "1993/1501",
+        mode="legal_pit",
+        as_of="2004-01-01",
+        quiet=True,
+    )
+
+    assert replay.materialized_state.find_section("149a", "14a", "2") is not None
+    assert replay.materialized_state.find_section("163", "14a", "2") is None
+    assert replay.materialized_state.find_section("163") is not None
+
+
+@pytest.mark.slow
 def test_replay_xml_2021_387_does_not_emit_repealed_slot_migrations() -> None:
     """2021/387 inserts replacement 97-99 §; it must not migrate stale placeholders."""
     replay = pinned_replay("1993/1501", mode="official_consolidation", quiet=True)
@@ -5868,6 +5888,7 @@ def test_replay_xml_1951_83_accounts_1982_601_heterogeneous_move_witness() -> No
         "rule_id": "fi.chapter_membership_migration_from_source_starts",
         "section_label": "19",
         "chapter_label": "3a",
+        "scope_basis": "source_declared_label",
     }
 
     assert replay.materialized_state.find_section("19", "3") is None

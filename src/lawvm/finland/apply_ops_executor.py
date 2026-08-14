@@ -645,6 +645,7 @@ def _apply_ops_to_tree_typed(
                         "rule_id": FI_CHAPTER_MEMBERSHIP_MIGRATION_RULE_ID,
                         "section_label": migration.section_label,
                         "chapter_label": migration.chapter_label,
+                        "scope_basis": migration.scope_basis,
                     },
                 )
             if findings_out is not None:

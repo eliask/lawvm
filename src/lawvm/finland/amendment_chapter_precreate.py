@@ -11,7 +11,7 @@ import logging
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, List, Literal, Optional
 
 import lxml.etree as etree
 
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 FI_CHAPTER_MEMBERSHIP_MIGRATION_RULE_ID = "fi.chapter_membership_migration_from_source_starts"
+ChapterMembershipScopeBasis = Literal["source_declared_label", "heading_anchor_span"]
 _CHAPTER_HEADING_ANCHOR_RE = compile_classifier_regex(r"(?P<section>\d{1,4}[a-z]|\d{1,4}\s[a-z]|\d{1,4})\s{0,10}§:n\s+edelle\s+uusi\s+"
     r"(?P<chapter>\d{1,4}[a-z]|\d{1,4}\s[a-z]|\d{1,4})\s+luvun\s+otsikko", re.IGNORECASE, classifier_id="fi.amendment_chapter_precreate.chapter_heading_anchor_re")
 _NEW_CHAPTER_AND_HEADING_ANCHOR_RE = compile_classifier_regex(r"uusi\s+(?P<chapter>\d{1,4}[a-z]|\d{1,4}\s[a-z]|\d{1,4})\s+luku\s+ja\s+"
@@ -66,6 +67,7 @@ class ChapterMembershipMigration:
     to_path: TreePath
     from_legal_path: TreePath
     to_legal_path: TreePath
+    scope_basis: ChapterMembershipScopeBasis = "source_declared_label"
 
     def as_detail(self) -> dict[str, WireValue]:
         return {
@@ -78,6 +80,7 @@ class ChapterMembershipMigration:
             "to_path": _path_text(self.to_path),
             "from_legal_path": _path_text(self.from_legal_path),
             "to_legal_path": _path_text(self.to_legal_path),
+            "scope_basis": self.scope_basis,
         }
 
 
@@ -714,20 +717,26 @@ def _migrate_flat_sections_into_source_chapters(
     migrations: list[ChapterMembershipMigration] = []
     existing_chapter_starts = _existing_chapter_start_labels(state.ir)
     existing_chapter_start_successors = _existing_chapter_start_successors(state.ir)
-    candidate_labels = {
-        # A chapter declaration owns only the section labels actually carried
-        # by that source chapter.  Do not treat the first source label as a
-        # numeric range boundary for unrelated live sections: an absent
-        # section in the amendment body is not a migration witness.  The old
-        # span walk moved section 163 into chapter 14a in 2003/1301 even
-        # though the FI source chapter carried only 149a--149e and 208a;
-        # that silent reparenting left an orphan direct-address timeline that
-        # later PIT materialization resurrected.
+    explicit_source_labels = {
         _norm_num_token(label)
         for chapter in source_chapters
         for label in chapter.section_labels
         if label
     }
+    # A chapter payload is not, by itself, a numeric range witness.  The one
+    # source-language construction that does establish a range is an explicit
+    # heading insertion (``uusi N luvun otsikko ... §:n edelle``): the heading
+    # is anchored at a legal section boundary and applies to the live wrapper
+    # units up to the next witnessed chapter boundary.  Keep complete chapter
+    # payloads (e.g. 2003/1301's 149a--149e and 208a) exact-label-only so an
+    # unrelated live section such as 163 cannot be silently reparented.
+    heading_anchor_span = bool(
+        _chapter_heading_anchors(johto)
+        or _unnumbered_chapter_heading_anchor_labels(johto)
+    )
+    candidate_labels = set(explicit_source_labels)
+    if heading_anchor_span:
+        candidate_labels.update(_flat_section_labels(state.ir))
     for section_label in sorted(candidate_labels, key=_tops.default_label_sort_key):
         destination = _chapter_for_section_label(section_label, starts)
         if destination is None:
@@ -790,6 +799,11 @@ def _migrate_flat_sections_into_source_chapters(
                 to_path=to_path,
                 from_legal_path=_legal_path(tuple(from_path)),
                 to_legal_path=_legal_path(to_path),
+                scope_basis=(
+                    "source_declared_label"
+                    if section_label in explicit_source_labels
+                    else "heading_anchor_span"
+                ),
             )
         )
     return state, tuple(migrations)

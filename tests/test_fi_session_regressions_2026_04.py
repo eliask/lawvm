@@ -2000,6 +2000,15 @@ def test_precreate_chapter_membership_migrates_flat_sections_by_source_starts() 
         "3",
         "4",
     ]
+    assert {
+        migration.section_label: migration.scope_basis
+        for migration in result.membership_migrations
+    } == {
+        "1": "source_declared_label",
+        "2": "heading_anchor_span",
+        "3": "source_declared_label",
+        "4": "heading_anchor_span",
+    }
 
 
 def test_letter_suffix_chapter_absorption_stops_before_commencement_section() -> None:
@@ -2312,7 +2321,10 @@ def test_2019_571_2025_863_chapter_heading_migration_orders_existing_sections() 
             parent_id="2019/571",
             mode="official_consolidation",
             quiet=True,
-            build_full_products=False,
+            # Chapter membership is materialized by the validated PIT product
+            # path.  The reduced fold-only product deliberately exposes the
+            # pre-materialization wrapper and cannot prove chapter topology.
+            build_full_products=True,
         ),
     )
     root = replay.materialized_state.ir
