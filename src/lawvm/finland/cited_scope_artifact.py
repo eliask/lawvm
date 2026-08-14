@@ -1440,6 +1440,90 @@ class CitedScopeQueryBatch:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class CitedScopeQueryProduct:
+    """Root-free source/query account for one exact cited-scope projection.
+
+    ``CitedScopeQueryBatch`` is the per-subject conservation receipt, while
+    ``CitedScopeProjection`` is the topology-bound validation result.  Keeping
+    both beside the detached source artifact gives the shadow lane one typed
+    product to compare and retain; it does not turn a query result into replay
+    authority and carries no XML root, ``ReplayState``, or callback.
+    """
+
+    artifact: CitedVersionScopeArtifact
+    projection: CitedScopeProjection
+    query_batch: CitedScopeQueryBatch
+
+    def __post_init__(self) -> None:
+        if type(self.artifact) is not CitedVersionScopeArtifact:
+            raise TypeError("cited scope query product requires an exact artifact")
+        if type(self.projection) is not CitedScopeProjection:
+            raise TypeError("cited scope query product requires an exact projection")
+        if type(self.query_batch) is not CitedScopeQueryBatch:
+            raise TypeError("cited scope query product requires an exact query batch")
+        if self.query_batch.cited_id != self.artifact.cited_id:
+            raise ValueError("cited scope query product cited ids disagree")
+        if self.query_batch.artifact_digest != self.artifact.digest:
+            raise ValueError("cited scope query product artifact digests disagree")
+        certificate = self.query_batch.dependency_certificate
+        if certificate is None:
+            if self.projection.topology_digest is not None:
+                raise ValueError(
+                    "cited scope query product is missing its topology certificate"
+                )
+        else:
+            if certificate.projection_status != self.projection.status:
+                raise ValueError(
+                    "cited scope query product projection statuses disagree"
+                )
+            if certificate.topology_digest != self.projection.topology_digest:
+                raise ValueError(
+                    "cited scope query product topology digests disagree"
+                )
+
+    @property
+    def scope_map(self) -> dict[str, tuple[str | None, str | None]]:
+        """Return admitted rows; callers still decide whether all resolved."""
+
+        return self.query_batch.scope_map
+
+    @property
+    def digest(self) -> str:
+        """Return a stable evidence identity for the complete query account."""
+
+        rows = []
+        for row in self.query_batch.rows:
+            rows.append(
+                {
+                    "section": row.section,
+                    "status": row.status,
+                    "scope": list(row.scope) if row.scope is not None else None,
+                    "reason": row.reason,
+                    "dependence": row.dependence,
+                }
+            )
+        payload = {
+            "schema": "lawvm.fi.cited_scope_query_product.v1",
+            "artifact_digest": self.artifact.digest,
+            "projection": {
+                "status": self.projection.status,
+                "scopes": [
+                    {
+                        "section": section,
+                        "scope": list(scope),
+                    }
+                    for section, scope in self.projection.scopes
+                ],
+                "reason": self.projection.reason,
+                "unresolved_sections": list(self.projection.unresolved_sections),
+                "topology_digest": self.projection.topology_digest,
+            },
+            "rows": rows,
+        }
+        return hashlib.sha256(_canonical_json(payload)).hexdigest()
+
+
 def project_cited_scope_artifact(
     artifact: CitedVersionScopeArtifact,
     *,
@@ -1595,6 +1679,7 @@ __all__ = [
     "CitedScopeFact",
     "CitedScopeProjection",
     "CitedScopeQueryBatch",
+    "CitedScopeQueryProduct",
     "CitedScopeQueryRow",
     "CitedScopeTopologyDigest",
     "CitedVersionScopeArtifact",
