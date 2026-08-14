@@ -14387,6 +14387,116 @@
       "proposition": "CLI validation reports the registered rulebook vocabulary as valid without treating the status string as replay authority",
       "independence": "the expected status line follows the public CLI contract and does not use oracle text or collection order",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_provision_state_consumer_contract.py::test_provision_state_consumer_pin_reproduces",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "public_contract", "production_path_liveness"],
+      "basis": "read-only MeVM grounding fact-packs pin the exact statute, provision, cutoff, query type, selected status, derived hash, and canonical source locator consumed by the provision-state seam",
+      "source_or_reviewer": "E1 FI provision-state/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "a CONFIRMED-eligible provision-state result reproduces its externally minted hash and retains artifact, byte-span, character-span, and hash-role source footing without treating the latest editorial surface as replay authority",
+      "independence": "pinned hashes and source-locator requirements are carried from the reviewed external fact-packs; the test does not mint a new expected value from current replay output or collection order",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_provision_state_consumer_contract.py::test_provision_state_consumer_pin_known_divergent",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "public_contract"],
+      "basis": "the reviewed fact-pack records an observed-versus-pinned derived-state hash divergence and the strict xfail preserves that residual until deliberate re-convergence or adjudication",
+      "source_or_reviewer": "E1 FI provision-state/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "a known consumer-pin divergence remains an explicit strict residual rather than being silently re-pinned, converted to a pass, or used to mutate legal state",
+      "independence": "the pinned hash and strict-xfail disposition are pre-existing evidence; no current output, oracle overlap, or Python ordering chooses the expected result",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_provision_state_consumer_contract.py::test_base_version_reports_populated_enacted_date",
+      "phase": "timeline",
+      "categories": ["historical_corpus_witness", "independent_semantic", "production_path_liveness"],
+      "basis": "real unamended Finland base provisions exercise the enacted-date regression guard against the statute FRBR signature date while retaining the 0000-00-00 effective sentinel",
+      "source_or_reviewer": "E1 FI provision-state/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "base-version timeline identity carries the typed enactment date into derived-state hashing without allowing the effective-date sentinel to leak into enacted metadata",
+      "independence": "the expected dates are source-signature facts and the effective sentinel is an explicit governing-rail contract, not a value inferred from oracle text or replay iteration order",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_oracle_projection.py::test_fi_structural_projector_is_shared_by_sv_and_does_not_mutate_oracle",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a repeated-source-number XML witness is passed through the registered FI structural projector under the SV comparison key and the source tree bytes are compared before and after",
+      "source_or_reviewer": "E1 FI oracle-projection/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the shared structural projection emits a typed normalized observation for repeated labels while preserving the oracle XML and keeping the projection outside replay authority",
+      "independence": "projected labels, defect code, and byte identity follow the projection contract and do not derive legal state from oracle text mutation or a rival parser",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_oracle_projection.py::test_fi_structural_projector_keeps_valid_explicit_labels_and_other_jurisdictions_raw",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "explicit subsection and paragraph labels exercise the FI/SV registration branch alongside an unregistered jurisdiction key",
+      "source_or_reviewer": "E1 FI oracle-projection/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the structural projector normalizes only the owned FI/SV transport lane and leaves already-valid labels and other jurisdictions raw without widening scope",
+      "independence": "the jurisdiction routing and label assertions follow the typed projection seam and do not use replay output, oracle agreement, or string confidence as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_oracle_projection.py::test_finlex_transport_projection_recovers_dotted_groups_without_reparenting_xml",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a Finlex transport XML witness with dotted group introductions and nested subparagraphs is projected while the original XML bytes remain unchanged",
+      "source_or_reviewer": "E1 FI oracle-projection/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "dotted group recovery is an owned projection normalization with a named defect witness, not an in-place XML reparenting or replay mutation",
+      "independence": "group labels, child nesting, defect marker, and source-byte preservation follow the projection contract and do not authorize legal state",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_oracle_projection.py::test_finlex_transport_projection_keeps_dotted_peer_when_following_item_proves_gap",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a dotted 6.3 paragraph followed by an explicit 6.4 item supplies the negative gap witness for peer preservation",
+      "source_or_reviewer": "E1 FI oracle-projection/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "the projection keeps a proven dotted peer as a sibling and records the Finlex transport rule instead of silently reparenting or deleting a legal unit",
+      "independence": "the explicit following-item witness and named defect code determine the projected shape; no oracle overlap or sibling-order accident grants replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_base_evidence.py::test_seed_replay_base_evidence_signals_projects_base_observations_and_facts",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "typed base observations and source-normalization facts are seeded through the ReplayBaseEvidenceSeedRequest into the named elaboration-observation buffer",
+      "source_or_reviewer": "E1 FI replay-base-evidence/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "base evidence retains source statute, target waist, path, before/after, basis, confidence, and explanation fields without turning an observation into an execution-authorized operation",
+      "independence": "the expected observation envelopes follow the typed seeding contract and do not use replay output, oracle text, or dynamic tuple position as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_base_evidence.py::test_seed_replay_base_evidence_signals_tolerates_legacy_context_without_facts",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic"],
+      "basis": "a legacy base context with no source-normalization fact collection is passed through the explicit seed request and checked for empty evidence buffers",
+      "source_or_reviewer": "E1 FI replay-base-evidence/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "absence of an optional legacy evidence channel remains an explicit empty observation/finding result rather than a guessed legal mutation or broad exception fallback",
+      "independence": "the empty result follows the compatibility boundary contract and does not derive semantics from raw context attributes or collection order",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_base_evidence.py::test_seed_replay_base_evidence_signals_projects_ingest_observations_to_findings",
+      "phase": "source_pathology_authorization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "synthetic XML-ingest observation envelopes are projected into the production findings ledger with registered kinds, stage, role, blocking status, and triage witnesses",
+      "source_or_reviewer": "E1 FI replay-base-evidence/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "ingest observations are conserved as typed non-blocking findings with their witness detail and cannot disappear at the StatuteContext-to-ReplayResult seam",
+      "independence": "finding fields and the absence of the envelope kind in nested detail follow the named projection contract and do not grant replay authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_replay_base_evidence.py::test_replay_xml_surfaces_ingest_observation_findings_for_real_statute",
+      "phase": "source_pathology_authorization",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the pinned real 2016/866 replay witnesses positional XML-ingest observations on the base parse and checks that every finding kind is registered in the certificate diagnostic ledger",
+      "source_or_reviewer": "E1 FI replay-base-evidence/Python-waist review inspected by complexity-reduction/test-evidence",
+      "proposition": "production replay carries real source-ingest observations into ReplayResult.findings and the certificate ledger without silently dropping them or treating them as legal-state authorization",
+      "independence": "the source statute and registered diagnostic vocabulary provide the witness; the assertion does not compare oracle text or infer authority from finding presence",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
