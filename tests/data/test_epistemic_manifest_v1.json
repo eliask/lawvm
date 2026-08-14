@@ -30577,6 +30577,226 @@
       "proposition": "a sparse target remains on the base timeline instead of being globally retargeted",
       "independence": "the preserved base result follows the typed exact-target contract without replay or oracle authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporaryInsertPITFilter::test_absent_before_effective",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a temporary section is materialized before its commence boundary",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a temporary insert is absent before its effective date",
+      "independence": "the PIT result follows the typed temporal overlay contract without replay output or oracle text",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporaryInsertPITFilter::test_present_on_effective_date",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a temporary section is materialized exactly at its commence boundary",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a temporary insert is present on its effective date",
+      "independence": "the inclusive commence boundary follows the typed PIT contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporaryInsertPITFilter::test_present_mid_window",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a temporary section is materialized inside its validity window",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a temporary insert remains present in the middle of its active window",
+      "independence": "the result follows the typed overlay eligibility contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporaryInsertPITFilter::test_present_day_before_expiry",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a temporary section is materialized on the last valid day before expiry",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a temporary insert remains present through the day before its exclusive expiry",
+      "independence": "the expiry boundary follows the typed PIT contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporaryInsertPITFilter::test_absent_after_expiry",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a temporary section is materialized after its expiry boundary",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a temporary insert is absent after its exclusive expiry",
+      "independence": "the absence result follows the typed overlay eligibility contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporaryInsertPITFilter::test_permanent_sections_unaffected",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a permanent section is materialized alongside a temporary overlay",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "temporary expiry does not remove an unrelated permanent section",
+      "independence": "the sibling preservation follows the typed PIT scope contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporarySubsectionPITFilter::test_present_during_window",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a temporary subsection is materialized inside its validity window",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "temporary subsection content is present during its active window",
+      "independence": "the nested PIT result follows the typed overlay contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporarySubsectionPITFilter::test_absent_after_expiry",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a temporary subsection is materialized after its expiry",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "temporary subsection content is absent after expiry while its host remains typed",
+      "independence": "the nested absence follows the typed PIT contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestSplitExpiresAsOf::test_expires_as_of_within_window_includes_section",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "an expiry horizon is detached inside the temporary section's active window",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a detached expiry horizon inside the window keeps the section present",
+      "independence": "the horizon relation follows the typed PIT contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestSplitExpiresAsOf::test_expires_as_of_after_expiry_excludes_section",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "an expiry horizon is detached after the temporary section's cutoff",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a detached expiry horizon after expiry excludes the temporary section",
+      "independence": "the exclusion follows the typed horizon contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestSplitExpiresAsOf::test_expires_as_of_empty_falls_back_to_as_of",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "an empty detached expiry horizon exercises the explicit as-of fallback",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an absent expiry horizon uses the ordinary as-of query rather than a guessed cutoff",
+      "independence": "the fallback is the typed horizon contract and does not use replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestSplitExpiresAsOf::test_permanent_section_unaffected_by_expires_as_of",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a permanent section is materialized under a detached expiry horizon",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a detached expiry horizon does not remove unrelated permanent content",
+      "independence": "the preservation follows the typed PIT scope contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporaryWithoutExpiry::test_provision_version_temporary_without_expires",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a temporary ProvisionVersion is constructed without an expiry",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a temporary version without expiry remains a typed carrier rather than silently becoming permanent",
+      "independence": "the carrier shape follows the typed timeline contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporaryWithoutExpiry::test_provision_version_temporary_unresolved_is_rejected",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "an unresolved temporary ProvisionVersion exercises the fail-loud constructor boundary",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "an unresolved temporary version is rejected instead of receiving a guessed expiry",
+      "independence": "the refusal follows the typed carrier contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporaryWithoutExpiry::test_eligible_temporary_without_expires_as_of_included",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "temporary eligibility is queried without an expiry field or detached horizon",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a temporary version with no expiry is eligible at as-of when its typed status permits it",
+      "independence": "the eligibility result follows the typed variant contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporaryWithoutExpiry::test_eligible_temporary_without_expires_as_of_included_with_expiry_horizon",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "temporary eligibility without expiry is queried with a detached horizon",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a temporary no-expiry version remains eligible when the detached horizon does not contradict it",
+      "independence": "the relation follows the typed horizon contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporaryWithoutExpiry::test_compile_timelines_ignores_missing_expiry_for_variant_kind",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "compile_timelines receives a temporary operation without an explicit expiry",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "timeline compilation retains the temporary variant kind without inventing missing expiry semantics",
+      "independence": "the resulting version follows the typed compile contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporaryWithoutExpiry::test_missing_expiry_provenance_is_included_in_pit_without_expires_as_of",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "PIT materialization receives a temporary version whose expiry is missing but witnessed",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "missing-expiry provenance remains visible in PIT output when no detached horizon is supplied",
+      "independence": "the provenance result follows the typed evidence/timeline contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestTemporaryWithoutExpiry::test_missing_expiry_provenance_is_not_special_cased_with_expires_as_of",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "PIT materialization receives missing-expiry provenance with a detached horizon",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "a detached horizon does not silently erase or special-case missing-expiry provenance",
+      "independence": "the residual/result follows the typed horizon contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestProseInclusiveExpiryBoundary::test_whole_act_prose_expiry_stamped_as_exclusive_cutoff",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "whole-act prose expiry is converted into a typed exclusive cutoff",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "whole-act prose expiry is stamped as an exclusive temporal boundary",
+      "independence": "the cutoff conversion follows the typed temporal normalization contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestProseInclusiveExpiryBoundary::test_section_scoped_prose_expiry_stamped_as_exclusive_cutoff",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "section-scoped prose expiry is converted into a typed exclusive cutoff",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "section-scoped prose expiry retains its target and receives an exclusive cutoff",
+      "independence": "the target/cutoff conversion follows the typed temporal normalization contract without replay or oracle output",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_temporal_pit_filter.py::TestProseInclusiveExpiryBoundary::test_temporary_section_eligible_on_last_valid_day_not_after",
+      "phase": "timeline",
+      "categories": ["independent_semantic"],
+      "basis": "a prose-derived temporary expiry is queried on the last valid day and the following day",
+      "source_or_reviewer": "E1 FI temporary-PIT slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "the last valid day remains eligible while the following day is absent",
+      "independence": "the inclusive/exclusive boundary follows the typed PIT contract without replay or oracle authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
