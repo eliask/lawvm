@@ -29217,6 +29217,30 @@
       "proposition": "noncontiguous repeal placeholders remain distinct and cannot be merged by text similarity alone",
       "independence": "both original typed repeal texts and the absence of a range are asserted directly, preserving the sibling-deletion guard",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_retraction_lifecycle.py::test_consumption_event_logged_per_consumed_claim",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a temporary ClaimStore and export consumption seam are driven to assert one typed consumed event with build and profile evidence",
+      "source_or_reviewer": "Python-audit manual-claim lifecycle review inspected by complexity-reduction/test-evidence",
+      "proposition": "consuming a manual compilation claim records an auditable event tied to the build and profile rather than silently using the claim",
+      "independence": "event kind and JSON reason fields are asserted directly from the ClaimStore event stream without oracle or replay derivation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_retraction_lifecycle.py::test_strict_rebuild_refuses_retracted_claim",
+      "phase": "source_pathology_authorization",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a typed accepted claim is transitioned to retracted and the strict/non-strict guard behavior is asserted at the manual-claim boundary",
+      "source_or_reviewer": "Python-audit authority-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "strict builds refuse retracted claims while non-strict builds preserve their explicitly different policy",
+      "independence": "ClaimState and guard outcomes are constructed and checked directly, with no legal-state or oracle text inferred",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
