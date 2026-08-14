@@ -107,7 +107,6 @@ from lawvm.core.operation_calculus import (
     OperationStateCarrier,
     StateHeadMemo,
     derive_operation_outcome,
-    project_operation_identity,
 )
 from lawvm.core.operation_closure import (
     ClosureRequirements,
@@ -2670,7 +2669,7 @@ def apply_op(
     # Wave-1 calculus projection.  This is deliberately built from the seam's
     # already-computed metric/account facts: it never resolves a target, reads
     # raw prose, or turns an assessment into mutation authority.
-    operation_identity = project_operation_identity(typed_op)
+    operation_identity = _identity_from_closure(operation_closure)
     # Reuse the same call-local provider for the outcome and independent
     # observation lanes.  The legacy ``StateHeadMemo`` remains the default so
     # its identity-checked lookup is observable in the production seam; callers
