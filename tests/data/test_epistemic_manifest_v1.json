@@ -14117,6 +14117,86 @@
       "proposition": "the network acquisition tool remains outside the replay/reading engine even when imported directly",
       "independence": "the forbidden-import set is a static firewall contract and cannot become legal-state or source-history authority",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_chapter_labelled_subheading_recovery.py::test_labelled_subheading_recovered",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "the canonical Finnish clause parser receives four source-derived labelled-subheading forms and is checked against manually stated typed operation codes",
+      "source_or_reviewer": "E1 FI labelled-subheading grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "leading, mid-list, single, plural, and multi-verb labelled subheadings preserve the running chapter scope and every following section target",
+      "independence": "expected operation codes are derived from the source wording and parser contract, not from an oracle or a rival recognizer",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_chapter_labelled_subheading_recovery.py::test_subheading_letter_not_confused_with_section_letter",
+      "phase": "lowering",
+      "categories": ["independent_semantic"],
+      "basis": "lowercase section suffix and bare non-heading letter forms are supplied to the canonical parser as a negative recognizer witness",
+      "source_or_reviewer": "E1 FI labelled-subheading grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "the labelled-subheading production does not misclassify a section letter or an unheaded letter reference as a chapter heading",
+      "independence": "the negative distinction follows the source grammar and does not use replay output, an oracle, or collection order",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_chapter_labelled_subheading_recovery.py::test_chapter_subheading_carries_scope_like_chapter_heading",
+      "phase": "lowering",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a minimal labelled-subheading clause is parsed through the canonical production parser and compared with its explicit chapter-scoped target contract",
+      "source_or_reviewer": "E1 FI labelled-subheading grammar review inspected by complexity-reduction/test-evidence",
+      "proposition": "a leading labelled subheading carries scope exactly as a chapter heading does for the following section",
+      "independence": "the scope equivalence is stated from the source-language grammar and does not rely on oracle text or a second parser",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_unnumbered_peer_reparent.py::test_subcase_a_reparents_subparagraphs_directly",
+      "phase": "normalization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a synthetic AKN body is driven through XML-to-IR and source normalization for the unnumbered-peer direct-reparent shape",
+      "source_or_reviewer": "E1 FI source-normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "unnumbered peer subparagraphs reparent under the preceding numbered paragraph with one named normalization fact and no synthetic public labels",
+      "independence": "tree shape, fact ownership, and label constraints follow the normalization contract and do not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_unnumbered_peer_reparent.py::test_subcase_b_reparents_as_wrapup",
+      "phase": "normalization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a synthetic AKN body is driven through XML-to-IR and source normalization for the unnumbered-peer continuation shape",
+      "source_or_reviewer": "E1 FI source-normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "when the preceding paragraph already owns subparagraphs, the unnumbered peer becomes one explicit WRAP_UP continuation with its marker and children preserved",
+      "independence": "tree invariants, continuation marker, and fact ownership follow the normalization contract and do not use replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_unnumbered_peer_reparent.py::test_unnumbered_peer_without_subparagraphs_left_untouched",
+      "phase": "normalization",
+      "categories": ["independent_semantic", "production_path_liveness"],
+      "basis": "a synthetic unnumbered peer without subparagraph children is driven through the production source-normalization path as a negative witness",
+      "source_or_reviewer": "E1 FI source-normalization review inspected by complexity-reduction/test-evidence",
+      "proposition": "the unnumbered-peer recovery rule does not fire or alter a peer that has no reparentable subparagraphs",
+      "independence": "the negative result follows the typed normalization contract and does not use replay output, oracle text, or sibling order as authority",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_sparse_tail_claims.py::test_sparse_omission_tail_claim_synthesizes_missing_descendant_payload",
+      "phase": "elaboration",
+      "categories": ["independent_semantic"],
+      "basis": "a synthetic amendment source model exercises sparse omission-tail claim construction, group-surface projection, and carrier pruning",
+      "source_or_reviewer": "E1 FI sparse-tail elaboration review inspected by complexity-reduction/test-evidence",
+      "proposition": "a witnessed sparse tail creates a typed descendant payload and prunes only the carried source tail while emitting both named findings",
+      "independence": "payload text, target labels, and finding codes follow the typed sparse-tail contract and do not derive authority from an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_sparse_tail_claims.py::test_1995_1084_routes_sparse_tail_from_29_to_31_third_moment",
+      "phase": "elaboration",
+      "categories": ["historical_corpus_witness", "production_path_liveness"],
+      "basis": "the pinned 1995/1084 amendment is replayed through source-model normalization, elaboration, and compile lowering for the sparse 29-to-31 tail",
+      "source_or_reviewer": "E1 FI sparse-tail historical witness review inspected by complexity-reduction/test-evidence",
+      "proposition": "the sparse omission tail reaches section 31 paragraph 3, leaves the carrier section 29 without the moved text, and preserves both named findings",
+      "independence": "the source witness and production elaboration path own the target/payload claim; oracle overlap is not used as replay authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
