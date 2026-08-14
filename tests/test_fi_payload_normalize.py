@@ -3207,6 +3207,69 @@ def test_normalize_group_payload_rewrites_named_row_replace_with_live_anchor_mat
     assert [paragraph.label for paragraph in paragraphs] == ["10"]
 
 
+def test_named_row_replace_normalizes_paired_swedish_court_qualifier() -> None:
+    """The shared row seam strips a Swedish ``tingsrätt`` decoration.
+
+    FI johtolause targets ``Ylivieskan`` while the paired SV payload calls the
+    same row ``Ylivieska tingsrätt``.  The qualifier is structural table
+    decoration; it must not force a language-specific address lookup or a
+    broad section replacement.
+    """
+    live_sec = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="66",
+                        attrs={"row_anchor": "ylivieska"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="Ylivieska Ylivieska Ylivieska"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.NUM, text="1 §"),
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.PARAGRAPH,
+                        label="1",
+                        attrs={"row_anchor": "ylivieska tingsrätt"},
+                        children=(IRNode(kind=IRNodeKind.CONTENT, text="Ylivieska tingsrätt Ylivieska Ylivieska"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+    ctx = _mock_ctx("section", "1", live_node=live_sec)
+    op = AmendmentOp(
+        op_type=OpType.REPLACE,
+        target_kind=TargetKind.SECTION,
+        target_section="1",
+        source_statute="2006/148",
+        named_row_targets=("ylivieskan",),
+    )
+
+    got = elaborate_payload_against_live(ctx, [op], muutos_ir, set())
+
+    assert [item.description() for item in got.group_ops] == [
+        "REPLACE 1 § 1 mom 66 kohta"
+    ]
+    assert not got.rejected_ops
+
+
 def test_named_row_repeal_bridges_paired_expression_compound_payload() -> None:
     live_sec = IRNode(
         kind=IRNodeKind.SECTION,
