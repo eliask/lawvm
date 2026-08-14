@@ -12856,6 +12856,70 @@
       "proposition": "each named source defect leaves its target absent before correction and restores that target after the owned text patch",
       "independence": "expected before/after op membership follows the typed corrigendum and parser contract; no replay output, oracle, or parallel parser is used",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_backfill_finlex_consolidated_versions.py::test_backfill_migrates_sd_cons_old_to_canonical_versioned_sd_cons",
+      "phase": "normalization",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "a fake archive drives the production backfill command across XML and media locators",
+      "source_or_reviewer": "E1 FI storage-normalization slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "the backfill rewrites every legacy sd-cons-old locator to the canonical versioned lane without dropping media companions",
+      "independence": "expected locator identities and coverage counts follow the migration contract directly; no replay output, oracle, or second backfill implementation is used",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_fi_selection_residual.py::test_cross_source_selection_conflict_is_a_typed_statute_residual",
+      "phase": "timeline",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "the pinned 2018/53 FI--FI selection conflict drives the production ledger and residual projection",
+      "source_or_reviewer": "E1 FI temporal-selection residual slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "a same-moment cross-source conflict remains a blocking typed residual with replay authorization false instead of becoming an error or guessed winner",
+      "independence": "this is a historical corpus and production-path witness of the residual contract, not an independent consolidation or oracle comparison",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_future_repeal.py::test_build_future_repeal_suffix_indexes_later_repeals_only",
+      "phase": "timeline",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic repeal-target sets exercise the suffix fold over later timeline positions",
+      "source_or_reviewer": "E1 FI temporal-suffix slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "each future-repeal suffix contains only targets repealed at that position or later and preserves target granularity",
+      "independence": "the expected suffix sets follow the pure typed helper contract and do not use replay output, oracle text, or a rival implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_lens_token_migration.py::test_substrate_views_populated_on_real_units",
+      "phase": "normalization",
+      "categories": [
+        "historical_corpus_witness",
+        "production_path_liveness"
+      ],
+      "basis": "six pinned real FI statute units drive the surface-bundle production path and its token-native substrate views",
+      "source_or_reviewer": "E1 FI token-lens migration slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "real statute units expose both the TokenTape and MorphOverlay required by the retired raw-text frame-lens lane",
+      "independence": "this is a real-source substrate and production-path witness; it does not claim oracle agreement or semantic equivalence to the former recognizers",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_peg_curated.py::test_peg_case",
+      "phase": "lowering",
+      "categories": [
+        "independent_semantic",
+        "production_path_liveness"
+      ],
+      "basis": "curated PEG cases exercise the canonical johtolause parser over explicitly expected operation-code fixtures, including documented xfail grammar gaps",
+      "source_or_reviewer": "E1 FI curated-parser slice review inspected by complexity-reduction/test-evidence",
+      "proposition": "each curated surface produces exactly its fixture-declared operation codes, while documented known grammar gaps remain explicit xfails",
+      "independence": "expected codes are authored in the curated fixture and checked directly through the production parser; no replay result, rendered oracle, or rival parser supplies authority",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
