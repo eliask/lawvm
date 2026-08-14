@@ -20037,6 +20037,486 @@
       "proposition": "projection drains preserve exact evidence without reinterpreting the mutation boundary",
       "independence": "byte-parity evidence does not authorize replay or oracle rewriting",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_tree_path_from_legal_address_uses_boundary_path_shape",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_dedupe_tree_paths_preserves_first_seen_normalized_paths",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_validate_tree_path_allows_root_and_empty_labels_but_rejects_empty_kinds",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_mutation_boundary_records_normalize_and_validate_direct_construction",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_paths_related_handles_ancestor_descendant_and_ignored_kinds",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_paths_related_handles_symbolic_sibling_labels",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_path_is_strict_prefix_requires_proper_ancestor",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_path_is_strict_prefix_rejects_malformed_paths",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_operation_storage_boundary_prefixes_text_target_target_path",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_operation_storage_boundary_prefixes_insert_target_parent_path",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_operation_storage_boundary_prefixes_renumber_covers_source_and_destination_parents",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_diff_ir_paths_reports_leaf_text_change",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_diff_ir_paths_reports_parent_shape_change",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_diff_ir_paths_descends_through_stably_distinct_duplicate_wrappers",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_diff_ir_paths_pairs_anonymous_wrappers_by_stable_descendant_identity",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_diff_ir_paths_keeps_parent_when_duplicate_wrapper_ids_are_ambiguous",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_diff_ir_paths_keeps_parent_for_indistinguishable_duplicate_wrappers",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_diff_ir_paths_skips_unchanged_ambiguous_siblings_for_unique_change",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_diff_ir_paths_keeps_parent_when_distinct_wrappers_alias_changed_suffix",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_unexplained_changed_paths_filters_allowed_prefixes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_partition_changed_paths_rejects_malformed_changed_paths_and_allowed_prefixes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_partition_changed_paths_is_total_and_prefix_correct",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_build_mutation_boundary_report_partitions_changed_paths",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_build_operation_boundary_report_covers_insert_parent_shape_change",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_build_operation_boundary_report_flags_unrelated_text_change",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_boundary.py::test_build_operation_boundary_report_covers_replace_payload_key_change_at_parent",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-boundary invariant witness",
+      "source_or_reviewer": "Python-audit core mutation-boundary review inspected by complexity-reduction/test-evidence",
+      "proposition": "path normalization, diff pairing, and changed-path partitioning remain conservative and total",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_mutation_event_touched_paths_dedupes_all_path_channels",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_mutation_accounting_result_validates_direct_construction",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_mutation_accounting_rejects_untyped_or_blank_rule_ids",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_mutation_invariant_report_validates_direct_construction",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_mutation_event_declared_allowance_paths_dedupes_non_empty_paths",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_mutation_event_allowance_paths_and_rule_ids_filter_by_kind",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_mutation_event_matching_allowance_rule_ids_reports_covering_rules",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_validate_declared_mutation_allowance_requires_kind_and_rule_for_paths",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_declared_allowance_rejects_nonstring_rule_id_without_coercion",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_validate_declared_mutation_allowance_allows_named_root_allowance",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_validate_mutation_event_paths_rejects_empty_path_kinds",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_validate_mutation_event_paths_validates_fanout_coordinates",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_build_mutation_event_path_set_report_rejects_malformed_allowances",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_build_mutation_event_path_set_report_rejects_malformed_event_paths",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_build_mutation_event_path_set_report_partitions_target_allowances_and_out_of_scope_paths",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_build_mutation_event_path_set_report_accounts_editorial_projection_allowance",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_mutation_event_path_set_report_partition_invariant",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_core_mutation_accounting_flags_out_of_scope_touches",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_core_mutation_accounting_projects_declared_transport_wrapper",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_core_mutation_accounting_classifies_frontend_specific_applied_outcomes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_core_mutation_accounting_checks_specific_applied_outcomes",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_mutation_events.py::test_core_mutation_accounting_parent_boundary_helpers_are_configurable",
+      "phase": "apply",
+      "categories": ["independent_semantic"],
+      "basis": "direct typed mutation-event accounting witness",
+      "source_or_reviewer": "Python-audit core mutation-event review inspected by complexity-reduction/test-evidence",
+      "proposition": "allowance paths, rule IDs, findings, and mutation-event partitions remain explicit and validated",
+      "independence": "direct core invariant evidence is independent of oracle text and does not authorize replay",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
