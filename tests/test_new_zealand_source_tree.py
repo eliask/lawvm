@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any, Callable
+
 import pytest
 from lxml import etree
 
@@ -51,6 +53,36 @@ def test_parse_nz_source_document_extracts_nodes_and_history() -> None:
     assert prov.history[0].amending_work_id == "act_public_2025_4"
     assert prov.history[0].amending_provision_hrefs == ("LMS1",)
     assert "Section 1: amended" not in prov.text
+
+
+def test_parse_nz_source_document_builds_one_bound_source_walker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The production parse path binds its carriers once per source root."""
+
+    xml = b"""\
+<act>
+  <body>
+    <part><label>1</label><prov><label>1</label><subprov><label>1</label></subprov></prov></part>
+  </body>
+</act>
+"""
+    original = source_tree._make_source_subtree_walker
+    calls = 0
+
+    def counting_factory(
+        **kwargs: Any,
+    ) -> Callable[[etree._Element, tuple[str, ...]], None]:
+        nonlocal calls
+        calls += 1
+        return original(**kwargs)
+
+    monkeypatch.setattr(source_tree, "_make_source_subtree_walker", counting_factory)
+
+    document = parse_nz_source_document(xml)
+
+    assert document.summary()["nodes"] == 3
+    assert calls == 1
 
 
 def test_parse_nz_source_document_skips_amend_instruction_scan_without_literal(monkeypatch) -> None:

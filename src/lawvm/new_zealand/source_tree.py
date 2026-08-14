@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -311,16 +312,18 @@ def _parse_nz_source_document_uncached(
         else {}
     )
 
+    # Bind the per-document output/cache carriers once. The source walk visits
+    # millions of descendants on long NZ chains; recursive calls only need the
+    # element and its structural path, not six unchanged keyword arguments.
+    walk_source_subtree = _make_source_subtree_walker(
+        nodes=nodes,
+        attached_history_note_nodes=attached_history_note_nodes,
+        legal_text_cache=legal_text_cache,
+        amend_instruction_text_nodes_by_candidate=amend_instruction_text_nodes_by_candidate,
+        itertext_unsafe_nodes=itertext_unsafe_nodes,
+    )
     for child in root:
-        _walk_source_nodes(
-            child,
-            path=(),
-            nodes=nodes,
-            attached_history_note_nodes=attached_history_note_nodes,
-            legal_text_cache=legal_text_cache,
-            amend_instruction_text_nodes_by_candidate=amend_instruction_text_nodes_by_candidate,
-            itertext_unsafe_nodes=itertext_unsafe_nodes,
-        )
+        walk_source_subtree(child, ())
 
     # lxml's wildcard QName iterator performs the local-name match in C while
     # retaining both namespaced and unnamespaced NZ source tags. This is the
@@ -383,6 +386,41 @@ def parse_archived_work_latest(db_path: Path, work_id: str) -> NZSourceDocument:
     )
 
 
+@dataclass(slots=True)
+class _NZSourceWalkContext:
+    """Document-local mutable carriers for the NZ source extraction walk."""
+
+    nodes: list[NZSourceNode]
+    attached_history_note_nodes: set[etree._Element]
+    legal_text_cache: dict[tuple[etree._Element, bool], str]
+    amend_instruction_text_nodes_by_candidate: Mapping[etree._Element, tuple[etree._Element, ...]]
+    itertext_unsafe_nodes: frozenset[etree._Element] | None
+
+
+def _make_source_subtree_walker(
+    *,
+    nodes: list[NZSourceNode],
+    attached_history_note_nodes: set[etree._Element],
+    legal_text_cache: dict[tuple[etree._Element, bool], str],
+    amend_instruction_text_nodes_by_candidate: Mapping[etree._Element, tuple[etree._Element, ...]],
+    itertext_unsafe_nodes: frozenset[etree._Element] | None,
+) -> Callable[[etree._Element, tuple[str, ...]], None]:
+    """Bind document-local carriers once for the recursive source walk."""
+
+    context = _NZSourceWalkContext(
+        nodes=nodes,
+        attached_history_note_nodes=attached_history_note_nodes,
+        legal_text_cache=legal_text_cache,
+        amend_instruction_text_nodes_by_candidate=amend_instruction_text_nodes_by_candidate,
+        itertext_unsafe_nodes=itertext_unsafe_nodes,
+    )
+
+    def walk_source_subtree(node: etree._Element, path: tuple[str, ...]) -> None:
+        _walk_source_subtree_with_context(node, path, context)
+
+    return walk_source_subtree
+
+
 def _walk_source_nodes(
     node: etree._Element,
     *,
@@ -393,32 +431,30 @@ def _walk_source_nodes(
     amend_instruction_text_nodes_by_candidate: Mapping[etree._Element, tuple[etree._Element, ...]],
     itertext_unsafe_nodes: frozenset[etree._Element] | None = None,
 ) -> None:
-    # The per-document invariants (the output list, the two caches, the
-    # candidate map) are threaded through millions of recursive calls unchanged.
-    # Bind them once in a closure so the hot recursion passes only ``(node,
-    # path)`` positionally instead of re-binding six keyword arguments on every
-    # one of the ~5.6M node visits. Byte-identical: same visit order, same
-    # per-node extraction, same shared mutable state.
-    _walk_source_subtree(
-        node,
-        path,
-        nodes,
-        attached_history_note_nodes,
-        legal_text_cache,
-        amend_instruction_text_nodes_by_candidate,
-        itertext_unsafe_nodes,
-    )
+    # Compatibility entry point for one-subtree callers. The document parser
+    # builds this worker once for all root children; this wrapper retains the
+    # historical private signature for payload/tool code.
+    _make_source_subtree_walker(
+        nodes=nodes,
+        attached_history_note_nodes=attached_history_note_nodes,
+        legal_text_cache=legal_text_cache,
+        amend_instruction_text_nodes_by_candidate=amend_instruction_text_nodes_by_candidate,
+        itertext_unsafe_nodes=itertext_unsafe_nodes,
+    )(node, path)
 
 
-def _walk_source_subtree(
+def _walk_source_subtree_with_context(
     node: etree._Element,
     path: tuple[str, ...],
-    nodes: list[NZSourceNode],
-    attached_history_note_nodes: set[etree._Element],
-    legal_text_cache: dict[tuple[etree._Element, bool], str],
-    amend_instruction_text_nodes_by_candidate: Mapping[etree._Element, tuple[etree._Element, ...]],
-    itertext_unsafe_nodes: frozenset[etree._Element] | None,
+    context: _NZSourceWalkContext,
 ) -> None:
+    # Alias the typed carriers once per frame. Recursive calls pass only the
+    # node, path, and one stable context instead of rebinding six arguments.
+    nodes = context.nodes
+    attached_history_note_nodes = context.attached_history_note_nodes
+    legal_text_cache = context.legal_text_cache
+    amend_instruction_text_nodes_by_candidate = context.amend_instruction_text_nodes_by_candidate
+    itertext_unsafe_nodes = context.itertext_unsafe_nodes
     tag = node.tag
     if not isinstance(tag, str):
         return
@@ -488,15 +524,7 @@ def _walk_source_subtree(
                 child_kind not in _STRUCTURAL_TAGS and len(child) == 0
             ):
                 continue
-            _walk_source_subtree(
-                child,
-                current_path,
-                nodes,
-                attached_history_note_nodes,
-                legal_text_cache,
-                amend_instruction_text_nodes_by_candidate,
-                itertext_unsafe_nodes,
-            )
+            _walk_source_subtree_with_context(child, current_path, context)
         return
     for child in node:
         child_tag = child.tag
@@ -507,15 +535,26 @@ def _walk_source_subtree(
             child_kind not in _STRUCTURAL_TAGS and len(child) == 0
         ):
             continue
-        _walk_source_subtree(
-            child,
-            path,
-            nodes,
-            attached_history_note_nodes,
-            legal_text_cache,
-            amend_instruction_text_nodes_by_candidate,
-            itertext_unsafe_nodes,
-        )
+        _walk_source_subtree_with_context(child, path, context)
+
+
+def _walk_source_subtree(
+    node: etree._Element,
+    path: tuple[str, ...],
+    nodes: list[NZSourceNode],
+    attached_history_note_nodes: set[etree._Element],
+    legal_text_cache: dict[tuple[etree._Element, bool], str],
+    amend_instruction_text_nodes_by_candidate: Mapping[etree._Element, tuple[etree._Element, ...]],
+    itertext_unsafe_nodes: frozenset[etree._Element] | None,
+) -> None:
+    """Compatibility wrapper for the former argument-threaded helper."""
+    _make_source_subtree_walker(
+        nodes=nodes,
+        attached_history_note_nodes=attached_history_note_nodes,
+        legal_text_cache=legal_text_cache,
+        amend_instruction_text_nodes_by_candidate=amend_instruction_text_nodes_by_candidate,
+        itertext_unsafe_nodes=itertext_unsafe_nodes,
+    )(node, path)
 
 
 def _amend_instruction_candidate_nodes(root: etree._Element) -> dict[etree._Element, tuple[etree._Element, ...]]:
