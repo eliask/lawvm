@@ -60,6 +60,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 _ITEM_RANGE_TARGET_RE = re.compile(r"^(\d+)\s*[―–—\-]+\s*(\d+)$")
+_PRESERVE_SAME_WAVE_INSERT_DESCENDANT_RULE_ID = (
+    RecognizerId.PRESERVE_SAME_WAVE_INSERT_DESCENDANT.value
+)
 
 # A sparse descendant payload may carry a section-shaped heading as context.
 # The explicit heading operation owns that facet; this rule names the
@@ -268,7 +271,28 @@ def _follow_same_wave_subsection_migration(
     *,
     migration_ledger: "MigrationLedger | None",
 ) -> ResolvedOp:
-    """Follow already-applied same-wave subsection renumbers for non-INSERT ops."""
+    """Follow same-wave renumbers unless an exact insert slot owns the target.
+
+    A source may renumber an old subsection ``5`` to ``6`` and, in the same
+    amendment, insert a new subsection ``5`` whose payload also carries item
+    operations for ``5``.  The item operations are not amendments to the
+    migrated old subsection: their elaboration certificate joins them to the
+    same exact payload slot as the subsection INSERT.  Preserve the explicit
+    target in that proof-carrying shape; otherwise the migration ledger would
+    redirect the writes into the old sibling.
+    """
+    if _same_wave_insert_owns_descendant_target(rop):
+        return dc_replace(
+            rop,
+            target_guessing_provenance_tags=tuple(
+                dict.fromkeys(
+                    (
+                        *rop.target_guessing_provenance_tags,
+                        _PRESERVE_SAME_WAVE_INSERT_DESCENDANT_RULE_ID,
+                    )
+                )
+            ),
+        )
     if (
         migration_ledger is None
         or rop.resolved_action_type == "INSERT"
@@ -300,6 +324,41 @@ def _follow_same_wave_subsection_migration(
         target_guessing_provenance_tags=tuple(
             dict.fromkeys((*rebound.target_guessing_provenance_tags, "follow_same_wave_migration"))
         ),
+    )
+
+
+def _same_wave_insert_owns_descendant_target(rop: ResolvedOp) -> bool:
+    """Prove an item target belongs to a same-target subsection INSERT.
+
+    The proof is deliberately made only from the typed sparse-slot binding
+    certificate.  A matching paragraph label or a raw source-text scan is not
+    enough: the descendant operation and the plain INSERT must share one
+    payload slot, and both must name the same explicit subsection target.
+    """
+    target_paragraph = rop.effective_target_paragraph
+    target_item = rop.effective_target_item_label
+    assignment = rop.slot_assignment
+    if target_paragraph is None or not target_item or assignment is None:
+        return False
+    own_binding = next(
+        (
+            binding
+            for binding in assignment.sparse_slot_bindings
+            if binding.op_id == rop.op_id
+        ),
+        None,
+    )
+    if own_binding is None:
+        return False
+    return any(
+        binding.op_id != rop.op_id
+        and binding.op_type == "INSERT"
+        and binding.target_paragraph == target_paragraph
+        and binding.target_item is None
+        and binding.target_special is None
+        and binding.payload_slot_index == own_binding.payload_slot_index
+        and binding.payload_slot_label == own_binding.payload_slot_label
+        for binding in assignment.sparse_slot_bindings
     )
 
 

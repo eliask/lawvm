@@ -4593,6 +4593,55 @@ def test_build_subsection_slot_assignment_shares_plain_and_item_ops_on_same_mome
     assert got.unassigned_payload_slots == ("2:2",)
 
 
+def test_build_subsection_slot_assignment_binds_complete_item_bundle_to_target_label() -> None:
+    """A repeated item label cannot outrank the item's explicit momentti.
+
+    The source body contains three sparse payload slots, each with the same
+    changed item labels.  The five item operations all explicitly target
+    momentti 5, so their complete-bundle witness must bind them to slot 5;
+    matching each item independently would consume slots 1 and 3 first.
+    """
+    def slot(label: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SUBSECTION,
+            label=label,
+            children=tuple(
+                IRNode(kind=IRNodeKind.PARAGRAPH, label=item, text=f"{label}.{item}")
+                for item in ("1", "2", "3", "5", "6")
+            ),
+        )
+
+    muutos_ir = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="4",
+        children=(slot("1"), slot("3"), slot("5")),
+    )
+    ops = [
+        AmendmentOp(
+            op_type=OpType.REPLACE,
+            target_kind=TargetKind.SECTION,
+            target_section="4",
+            target_paragraph=5,
+            target_item=item,
+        )
+        for item in ("1", "2", "3", "5", "6")
+    ]
+
+    got = _build_subsection_slot_assignment(muutos_ir, ops)
+
+    assert all(got.for_op(op) is muutos_ir.children[2] for op in ops)
+    assert all(
+        binding.binding_rule_id == "same_target_item_slot_bundle"
+        for binding in got.sparse_slot_bindings
+    )
+    assert any(
+        observation.kind == "ELAB.SAME_TARGET_ITEM_SLOT_SHARING"
+        and observation.detail is not None
+        and observation.detail["sharing_reason"] == "same_target_complete_item_bundle"
+        for observation in got.binding_observations
+    )
+
+
 def test_build_subsection_slot_assignment_keeps_flat_compound_items_in_own_slots() -> None:
     """Flat ``2 a)``/``13 b)`` rows must not alias a later item slot.
 
