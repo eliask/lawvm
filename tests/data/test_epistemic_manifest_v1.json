@@ -29607,6 +29607,90 @@
       "proposition": "group-surface elaboration emits a typed missing-payload finding instead of borrowing an unscoped unique section",
       "independence": "the expected finding and target label follow the payload-scope contract directly; this direct owner test is not a full replay-path claim",
       "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_build_group_surface_does_not_drop_part_for_grouped_part_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "duplicate section labels under two parts exercise the grouped-part payload lookup boundary",
+      "source_or_reviewer": "E1 FI carry-forward/consensus scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "grouped-part scope is retained when the requested chapter and section occur under another part, rather than silently dropping the part constraint",
+      "independence": "the missing-payload result follows the typed grouped-part contract and does not use replay output, an oracle, or a rival resolver",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_allow_unscoped_live_section_retarget_requires_carry_forward_scope",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "synthetic operation metadata compares explicit preamble scope, carry-forward scope, and explicit-chunk scope",
+      "source_or_reviewer": "E1 FI carry-forward/consensus scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "unscoped live-section retargeting is admitted only for the named carry-forward or explicit-chunk scope sources",
+      "independence": "the returned scope-source labels are asserted from the pure helper contract without replay, oracle text, or a second implementation",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_group_scope_source_boundary_rejects_string_authority",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a raw string is supplied at the scope-source seam to exercise its typed boundary refusal",
+      "source_or_reviewer": "E1 FI carry-forward/consensus scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "scope recovery rejects raw string authority instead of treating surface text as a semantic scope carrier",
+      "independence": "the typed TypeError and diagnostic code are checked directly from the boundary contract, with no parser or replay dependency",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_compile_group_emits_carry_forward_live_section_retarget_witness",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a synthetic carry-forward section operation is passed through group compilation with a live destination in another chapter",
+      "source_or_reviewer": "E1 FI carry-forward/consensus scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "carry-forward retargeting records the original scope, resolved live chapter, provenance tag, and typed finding rather than silently changing the target",
+      "independence": "the expected operation/accounting fields follow the elaboration contract; this synthetic direct compile test is not a full corpus-liveness claim",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_retarget_duplicate_body_section_scope_from_close_live_siblings_uses_neighbor_consensus",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a duplicate section label is surrounded by close live siblings in one chapter and exercises consensus retargeting",
+      "source_or_reviewer": "E1 FI carry-forward/consensus scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "neighbor consensus selects the live chapter for a duplicate section label only when the surrounding labels corroborate it",
+      "independence": "the selected chapter is directly derived from the synthetic tree and pure helper contract, not replay or an oracle",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_retarget_duplicate_body_section_scope_from_close_live_siblings_requires_consensus",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "a duplicate section label lacks corroborating neighbor consensus and exercises the unresolved branch",
+      "source_or_reviewer": "E1 FI carry-forward/consensus scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "ambiguous duplicate scope remains unresolved when neighboring labels do not establish a unique live chapter",
+      "independence": "the None result follows the ambiguity-preservation contract and does not use replay, oracle overlap, or a rival resolver",
+      "reviewed_on": "2026-08-14"
+    },
+    {
+      "test_id": "tests/test_fi_grafter_fallback.py::test_compile_group_retargets_duplicate_section_label_from_close_live_siblings",
+      "phase": "target_resolution",
+      "categories": [
+        "independent_semantic"
+      ],
+      "basis": "the synthetic duplicate-label operation is compiled with corroborating close siblings and its finding is inspected",
+      "source_or_reviewer": "E1 FI carry-forward/consensus scope slice reviewed by complexity-reduction/test-evidence",
+      "proposition": "compiled duplicate-label retargeting preserves the original scope, resolved chapter, provenance, and named retarget finding",
+      "independence": "the expected typed operation and finding are stated from the compile-group contract; this direct test does not claim an independent implementation",
+      "reviewed_on": "2026-08-14"
     }
   ]
 }
